@@ -8,6 +8,7 @@ English | [日本語](README.ja.md)
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 ![Python: 3.11+ (core), 3.12 (sim)](https://img.shields.io/badge/python-3.11%2B%20core%20%7C%203.12%20sim-blue.svg)
+[![YouTube: demo video](https://img.shields.io/badge/YouTube-demo%20video-red?logo=youtube)](https://www.youtube.com/watch?v=odLvFnK9Bow)
 
 COARIA is a research foundation for automating construction machines with robotics methods. It
 combines a fast construction-machine simulator with a framework-independent core that defines the
@@ -15,8 +16,8 @@ observation and command contracts. The contracts do not depend on the transport,
 be used to connect other systems (the connecting part is not included in this package).
 
 <p align="center">
-  <img src="docs/images/demo_motion/fleet_cad_overview.jpg" width="820" alt="CAD excavator and CAD wheel loader loading two CAD dump trucks"><br>
-  <em>Multi-machine demo (<code>run_fleet.py --models cad</code>, t = 48 s): the CAD excavator and the CAD wheel loader each load an arriving CAD dump truck.</em>
+  <a href="https://www.youtube.com/watch?v=odLvFnK9Bow"><img src="docs/images/demo_motion/fleet_cad_overview.jpg" width="820" alt="CAD excavator and CAD wheel loader loading two CAD dump trucks"></a><br>
+  <em>Multi-machine demo (<code>run_fleet.py --models cad</code>, t = 48 s): the CAD excavator and the CAD wheel loader each load an arriving CAD dump truck. Click the image for the demo video on YouTube.</em>
 </p>
 
 ## Contents

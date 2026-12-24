@@ -8,12 +8,13 @@
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 ![Python: 3.11+ (core), 3.12 (sim)](https://img.shields.io/badge/python-3.11%2B%20core%20%7C%203.12%20sim-blue.svg)
+[![YouTube: デモ動画](https://img.shields.io/badge/YouTube-%E3%83%87%E3%83%A2%E5%8B%95%E7%94%BB-red?logo=youtube)](https://www.youtube.com/watch?v=odLvFnK9Bow)
 
 建設機械の自動化を、ロボティクスの方法で進めるための研究用の土台です。高速な建機シミュレーターと、観測・指令の契約を定める、フレームワークに依存しない Core を持ちます。契約は通信の方式によらないので、外部のシステムとつなぐ使い方もできます（つなぐ部分はこのパッケージに含みません）。
 
 <p align="center">
-  <img src="docs/images/demo_motion/fleet_cad_overview.jpg" width="820" alt="CAD のバックホウとホイールローダーが CAD のダンプトラック 2 台に積み込む"><br>
-  <em>複数台の連携デモ（<code>run_fleet.py --models cad</code>、t = 48 s）。CAD のバックホウとホイールローダーが、到着したダンプトラックにそれぞれ積み込みます。</em>
+  <a href="https://www.youtube.com/watch?v=odLvFnK9Bow"><img src="docs/images/demo_motion/fleet_cad_overview.jpg" width="820" alt="CAD のバックホウとホイールローダーが CAD のダンプトラック 2 台に積み込む"></a><br>
+  <em>複数台の連携デモ（<code>run_fleet.py --models cad</code>、t = 48 s）。CAD のバックホウとホイールローダーが、到着したダンプトラックにそれぞれ積み込みます。画像を押すと YouTube のデモ動画を開きます。</em>
 </p>
 
 ## 目次
