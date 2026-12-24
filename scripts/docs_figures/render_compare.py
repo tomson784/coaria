@@ -6,11 +6,11 @@
 Figures:
 
   quality   docs/images/render_quality_presets.jpg (manual.md 5.4).
-            Three runs  run_dig.py --model cad_wl --cameras side,chase --seconds 12 --no-plots
+            Three runs  run_dig.py --machine cad_wl --cameras side,chase --seconds 12 --no-plots
             --quality {fast,balanced,camera} --tag q_<name>; the frame_crowd.png of each run
             (1280x360, side | chase) stacked top to bottom fast / balanced / camera -> 1280x1080.
   raytrace  docs/images/raytrace_compare.jpg (manual.md 5.5). GPU + OptiX: set
-            COARIA_OPTIX_DIR on WSL2 (manual.md 5.5). Five runs  run_dig.py --model cad_wl
+            COARIA_OPTIX_DIR on WSL2 (manual.md 5.5). Five runs  run_dig.py --machine cad_wl
             --cameras side --seconds 10 --no-plots with --quality camera (tag rt_photo) and
             --renderer raytracer --quality camera --quality-set spp=16 / spp=64 / spp=256 /
             spp=64,denoise=0
@@ -88,7 +88,7 @@ def _frame(runs: Path, tag: str) -> Image.Image:
 
 
 def _run(runs: Path, tag: str, extra: list[str], common: list[str]) -> None:
-    cmd = [sys.executable, str(ROOT / "scripts" / "run_dig.py"), "--model", "cad_wl",
+    cmd = [sys.executable, str(ROOT / "scripts" / "run_dig.py"), "--machine", "cad_wl",
            *common, "--no-plots", *extra, "--tag", tag, "--out", str(runs)]
     env = dict(os.environ)
     env["PYTHONPATH"] = str(ROOT / "src")

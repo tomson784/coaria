@@ -34,7 +34,7 @@ run() {  # name, command...  (SKIP_OK=1: skip the items already "ok" in matrix.l
 }
 # Layer: not pinned. The default is the rigid grain pool for every material;
 # add --grains 0 to compare with the height field only.
-CAD_WL="--model cad_wl --plant cad"
+CAD_WL="--machine cad_wl --plant cad"
 V4="side,front,chase,closeup"
 if [ "$WHAT" = A ] || [ "$WHAT" = all ]; then
   D=$OUT/A

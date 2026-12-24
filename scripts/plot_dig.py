@@ -24,6 +24,11 @@ def load(out: Path):
     return columns(rows), json.loads((out / "report.json").read_text())
 
 
+def machine_of(rep: dict) -> str:
+    """The machine of a run: report "machine", else "model" (reports before the rename)."""
+    return rep.get("machine") or rep["model"]
+
+
 def columns(rows: list[dict]) -> dict:
     """CSV rows -> {column: values}. Numeric columns become float arrays; text columns such
     as phase and patch_state ("none" | "idle" | "active") stay lists of str."""
@@ -126,7 +131,7 @@ def motion(out: Path, d, rep):
     tw = axs[3, 1].twinx()
     tw.plot(t, d["wheel_support_max_m"], color="tab:brown", lw=0.9)
     tw.set_ylabel("max wheel support height [m]", color="tab:brown")
-    fig.suptitle(f"{rep['model']} / {rep['material']} — scripted dig cycle", fontsize=14)
+    fig.suptitle(f"{machine_of(rep)} / {rep['material']} — scripted dig cycle", fontsize=14)
     phase_legend(fig)
     fig.tight_layout(rect=(0, 0.03, 1, 0.97))
     fig.savefig(out / "plot_motion.png", dpi=110)
@@ -177,7 +182,7 @@ def realtime(out: Path, d, rep):
     ax.legend(fontsize=8, loc="upper right", ncol=4)
     ax.grid(alpha=0.3)
     cams = ",".join(rep["cameras"]) or "none"
-    fig.suptitle(f"{rep['model']} / {rep['material']} — real-time performance "
+    fig.suptitle(f"{machine_of(rep)} / {rep['material']} — real-time performance "
                  f"(cameras: {cams}, {rep['camera_res'][0]}x{rep['camera_res'][1]})")
     phase_legend(fig)
     fig.tight_layout(rect=(0, 0.03, 1, 0.97))

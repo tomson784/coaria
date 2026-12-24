@@ -203,7 +203,7 @@ def cam_tag(cam: Cam | None) -> str:
 def baseline(scene: str) -> list[str]:
     """Baseline commands (B / C groups)."""
     if scene == "dig":
-        return ["--model", "cad_wl", "--plant", "cad", "--material", "soil", "--seconds", "15",
+        return ["--machine", "cad_wl", "--plant", "cad", "--material", "soil", "--seconds", "15",
                 "--no-plots", "--device", "cpu"]
     if scene in SITE_MACHINES:
         return ["--machine", scene, "--cycles", "1", "--seconds", "20"]
@@ -241,7 +241,7 @@ def _prev_cell_id(scene: str, cam: Cam | None, device: str, seconds: float) -> s
 
 
 def a_dig_argv(cam: Cam | None, device: str = "cpu", seconds: str = "15.0") -> list[str]:
-    a = ["--model", "cad_wl", "--plant", "cad", "--material", "soil", "--seconds", seconds,
+    a = ["--machine", "cad_wl", "--plant", "cad", "--material", "soil", "--seconds", seconds,
          "--no-plots", "--device", device, "--cameras", "" if cam is None else _cameras("dig", cam.n)]
     if cam is None:
         return a + ["--render", "sync"]

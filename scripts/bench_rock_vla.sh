@@ -16,7 +16,7 @@ mkdir -p "$OUT"
 mono() { awk '{print $1}' /proc/uptime; }
 dig() {  # tag extra-args...
   local tag=$1; shift
-  timeout 1800 $PY scripts/run_dig.py --model cad_wl --material coarse_rock --seconds "$SEC" \
+  timeout 1800 $PY scripts/run_dig.py --machine cad_wl --material coarse_rock --seconds "$SEC" \
     --no-plots --cameras chase --out "$OUT" --tag "$tag" "$@" > "$OUT/$tag.log" 2>&1 \
     || echo "FAILED $tag"
 }

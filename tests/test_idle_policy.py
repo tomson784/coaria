@@ -104,9 +104,10 @@ def test_run_site_idle_stands_still(machine, motion, tmp_path):
 @pytest.mark.parametrize("motion", ["dynamic", "kinematic"])
 def test_run_dig_idle_stands_still(motion, tmp_path):
     _need(["cad_wl"])
-    _run("run_dig.py", tmp_path, "--model", "cad_wl", "--motion", motion, "--no-plots")
+    _run("run_dig.py", tmp_path, "--machine", "cad_wl", "--motion", motion, "--no-plots")
     out = tmp_path / "cad_wl_soil"
     rep = json.loads((out / "report.json").read_text())
+    assert rep["machine"] == rep["model"] == "cad_wl"  # "model": the old key, same value
     assert rep["policy"] == "idle" and rep["phases"] == [[0.0, "idle"]]
     assert rep["sim_s"] == pytest.approx(3.0, abs=0.06) and rep["max_load_kg"] == 0.0
     assert rep["volume_rel_error"] < 1e-9 and rep["ledger_errors"] == []
@@ -124,6 +125,7 @@ def test_run_truck_loading_idle_stands_still(tmp_path):
     _run("run_truck_loading.py", tmp_path, "--motion", "kinematic")
     out = tmp_path / "cad_wl_crushed_stone"
     rep = json.loads((out / "report.json").read_text())
+    assert rep["machine"] == rep["model"] == "cad_wl"  # "model": the old key, same value
     assert rep["policy"] == "idle" and rep["completed"] is False and rep["dumps"] == []
     assert rep["sim_s"] == pytest.approx(3.0, abs=0.06) and rep["truck_load_m3"] == 0.0
     assert rep["volume_rel_error"] < 1e-9 and rep["ledger_errors"] == []

@@ -470,5 +470,75 @@ def test_value_expansion_kept_with_a_script_table():
     assert cc.canonical_argv(["--quality", "raytrace"], {}) == ["--quality", "raytrace"]
     assert cc.canonical_argv(["--quality", "raytrace"], {"--rocks": ("--grains", None)}) == [
         "--quality", "raytrace"]
-    # the built-in table is empty for now (the run_dig / run_truck_loading rename is next)
-    assert cc.SCRIPT_RENAMED_FLAGS == {}
+    # the built-in table: run_dig / run_truck_loading / measure_machine_response /
+    # granular_probe_wl --model -> --machine (test_s9_*)
+    assert set(cc.SCRIPT_RENAMED_FLAGS) == set(_S9_SCRIPTS)
+
+
+# ---- S9 machines as peers: run scripts' --model -> --machine (ROS keeps --model) --------
+
+_S9_SCRIPTS = ("run_dig.py", "run_truck_loading.py", "measure_machine_response.py",
+               "granular_probe_wl.py")
+# scripts whose argv must keep --model/--machine as they are (the ROS bridge: --model is the
+# machine, --machine the namespace; run_site/run_fleet: --machine is not renamed)
+_S9_ROS = ("bench_ros2_bridge.py", "bench_ros2_genesis_rtf.py", "profile_ros2_bridge.py",
+           "bench_ros2_camera_transport.py", "run_site.py", "run_fleet.py")
+
+
+def _s9_parser() -> argparse.ArgumentParser:
+    """As scripts/run_dig.py: --machine (old --model) next to --machine-file."""
+    p = argparse.ArgumentParser()
+    cc.add_renamed_option(p, "--machine", "--model", default="cad_wl", help="wheel loader")
+    p.add_argument("--machine-file", action="append", default=[])
+    return p
+
+
+def _s9_parse(argv):
+    p = _s9_parser()
+    ns = p.parse_args(argv)
+    err = io.StringIO()
+    cc.check_renamed(p, ns, file=err)
+    return ns, err.getvalue()
+
+
+def test_s9_script_table():
+    for s in _S9_SCRIPTS:
+        assert cc.SCRIPT_RENAMED_FLAGS[s] == {"--model": ("--machine", None)}, s
+    assert "--model" not in cc.RENAMED_FLAGS  # global: the ROS --model is not renamed
+    for s in _S9_ROS:
+        assert cc.script_renamed_flags(f"scripts/{s}") is cc.RENAMED_FLAGS, s
+
+
+def test_s9_new_and_old_flag():
+    ns, err = _s9_parse([])
+    assert (ns.machine, ns.machine_file, err) == ("cad_wl", [], "")
+    ns, err = _s9_parse(["--machine", "sample_wheel_loader", "--machine-file", "x.toml"])
+    assert (ns.machine, ns.machine_file, err) == ("sample_wheel_loader", ["x.toml"], "")
+    ns, err = _s9_parse(["--model=cad_wl"])
+    assert ns.machine == "cad_wl" and not hasattr(ns, "model")
+    assert err.strip() == "warning: --model is deprecated, use --machine"
+    assert "--model" not in _s9_parser().format_help()
+
+
+def test_s9_both_spellings_exit_2(capsys):
+    with pytest.raises(SystemExit) as e:
+        _s9_parse(["--machine", "cad_wl", "--model", "cad_wl"])
+    assert e.value.code == 2
+    assert "--machine and its deprecated spelling --model given" in capsys.readouterr().err
+
+
+def test_s9_canonical_argv_per_script():
+    old = ["--model", "cad_wl", "--rocks", "0", "--quality", "raytrace"]
+    new = ["--machine", "cad_wl", "--grains", "0", "--renderer", "raytracer", "--quality",
+           "camera"]
+    for s in _S9_SCRIPTS:
+        t = cc.script_renamed_flags(f"scripts/{s}")
+        assert cc.canonical_argv(old, t) == new, s
+        assert cc.canonical_argv(["--model=cad_wl"], t) == ["--machine=cad_wl"], s
+        assert cc.canonical_argv(new, t) == new, s
+    # the ROS bridge: --model (machine) and --machine (namespace) both stay
+    ros = ["--backend", "genesis", "--model", "cad_backhoe", "--machine", "ns1", "--rocks", "0"]
+    for s in _S9_ROS:
+        t = cc.script_renamed_flags(f"scripts/{s}")
+        assert cc.canonical_argv(ros, t) == [*ros[:-2], "--grains", "0"], s
+    assert cc.canonical_argv(ros) == [*ros[:-2], "--grains", "0"]

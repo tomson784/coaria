@@ -50,3 +50,52 @@ def test_motion_values_and_old_value_map(path):
         choices = ast.literal_eval(kw["choices"])
         assert sorted(choices) == ["dynamic", "kinematic"], path.name
         assert "physical" not in choices
+
+
+# machines as peers: the run scripts take the machine as --machine (--model = the old spelling);
+# the ROS bridge and its bench scripts keep --model (machine) and --machine (namespace)
+def _script(name: str) -> Path:
+    found = sorted(SCRIPTS.rglob(name))
+    assert len(found) == 1, (name, found)
+    return found[0]
+
+
+def _machine_scripts() -> list[str]:
+    from coaria.cli_compat import SCRIPT_RENAMED_FLAGS
+    return sorted(s for s, t in SCRIPT_RENAMED_FLAGS.items() if "--model" in t)
+
+
+def test_machine_rename_scripts():
+    assert _machine_scripts() == ["granular_probe_wl.py", "measure_machine_response.py",
+                                  "run_dig.py", "run_truck_loading.py"]
+
+
+@pytest.mark.parametrize("name", _machine_scripts())
+def test_machine_flag_through_add_renamed_option(name):
+    path = _script(name)
+    pairs, plain = set(), []
+    for call in _calls(path):
+        consts = [a.value for a in call.args if isinstance(a, ast.Constant)]
+        if "--model" not in consts and "--machine" not in consts:
+            continue
+        if _name(call.func) == "add_renamed_option":
+            pairs.add((call.args[1].value, call.args[2].value))
+        elif _name(call.func) == "add_argument":
+            plain.append(call.lineno)
+    assert pairs == {("--machine", "--model")}, name
+    assert not plain, (name, plain)  # neither spelling registered on its own
+    text = path.read_text()
+    assert "args.model" not in text and "a.model" not in text, name
+    from coaria.cli_compat import SCRIPT_RENAMED_FLAGS
+    assert SCRIPT_RENAMED_FLAGS[name] == {"--model": ("--machine", None)}
+
+
+def test_other_run_scripts_do_not_take_model():
+    """run_site already takes --machine; no other run script has a --model to rename."""
+    from coaria.cli_compat import SCRIPT_RENAMED_FLAGS
+    for path in FILES:
+        if path.name in SCRIPT_RENAMED_FLAGS:
+            continue
+        for call in _calls(path):
+            consts = [a.value for a in call.args if isinstance(a, ast.Constant)]
+            assert "--model" not in consts, (path.name, call.lineno)

@@ -73,8 +73,14 @@ RENAMED_VALUE_EXPANSIONS: dict[tuple[str, str], tuple[str, ...]] = {
 }
 
 # script file name (e.g. "run_dig.py") -> flags renamed in that script only, same form as
-# RENAMED_FLAGS; merged over it by `script_renamed_flags`. Empty until a per-script rename.
-SCRIPT_RENAMED_FLAGS: dict[str, dict[str, tuple[str, dict | None]]] = {}
+# RENAMED_FLAGS; merged over it by `script_renamed_flags`.
+# machines as peers: run_dig / run_truck_loading and the wheel-loader measurement scripts take
+# the machine as --machine (--model = the old spelling); the ROS bridge and its bench scripts
+# keep --model (machine) and --machine (namespace)
+SCRIPT_RENAMED_FLAGS: dict[str, dict[str, tuple[str, dict | None]]] = {
+    s: {"--model": ("--machine", None)}
+    for s in ("run_dig.py", "run_truck_loading.py", "measure_machine_response.py",
+              "granular_probe_wl.py")}
 
 
 def script_renamed_flags(script: str | None,

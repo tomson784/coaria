@@ -21,6 +21,7 @@ from pathlib import Path
 import numpy as np
 
 from coaria.backends.genesis_wl import _inside_profile, _quat_to_R
+from coaria.cli_compat import add_renamed_option, check_renamed
 from coaria.robots.wheel_loader import MODELS
 
 CSV_FIELDS = ["probe", "solver", "material", "backend", "n_particles", "n_active", "substeps", "dt",
@@ -31,7 +32,8 @@ CSV_FIELDS = ["probe", "solver", "material", "backend", "n_particles", "n_active
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--solver", default="mpm", choices=["mpm", "pbd_liquid", "none"])
-    ap.add_argument("--model", default="cad_wl", choices=["cad_wl"])
+    add_renamed_option(ap, "--machine", "--model", default="cad_wl", choices=["cad_wl"],
+                       help="wheel loader (formerly --model)")
     ap.add_argument("--device", default="cpu", choices=["cpu", "gpu"])
     ap.add_argument("--gd", type=float, default=10.0)
     ap.add_argument("--psize", type=float, default=0.05)
@@ -47,11 +49,12 @@ def main() -> None:
     ap.add_argument("--csv", default="")
     ap.add_argument("--tag", default="")
     a = ap.parse_args()
+    check_renamed(ap, a)
 
     import genesis as gs  # scripts only; Core never imports Genesis
     import torch
 
-    spec = MODELS[a.model]
+    spec = MODELS[a.machine]
     gs.init(backend=gs.cpu if a.device == "cpu" else gs.gpu, logging_level="warning", precision="32")
     dt = 0.01
     lx, ly, lz = (float(v) for v in a.pile.split(","))
@@ -167,7 +170,8 @@ def main() -> None:
             p = to_np(pile.get_particles_pos()).reshape(-1, 3)
             peak_in_bucket = max(peak_in_bucket, int(in_bucket(p).sum()))
     ts = np.array(ts)
-    res: dict = {"probe": "wl", "solver": a.solver, "device": a.device, "model": a.model,
+    res: dict = {"probe": "wl", "solver": a.solver, "device": a.device,
+                 "machine": a.machine, "model": a.machine,  # "model": the old key
                  "robot_coup": a.robot_coup, "build_s": round(build_s, 2),
                  "first_step_s": round(first_step_s or 0.0, 2), "step_ms_mean": round(float(ts.mean()), 3),
                  "step_ms_p50": round(float(np.median(ts)), 3), "step_ms_p95": round(float(np.percentile(ts, 95)), 3),

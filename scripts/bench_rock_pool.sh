@@ -23,10 +23,10 @@ if [[ $PARTS == *A* ]]; then
   for r in $(seq 1 "$REPS"); do
     for m in cad_wl; do
       for mat in coarse_rock soil; do
-        dig "A_${m}_${mat}_cam0_r$r"         1800 --model $m --material $mat
-        dig "A_${m}_${mat}_sync_r$r"         1800 --model $m --material $mat --cameras chase --render sync
-        dig "A_${m}_${mat}_async_r$r"        1800 --model $m --material $mat --cameras chase --render async
-        dig "A_${m}_${mat}_asyncdrop_rt_r$r" 1800 --model $m --material $mat --cameras chase --render async-drop --realtime
+        dig "A_${m}_${mat}_cam0_r$r"         1800 --machine $m --material $mat
+        dig "A_${m}_${mat}_sync_r$r"         1800 --machine $m --material $mat --cameras chase --render sync
+        dig "A_${m}_${mat}_async_r$r"        1800 --machine $m --material $mat --cameras chase --render async
+        dig "A_${m}_${mat}_asyncdrop_rt_r$r" 1800 --machine $m --material $mat --cameras chase --render async-drop --realtime
       done
     done
   done
@@ -34,7 +34,7 @@ fi
 if [[ $PARTS == *B* ]]; then
   for r in $(seq 1 "$REPS"); do
     for n in 0 30 60 120 240; do
-      dig "B_rocks${n}_r$r" 1800 --model cad_wl --material coarse_rock --grains $n --log-contacts
+      dig "B_rocks${n}_r$r" 1800 --machine cad_wl --material coarse_rock --grains $n --log-contacts
     done
   done
 fi
@@ -42,6 +42,6 @@ if [[ $PARTS == *C* ]]; then
   # GPU backend: 20 min per run including compilation; a timeout is recorded as not measured
   # WSL: the CUDA driver libraries are in /usr/lib/wsl/lib (docs/realtime_performance.md §11.1)
   LD_LIBRARY_PATH=/usr/lib/wsl/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH} \
-    dig "C_gpu_rocks30" 1200 --model cad_wl --material coarse_rock --grains 30 --device gpu
+    dig "C_gpu_rocks30" 1200 --machine cad_wl --material coarse_rock --grains 30 --device gpu
 fi
 $PY scripts/bench_rock_summary.py "$OUT"

@@ -1,4 +1,3 @@
-import dataclasses
 import datetime as dt
 import json
 import re
@@ -229,6 +228,10 @@ def test_runs_match_cells_by_their_motion_model():
     assert dm.run_matches(kin, {**r, "motion": "kinematic"}, vc.classify)
     k = {**r, "dynamics": "kinematic"}
     assert dm.run_matches(kin, k, vc.classify) and not dm.run_matches(default, k, vc.classify)
+    # reports since the --machine rename: "machine" + the old "model", with or without "scene"
+    for new in ({**r, "machine": "cad_wl"}, {**r, "machine": "cad_wl", "scene": "dig"}):
+        assert dm.run_matches(default, new, vc.classify), new
+        assert dm.report_motion(new) == "dynamic"
     site = {"machine": "cad_dozer", "material": "crushed_stone", "rock_pool": 0,
             "quality": "fast", "cameras": ["ego", "side"]}
     assert dm.report_motion(site) == "kinematic"
@@ -384,13 +387,15 @@ def test_scene_of_report_prefers_the_scene_key():
     assert dm.scene_of_report({"machine": "cad_dozer"}) == "site"
     assert dm.scene_of_report({"model": "cad_wl", "truck": {}}) == "truck_loading"
     assert dm.scene_of_report({"models": {"loader": "cad_wl"}}) == "fleet"
-    # a dig report that also names its machine stays dig with the key (would be site without)
+    # run_dig writes "machine" and the old "model": dig with or without the scene key (a site
+    # report has "machine" only)
     both = {**dig, "machine": "cad_wl"}
-    assert dm.scene_of_report(both) == "site"
+    assert dm.scene_of_report(both) == "dig"
     assert dm.scene_of_report({**both, "scene": "dig"}) == "dig"
     assert dm.scene_of_report({"machine": "cad_wl", "truck": {}, "scene": "truck_loading"}
                               ) == "truck_loading"
-    assert dm.scene_of_report({**both, "scene": "nonsense"}) == "site"
+    assert dm.scene_of_report({**both, "scene": "nonsense"}) == "dig"
+    assert dm.scene_of_report({"machine": "cad_dozer", "scene": "nonsense"}) == "site"
     fleet = {"scene": "fleet", "models": {"loader": "cad_wl"}, "machine": "x"}
     assert dm.scene_of_report(fleet) == "fleet"
     assert vc.classify(fleet)[0] == "fleet_cad"
@@ -406,22 +411,27 @@ def test_run_scripts_write_the_scene_of_their_manifest_scene():
             sc["argv"][0]
 
 
-def test_status_canonicalises_with_the_cell_scripts_table(tmp_path: Path, monkeypatch):
-    """A flag renamed in one script only: a run recorded with the old spelling stays ok."""
+def test_status_canonicalises_with_the_cell_scripts_table(tmp_path: Path):
+    """A flag renamed in one script only (run_dig --model -> --machine): a run recorded with the
+    old spelling and an old report stays ok, as does a new run."""
     from coaria import cli_compat as cc
     cell = next(c for c in dm.cells() if c.id == "cad_wl_t0_fast_ego")
-    assert cell.argv[0] == "scripts/run_dig.py" and "--model" in cell.argv
-    monkeypatch.setitem(cc.SCRIPT_RENAMED_FLAGS, "run_dig.py", {"--model": ("--machine", None)})
-    new_cell = dataclasses.replace(cell, argv=tuple(
-        "--machine" if a == "--model" else a for a in cell.argv))
-    run = tmp_path / "a" / "cad_wl_soil"
-    run.mkdir(parents=True)
-    (run / "ego.mp4").write_bytes(b"")
-    rep = {"scene": "dig", "model": "cad_wl", "material": "soil", "dynamic_layer": "t0",
-           "grain_pool_size": 0, "quality": "fast", "cameras": ["ego", "side"], "plant": "cad",
-           "provenance": {"argv": list(cell.argv[1:])}}  # recorded with --model
-    (run / "report.json").write_text(json.dumps(rep))
-    st = dm.status(tmp_path, vc.classify, lambda _r: {"time": dt.datetime(2026, 12, 25),
+    assert cell.argv[0] == "scripts/run_dig.py" and "--machine" in cell.argv
+    assert "--model" not in cell.argv
+    assert cc.SCRIPT_RENAMED_FLAGS["run_dig.py"] == {"--model": ("--machine", None)}
+    old_argv = ["--model" if a == "--machine" else a for a in cell.argv[1:]]
+    runs = (({"model": "cad_wl"}, old_argv),  # recorded before the rename
+            ({"machine": "cad_wl", "model": "cad_wl"}, list(cell.argv[1:])))
+    for i, (keys, argv) in enumerate(runs):
+        root = tmp_path / str(i)
+        run = root / "a" / "cad_wl_soil"
+        run.mkdir(parents=True)
+        (run / "ego.mp4").write_bytes(b"")
+        rep = {"scene": "dig", **keys, "material": "soil", "dynamic_layer": "t0",
+               "grain_pool_size": 0, "quality": "fast", "cameras": ["ego", "side"],
+               "plant": "cad", "provenance": {"argv": argv}}
+        (run / "report.json").write_text(json.dumps(rep))
+        st = dm.status(root, vc.classify, lambda _r: {"time": dt.datetime(2026, 12, 25),
                                                        "commit": "abc1234"},
-                   lambda c, a: True, [new_cell])[0]
-    assert st.state == "ok", st.reasons
+                       lambda c, a: True, [cell])[0]
+        assert st.state == "ok", (i, st.reasons)
