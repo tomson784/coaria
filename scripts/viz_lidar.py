@@ -64,8 +64,16 @@ from coaria.cli_compat import add_renamed_option, check_renamed
 from coaria.core.naming import LEGACY_MOTION
 from coaria.rendering.lidar_mesh import kernel_name
 from coaria.rendering.lidar_model import LABEL_GROUND_PLANE, LABEL_TERRAIN
+from coaria.robots.registry import (
+    DOZER,
+    DUMP_TRUCK,
+    EXCAVATOR,
+    SITE_KINDS,
+    builtin_kind,
+    list_machines,
+)
 
-SITE_MACHINES = ("cad_backhoe", "cad_backhoe20", "cad_dozer", "cad_truck")
+SITE_MACHINES = list_machines(SITE_KINDS)  # the built-in site machines
 CONTROL_HZ = 20
 
 ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -127,7 +135,8 @@ def showcase_rates(machine: str, t: float, lo_hi: dict[str, tuple[float, float]]
         return float(np.clip(a * (hi if a >= 0 else -lo), lo, hi))
     v = {n: 0.0 for n in lo_hi}
     s = np.sin
-    if machine in ("cad_backhoe", "cad_backhoe20"):
+    kind = builtin_kind(machine)
+    if kind == EXCAVATOR:
         v["swing_joint"] = f("swing_joint", 0.5 * s(2 * np.pi * t / 16.0))
         v["boom_joint"] = f("boom_joint", 0.6 * s(2 * np.pi * t / 10.0))
         v["arm_joint"] = f("arm_joint", 0.6 * s(2 * np.pi * t / 8.0 + 1.0))
@@ -135,13 +144,13 @@ def showcase_rates(machine: str, t: float, lo_hi: dict[str, tuple[float, float]]
         if t > 22.0:  # short travel at the end
             v["track_left"] = f("track_left", 0.4)
             v["track_right"] = f("track_right", 0.4)
-    elif machine == "cad_dozer":
+    elif kind == DOZER:
         v["blade_lift_joint"] = f("blade_lift_joint", 0.6 * s(2 * np.pi * t / 8.0))
         v["blade_tilt_joint"] = f("blade_tilt_joint", 0.6 * s(2 * np.pi * t / 6.0))
         a, b = (0.5, 0.5) if t < 12.0 else (-0.3, 0.3) if t < 18.0 else (0.4, 0.4)
         v["track_left"] = f("track_left", a)
         v["track_right"] = f("track_right", b)
-    elif machine == "cad_truck":
+    elif kind == DUMP_TRUCK:
         w = 0.4 if t < 10.0 else 0.0
         for n in lo_hi:
             if n.startswith("wheel_"):

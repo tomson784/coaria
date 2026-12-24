@@ -70,6 +70,7 @@ jobs:
           tests/test_machine_io_profile.py
           tests/test_machine_io_ros_static.py
           tests/test_machine_io_schema.py
+          tests/test_machine_registry.py
           tests/test_ext_topics_e2e_metrics.py
           tests/test_ext_topics_mapping.py
           tests/test_path_following.py

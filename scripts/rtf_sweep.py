@@ -64,6 +64,7 @@ from demo_manifest import report_value  # old report keys
 
 from coaria.cli_compat import canonical_argv, script_renamed_flags  # old flag spellings
 from coaria.core.naming import LEGACY_MOTION
+from coaria.robots.registry import SITE_KINDS, list_machines
 
 # interpreter for the runs: --python, else $RTF_SWEEP_PYTHON, else the one running this script
 DEFAULT_PYTHON = os.environ.get("RTF_SWEEP_PYTHON") or sys.executable
@@ -84,7 +85,7 @@ NUMPY_ENV = {k: "numpy" for k in NUMBA_ENV_VARS}
 
 SCRIPTS = {"dig": "scripts/run_dig.py", "site": "scripts/run_site.py",
            "tl": "scripts/run_truck_loading.py", "fleet": "scripts/run_fleet.py"}
-SITE_MACHINES = ("cad_backhoe", "cad_backhoe20", "cad_dozer", "cad_truck")
+SITE_MACHINES = list_machines(SITE_KINDS)  # the built-in site machines
 # particle scene of each site machine (configs/demos/manifest.toml {granular_scene})
 SITE_SCENE = {"cad_backhoe": "small_pile", "cad_dozer": "small_windrow", "cad_truck": "dump"}
 # per-step log.csv column with the number of active pool grains
@@ -462,7 +463,7 @@ def build_runs() -> list[Run]:
         rid="C6-fleet-phys-rocks0-c0")
     for c in (Cam(4, render="deferred"), Cam(1, quality="photo", render="deferred")):  # C7b
         add("C7b", "dig", baseline("dig") + cam_args("dig", c), c, rid=f"C7b-dig-{cam_tag(c)}")
-    for s in ("cad_backhoe", "cad_backhoe20", "cad_dozer", "cad_truck", "tl", "fleet"):  # C9
+    for s in SITE_MACHINES + ("tl", "fleet"):  # C9
         add("C9", s, baseline(s), env=NUMPY_ENV, rid=f"C9-{s}-c0-numpy")
     add("C9", "cad_backhoe", baseline("cad_backhoe") + ["--motion", "dynamic"], env=NUMPY_ENV,
         rid="C9-cad_backhoe-phys-c0-numpy")

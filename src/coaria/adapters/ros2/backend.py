@@ -35,23 +35,24 @@ from coaria.core.naming import (
     warn_renamed,
 )
 from coaria.private_models import check_private_model, is_private, private_models_allowed
+from coaria.robots.registry import DUMP_TRUCK, SITE_KINDS, WHEEL_LOADER, list_machines
 
 BACKENDS = ("mock", "genesis")
-# public wheel loader: from assets/models (cad_wl)
-GENESIS_MODELS = ("cad_wl",)
+# public wheel loader: from assets/models (cad_wl; coaria.robots.registry)
+GENESIS_MODELS = list_machines(WHEEL_LOADER)
 # local-only wheel loaders (local_*, local manifest of coaria.local_models): not public;
 # hosted only with the local opt-in COARIA_ALLOW_PRIVATE_MODELS=1 (coaria.private_models)
 # site machines: joint-level commands only (`--joint-converter`); cameras
-# and LiDAR; = coaria.backends.site_joint.JOINT_SITE_MACHINES
-SITE_JOINT_MODELS = ("cad_backhoe", "cad_backhoe20", "cad_dozer", "cad_truck")
+# and LiDAR; = coaria.backends.site_joint.JOINT_SITE_MACHINES (coaria.robots.registry)
+SITE_JOINT_MODELS = list_machines(SITE_KINDS)
 
 
 def is_site_joint_model(model: str) -> bool:
     """A site machine with joint-level commands: `SITE_JOINT_MODELS` or a machine package on
-    $COARIA_MACHINE_PATH (excavator / dozer / dump truck)."""
+    $COARIA_MACHINE_PATH (excavator / dozer / dump truck / custom)."""
     if model in SITE_JOINT_MODELS:
         return True
-    from coaria.machines.package import SITE_KINDS, find_kind
+    from coaria.machines.package import find_kind
     return find_kind(model, SITE_KINDS) is not None
 
 
@@ -80,7 +81,7 @@ GENESIS_TICK_NS = 10_000_000  # Genesis physics dt 10 ms (100 Hz): the verified 
 # pile in front of the machine (default) | pile moved away | pile + static truck (loading demo)
 SCENARIOS = ("pile", "flat", "truck_loading")
 TRUCK_SCENARIOS = ("truck_loading",)  # scenarios with a truck (`truck`)
-BRIDGE_TRUCKS = ("cad_truck",)  # = coaria.robots.dump_truck.TRUCKS
+BRIDGE_TRUCKS = list_machines(DUMP_TRUCK)  # = coaria.robots.dump_truck.TRUCKS (built in)
 DEFAULT_TRUCK = "cad_truck"
 DEVICES = ("cpu", "gpu")
 FLAT_PILE_CENTER = (100.0, 0.0)  # outside the 24 m x 20 m terrain: flat ground

@@ -38,6 +38,7 @@ from coaria.cli_compat import add_renamed_option, add_render_options, check_rena
 from coaria.core.naming import LEGACY_MOTION
 from coaria.machines.package import add_machine_file_option, apply_machine_files
 from coaria.provenance import run_provenance
+from coaria.robots.registry import SITE_KINDS, builtin_kind, list_machines
 from coaria.robots.site_machines import is_site_machine, site_machine
 from coaria.terrain.heightfield import MATERIALS
 
@@ -133,8 +134,9 @@ args = ap.parse_args()
 check_renamed(ap, args)
 apply_machine_files(ap, args)
 if not is_site_machine(args.machine):
-    ap.error(f"--machine {args.machine!r}: not a site machine (cad_backhoe, cad_backhoe20, "
-             "cad_dozer, cad_truck) nor a machine package on COARIA_MACHINE_PATH / --machine-file")
+    ap.error(f"--machine {args.machine!r}: not a site machine "
+             f"({', '.join(list_machines(SITE_KINDS))}) nor a machine package on "
+             "COARIA_MACHINE_PATH / --machine-file")
 # default: deferred (RTF first, frames one render late with their acquisition stamp);
 # the interactive viewer needs sync
 if args.render is None:
@@ -150,7 +152,7 @@ gkw = {"material": args.material, "grain_pool": args.grains,
        "grain_cohesion": args.grain_cohesion, "granular": args.granular, "particle_budget": args.particle_budget,
        "granular_psize": args.granular_psize, "granular_grid_density": args.granular_grid_density,
        "motion": args.motion, **({"cell": args.cell} if args.cell else {})}
-_pkg_kind = None if args.machine.startswith("cad_") else spec.kind  # machine package
+_pkg_kind = None if builtin_kind(args.machine) else spec.kind  # machine package
 if args.machine == "cad_backhoe" or _pkg_kind == "excavator":
     gkw.update(granular_scheme=args.granular_scheme, granular_spawn=args.granular_spawn)
 elif args.machine == "cad_dozer" or _pkg_kind == "dozer":
