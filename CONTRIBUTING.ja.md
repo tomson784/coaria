@@ -19,6 +19,7 @@ COARIA に関心を持っていただき、ありがとうございます。
 - [守ること（設計の原則）](#守ること設計の原則)
 - [ライセンスの表記](#ライセンスの表記)
 - [文書の書き方](#文書の書き方)
+  - [文書のサイト](#文書のサイト)
 - [セキュリティと行動規範](#セキュリティと行動規範)
 <!-- toc:end -->
 
@@ -102,6 +103,23 @@ ruff check src tests scripts
 - コードのコメントと docstring は英語で書きます。
 - 文書の一覧は [docs/README.ja.md](docs/README.ja.md) にあります。新しい文書を足したら、一覧も更新します。
 - 文書には、いまの状態だけを書きます。メンテナーの作業の記録は、リポジトリの外の手元に置いています。
+
+### 文書のサイト
+
+文書は、Sphinx で作るサイト（GitHub Pages）としても公開します。言語ごとに別のサイト（`/en/`、`/ja/`）です。
+
+```bash
+pip install -e '.[docs]'
+python scripts/build_docs_site.py                    # 両方の言語を build/docs_site/html へ
+python -m http.server -d build/docs_site/html        # http://localhost:8000/ を開く
+python scripts/build_docs_site.py --serve --lang ja  # 直しながら見る（1 言語）
+```
+
+- `.md` は書き換えません。スクリプトが `build/docs_site/stage/` に写し、そこでリンクを直します（もう一方の言語へのリンクはその言語のサイトへ、ソースなどサイトにないファイルへのリンクは GitHub へ）。ページの中の目次は、左の目次と重なるので外します。
+- 左の目次は [docs/README.ja.md](docs/README.ja.md) の表の見出しと順に従います。表にない文書は最後の「プロジェクト」に入ります。
+- Sphinx は `-W` で動かします。警告が 1 つでも出ると失敗です（壊れたリンクや見出しへのリンク、`##` の次が `####` のような見出しの飛びなど）。
+- mermaid のラベルに半角の `( )` を書くときは、`A["ラベル (x)"]` のように引用符で囲みます。囲まないと、サイトでも GitHub でも図がエラーの表示になります。
+- [.github/workflows/docs.yml](.github/workflows/docs.yml) が、main 向けの pull request でビルドし、main への push でビルドして公開します。リポジトリの設定 Settings → Pages → Source を「GitHub Actions」にします。
 
 ## セキュリティと行動規範
 

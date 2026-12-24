@@ -1,0 +1,54 @@
+# SPDX-FileCopyrightText: 2026 Tomohito Kawabe
+# SPDX-License-Identifier: Apache-2.0
+#
+# Documentation site: builds both languages with scripts/build_docs_site.py (Sphinx, -W) and
+# publishes build/docs_site/html to GitHub Pages. Repository setting needed once:
+# Settings -> Pages -> Source: "GitHub Actions".
+# Action majors (checkout v4, setup-python v5, configure-pages v5, upload-pages-artifact v3,
+# deploy-pages v4) were chosen offline; check the current majors.
+name: docs
+# A pull request whose base is main only builds (catches broken links and warnings); a push to
+# main builds and publishes.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: python -m pip install -e '.[docs]'
+      - run: python scripts/build_docs_site.py
+      - if: github.event_name == 'push'
+        uses: actions/configure-pages@v5
+      - if: github.event_name == 'push'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/docs_site/html
+
+  deploy:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -22,6 +22,7 @@ Thank you for your interest in COARIA. Contributions are welcome through fork an
 - [Rules (design principles)](#rules-design-principles)
 - [License notices](#license-notices)
 - [Documentation](#documentation)
+  - [Documentation site](#documentation-site)
 - [Security and code of conduct](#security-and-code-of-conduct)
 <!-- toc:end -->
 
@@ -158,6 +159,32 @@ ruff check src tests scripts
   list too.
 - The documents describe the current state only. The maintainer's work log is kept locally,
   outside the repository.
+
+### Documentation site
+
+The documents are also published as a website built with Sphinx (GitHub Pages), one site per
+language (`/en/`, `/ja/`).
+
+```bash
+pip install -e '.[docs]'
+python scripts/build_docs_site.py                    # both languages, into build/docs_site/html
+python -m http.server -d build/docs_site/html        # open http://localhost:8000/
+python scripts/build_docs_site.py --serve --lang ja  # live preview while you edit (one language)
+```
+
+- The `.md` files are not changed. The script copies them into `build/docs_site/stage/` and adapts
+  the links there (links to the other language go to that language's site; links to sources and
+  other files that are not on the site go to GitHub). The in-page table of contents is dropped,
+  because the sidebar shows it.
+- The sidebar follows the headings and the order of the tables in [docs/README.md](docs/README.md).
+  Documents that are not in a table go under "Project" at the end.
+- Sphinx runs with `-W`: any warning fails the build (a broken link or heading link, a heading
+  level that skips one such as `##` followed by `####`).
+- In a mermaid label, put half-width `( )` inside quotes, as in `A["label (x)"]`. Without quotes
+  the diagram shows an error, on the site and on GitHub.
+- [.github/workflows/docs.yml](.github/workflows/docs.yml) builds the site on pull requests into
+  main and builds and publishes it on pushes to main. Set Settings → Pages → Source to
+  "GitHub Actions" in the repository.
 
 ## Security and code of conduct
 
