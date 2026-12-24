@@ -254,7 +254,7 @@ $C run --rm coaria python scripts/run_dig.py --field river --quality fast --came
 
 動きを決めるコード（上位の制御と段階）の場所と、段階が進む条件は [demo_motion.ja.md](demo_motion.ja.md) にあります。
 
-#### 何もしないモード（`--policy idle`）
+### 何もしないモード（`--policy idle`）
 
 4 つのスクリプトとも、`--policy idle` で機械がフィールドに出てきて何もしない場面になります（既定は `--policy demo` で、デモの動き）。場面の配置（山・機械の初期姿勢・カメラ）はデモと同じで（`run_fleet.py` のダンプの位置だけは違う、下記）、上位の制御だけが `coaria.policies.idle` に替わります。
 
