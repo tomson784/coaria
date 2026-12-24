@@ -113,12 +113,13 @@ def summary(run: Path) -> str:
     r = {**r, "motion": demo_manifest.report_value(r, "motion", "dynamics")}  # old key `dynamics`
     if isinstance(r["motion"], str):
         r["motion"] = demo_manifest.LEGACY_MOTION.get(r["motion"], r["motion"])
-    for k, label in (("model", "機種"), ("machine", "機械"), ("motion", "運動モデル"),
-                     ("material", "材料"), ("quality", "品質"), ("render", "描画")):
-        # run_dig / run_truck_loading write the machine as "machine" and, for old readers,
-        # as "model" with the same value: show it once
-        if k == "machine" and r.get(k) == r.get("model"):
-            continue
+    # the machine under one label in every scene: "machine", or "model" in old reports
+    # (run_dig / run_truck_loading write both with the same value: shown once)
+    machine = next((r[k] for k in ("machine", "model") if r.get(k) not in (None, "")), None)
+    if machine is not None:
+        parts.append(f"機械 `{machine}`")
+    for k, label in (("motion", "運動モデル"), ("material", "材料"), ("quality", "品質"),
+                     ("render", "描画")):
         if r.get(k) not in (None, ""):
             parts.append(f"{label} `{r[k]}`")
     if r.get("cameras"):

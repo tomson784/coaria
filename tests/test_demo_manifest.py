@@ -228,10 +228,11 @@ def test_runs_match_cells_by_their_motion_model():
     assert dm.run_matches(kin, {**r, "motion": "kinematic"}, vc.classify)
     k = {**r, "dynamics": "kinematic"}
     assert dm.run_matches(kin, k, vc.classify) and not dm.run_matches(default, k, vc.classify)
-    # reports since the --machine rename: "machine" + the old "model", with or without "scene"
-    for new in ({**r, "machine": "cad_wl"}, {**r, "machine": "cad_wl", "scene": "dig"}):
-        assert dm.run_matches(default, new, vc.classify), new
-        assert dm.report_motion(new) == "dynamic"
+    # reports since the --machine rename: "machine" + the old "model" and their "scene"; without
+    # "scene" the key-presence rule counts "machine" as site (as before the rename)
+    new = {**r, "machine": "cad_wl", "scene": "dig"}
+    assert dm.run_matches(default, new, vc.classify) and dm.report_motion(new) == "dynamic"
+    assert not dm.run_matches(default, {**r, "machine": "cad_wl"}, vc.classify)
     site = {"machine": "cad_dozer", "material": "crushed_stone", "rock_pool": 0,
             "quality": "fast", "cameras": ["ego", "side"]}
     assert dm.report_motion(site) == "kinematic"
@@ -387,14 +388,14 @@ def test_scene_of_report_prefers_the_scene_key():
     assert dm.scene_of_report({"machine": "cad_dozer"}) == "site"
     assert dm.scene_of_report({"model": "cad_wl", "truck": {}}) == "truck_loading"
     assert dm.scene_of_report({"models": {"loader": "cad_wl"}}) == "fleet"
-    # run_dig writes "machine" and the old "model": dig with or without the scene key (a site
-    # report has "machine" only)
+    # a dig report that also names its machine stays dig with the key (site without: the
+    # key-presence rule of the reports before the scene key)
     both = {**dig, "machine": "cad_wl"}
-    assert dm.scene_of_report(both) == "dig"
+    assert dm.scene_of_report(both) == "site"
     assert dm.scene_of_report({**both, "scene": "dig"}) == "dig"
     assert dm.scene_of_report({"machine": "cad_wl", "truck": {}, "scene": "truck_loading"}
                               ) == "truck_loading"
-    assert dm.scene_of_report({**both, "scene": "nonsense"}) == "dig"
+    assert dm.scene_of_report({**both, "scene": "nonsense"}) == "site"
     assert dm.scene_of_report({"machine": "cad_dozer", "scene": "nonsense"}) == "site"
     fleet = {"scene": "fleet", "models": {"loader": "cad_wl"}, "machine": "x"}
     assert dm.scene_of_report(fleet) == "fleet"

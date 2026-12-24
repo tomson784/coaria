@@ -215,6 +215,7 @@ from .config import (
     DomainError,
     check_sim_domain,
     config_from_mapping,
+    ignore_old_motion_flag,
 )
 from .mapping import feedback_to_msg, msg_to_command, ns_to_time
 from .tick_profile import TickProfile, backend_timing, split_render, summarize
@@ -1851,7 +1852,8 @@ def main(argv: list[str] | None = None) -> int:
                             "cad_backhoe | cad_backhoe20 | cad_dozer | cad_truck, needs "
                             "--joint-converter; joint_states of the work joints) kinematic "
                             "(default) or dynamic; the wheel loader dynamic (default, the only "
-                            "one it hosts). Old spellings --site-motion, --site-dynamics")
+                            "one it hosts). Old spellings --site-motion, --site-dynamics (site "
+                            "machines only; ignored for the wheel loader)")
     m.add_argument("--publish-tf-static", action="store_true",
                    help="sensor, body-fixed camera and LiDAR mounts on /tf_static")
     m.add_argument("--publish-eval-gt", action="store_true",
@@ -2001,6 +2003,8 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.flush()
         os.execv(sys.executable,
                  [sys.executable, "-m", "coaria.adapters.ros2.shm_host", *sys.argv[1:]])
+    # after the cpp branch: there the host reads the same argv and prints the one note
+    ignore_old_motion_flag(a)  # --site-motion / --site-dynamics: site machines only
     try:
         cfg = _cli_config(a)
     except ValueError as e:  # invalid / refused options (e.g. a render quality that distorts)

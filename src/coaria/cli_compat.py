@@ -46,6 +46,7 @@ __all__ = [
     "add_render_options",
     "canonical_argv",
     "check_renamed",
+    "old_spelling_used",
     "script_renamed_flags",
 ]
 
@@ -260,6 +261,9 @@ def check_renamed(parser: argparse.ArgumentParser, ns: argparse.Namespace | None
             continue
         act_new, old, new = pair
         if a._coaria_used:
+            if ns is not None:  # which spelling set the dest: `old_spelling_used`
+                spellings = ns.__dict__.setdefault("_coaria_old_spellings", {})
+                spellings[act_new.dest] = old
             msg = f"warning: {old} is deprecated, use {new}"
             if a._coaria_old_values:
                 vm = act_new._coaria_value_map or {}
@@ -273,6 +277,12 @@ def check_renamed(parser: argparse.ArgumentParser, ns: argparse.Namespace | None
     _reset(parser)
     for m in lines:
         print(m, file=file)
+
+
+def old_spelling_used(ns: argparse.Namespace, dest: str) -> str | None:
+    """The deprecated spelling (e.g. "--site-motion") that set `dest` in the last
+    `check_renamed(parser, ns)`; None when the new spelling or none was given."""
+    return getattr(ns, "_coaria_old_spellings", {}).get(dest)
 
 
 def _reset(parser: argparse.ArgumentParser) -> None:

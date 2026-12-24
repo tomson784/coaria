@@ -335,8 +335,7 @@ REPORT_SCENES = ("dig", "truck_loading", "site", "fleet")
 def scene_of_report(r: dict) -> str:
     """The demo scene of a run: report["scene"] (written by the run scripts), else, for runs
     recorded before that key, by key presence ("models" fleet, "truck" truck_loading,
-    "machine" without "model" site, else dig: run_dig writes both "machine" and the old
-    "model"). An unknown "scene" value also falls back to key presence: e.g.
+    "machine" site, else dig). An unknown "scene" value also falls back to key presence: e.g.
     viz_lidar writes the machine name there. viz_lidar --scene truck_loading writes
     "truck_loading", a known value, so such a run counts as truck_loading."""
     s = r.get("scene")
@@ -346,7 +345,7 @@ def scene_of_report(r: dict) -> str:
         return "fleet"
     if "truck" in r:
         return "truck_loading"
-    if "machine" in r and "model" not in r:
+    if "machine" in r:
         return "site"
     return "dig"
 

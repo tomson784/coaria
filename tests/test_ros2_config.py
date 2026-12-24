@@ -563,8 +563,27 @@ def test_bridge_config_motion_for_every_machine():
         old = BridgeConfig(backend="genesis", model="cad_dozer",
                            joint_converter="sample_skid_drive", site_motion="dynamic")
     assert old.motion == "dynamic"
+    # the wheel loader: an old key is ignored as before (it stays dynamic), one note;
+    # the new key keeps the refusal of kinematic (above)
+    for name, v in (("site_motion", "kinematic"), ("site_motion", "dynamic"),
+                    ("site_dynamics", "physical"), ("site_dynamics", "kinematic")):
+        with pytest.warns(DeprecationWarning, match=f"'{name}' is deprecated, use 'motion'"), \
+                pytest.warns(UserWarning, match=f"{name} is ignored for the wheel loader"):
+            wl = BridgeConfig(backend="genesis", model="cad_wl", **{name: v})
+        assert wl.motion is None
+    # `model` given by position: a site machine keeps the old key's value
+    from coaria.adapters.ros2.config import BridgeMode
+    with pytest.warns(DeprecationWarning, match="'site_motion' is deprecated"):
+        pos = BridgeConfig("dozer", BridgeMode.REALTIME, "single", "genesis", 10_000_000,
+                           "cad_dozer", joint_converter="sample_skid_drive",
+                           site_motion="dynamic")
+    assert pos.model == "cad_dozer" and pos.motion == "dynamic"
+    with pytest.warns(DeprecationWarning), pytest.raises(ValueError, match="must be one of"):
+        BridgeConfig(backend="genesis", model="cad_wl", site_motion="mpm")  # not a model
     with pytest.raises(TypeError, match="both"):
         BridgeConfig(motion="dynamic", site_motion="dynamic")
+    with pytest.raises(TypeError, match="both"):
+        BridgeConfig(motion="dynamic", site_motion="kinematic")  # the wheel loader too
     # two old names: the message names those two (not 'motion')
     with pytest.raises(TypeError, match="both 'site_motion' and 'site_dynamics' given"):
         BridgeConfig(site_motion="dynamic", site_dynamics="physical")
@@ -599,6 +618,24 @@ def test_make_backend_motion_reaches_the_site_machine(monkeypatch):
     # the wheel loader: kinematic refused before anything is built
     with pytest.raises(ValueError, match="4-value Action only"):
         make_backend("genesis", 10_000_000, model="cad_wl", motion="kinematic")
+    # an old keyword with the wheel loader: ignored (as before), one note; the motion
+    # check gets None (the machine's default "dynamic"); stopped there (no build)
+    class Stop(Exception):
+        pass
+
+    got = []
+
+    def stop(model, motion, where=""):
+        got.append(motion)
+        raise Stop
+
+    monkeypatch.setattr(backend_mod, "resolve_motion", stop)
+    for name, v in (("site_motion", "kinematic"), ("site_dynamics", "physical")):
+        with pytest.warns(DeprecationWarning, match=f"'{name}' is deprecated"), \
+                pytest.warns(UserWarning, match=f"{name} is ignored for the wheel loader"), \
+                pytest.raises(Stop):
+            make_backend("genesis", 10_000_000, model="cad_wl", **{name: v})
+    assert got == [None, None]
 
 
 def _host_cli(monkeypatch, argv):
@@ -633,6 +670,26 @@ def test_host_cli_motion_and_its_old_spellings(monkeypatch, capsys):
         assert rc == 0 and cfg.motion == want, argv
         err = capsys.readouterr().err
         assert (warn in err) if warn else "deprecated" not in err, argv
+    # the wheel loader: an old spelling is ignored as before (it stays dynamic), with the
+    # deprecation line and one note line
+    for extra in (["--site-motion", "kinematic"], ["--site-motion", "dynamic"],
+                  ["--site-dynamics", "physical"], ["--site-dynamics", "kinematic"]):
+        rc, cfg = _host_cli(monkeypatch, WL_ARGV + extra)
+        assert rc == 0 and cfg.motion is None, extra
+        err = capsys.readouterr().err
+        assert f"warning: {extra[0]} is deprecated, use --motion" in err, extra
+        assert err.count("note: ") == 1, extra
+        assert f"note: {extra[0]} is ignored for the wheel loader (cad_wl)" in err, extra
+    # no --model (the default wheel loader cad_wl, also for truck_loading): the same note
+    for argv in (["--backend", "genesis", "--site-motion", "kinematic"],
+                 ["--backend", "genesis", "--scenario", "truck_loading",
+                  "--site-motion", "kinematic"]):
+        rc, cfg = _host_cli(monkeypatch, argv)
+        assert rc == 0 and cfg.motion is None, argv
+        err = capsys.readouterr().err
+        assert err.count("note: ") == 1, argv
+        assert "note: --site-motion is ignored for the wheel loader (cad_wl)" in err, argv
+        assert "(None)" not in err, argv
     rc, cfg = _host_cli(monkeypatch, WL_ARGV + ["--motion", "kinematic"])
     assert rc == 2 and cfg is None
     assert "4-value Action only" in capsys.readouterr().err
@@ -662,6 +719,14 @@ def test_motion_cli_registration_of_both_front_ends():
         kw = {k.arg: k.value for k in c.keywords}
         assert ast.literal_eval(kw["default"]) is None, rel
         assert src.count('"--site-motion"') == 1 and src.count('"--site-dynamics"') == 1, rel
+        # the old spellings: ignored for the wheel loader once the model is final
+        assert src.count("    ignore_old_motion_flag(a)") == 1, rel
+        if rel.endswith("bridge.py"):
+            # after the cpp branch (the host prints the note there: one line, not two)
+            assert src.index("    apply_machine_files(p, a)") \
+                < src.index('    if a.frontend == "cpp":\n') \
+                < src.index("    ignore_old_motion_flag(a)") \
+                < src.index("        cfg = _cli_config(a)"), rel
 
 
 def test_add_renamed_option_with_two_old_spellings():

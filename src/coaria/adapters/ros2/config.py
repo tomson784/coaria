@@ -8,7 +8,12 @@ the simulation.
 """
 from __future__ import annotations
 
+import argparse
+import functools
+import inspect
 import os
+import sys
+import warnings
 from collections.abc import Mapping, MutableMapping
 from dataclasses import dataclass
 from enum import Enum
@@ -23,9 +28,12 @@ from coaria.adapters.ros2.backend import (
     TRUCK_SCENARIOS,
     bridge_render_mode,
     is_site_joint_model,
+    old_motion_ignored,
+    old_motion_note,
     resolve_motion,
     resolve_truck,
 )
+from coaria.cli_compat import old_spelling_used
 from coaria.core.naming import (
     BRIDGE_RENDER_MODE_LEGACY,
     BRIDGE_RENDER_MODES,
@@ -380,19 +388,71 @@ def _old_motion_alias(old: str) -> property:
 BridgeConfig.site_motion = _old_motion_alias("site_motion")  # type: ignore[attr-defined]
 BridgeConfig.site_dynamics = _old_motion_alias("site_dynamics")  # type: ignore[attr-defined]
 
+_OLD_MOTION_KEYS = ("site_motion", "site_dynamics")
+
+
+def _drop_old_motion_for_wheel_loader(kw: MutableMapping[str, object], where: str,
+                                      stacklevel: int, model: object = None) -> None:
+    """As before the rename, the old keys `site_motion` / `site_dynamics` apply to the site
+    machines only: for the wheel loader (`old_motion_ignored`) the one old key given is dropped
+    in place (DeprecationWarning + one UserWarning note; the machine's default "dynamic" is
+    hosted). More than one spelling given: left to the both-given checks."""
+    olds = [k for k in _OLD_MOTION_KEYS if k in kw]
+    if len(olds) != 1 or "motion" in kw:
+        return
+    model = str(kw.get("model") or model or _DEFAULT_MODEL)
+    if not old_motion_ignored(model, kw[olds[0]]):
+        return
+    del kw[olds[0]]
+    warn_renamed(olds[0], "motion", where, stacklevel=stacklevel + 1)
+    warnings.warn(f"{where}: {old_motion_note(olds[0], model)}", UserWarning,
+                  stacklevel=stacklevel + 1)
+
+
+_DEFAULT_MODEL = BridgeConfig.__dataclass_fields__["model"].default
+_renamed_init = BridgeConfig.__init__
+# position of `model` among the positional arguments after self
+_MODEL_POS = list(inspect.signature(inspect.unwrap(_renamed_init)).parameters).index("model") - 1
+
+
+@functools.wraps(_renamed_init)
+def _bridge_config_init(self, *args, **kw):
+    model = args[_MODEL_POS] if len(args) > _MODEL_POS else None
+    _drop_old_motion_for_wheel_loader(kw, "BridgeConfig", stacklevel=2, model=model)
+    _renamed_init(self, *args, **kw)
+
+
+BridgeConfig.__init__ = _bridge_config_init  # type: ignore[method-assign]
+
+
+def ignore_old_motion_flag(a: argparse.Namespace, file=None) -> None:
+    """Front ends (bridge, shm host), after `check_renamed` and once `a.model` is final: as
+    before the rename, `--site-motion` / `--site-dynamics` apply to the site machines only, so
+    for the wheel loader the value is dropped (`a.motion` = None: the machine's default
+    "dynamic") with one note line on stderr. `--motion kinematic` stays refused for the wheel
+    loader (BridgeConfig)."""
+    old = old_spelling_used(a, "motion")
+    model = a.model or _DEFAULT_MODEL  # no --model: cad_wl (also for truck_loading)
+    if old is not None and old_motion_ignored(model, a.motion):
+        print(f"note: {old_motion_note(old, model, '--motion')}",
+              file=sys.stderr if file is None else file)
+        a.motion = None
+
 
 def config_from_mapping(values: Mapping[str, object]) -> BridgeConfig:
     """Build a config from CLI-like string values (unknown keys rejected). The old key
     `rock_pool` is accepted for `grain_pool`, and `site_motion` and `site_dynamics` (old value
     "physical") for `motion` (deprecated, more than one given = ValueError; a None value counts
-    as not given); `render_mode` "async" is the old name of "auto" (BridgeConfig maps it with a
-    DeprecationWarning, S6)."""
+    as not given; as before, the old keys apply to the site machines only: ignored for the
+    wheel loader with a note); `render_mode` "async" is the old name of "auto" (BridgeConfig
+    maps it with a DeprecationWarning, S6)."""
     values = take_renamed(values, "grain_pool", "rock_pool", "bridge config")
     values = {k: v for k, v in values.items()
               if not (v is None and k in ("motion", "site_motion", "site_dynamics"))}
     if "site_motion" in values and "site_dynamics" in values:
         raise ValueError("bridge config: both 'site_motion' and 'site_dynamics' given (old "
                          "names of 'motion')")
+    _drop_old_motion_for_wheel_loader(values, "bridge config", stacklevel=2)
     values = take_renamed(values, "motion", "site_motion", "bridge config", LEGACY_MOTION)
     values = take_renamed(values, "motion", "site_dynamics", "bridge config", LEGACY_MOTION)
     kw: dict[str, object] = {}

@@ -355,12 +355,23 @@ def test_s4_function_keywords():
 
 def test_s4_bridge_config_mapping():
     from coaria.adapters.ros2.config import config_from_mapping
+    site = {"model": "cad_dozer"}  # the old keys apply to the site machines (as before)
     with pytest.warns(DeprecationWarning, match="'site_dynamics' is deprecated, use 'motion'"):
-        assert config_from_mapping({"site_dynamics": "physical"}).motion == "dynamic"
+        assert config_from_mapping({**site, "site_dynamics": "physical"}).motion == "dynamic"
     with pytest.warns(DeprecationWarning):
-        assert config_from_mapping({"site_dynamics": "kinematic"}).motion == "kinematic"
+        assert config_from_mapping({**site, "site_dynamics": "kinematic"}).motion == "kinematic"
     with pytest.warns(DeprecationWarning, match="'site_motion' is deprecated, use 'motion'"):
-        assert config_from_mapping({"site_motion": "dynamic"}).motion == "dynamic"
+        assert config_from_mapping({**site, "site_motion": "dynamic"}).motion == "dynamic"
+    # the wheel loader (default model cad_wl): an old key is ignored with one note
+    for old, v in (("site_dynamics", "physical"), ("site_motion", "kinematic"),
+                   ("site_motion", "dynamic")):
+        with warnings.catch_warnings(record=True) as rec:
+            warnings.simplefilter("always")
+            assert config_from_mapping({old: v}).motion is None
+        dep = [w for w in rec if w.category is DeprecationWarning]
+        notes = [w for w in rec if w.category is UserWarning]
+        assert len(dep) == 1 and f"'{old}' is deprecated, use 'motion'" in str(dep[0].message)
+        assert len(notes) == 1 and "ignored for the wheel loader" in str(notes[0].message)
     for both in ({"site_dynamics": "physical", "site_motion": "dynamic"},
                  {"motion": "dynamic", "site_motion": "dynamic"},
                  {"motion": "dynamic", "site_dynamics": "physical"}):
@@ -376,10 +387,10 @@ def test_s4_bridge_config_mapping():
 def test_s4_make_backend_old_kwarg():
     from coaria.adapters.ros2.backend import SITE_DYNAMICS, SITE_MOTIONS, make_backend
     assert SITE_MOTIONS == ("kinematic", "dynamic") and SITE_DYNAMICS == SITE_MOTIONS
-    with pytest.warns(DeprecationWarning, match="'site_dynamics' is deprecated, use 'motion'"):
-        make_backend("mock", 10_000_000, site_dynamics="kinematic")
-    with pytest.warns(DeprecationWarning, match="'site_motion' is deprecated, use 'motion'"):
-        make_backend("mock", 10_000_000, site_motion="kinematic")
+    for old in ("site_dynamics", "site_motion"):  # default model cad_wl: ignored, one note
+        with pytest.warns(DeprecationWarning, match=f"'{old}' is deprecated, use 'motion'"), \
+                pytest.warns(UserWarning, match=f"{old} is ignored for the wheel loader"):
+            make_backend("mock", 10_000_000, **{old: "kinematic"})
     for kw in ({"site_dynamics": "physical", "site_motion": "dynamic"},
                {"motion": "dynamic", "site_motion": "dynamic"},
                {"motion": "dynamic", "site_dynamics": "physical"}):
@@ -437,6 +448,19 @@ def test_s4_bench_site_motion_args(capsys):
         assert a.site_motion == want
     with pytest.raises(SystemExit):
         bs.resolve_site_motion(pm, pm.parse_args(["--motion", "kinematic"]))
+    capsys.readouterr()
+    # an old spelling with the wheel loader: ignored (as before) with one note line
+    for argv in (["--site-motion", "kinematic"], ["--site-motion", "dynamic"],
+                 ["--site-dynamics", "physical"]):
+        a = pm.parse_args(argv)
+        bs.resolve_site_motion(pm, a)
+        assert a.motion is None and a.site_motion == "kinematic", argv
+        err = capsys.readouterr().err
+        assert f"warning: {argv[0]} is deprecated, use --motion" in err
+        assert err.count(f"note: {argv[0]} is ignored for the wheel loader (cad_wl)") == 1
+    a = pm.parse_args(["--model", "cad_dozer", "--site-motion", "dynamic"])
+    bs.resolve_site_motion(pm, a)
+    assert a.site_motion == "dynamic" and "note:" not in capsys.readouterr().err
     for model in ("cad_dozer", "cad_backhoe20", "sample_excavator"):  # refused for cad_wl only
         a = pm.parse_args(["--model", model, "--motion", "kinematic"])
         bs.resolve_site_motion(pm, a)

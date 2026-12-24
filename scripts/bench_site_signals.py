@@ -92,7 +92,12 @@ def resolve_site_motion(p: argparse.ArgumentParser, a: argparse.Namespace) -> No
     spelling = parser error) and set `a.site_motion`, the site machine's motion model
     ("kinematic" when none is given; the value of the CSV model column `<model>/<motion>`).
     With an `a.model` in `WHEEL_LOADERS`, `--motion kinematic` is a parser error (the bridge
-    hosts the dynamic wheel loader only; other models are left to the bridge)."""
+    hosts the dynamic wheel loader only; other models are left to the bridge), while an old
+    spelling is ignored with one note line (as before: it applies to the site machines only).
+    Plain argparse (no coaria import): only the names in `WHEEL_LOADERS` count as the wheel
+    loader here; for a wheel-loader machine package the value stays in `a.motion`, which the
+    benchmarks forward to the bridge for the site machines only (the bridge applies its own
+    rule)."""
     given = [(flag, v) for flag, v in (("--motion", a.motion),
                                        ("--site-motion", a.site_motion_old),
                                        ("--site-dynamics", a.site_dynamics_old))
@@ -107,6 +112,12 @@ def resolve_site_motion(p: argparse.ArgumentParser, a: argparse.Namespace) -> No
               file=sys.stderr)
     motion = _LEGACY_MOTION.get(given[0][1], given[0][1]) if given else None
     model = getattr(a, "model", None)
+    if given and given[0][0] != "--motion" and model in WHEEL_LOADERS:
+        # as before the rename: the old spellings apply to the site machines only
+        flag = given[0][0]
+        print(f"note: {flag} is ignored for the wheel loader ({model}): it stays dynamic "
+              f"({flag} applies to the site machines only; use --motion)", file=sys.stderr)
+        motion = None
     if model in WHEEL_LOADERS and motion == "kinematic":
         p.error(f"--motion kinematic: the bridge hosts the wheel loader ({model}) with motion "
                 "dynamic only (the kinematic wheel loader takes the 4-value Action only)")

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import gc
 import importlib.util
+import warnings
 from typing import Protocol, runtime_checkable
 
 from coaria.core.contracts import Observation
@@ -219,6 +220,23 @@ def resolve_motion(model: str, motion: str | None, where: str = "motion") -> str
     return WL_DEFAULT_MOTION
 
 
+def old_motion_ignored(model: str, value: object) -> bool:
+    """True when an old spelling of the motion option (`site_motion` / `site_dynamics`,
+    `--site-motion` / `--site-dynamics`) with `value` is ignored for `model`: as before the
+    rename, the old option applies to the site machines only, so for the wheel loader (cad_wl,
+    wheel-loader machine packages) it is ignored and the wheel loader stays "dynamic". A value
+    that is not a motion model is not ignored (refused as before). The new `motion` keeps the
+    refusal of "kinematic" for the wheel loader (`resolve_motion`)."""
+    known = isinstance(value, str) and (value in MOTION_MODELS or value in LEGACY_MOTION)
+    return known and not is_site_joint_model(model)
+
+
+def old_motion_note(old: str, model: str, new: str = "motion") -> str:
+    """The one note line of an old motion spelling ignored for the wheel loader."""
+    return (f"{old} is ignored for the wheel loader ({model}): it stays {WL_DEFAULT_MOTION} "
+            f"({old} applies to the site machines only; use {new})")
+
+
 def check_hosted_backend(backend: CommandSimBackend) -> None:
     """Apply the model / tick guards to a backend built outside `make_backend` (injected into
     the bridge). A backend with a `cfg.model` (the Genesis wheel loader) must be a public
@@ -243,7 +261,7 @@ __all__ = ["BACKENDS", "BRIDGE_TRUCKS", "DEFAULT_TRUCK", "DEVICES", "GENESIS_MOD
            "WL_KINEMATIC_REFUSED", "WL_RENDER_MODES", "CommandSimBackend",
            "bridge_render_mode", "check_genesis_options", "check_hosted_backend",
            "is_site_joint_model", "is_truck_package", "is_wheel_loader_package", "make_backend",
-           "private_models_allowed", "resolve_motion", "resolve_truck"]
+           "old_motion_ignored", "old_motion_note", "private_models_allowed", "resolve_motion", "resolve_truck"]
 
 
 _UNSET = object()  # marks an old keyword that was not given
@@ -280,7 +298,9 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
     default, site machines "kinematic" (as the site demos), the wheel loader "dynamic";
     "kinematic" / "dynamic" otherwise (old value "physical" accepted). The wheel loader takes
     "dynamic" only ("kinematic" raises ValueError). `site_motion` and `site_dynamics` are its
-    deprecated old names (DeprecationWarning; more than one of them given: TypeError).
+    deprecated old names (DeprecationWarning; more than one of them given: TypeError); as
+    before, they apply to the site machines only: for the wheel loader their value is ignored
+    (it stays "dynamic"; one UserWarning, `old_motion_ignored`).
     A site machine (`SITE_JOINT_MODELS`) is hosted as a
     `coaria.backends.site_joint.SiteJointBackend` (its site scenario: terrain, piles, material
     crushed stone; `material` / `scenario` do not apply): control mode "joint" only; cameras with
@@ -314,7 +334,11 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
         raise TypeError(f"make_backend: both {' and '.join(repr(k) for k in given)} given")
     if olds:
         warn_renamed(olds[0][0], "motion", "make_backend")
-        motion = olds[0][1]  # type: ignore[assignment]
+        if old_motion_ignored(model, olds[0][1]):  # the wheel loader: as before the rename
+            warnings.warn(f"make_backend: {old_motion_note(olds[0][0], model)}", UserWarning,
+                          stacklevel=2)
+        else:
+            motion = olds[0][1]  # type: ignore[assignment]
     render_mode = bridge_render_mode(render_mode, "make_backend: render_mode")
     if control_mode not in ("machine", "joint"):
         raise ValueError("control_mode must be 'machine' or 'joint'")

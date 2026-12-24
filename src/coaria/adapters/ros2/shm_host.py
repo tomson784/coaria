@@ -66,7 +66,14 @@ from .backend import (
     make_backend,
     unfreeze_gc,
 )
-from .config import BridgeConfig, BridgeMode, DomainError, check_sim_domain, config_from_mapping
+from .config import (
+    BridgeConfig,
+    BridgeMode,
+    DomainError,
+    check_sim_domain,
+    config_from_mapping,
+    ignore_old_motion_flag,
+)
 from .convert import msg_to_command
 
 EXE_ENV = "COARIA_BRIDGE_CPP"
@@ -695,7 +702,8 @@ def main(argv: list[str] | None = None) -> int:
                        default=None, choices=list(SITE_MOTIONS),
                        help="motion model: site machines kinematic (default) or dynamic; the "
                             "wheel loader dynamic (default, the only one it hosts). Old "
-                            "spellings --site-motion, --site-dynamics")
+                            "spellings --site-motion, --site-dynamics (site machines only; "
+                            "ignored for the wheel loader)")
     g.add_argument("--material", default="soil")
     g.add_argument("--scenario", default="pile", choices=list(SCENARIOS))
     g.add_argument("--truck", default="",  # checked by resolve_truck
@@ -714,6 +722,7 @@ def main(argv: list[str] | None = None) -> int:
                         "next tick while waiting for the next request")
     a = p.parse_args(argv)
     check_renamed(p, a)
+    ignore_old_motion_flag(a)  # --site-motion / --site-dynamics: site machines only
     try:
         cfg = _config(a)
     except ValueError as e:  # e.g. a site machine without --joint-converter

@@ -19,11 +19,15 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from demo_manifest import report_value  # old report / log names
 
+# run_dig.py folders <machine>_<material>_<tag>; the machine name has underscores (cad_wl), so
+# it is the shortest prefix followed by a material (materials: coaria.terrain.heightfield)
+RUN_NAME = re.compile(r"(?P<model>.+?)_(?P<mat>coarse_rock|soil|crushed_stone)_(?P<tag>.+)")
+
 out = Path(sys.argv[1])
 runs = []
 for d in sorted(p for p in out.iterdir() if p.is_dir()):
     rep = d / "report.json"
-    m = re.match(r"(?P<model>[^_]+)_(?P<mat>coarse_rock|soil|crushed_stone)_(?P<tag>.+)", d.name)
+    m = RUN_NAME.fullmatch(d.name)
     if not m:
         continue
     tag = m["tag"]
