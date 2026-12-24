@@ -153,7 +153,7 @@ class ShmHost:
                                         device=cfg.device, seed=cfg.seed,
                                         grain_pool=cfg.grain_pool, truck=cfg.truck,
                                         control_mode="joint" if cfg.joint_converter
-                                        else "machine", site_motion=cfg.site_motion)
+                                        else "machine", motion=cfg.motion)
         check_hosted_backend(inner)
         if cfg.joint_converter:  # as SimBridge (topic = the converter's schema)
             from coaria.joint_io import ConvertingBackend, load_converter, wheel_loader_info
@@ -691,9 +691,11 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--joint-converter", default="",
                    help="joint-level commands (as the rclpy bridge; site machines: "
                         "'sample_skid_drive'). joint_states: the work joints")
-    add_renamed_option(g, "--site-motion", "--site-dynamics", LEGACY_MOTION, default="kinematic",
-                       choices=list(SITE_MOTIONS),
-                       help="site machines: motion model")
+    add_renamed_option(g, "--motion", ("--site-motion", "--site-dynamics"), LEGACY_MOTION,
+                       default=None, choices=list(SITE_MOTIONS),
+                       help="motion model: site machines kinematic (default) or dynamic; the "
+                            "wheel loader dynamic (default, the only one it hosts). Old "
+                            "spellings --site-motion, --site-dynamics")
     g.add_argument("--material", default="soil")
     g.add_argument("--scenario", default="pile", choices=list(SCENARIOS))
     g.add_argument("--truck", default="",  # checked by resolve_truck
@@ -728,7 +730,7 @@ def _config(a: argparse.Namespace) -> BridgeConfig:
                                "publish_joint_states": not a.no_joint_states,
                                "model": a.model, "material": a.material,
                                "joint_converter": a.joint_converter,
-                               "site_motion": a.site_motion,
+                               "motion": a.motion,
                                "scenario": a.scenario, "truck": a.truck,
                                "device": a.device, "seed": a.seed,
                                "grain_pool": a.grains,

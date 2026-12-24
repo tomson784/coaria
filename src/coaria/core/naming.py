@@ -265,6 +265,14 @@ def renamed_fields(**renames: tuple[str, Mapping | None]) -> Callable[[type], ty
 
         @functools.wraps(init)
         def __init__(self, *args, **kw):
+            olds_of: dict[str, list[str]] = {}  # two old names of one field: name them both
+            for old, (new, _) in renames.items():
+                if old in kw:
+                    olds_of.setdefault(new, []).append(old)
+            for new, olds in olds_of.items():
+                if len(olds) > 1:
+                    raise TypeError(f"{where}: both {' and '.join(repr(o) for o in olds)} given "
+                                    f"(old names of {new!r})")
             for old, (new, value_map) in renames.items():
                 if old in kw:
                     if new in kw:

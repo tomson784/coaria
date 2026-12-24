@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import argparse
 import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from coaria.core.naming import (
@@ -56,7 +56,11 @@ RENAMED_FLAGS: dict[str, tuple[str, dict | None]] = {
     "--show-parked-rocks": ("--show-parked-grains", None),
     # S4: motion model, --dynamics {kinematic,physical} -> --motion {kinematic,dynamic}
     "--dynamics": ("--motion", {"physical": "dynamic"}),
-    "--site-dynamics": ("--site-motion", {"physical": "dynamic"}),
+    # machines as peers: the ROS bridge's --site-motion (site machines only) became --motion
+    # (every machine); --site-dynamics was the S4 old spelling of --site-motion. Both map
+    # straight to --motion (canonical_argv is single pass)
+    "--site-dynamics": ("--motion", {"physical": "dynamic"}),
+    "--site-motion": ("--motion", {"physical": "dynamic"}),
     # S6: ROS bridge render mode value async -> auto (same flag; run_* --render is not renamed)
     "--render-mode": ("--render-mode", {"async": "auto"}),
     # render presets split into --renderer and --quality; photo -> camera (same flag),
@@ -135,13 +139,16 @@ def _track(action: argparse.Action, value_map: Mapping | None) -> None:
     action._coaria_old_values = False
 
 
-def add_renamed_option(parser_or_group, new: str, old: str | None,
+def add_renamed_option(parser_or_group, new: str, old: str | Sequence[str] | None,
                        value_map: Mapping | None = None, **kw) -> argparse.Action:
-    """Register option `new` (with **kw as for add_argument) and its deprecated spelling `old`.
+    """Register option `new` (with **kw as for add_argument) and its deprecated spelling `old`
+    (a string, or a sequence of old spellings).
 
     `old` writes the same dest, is hidden from --help and accepts the old values of
     `value_map` (mapped to the new ones). With `old=None` (or `old == new`) only the values are
     renamed: the flag accepts the old values as deprecated aliases. Returns the new action.
+    Giving more than one spelling of the option (new and old, or two old ones) is an error in
+    `check_renamed`.
 
     `required=True` applies to the pair: argparse sees both spellings as optional and
     `check_renamed` errors out when neither was given (call it after every parse)."""
@@ -156,7 +163,9 @@ def add_renamed_option(parser_or_group, new: str, old: str | None,
     _track(act_new, vm)
     act_new._coaria_new = new
     act_new._coaria_value_map = vm
-    if old is None or old == new:
+    olds = [o for o in ((old,) if old is None or isinstance(old, str) else tuple(old))
+            if o is not None and o != new]
+    if not olds:
         return act_new
     if act_new.required:  # enforced for the pair in check_renamed
         act_new.required = False
@@ -164,9 +173,10 @@ def add_renamed_option(parser_or_group, new: str, old: str | None,
     kw_old = {k: v for k, v in kw_new.items()
               if k not in ("help", "metavar", "default", "required")}
     kw_old.update(dest=act_new.dest, help=argparse.SUPPRESS, default=argparse.SUPPRESS)
-    act_old = parser_or_group.add_argument(old, **kw_old)
-    _track(act_old, vm)
-    act_old._coaria_old_of = (act_new, old, new)
+    for o in olds:
+        act_old = parser_or_group.add_argument(o, **kw_old)
+        _track(act_old, vm)
+        act_old._coaria_old_of = (act_new, o, new)
     return act_new
 
 
@@ -225,18 +235,30 @@ def check_renamed(parser: argparse.ArgumentParser, ns: argparse.Namespace | None
     lines: list[str] = []
     if ns is not None:
         _resolve_render(parser, ns, lines)
+    groups: dict[int, tuple[argparse.Action, str, list[tuple[argparse.Action, str]]]] = {}
+    for a in parser._actions:
+        pair = getattr(a, "_coaria_old_of", None)
+        if pair is not None:
+            act_new, old, new = pair
+            groups.setdefault(id(act_new), (act_new, new, []))[2].append((a, old))
+    for act_new, new, olds in groups.values():
+        used_old = [o for a, o in olds if a._coaria_used]
+        if getattr(act_new, "_coaria_required", False) and not (
+                used_old or act_new._coaria_used):
+            _reset(parser)
+            parser.error(f"the following arguments are required: {new}")
+        if act_new._coaria_used and used_old:
+            _reset(parser)
+            parser.error(f"{new} and its deprecated spelling {used_old[0]} given; use {new} only")
+        if len(used_old) > 1:
+            _reset(parser)
+            parser.error(f"{' and '.join(used_old)} given (deprecated spellings of {new}); "
+                         f"use {new} only")
     for a in parser._actions:
         pair = getattr(a, "_coaria_old_of", None)
         if pair is None:
             continue
         act_new, old, new = pair
-        if getattr(act_new, "_coaria_required", False) and not (
-                a._coaria_used or act_new._coaria_used):
-            _reset(parser)
-            parser.error(f"the following arguments are required: {new}")
-        if a._coaria_used and act_new._coaria_used:
-            _reset(parser)
-            parser.error(f"{new} and its deprecated spelling {old} given; use {new} only")
         if a._coaria_used:
             msg = f"warning: {old} is deprecated, use {new}"
             if a._coaria_old_values:

@@ -286,7 +286,10 @@ def test_s4_flag_table():
     assert cc.canonical_argv(["--dynamics=kinematic"]) == ["--motion=kinematic"]
     assert cc.canonical_argv(["--dynamics=physical"]) == ["--motion=dynamic"]
     assert cc.canonical_argv(["--motion", "dynamic"]) == ["--motion", "dynamic"]
-    assert cc.canonical_argv(["--site-dynamics", "physical"]) == ["--site-motion", "dynamic"]
+    # machines as peers: --site-motion (and its S4 old spelling --site-dynamics) -> --motion
+    assert cc.canonical_argv(["--site-dynamics", "physical"]) == ["--motion", "dynamic"]
+    assert cc.canonical_argv(["--site-motion", "dynamic"]) == ["--motion", "dynamic"]
+    assert cc.canonical_argv(["--site-motion=kinematic"]) == ["--motion=kinematic"]
 
 
 def test_s4_normalize_motion_and_motion_arg():
@@ -352,24 +355,39 @@ def test_s4_function_keywords():
 
 def test_s4_bridge_config_mapping():
     from coaria.adapters.ros2.config import config_from_mapping
+    with pytest.warns(DeprecationWarning, match="'site_dynamics' is deprecated, use 'motion'"):
+        assert config_from_mapping({"site_dynamics": "physical"}).motion == "dynamic"
     with pytest.warns(DeprecationWarning):
-        assert config_from_mapping({"site_dynamics": "physical"}).site_motion == "dynamic"
-    with pytest.warns(DeprecationWarning):
-        assert config_from_mapping({"site_dynamics": "kinematic"}).site_motion == "kinematic"
-    with pytest.raises(ValueError, match="both"):
-        config_from_mapping({"site_dynamics": "physical", "site_motion": "dynamic"})
+        assert config_from_mapping({"site_dynamics": "kinematic"}).motion == "kinematic"
+    with pytest.warns(DeprecationWarning, match="'site_motion' is deprecated, use 'motion'"):
+        assert config_from_mapping({"site_motion": "dynamic"}).motion == "dynamic"
+    for both in ({"site_dynamics": "physical", "site_motion": "dynamic"},
+                 {"motion": "dynamic", "site_motion": "dynamic"},
+                 {"motion": "dynamic", "site_dynamics": "physical"}):
+        with pytest.raises(ValueError, match="both"):
+            config_from_mapping(both)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        assert config_from_mapping({"site_motion": "dynamic"}).site_motion == "dynamic"
+        assert config_from_mapping({"motion": "dynamic"}).motion == "dynamic"
+        assert config_from_mapping({"motion": None, "site_motion": None}).motion is None
+        assert config_from_mapping({}).motion is None  # the machine's default
 
 
 def test_s4_make_backend_old_kwarg():
     from coaria.adapters.ros2.backend import SITE_DYNAMICS, SITE_MOTIONS, make_backend
     assert SITE_MOTIONS == ("kinematic", "dynamic") and SITE_DYNAMICS == SITE_MOTIONS
-    with pytest.warns(DeprecationWarning, match="'site_dynamics' is deprecated"):
+    with pytest.warns(DeprecationWarning, match="'site_dynamics' is deprecated, use 'motion'"):
         make_backend("mock", 10_000_000, site_dynamics="kinematic")
-    with pytest.raises(TypeError, match="both"):
-        make_backend("mock", 10_000_000, site_dynamics="physical", site_motion="dynamic")
+    with pytest.warns(DeprecationWarning, match="'site_motion' is deprecated, use 'motion'"):
+        make_backend("mock", 10_000_000, site_motion="kinematic")
+    for kw in ({"site_dynamics": "physical", "site_motion": "dynamic"},
+               {"motion": "dynamic", "site_motion": "dynamic"},
+               {"motion": "dynamic", "site_dynamics": "physical"}):
+        with pytest.raises(TypeError, match="both"):
+            make_backend("mock", 10_000_000, **kw)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        make_backend("mock", 10_000_000, motion="dynamic")
 
 
 def test_s4_old_summary_method_names():
@@ -390,15 +408,42 @@ def test_s4_bench_site_motion_args(capsys):
     import bench_site_signals as bs
     p = argparse.ArgumentParser()
     bs.add_site_motion_args(p)
-    for argv, want in (([], "kinematic"), (["--site-motion", "dynamic"], "dynamic"),
-                       (["--site-dynamics", "physical"], "dynamic")):
+    for argv, want, warn in (([], "kinematic", ""), (["--motion", "dynamic"], "dynamic", ""),
+                             (["--motion", "kinematic"], "kinematic", ""),
+                             (["--site-motion", "dynamic"], "dynamic", "--site-motion"),
+                             (["--site-dynamics", "physical"], "dynamic", "--site-dynamics")):
         a = p.parse_args(argv)
         bs.resolve_site_motion(p, a)
+        assert a.site_motion == want  # the CSV model column <model>/<site_motion>
+        err = capsys.readouterr().err
+        assert (f"warning: {warn} is deprecated, use --motion" in err) if warn else err == ""
+    for argv in (["--site-motion", "dynamic", "--site-dynamics", "physical"],
+                 ["--motion", "dynamic", "--site-motion", "dynamic"],
+                 ["--motion", "dynamic", "--site-dynamics", "physical"]):
+        a = p.parse_args(argv)
+        with pytest.raises(SystemExit):
+            bs.resolve_site_motion(p, a)
+    help_text = p.format_help()
+    assert "--motion" in help_text
+    assert "--site-dynamics" not in help_text and "--site-motion" not in help_text
+    # with a model: the wheel loader takes dynamic only (none given: unchanged "kinematic"
+    # site default, which its runs do not use)
+    pm = argparse.ArgumentParser()
+    pm.add_argument("--model", default="cad_wl")
+    bs.add_site_motion_args(pm)
+    for argv, want in (([], "kinematic"), (["--motion", "dynamic"], "dynamic")):
+        a = pm.parse_args(argv)
+        bs.resolve_site_motion(pm, a)
         assert a.site_motion == want
-    a = p.parse_args(["--site-motion", "dynamic", "--site-dynamics", "physical"])
     with pytest.raises(SystemExit):
-        bs.resolve_site_motion(p, a)
-    assert "--site-dynamics" not in p.format_help()
+        bs.resolve_site_motion(pm, pm.parse_args(["--motion", "kinematic"]))
+    for model in ("cad_dozer", "cad_backhoe20", "sample_excavator"):  # refused for cad_wl only
+        a = pm.parse_args(["--model", model, "--motion", "kinematic"])
+        bs.resolve_site_motion(pm, a)
+        assert a.site_motion == "kinematic"
+    assert bs.site_bridge_args(argparse.Namespace(joint_converter="sample_skid_drive",
+                                                  site_motion="dynamic")) == [
+        "--joint-converter", "sample_skid_drive", "--motion", "dynamic"]
 
 
 def _glossary(path):

@@ -80,7 +80,7 @@ def test_backhoe_camera_lidar_joint_states_tf_and_reset(motion, render_mode):
     # render_mode "split": the same stamps and counts below (the 1.0 s
     # frame is read back at tick 104, after the last request: it comes in the reset's tail)
     cfg = BridgeConfig(mode=BridgeMode.LOCKSTEP, backend="genesis", model="cad_backhoe",
-                       joint_converter="sample_skid_drive", site_motion=motion,
+                       joint_converter="sample_skid_drive", motion=motion,
                        cameras=("ego",), camera_res=RES, render_mode=render_mode,
                        lidars=("roof",), publish_tf_static=True, status_period_s=0.5)
     t_conn = time.perf_counter()
@@ -233,7 +233,7 @@ def test_kinematic_site_lidar_only_without_genesis_scene(model):
         pytest.skip(f"assets/models ({model}) absent")
     cfg = BridgeConfig(mode=BridgeMode.LOCKSTEP, backend="genesis", model=model,
                        joint_converter="sample_skid_drive" if model == "cad_dozer" else
-                       "identity", site_motion="kinematic", lidars=("roof",),
+                       "identity", motion="kinematic", lidars=("roof",),
                        publish_tf_static=True, status_period_s=0.5)
     t_conn = time.perf_counter()
     with SimBridge(cfg) as br:
@@ -297,7 +297,7 @@ def test_backhoe_depth_headers_and_geometry():
     from sensor_msgs.msg import Image
     from test_ros2_lidar_genesis import KEEP_ALL
     cfg = BridgeConfig(mode=BridgeMode.LOCKSTEP, backend="genesis", model="cad_backhoe",
-                       joint_converter="sample_skid_drive", site_motion="kinematic",
+                       joint_converter="sample_skid_drive", motion="kinematic",
                        cameras=("ego",), depth_cameras=("ego",), camera_res=RES,
                        render_mode="auto", status_period_s=0.5)
     with SimBridge(cfg) as br:
@@ -365,7 +365,7 @@ def test_site_sensor_suite_over_the_bridge(model, motion):
     suite_id = f"{model}_basic/0.1"
     suite = load_suite(find_suite(suite_id))
     cfg = BridgeConfig(mode=BridgeMode.LOCKSTEP, backend="genesis", model=model,
-                       joint_converter="sample_skid_drive", site_motion=motion,
+                       joint_converter="sample_skid_drive", motion=motion,
                        sensor_suite=suite_id, lidars=("roof",), publish_tf_static=True,
                        status_period_s=0.5)
     t_conn = time.perf_counter()
@@ -469,7 +469,7 @@ def test_site_sensor_suite_reset_over_the_bridge():
     suite_id = "cad_dozer_basic/0.1"
     suite = load_suite(find_suite(suite_id))
     cfg = BridgeConfig(mode=BridgeMode.LOCKSTEP, backend="genesis", model="cad_dozer",
-                       joint_converter="sample_skid_drive", site_motion="kinematic",
+                       joint_converter="sample_skid_drive", motion="kinematic",
                        sensor_suite=suite_id, status_period_s=0.5)
 
     def want(s, ticks):  # frames released after `ticks` (acquired at k * period, k >= 1)

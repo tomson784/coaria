@@ -359,7 +359,7 @@ def test_lockstep_site_backhoe_tracks_through_the_sample_converter(motion):
     """A site machine on the bridge; the topic carries the skid-steer sample's
     signal, the simulator gets the track speeds and the feedback reports the track encoders."""
     cfg = BridgeConfig(mode=BridgeMode.LOCKSTEP, backend="genesis", model="cad_backhoe",
-                       joint_converter="sample_skid_drive", site_motion=motion)
+                       joint_converter="sample_skid_drive", motion=motion)
     with SimBridge(cfg) as br:
         assert br.schema.id == "sample_skid_drive/0.1"
         # joint_states of the work joints (URDF names), not the wheel loader's

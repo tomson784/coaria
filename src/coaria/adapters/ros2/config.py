@@ -23,6 +23,7 @@ from coaria.adapters.ros2.backend import (
     TRUCK_SCENARIOS,
     bridge_render_mode,
     is_site_joint_model,
+    resolve_motion,
     resolve_truck,
 )
 from coaria.core.naming import (
@@ -32,6 +33,7 @@ from coaria.core.naming import (
     renamed_fields,
     render_fields,
     take_renamed,
+    warn_renamed,
 )
 
 DEFAULT_SIM_DOMAIN_IDS = "42"
@@ -107,7 +109,10 @@ TRUCK_LOADING_DEFAULT_MODEL = "cad_wl"  # --scenario truck_loading without --mod
 
 @render_fields()  # renderer + render_quality, old presets photo / raytrace
 @renamed_fields(rock_pool=("grain_pool", None),  # old name: read alias
-                site_dynamics=("site_motion", LEGACY_MOTION))  # S4
+                # machines as peers: site_motion (site machines only) -> motion (every
+                # machine); site_dynamics was its S4 old name
+                site_motion=("motion", LEGACY_MOTION),
+                site_dynamics=("motion", LEGACY_MOTION))
 @dataclass(frozen=True)
 class BridgeConfig:
     machine: str = "wheel_loader"  # topic namespace: /<machine>/command, /feedback, ...
@@ -148,10 +153,11 @@ class BridgeConfig:
     # converter (coaria.joint_io): "identity", "sample_wl_drive" or "package.module:Factory".
     # The command topic then carries the converter's schema. "" = machine-level (default)
     joint_converter: str = ""
-    # site machines (model cad_backhoe / cad_backhoe20 / cad_dozer / cad_truck;
-    # needs joint_converter): motion model "kinematic" (default, as the site demos) | "dynamic"
-    # (was site_dynamics "kinematic" | "physical")
-    site_motion: str = "kinematic"
+    # motion model of the hosted machine (Genesis; backend.resolve_motion): None = the machine's
+    # default (site machines "kinematic", as the site demos; the wheel loader "dynamic") |
+    # "kinematic" | "dynamic". The wheel loader takes "dynamic" only. Old names site_motion
+    # (site machines only) and site_dynamics ("physical" = "dynamic")
+    motion: str | None = None
     # cameras: opt-in; none by default (the no-sensor bridge is unchanged)
     cameras: tuple[str, ...] = ()  # e.g. ("ego",); Genesis: CAMERA_PRESETS; Mock: synthetic
     camera_res: tuple[int, int] = (640, 360)  # (width, height)
@@ -233,8 +239,11 @@ class BridgeConfig:
             raise ValueError("status_period_s must be positive")
         if self.joint_converter and self.backend != "genesis":
             raise ValueError("joint_converter needs the Genesis backend (control mode 'joint')")
-        if self.site_motion not in SITE_MOTIONS:
-            raise ValueError(f"site_motion must be one of {SITE_MOTIONS}")
+        if self.motion is not None and self.motion not in SITE_MOTIONS:
+            raise ValueError(f"motion must be one of {SITE_MOTIONS} (or None: the machine's "
+                             "default)")
+        if self.motion is not None and self.backend == "genesis":
+            resolve_motion(self.model, self.motion)  # the wheel loader: "dynamic" only
         if is_site_joint_model(self.model) and self.backend == "genesis" \
                 and not self.joint_converter:
             raise ValueError(f"model {self.model!r} (site machine) needs joint_converter "
@@ -358,14 +367,34 @@ class BridgeConfig:
         return f"/{self.machine}/{leaf}"
 
 
+def _old_motion_alias(old: str) -> property:
+    """Read alias `old` of `motion` that keeps the old default: "kinematic" when no motion is
+    given (the old field `site_motion` / `site_dynamics` was never None)."""
+    def fget(self: BridgeConfig) -> str:
+        warn_renamed(old, "motion", "BridgeConfig", stacklevel=2)
+        return self.motion if self.motion is not None else "kinematic"
+    return property(fget, doc="Deprecated alias of 'motion' (None reads as 'kinematic').")
+
+
+# replaces the plain forwards of renamed_fields (BridgeConfig is frozen: read only)
+BridgeConfig.site_motion = _old_motion_alias("site_motion")  # type: ignore[attr-defined]
+BridgeConfig.site_dynamics = _old_motion_alias("site_dynamics")  # type: ignore[attr-defined]
+
+
 def config_from_mapping(values: Mapping[str, object]) -> BridgeConfig:
     """Build a config from CLI-like string values (unknown keys rejected). The old key
-    `rock_pool` is accepted for `grain_pool` and `site_dynamics` (old value "physical") for
-    `site_motion` (deprecated, both = ValueError); `render_mode` "async" is the old
-    name of "auto" (BridgeConfig maps it with a DeprecationWarning, S6)."""
+    `rock_pool` is accepted for `grain_pool`, and `site_motion` and `site_dynamics` (old value
+    "physical") for `motion` (deprecated, more than one given = ValueError; a None value counts
+    as not given); `render_mode` "async" is the old name of "auto" (BridgeConfig maps it with a
+    DeprecationWarning, S6)."""
     values = take_renamed(values, "grain_pool", "rock_pool", "bridge config")
-    values = take_renamed(values, "site_motion", "site_dynamics", "bridge config",
-                          LEGACY_MOTION)
+    values = {k: v for k, v in values.items()
+              if not (v is None and k in ("motion", "site_motion", "site_dynamics"))}
+    if "site_motion" in values and "site_dynamics" in values:
+        raise ValueError("bridge config: both 'site_motion' and 'site_dynamics' given (old "
+                         "names of 'motion')")
+    values = take_renamed(values, "motion", "site_motion", "bridge config", LEGACY_MOTION)
+    values = take_renamed(values, "motion", "site_dynamics", "bridge config", LEGACY_MOTION)
     kw: dict[str, object] = {}
     for k, v in values.items():
         if v is None:
@@ -397,7 +426,7 @@ def config_from_mapping(values: Mapping[str, object]) -> BridgeConfig:
             kw[k] = v if isinstance(v, bool) else str(v).lower() in ("1", "true", "yes")
         elif k in ("machine", "executor", "backend", "model", "material", "scenario", "device",
                    "machine_io_profile", "sensor_suite", "render_mode", "render_quality", "renderer",
-                   "joint_converter", "site_motion", "lidar_pattern", "lidar_fields",
+                   "joint_converter", "motion", "lidar_pattern", "lidar_fields",
                    "lidar_objects", "truck", "topic_map", "camera_transport",
                    "camera_encoder", "camera_preset", "camera_timing_log"):
             kw[k] = str(v)

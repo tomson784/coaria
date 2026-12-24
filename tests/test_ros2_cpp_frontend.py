@@ -1085,7 +1085,7 @@ def test_genesis_site_backhoe_kinematic_lockstep_matches_the_rclpy_bridge():
         pytest.skip("assets/models (cad_backhoe) absent")
     cfg = BridgeConfig(mode=BridgeMode.LOCKSTEP, backend="genesis", model="cad_backhoe",
                        machine="backhoe", joint_converter="sample_skid_drive",
-                       site_motion="kinematic")
+                       motion="kinematic")
     py_fb, py_js = run_site_lockstep(SimBridge(cfg), "backhoe", n=60)
     cpp_fb, cpp_js = run_site_lockstep(ShmHost(cfg), "backhoe", n=60)
     assert py_fb[0][3] == "sample_skid_drive/0.1"

@@ -14,7 +14,7 @@ Genesis backend (coaria:ros2-genesis, scripts/ros2_docker.sh bench-genesis [args
   python3 scripts/bench_ros2_bridge.py --backend genesis --model cad_wl --scenario flat ...
 The bridge's step-time statistics (wall clock per physics tick) and overruns are recorded too.
 Site machines (--model cad_backhoe | cad_dozer | cad_truck, Genesis only):
-the bridge gets --joint-converter sample_skid_drive and --site-motion kinematic | dynamic,
+the bridge gets --joint-converter sample_skid_drive and --motion kinematic | dynamic,
 the client sends the converter's schema (`sample_skid_drive/0.1`) with the fixed test signal of
 scripts/bench_site_signals.py (travel 0 with --inputs hold, 0.3 m/s with forward; work-joint
 rates) on /<backhoe|dozer|truck>/command. The model column reads `<model>/<motion>` (rows
@@ -276,7 +276,7 @@ def main() -> int:
     p.add_argument("--joint-converter", default="sample_skid_drive", choices=SITE_CONVERTERS,
                    help="site machines: the bridge's converter (the test signal is built for "
                         "its schema)")
-    add_site_motion_args(p)  # --site-motion (old spelling --site-dynamics accepted)
+    add_site_motion_args(p)  # --motion (old spellings --site-motion, --site-dynamics accepted)
     p.add_argument("--cameras", default="", help="bridge cameras, e.g. ego (pass-through)")
     p.add_argument("--camera-res", default="640x360")
     add_render_mode_arg(p, "bridge render mode: auto (default) = render worker process for the "

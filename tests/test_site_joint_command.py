@@ -234,11 +234,11 @@ def test_bridge_config_and_factory_for_site_machines():
     # (tests/test_site_camera_drain.py); whether BridgeConfig accepts cameras for them (and
     # maps render_mode "auto" to the site's "deferred" in lockstep and "split" in realtime) is
     # asserted by the bridge's tests.
-    with pytest.raises(ValueError, match="site_motion"):
+    with pytest.raises(ValueError, match="motion must be one of"):
         BridgeConfig(backend="genesis", model="cad_dozer", joint_converter="identity",
-                     site_motion="mpm")
+                     motion="mpm")
     BridgeConfig(backend="genesis", model="cad_truck", joint_converter="sample_skid_drive",
-                 site_motion="dynamic")
+                 motion="dynamic")
     pytest.importorskip("genesis")
     with pytest.raises(ValueError, match="joint-level"):
         make_backend("genesis", 10_000_000, model="cad_backhoe")
