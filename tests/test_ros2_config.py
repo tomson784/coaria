@@ -411,6 +411,7 @@ def test_render_mode_auto_is_the_default_and_async_its_old_name():
     assert _site_render_mode("async", True) == "deferred"
 
 
+@pytest.mark.skipif(importlib.util.find_spec("numpy") is None, reason="the Genesis option check needs numpy")
 def test_make_backend_maps_bridge_auto_to_the_wheel_loader_worker(monkeypatch):
     """Bridge "auto" (and the old "async") -> GenesisWLConfig.render_mode "async" (the render
     worker keeps its own value set); site machines get their own mode."""
@@ -489,6 +490,7 @@ def test_bridge_cli_accepts_the_old_render_mode_value(capsys):
     assert "lens distortion" in err
 
 
+@pytest.mark.skipif(importlib.util.find_spec("numpy") is None, reason="the camera check needs numpy")
 def test_viewer_option_is_opt_in_and_refused_where_it_cannot_work():
     """--viewer (docs/ros2.md §19): off by default; Genesis backend only; not with cameras."""
     assert not BridgeConfig().viewer

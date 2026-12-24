@@ -123,6 +123,7 @@ def test_palette_mesh_maps_each_face_to_its_colour_texel():
 
 
 def test_raytracer_fails_clearly_without_luisa_or_optix():
+    pytest.importorskip("genesis")  # scene_renderer sets up the Genesis GL tracking first
     from coaria.backends.render_setup import raytracer_available, scene_renderer
     if raytracer_available():
         pytest.skip("LuisaRender and OptiX are available here")

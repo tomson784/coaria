@@ -34,8 +34,9 @@ Issues = "https://github.com/tomson784/coaria/issues"
 dev = ["pytest==9.2.0", "ruff>=0.17,<0.18"]
 # GPU-free test dependencies (CI `test` job): everything except Genesis / torch / ROS 2.
 # scipy: trimesh's graph backend for `split`; fast-simplification: mesh decimation of the CAD
-# models (both come with Genesis in `sim`). Python >=3.12 (numpy 2.5.5).
-test = ["numpy==2.5.5", "scipy==1.18.1", "trimesh==5.2.2", "pyyaml==6.0.4",
+# models (both come with Genesis in `sim`); networkx: trimesh's path graph for mesh sections (the
+# bucket inner outlines, the blade face, the check tool). Python >=3.12 (numpy 2.5.5).
+test = ["numpy==2.5.5", "scipy==1.18.1", "trimesh==5.2.2", "networkx==3.7", "pyyaml==6.0.4",
         "matplotlib==3.11.2", "imageio==2.38.2", "imageio-ffmpeg==0.8.2",
         "pycollada==0.9.3", "fast-simplification==0.2.0"]
 # machine I/O profile / sensor-suite files; only coaria.machine_io.files imports it
@@ -50,6 +51,7 @@ machine-io = ["pyyaml>=6,<7"]
 # (camera_model JPEG option), PyOpenGL (deferred_readback), and av / opencv-python / zstandard
 # (ROS 2 camera compression, coaria.adapters.ros2.camera_encode). All are imported lazily.
 sim = ["numpy==2.5.5", "genesis-world==1.5.0", "torch==2.11.0", "trimesh==5.2.2",
+       "networkx==3.7",  # mesh sections (trimesh); without it the inner outlines are missing
        "imageio==2.38.2", "imageio-ffmpeg==0.8.2", "matplotlib==3.11.2",
        "pycollada==0.9.3",  # pycollada: .dae meshes of the site machines
        "numba==0.68.1"]

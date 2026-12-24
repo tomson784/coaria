@@ -296,7 +296,9 @@ def test_ros_free_modules_do_not_import_ros_or_genesis():
     ({"kind": "wheel_loader", "model": "cad_dozer"}, "not allowed"),
     ({"kind": "excavator", "model": "old_site_machine"}, "not allowed"),
     ({"kind": "dozer"}, "unknown machine kind"),
-    ({"kind": "wheel_loader", "backend": "isaac"}, "unknown backend"),
+    pytest.param({"kind": "wheel_loader", "backend": "isaac"}, "unknown backend",
+                 marks=pytest.mark.skipif(importlib.util.find_spec("numpy") is None,
+                                          reason="cad_wl asset check needs numpy")),
 ])
 def test_config_refuses_models(kw, match):
     with pytest.raises(ValueError, match=match):

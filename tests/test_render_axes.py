@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+pytest.importorskip("numpy")
+
 from coaria.cli_compat import add_render_options, canonical_argv, check_renamed
 from coaria.core.naming import legacy_preset_name, normalize_render
 from coaria.rendering.camera_model import CameraModelRanges

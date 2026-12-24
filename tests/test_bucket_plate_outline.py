@@ -17,8 +17,9 @@ import itertools
 import re
 from dataclasses import replace
 
-import numpy as np
 import pytest
+
+np = pytest.importorskip("numpy")
 
 from coaria.terrain import tool_plates as TP
 from coaria.terrain.granular import bucket_fill_lattice, bucket_hold_mask, clamp_into_plates

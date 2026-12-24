@@ -238,6 +238,7 @@ def test_sample_runs_the_kinematic_demo_on_the_cpu(sample_path):
 
 def test_joint_backend_steps_with_the_package_converter(sample_path):
     pytest.importorskip("trimesh")
+    pytest.importorskip("genesis")
     from coaria.adapters.ros2.backend import make_backend
     from coaria.backends.site_joint import site_machine_info
     from coaria.core.machine import MachineCommand
