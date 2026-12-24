@@ -52,8 +52,8 @@ def _cameras(r: dict) -> list[str]:
 
 def classify(r: dict) -> tuple[str | None, str, str, bool]:
     """(machine key, soil method, quality, has an ego camera) of one report.json."""
-    if "models" in r:
-        m = r["models"]
+    if demo_manifest.scene_of_report(r) == "fleet":  # report["scene"], else the "models" key
+        m = r.get("models")
         cad = m == "cad" or (isinstance(m, dict) and str(m.get("loader", "")).startswith("cad"))
         machine = "fleet_cad" if cad else "fleet_legacy"  # legacy: earlier runs only
     else:

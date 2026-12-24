@@ -62,7 +62,7 @@ if str(REPO / "scripts") not in sys.path:
     sys.path.insert(0, str(REPO / "scripts"))
 from demo_manifest import report_value  # old report keys
 
-from coaria.cli_compat import canonical_argv  # old flag spellings
+from coaria.cli_compat import canonical_argv, script_renamed_flags  # old flag spellings
 from coaria.core.naming import LEGACY_MOTION
 
 # interpreter for the runs: --python, else $RTF_SWEEP_PYTHON, else the one running this script
@@ -490,11 +490,12 @@ def _kind(scene: str) -> str:
 def _optional_runs(add, runs: list[Run]) -> None:
     """Optional groups C1x ... C10 (58 runs), without OPTIONAL_DROPPED. A condition whose
     script, argv and env equal a run already in the list is skipped (none is at present)."""
-    have = {(r.script, tuple(sorted(argv_options(r.argv).items())), tuple(sorted(r.env.items())))
-            for r in runs}
+    have = {(r.script, tuple(sorted(argv_options(r.argv, r.script).items())),
+             tuple(sorted(r.env.items()))) for r in runs}
 
     def opt(group, scene, argv, cam=None, rid=""):
-        key = (SCRIPTS[_kind(scene)], tuple(sorted(argv_options(argv).items())), ())
+        script = SCRIPTS[_kind(scene)]
+        key = (script, tuple(sorted(argv_options(argv, script).items())), ())
         if key in have:
             return
         have.add(key)
@@ -631,7 +632,7 @@ def estimate_s(r: Run) -> float:
     if base and base in prev:
         est = prev[base]
     else:
-        opts = argv_options(r.argv)
+        opts = argv_options(r.argv, r.script)
         cams = r.cam is not None
         phys = opts.get("--motion") == "dynamic"
         if r.mpm and "--granular-scene" in opts and opts.get("--grains") == "0":
@@ -670,11 +671,12 @@ def estimate_s(r: Run) -> float:
 # axes
 
 
-def argv_options(argv: list[str]) -> dict[str, str]:
+def argv_options(argv: list[str], script: str | None = None) -> dict[str, str]:
     """--flag value pairs (store_true flags map to ""), old flag spellings mapped to the new
     ones (cli_compat.canonical_argv: --dynamics physical -> --motion dynamic, --rocks ->
-    --grains)."""
-    argv = canonical_argv(list(argv))
+    --grains); `script` (the run's script path) adds the flags renamed in that script only
+    (cli_compat.script_renamed_flags), None the global renames only."""
+    argv = canonical_argv(list(argv), script_renamed_flags(script))
     out, i = {}, 0
     while i < len(argv):
         a = argv[i]
@@ -706,7 +708,7 @@ def switch_flags(argv: list[str]) -> str:
 
 
 def axes(r: Run) -> dict[str, str]:
-    o = argv_options(r.argv)
+    o = argv_options(r.argv, r.script)
     d = DEFAULTS[r.kind]
     material = o.get("--material", d["material"])
     if material == "soil" and o.get("--grain-cohesion") == "0":
@@ -751,7 +753,7 @@ def select(runs: list[Run], priority: str = "", groups: str = "", ids: str = "")
 def scaled_argv(argv: list[str], scale: float) -> list[str]:
     if scale == 1.0:
         return list(argv)
-    o = argv_options(argv)
+    o = argv_options(argv)  # --seconds only: no script-specific rename needed
     return set_opt_inplace(argv, "--seconds", f"{float(o['--seconds']) * scale:g}")
 
 
@@ -1145,7 +1147,7 @@ def collect_row(r: Run, run_dir: Path) -> dict | None:
         return None
     mon = json.loads(monp.read_text())
     ax = axes(r)
-    o = argv_options(r.argv)
+    o = argv_options(r.argv, r.script)
     cam = r.cam
     row = {k: "" for k in COLUMNS}
     row.update(

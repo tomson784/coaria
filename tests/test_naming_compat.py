@@ -433,3 +433,42 @@ def test_s7_glossary_names_every_renamed_flag_and_value(path):
         assert new in text, f"{path}: glossary misses {new}"
         assert old in text, f"{path}: glossary misses the old name {old}"
     assert len(rows) == len(_glossary("interface_contract.md"))
+
+
+# per-script rename tables (cli_compat.SCRIPT_RENAMED_FLAGS / script_renamed_flags)
+_SCRIPTS = {"run_dig.py": {"--model": ("--machine", None)}}
+
+
+def test_script_renamed_flags_merges_over_the_global_table():
+    assert cc.script_renamed_flags(None) is cc.RENAMED_FLAGS
+    assert cc.script_renamed_flags("scripts/bench_ros2_bridge.py", _SCRIPTS) is cc.RENAMED_FLAGS
+    t = cc.script_renamed_flags("scripts/run_dig.py", _SCRIPTS)
+    assert t == {**cc.RENAMED_FLAGS, "--model": ("--machine", None)}
+    assert cc.script_renamed_flags("run_dig.py", _SCRIPTS) == t  # path or file name
+    assert "--model" not in cc.RENAMED_FLAGS  # the global table is not changed
+
+
+def test_script_table_renames_only_in_its_script():
+    """A flag renamed in run_dig only: a ROS bench argv keeps its own `--model`."""
+    argv = ["--model", "cad_wl", "--rocks", "0", "--dynamics", "physical"]
+    dig = cc.canonical_argv(argv, cc.script_renamed_flags("scripts/run_dig.py", _SCRIPTS))
+    assert dig == ["--machine", "cad_wl", "--grains", "0", "--motion", "dynamic"]
+    ros = cc.canonical_argv(argv, cc.script_renamed_flags("scripts/bench_ros2_bridge.py",
+                                                          _SCRIPTS))
+    assert ros == ["--model", "cad_wl", "--grains", "0", "--motion", "dynamic"]
+    assert cc.canonical_argv(argv) == ros  # no script: the global renames only
+
+
+def test_value_expansion_kept_with_a_script_table():
+    """`--quality raytrace` still expands to two settings with a script's merged table; a
+    custom table without the default `--quality` entry does not expand (as before)."""
+    t = cc.script_renamed_flags("run_dig.py", _SCRIPTS)
+    want = ["--machine", "cad_wl", "--renderer", "raytracer", "--quality", "camera"]
+    assert cc.canonical_argv(["--model", "cad_wl", "--quality", "raytrace"], t) == want
+    assert cc.canonical_argv(["--model", "cad_wl", "--quality=raytrace"], t) == want
+    assert cc.canonical_argv(want, t) == want
+    assert cc.canonical_argv(["--quality", "raytrace"], {}) == ["--quality", "raytrace"]
+    assert cc.canonical_argv(["--quality", "raytrace"], {"--rocks": ("--grains", None)}) == [
+        "--quality", "raytrace"]
+    # the built-in table is empty for now (the run_dig / run_truck_loading rename is next)
+    assert cc.SCRIPT_RENAMED_FLAGS == {}

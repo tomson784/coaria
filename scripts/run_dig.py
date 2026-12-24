@@ -260,6 +260,7 @@ v1 = be.terrain.total_volume()
 step_wall = np.array([r[cols.index("wall_step_s")] for r in rows])
 period = 1.0 / control_hz
 report = {
+    "scene": "dig",  # demo scene (scripts/demo_manifest.py scene_of_report)
     "model": args.model, "material": args.material, "cameras": list(cams),
     "policy": args.policy,
     "cell": cfg.cell,  # T0 heightfield cell (m)

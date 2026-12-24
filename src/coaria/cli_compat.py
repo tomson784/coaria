@@ -6,9 +6,11 @@ maps old values. After parsing, `check_renamed(parser, ns)` rejects giving both 
 prints one deprecation line per old spelling used.
 
 `RENAMED_FLAGS` lists every renamed flag (old -> (new, value_map)); a flag that keeps its name
-but renames values has itself as key. `canonical_argv` rewrites an argument list to the new
-spelling, so scripts/demo_manifest.py can compare recorded runs with the manifest regardless of
-the spelling the run used.
+but renames values has itself as key. `SCRIPT_RENAMED_FLAGS` adds flags renamed in one script
+only (script file name -> its own table; the same flag of another script, e.g. the ROS bridge's
+`--model`, keeps its spelling). `canonical_argv` rewrites an argument list to the new spelling,
+so scripts/demo_manifest.py can compare recorded runs with the manifest regardless of the
+spelling the run used; pass `script_renamed_flags(script)` as its table for a script's argv.
 
 Render settings: `add_render_options` registers `--renderer` and `--quality` (or the
 bridge's `--render-quality`); `check_renamed` then resolves them to the canonical pair
@@ -39,10 +41,12 @@ from coaria.core.naming import (
 __all__ = [
     "RENAMED_FLAGS",
     "RENAMED_VALUE_EXPANSIONS",
+    "SCRIPT_RENAMED_FLAGS",
     "add_renamed_option",
     "add_render_options",
     "canonical_argv",
     "check_renamed",
+    "script_renamed_flags",
 ]
 
 # old flag -> (new flag, {old value: new value} or None). Filled by the rename steps.
@@ -67,6 +71,23 @@ RENAMED_VALUE_EXPANSIONS: dict[tuple[str, str], tuple[str, ...]] = {
     ("--quality", "raytrace"): ("--renderer", "raytracer", "--quality", "camera"),
     ("--render-quality", "raytrace"): ("--renderer", "raytracer", "--render-quality", "camera"),
 }
+
+# script file name (e.g. "run_dig.py") -> flags renamed in that script only, same form as
+# RENAMED_FLAGS; merged over it by `script_renamed_flags`. Empty until a per-script rename.
+SCRIPT_RENAMED_FLAGS: dict[str, dict[str, tuple[str, dict | None]]] = {}
+
+
+def script_renamed_flags(script: str | None,
+                         scripts: Mapping[str, Mapping[str, tuple[str, Mapping | None]]]
+                         | None = None) -> Mapping[str, tuple[str, Mapping | None]]:
+    """The rename table for one script's argv: `RENAMED_FLAGS` with the script's own entries
+    of `scripts` (default `SCRIPT_RENAMED_FLAGS`, keyed by file name; a path is reduced to its
+    name) merged over it. `RENAMED_FLAGS` itself (not a copy) when the script has none or is
+    None, so treat the result as read-only."""
+    scripts = SCRIPT_RENAMED_FLAGS if scripts is None else scripts
+    own = scripts.get(script.replace("\\", "/").rsplit("/", 1)[-1]) if script else None
+    return {**RENAMED_FLAGS, **own} if own else RENAMED_FLAGS
+
 
 RENDERER_HELP = ("rendering method (coaria.rendering.quality): rasterizer (default; "
                  "real time) | raytracer (LuisaRender path tracing, offline; quality camera only)")
@@ -238,15 +259,18 @@ def canonical_argv(argv: list[str], table: Mapping[str, tuple[str, Mapping | Non
     """`argv` with old flags/values rewritten to the new spelling (token order kept).
 
     Handles `--flag value` and `--flag=value`; idempotent. A value that became two settings
-    (`RENAMED_VALUE_EXPANSIONS`, default table only) is replaced by the new tokens in place. Only the first value after a flag
-    is mapped: with nargs='+'/'*' later old values stay as they are (the argparse side maps
-    every element), so table entries must be single-value flags."""
+    (`RENAMED_VALUE_EXPANSIONS`) is replaced by the new tokens in place while the table keeps
+    that flag's default entry (the default table, or a script's table from
+    `script_renamed_flags`; a custom table without it does not expand). Only the first value
+    after a flag is mapped: with nargs='+'/'*' later old values stay as they are (the argparse
+    side maps every element), so table entries must be single-value flags."""
     table = RENAMED_FLAGS if table is None else table
     lookup: dict[str, tuple[str, Mapping | None]] = dict(table)
     for new, vm in table.values():
         if vm and new not in lookup:
             lookup[new] = (new, vm)
-    expand = RENAMED_VALUE_EXPANSIONS if table is RENAMED_FLAGS else {}
+    expand = {k: v for k, v in RENAMED_VALUE_EXPANSIONS.items()
+              if k[0] in RENAMED_FLAGS and table.get(k[0]) == RENAMED_FLAGS[k[0]]}
     out: list[str] = []
     i = 0
     while i < len(argv):

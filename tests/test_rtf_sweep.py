@@ -485,3 +485,18 @@ def test_append_csv_refuses_to_rewrite_evidence():
     with pytest.raises(SystemExit, match="write to a new CSV"):
         sw.append_csv(ev, {c: "" for c in sw.COLUMNS})
     assert ev.read_bytes() == before
+
+
+def test_argv_options_canonicalise_per_script(monkeypatch):
+    """argv_options(argv, script): a flag renamed in one script (cli_compat.SCRIPT_RENAMED_FLAGS)
+    is mapped for that script's runs only; without a script table the runs are unchanged."""
+    import coaria.cli_compat as cc
+    assert all(sw.argv_options(r.argv, r.script) == sw.argv_options(r.argv) for r in RUNS)
+    monkeypatch.setitem(cc.SCRIPT_RENAMED_FLAGS, "run_dig.py", {"--model": ("--machine", None)})
+    argv = ["--model", "cad_wl", "--rocks", "0"]
+    assert sw.argv_options(argv, "scripts/run_dig.py") == {"--machine": "cad_wl", "--grains": "0"}
+    assert sw.argv_options(argv, "scripts/bench_ros2_bridge.py") == {"--model": "cad_wl",
+                                                                       "--grains": "0"}
+    assert sw.argv_options(argv) == {"--model": "cad_wl", "--grains": "0"}
+    # the optional runs are still built the same (58, none dropped as a duplicate)
+    assert len([r for r in sw.build_runs() if r.priority == "optional"]) == 58

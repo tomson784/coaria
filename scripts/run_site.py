@@ -252,6 +252,7 @@ step_wall = np.array([r[cols.index("wall_step_s")] for r in rows])
 v_now = sim.total_volume()
 inflow = sim.gt.fed_volume
 report = {
+    "scene": "site",  # demo scene (scripts/demo_manifest.py scene_of_report)
     "machine": args.machine, "material": cfg.material, "cameras": list(cams),
     "policy": args.policy,
     "renderer": args.renderer, "quality": args.quality, "quality_set": args.quality_set,

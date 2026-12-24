@@ -202,6 +202,7 @@ wall_steps = float(sum(r[-1] for r in rows))
 ta, tb = sim.trucks
 v1 = sim.total_volume()
 report = {
+    "scene": "fleet",  # demo scene (scripts/demo_manifest.py scene_of_report)
     "policy": args.policy,
     "renderer": args.renderer, "quality": args.quality, "quality_set": args.quality_set,
     "field": args.field,
