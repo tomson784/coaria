@@ -1,0 +1,97 @@
+"""scripts/dev_golden.py: a NumPy-only site scenario captures bit for bit twice, and the diff
+reports a changed field."""
+import copy
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import dev_golden as dg
+
+NAME = "site_cad_backhoe_kinematic"  # kinematic, no grain pool / cameras: no Genesis scene
+
+
+@pytest.fixture
+def two_runs(tmp_path, monkeypatch):
+    pytest.importorskip("numpy")
+    pytest.importorskip("trimesh")  # the CAD machines load meshes
+    monkeypatch.setattr(dg, "GOLDEN", tmp_path)  # work files under tmp, not outputs/
+    return dg.run_scenario(NAME, ticks=12), dg.run_scenario(NAME, ticks=12)
+
+
+def test_numpy_scenario_needs_no_genesis():
+    assert dg.SCENARIOS[NAME][3] is False
+
+
+def test_two_captures_are_identical(two_runs):
+    a, b = two_runs
+    assert a["status"] == "captured", a.get("reason")
+    assert a["needs_scene"] is False and len(a["ticks"]) == 12
+    assert dg.diff_scenario(a, b) is None
+
+
+def test_diff_reports_the_changed_field(two_runs):
+    a, _ = two_runs
+    b = copy.deepcopy(a)
+    b["ticks"][7]["state"]["joints"]["boom"] += 1e-12
+    r = dg.diff_scenario(a, b)
+    assert r is not None and r["where"] == "ticks" and r["tick"] == 7
+    assert [f[0] for f in r["fields"]] == ["state.joints.boom"]
+    assert r["n_ticks_differ"] == 1
+    assert dg.diff_scenario(a, b, atol=1e-9) is None  # within the tolerance
+
+
+def test_diff_labels_on_disk(two_runs, tmp_path):
+    a, b = two_runs
+    for label, d in (("x", a), ("y", b)):
+        dg.write_json(tmp_path / label / f"{NAME}.json", d)
+    assert dg.diff_labels("x", "y", root=tmp_path, quiet=True) == {NAME: None}
+    b = copy.deepcopy(b)
+    b["ticks"][3]["terrain"]["height_sha256"] = "0" * 64
+    dg.write_json(tmp_path / "y" / f"{NAME}.json", b)
+    r = dg.diff_labels("x", "y", root=tmp_path, quiet=True)[NAME]
+    assert r["tick"] == 3 and r["fields"][0][0] == "terrain.height_sha256"
+
+
+def test_config_change_still_compares_the_steps(two_runs):
+    a, _ = two_runs
+    b = copy.deepcopy(a)
+    b["config"]["_added_field"] = 1
+    b["ticks"][5]["state"]["joints"]["boom"] += 1e-12
+    r = dg.diff_scenario(a, b)
+    assert r["where"] == "config" and set(r["parts"]) == {"config", "ticks"}
+    assert r["parts"]["ticks"]["tick"] == 5
+    assert dg.diff_scenario(a, b, ignore=("config.*",))["where"] == "ticks"
+
+
+def test_exact_compare_sees_type_and_zero_sign():
+    assert not dg._same(1, 1.0, 0.0) and not dg._same(-0.0, 0.0, 0.0)
+    assert dg._same(float("nan"), float("nan"), 0.0)
+    assert dg._same(float("inf"), float("inf"), 1e-9) and dg._same(1, 1.0, 1e-9)
+
+
+def test_labels_missing_partial_and_skipped(tmp_path):
+    rec = {"scenario": "s", "status": "captured", "config": {}, "init": {}, "ticks": [{"x": 1}]}
+    skip = {"scenario": "k", "status": "skipped", "reason": "no genesis"}
+    with pytest.raises(FileNotFoundError):
+        dg.diff_labels("nope1", "nope2", root=tmp_path, quiet=True)
+    dg.write_json(tmp_path / "a" / "s.json", rec)
+    dg.write_json(tmp_path / "a" / "t.json", rec)
+    dg.write_json(tmp_path / "a" / "k.json", skip)
+    dg.write_json(tmp_path / "b" / "s.json", rec)
+    dg.write_json(tmp_path / "b" / "k.json", skip)
+    res = dg.diff_labels("a", "b", root=tmp_path, quiet=True)
+    assert res["t"]["where"] == "missing" and res["s"] is None and res["k"] is None
+    assert dg.exit_code("a", "b", res, root=tmp_path) == 1
+    assert dg.exit_code("a", "b", res, allow_missing=True, root=tmp_path) == 3
+    assert dg.exit_code("a", "b", res, allow_missing=True, allow_skipped=True,
+                        root=tmp_path) == 0
+    only = dg.diff_labels("a", "b", root=tmp_path, quiet=True, only=["s"])
+    assert only == {"s": None} and dg.exit_code("a", "b", only, root=tmp_path) == 0
+
+
+def test_capture_refuses_an_existing_label(tmp_path):
+    dg.write_json(tmp_path / "old" / "x.json", {"status": "captured"})
+    with pytest.raises(SystemExit):
+        dg.capture("old", ["site_cad_backhoe_kinematic"], 1, root=tmp_path)
