@@ -22,7 +22,7 @@ Terms:
 - [2. Excavator truck clearance (planning)](#2-excavator-truck-clearance-planning)
 - [3. Contact monitor (`machine_contacts`)](#3-contact-monitor-machine_contacts)
 - [4. Measured (one run each)](#4-measured-one-run-each)
-  - [Loading (`run_truck_loading.py --model cad_wl --truck cad_truck --quality fast --cameras truck_side`)](#loading-run_truck_loadingpy---model-cad_wl---truck-cad_truck---quality-fast---cameras-truck_side)
+  - [Loading (`run_truck_loading.py --machine cad_wl --truck cad_truck --quality fast --cameras truck_side`)](#loading-run_truck_loadingpy---machine-cad_wl---truck-cad_truck---quality-fast---cameras-truck_side)
   - [CPU replay (`tests/test_excavator_truck_clearance.py`)](#cpu-replay-teststest_excavator_truck_clearancepy)
   - [Genesis tests (`tests/test_contacts_genesis.py`, CPU backend)](#genesis-tests-teststest_contacts_genesispy-cpu-backend)
   - [Bed collision shape (boxes split into floor and walls)](#bed-collision-shape-boxes-split-into-floor-and-walls)
@@ -113,7 +113,7 @@ GPU runs use `--grains 0 --quality fast --cameras excavator,ego_excavator` (mult
 - In the multi-machine `--grains 0` runs, neither the excavator's work tool nor the payload touches the collision shapes inside the bed (the work tool stays above the bed by planning, and the payload is not a collision shape). In the run with the grain pool, 2 grains reached truck A's bed (one run).
 - On the site cad_truck, the grains pushed out over the rear edge while tipping (`_pour_grains`) touch the underside shape of the bed (the underside of the floor plate is 0.10 m below the floor height).
 
-### Loading (`run_truck_loading.py --model cad_wl --truck cad_truck --quality fast --cameras truck_side`)
+### Loading (`run_truck_loading.py --machine cad_wl --truck cad_truck --quality fast --cameras truck_side`)
 
 Compared with `--no-truck-walls` (bed walls are not collision shapes). Same code; only the walls were changed.
 

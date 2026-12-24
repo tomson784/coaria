@@ -74,7 +74,7 @@
 4. 動かして確かめる。
 
    ```bash
-   PYTHONPATH=src python scripts/run_dig.py --model <名前> --material soil --cameras side
+   PYTHONPATH=src python scripts/run_dig.py --machine <名前> --material soil --cameras side
    ```
 
 ### 2.2 守ること
@@ -295,9 +295,10 @@ Genesis のホイールローダーは `GenesisWLConfig(control_mode="machine")`
 ## 8. デモのスクリプト
 
 - 既存のスクリプトに機種を足すのが簡単です。
-  - ホイールローダー: `scripts/run_dig.py --model`、`scripts/run_truck_loading.py --model`（`MODELS` から自動で選べる）。
+  - ホイールローダー: `scripts/run_dig.py --machine`、`scripts/run_truck_loading.py --machine`（`MODELS` から自動で選べる）。
   - 3章の建機: `scripts/run_site.py --machine`（`CAD_SITE_MACHINES` の名前と機械パッケージを受け付ける）。
   - 複数台: `scripts/run_fleet.py`（`backends/genesis_fleet.py`）。
+- 組み込みの機械の名前と種類は、1 つの表 `coaria.robots.registry.BUILTIN_MACHINES` にあります（`list_machines(kind)`、`machine_kind(name)`。`COARIA_MACHINE_PATH` の機械パッケージは組み込みの機械の後に来ます）。組み込みの機械を足すときは、この表にも足します。`tests/test_machine_registry.py` が `MODELS`・`CAD_SITE_MACHINES` と合っているかを確かめます。
 - 出力は `outputs/`（git 管理外）に出ます。動画や画像をリポジトリに入れるときは、9章を確かめてください。
 
 ---

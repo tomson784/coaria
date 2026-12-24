@@ -22,7 +22,7 @@
 - [2. ショベルのダンプの回避（計画）](#2-ショベルのダンプの回避計画)
 - [3. 接触の監視（`machine_contacts`）](#3-接触の監視machine_contacts)
 - [4. 実測（各 1 回）](#4-実測各-1-回)
-  - [積込み（`run_truck_loading.py --model cad_wl --truck cad_truck --quality fast --cameras truck_side`）](#積込みrun_truck_loadingpy---model-cad_wl---truck-cad_truck---quality-fast---cameras-truck_side)
+  - [積込み（`run_truck_loading.py --machine cad_wl --truck cad_truck --quality fast --cameras truck_side`）](#積込みrun_truck_loadingpy---machine-cad_wl---truck-cad_truck---quality-fast---cameras-truck_side)
   - [CPU の再生（`tests/test_excavator_truck_clearance.py`）](#cpu-の再生teststest_excavator_truck_clearancepy)
   - [Genesis の試験（`tests/test_contacts_genesis.py`、CPU のバックエンド）](#genesis-の試験teststest_contacts_genesispycpu-のバックエンド)
   - [荷台の衝突形状（床と壁に分けた箱）](#荷台の衝突形状床と壁に分けた箱)
@@ -113,7 +113,7 @@ GPU の実行は `--grains 0 --quality fast --cameras excavator,ego_excavator`�
 - 複数台の `--grains 0` では、ショベルの作業具も積荷も荷台の中の衝突形状に触れない（作業具は計画で荷台の上にとどまり、積荷は衝突形状でない）。粒プールありの実行では粒が 2 個、ダンプ A の荷台に届いた（1 回の実行）。
 - 現場の cad_truck では、傾ける間に後ろの縁の外に出す粒（`_pour_grains`）が荷台の下側の形（床の板の下面は床の高さの 0.10 m 下）に触れる。
 
-### 積込み（`run_truck_loading.py --model cad_wl --truck cad_truck --quality fast --cameras truck_side`）
+### 積込み（`run_truck_loading.py --machine cad_wl --truck cad_truck --quality fast --cameras truck_side`）
 
 `--no-truck-walls`（荷台の壁を衝突形状にしない）と比べた。同じコードで壁だけを変えた。
 

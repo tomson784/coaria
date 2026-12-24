@@ -136,7 +136,7 @@ examples/machine_package/
 
 ```toml
 format = 1
-name = "sample_excavator"           # the model name for --machine / --model
+name = "sample_excavator"           # the model name for --machine (run scripts) / --model (ROS bridge)
 kind = "excavator"
 urdf = "urdf/sample_excavator.urdf"
 
@@ -415,9 +415,9 @@ sag = 0.03                          # m, static compression under the machine we
 
 ```bash
 export COARIA_MACHINE_PATH=$PWD/examples/machine_package
-$PY scripts/run_dig.py --model sample_wheel_loader --motion kinematic         # CPU
-$PY scripts/run_dig.py --model sample_wheel_loader                            # 動力学的な型（既定）、CPU
-$PY scripts/run_dig.py --model sample_wheel_loader --device gpu --cameras side,ego --seconds 25
+$PY scripts/run_dig.py --machine sample_wheel_loader --motion kinematic         # CPU
+$PY scripts/run_dig.py --machine sample_wheel_loader                            # 動力学的な型（既定）、CPU
+$PY scripts/run_dig.py --machine sample_wheel_loader --device gpu --cameras side,ego --seconds 25
 ```
 
 出力: `outputs/dig/sample_wheel_loader_soil/`（report.json、log.csv、各段階の画像、`--cameras` を付けると動画）。`max_load_kg` は、自分のバケットの定格容量 × 材料の密度と比べる（サンプルでは約 2900 kg）。`volume_rel_error`（0 付近）と `phase_timeouts`（空）も見る。
@@ -427,7 +427,7 @@ $PY scripts/run_dig.py --model sample_wheel_loader --device gpu --cameras side,e
 ### 10.7 トラックへの積み込み
 
 ```bash
-$PY scripts/run_truck_loading.py --model sample_wheel_loader --truck cad_truck --motion kinematic
+$PY scripts/run_truck_loading.py --machine sample_wheel_loader --truck cad_truck --motion kinematic
 ```
 
 積み込みのデモは、ローダー、山、トラックを、組み込みの `cad_wl` と `cad_truck` に合わせて置く。サンプルのローダーは `cad_wl` より小さい。このデモは動いたが、`to_truck` で 2 回タイムアウトし、何も積めなかった。これはデモの配置の限界で、パッケージの誤りではない。自分の機械の積み込みの手順は、自分の制御器として書く。デモは動作の確認にとどめる。
@@ -537,7 +537,7 @@ export COARIA_MACHINE_PATH=$PWD/examples/machine_package
 $PY scripts/run_site.py --machine sample_dump_truck                             # 運動学的な型、CPU
 $PY scripts/run_site.py --machine sample_dump_truck --device gpu --cameras side,ego
 $PY scripts/run_site.py --machine sample_dump_truck --device gpu --granular mpm --cameras side   # 粒子で荷台を傾ける
-$PY scripts/run_truck_loading.py --model cad_wl --truck sample_dump_truck --motion kinematic
+$PY scripts/run_truck_loading.py --machine cad_wl --truck sample_dump_truck --motion kinematic
 ```
 
 サイトのデモは、ベルトコンベヤーの下でトラックに積み、走り去り、荷台を傾ける。見ること: すべての段階が終わる（`phase_timeouts` が空）。荷台の積荷（サンプルでは約 4.0 m³）。MPM の粒子では、放土の場所で積荷が荷台の後ろへ流れ出る。`cad_wl` との積み込みでは、デモの放土の位置が `cad_truck` に合わせてあるため、荷台の形が違うと横へこぼれる（サンプルでは荷台に 2.52 m³、横へ 3.48 m³）。`max_vessel_m3` は `床の面積 × side_height` に山の分を足した量と比べる。
@@ -763,10 +763,10 @@ $PY scripts/run_site.py --machine sample_mucking_loader --motion dynamic --devic
 
 場面は `[demo]` で決まる。`terrain_size` の平らな地面と `piles`（[x, y, 半径, 高さ]、m）、止まったままの機械（組み込みのデモの動きはない）。動力学的な型では、ロールとピッチが小さい（サンプルでは 0.1 度より小さい）ことを見る。
 
-自分の制御器で動かすには、パッケージの変換でブリッジを起動する（§14、§15）。トルクの関節がある機械には、ブリッジの `--site-motion dynamic`（動力学的な型）が要る（運動学的な型はエラーになる）:
+自分の制御器で動かすには、パッケージの変換でブリッジを起動する（§14、§15）。トルクの関節がある機械には、ブリッジの `--motion dynamic`（動力学的な型）が要る（運動学的な型はエラーになる）:
 
 ```bash
-COARIA_MACHINE_DIR=examples/machine_package scripts/ros2_simple_teleop.sh up sample_mucking_loader --site-motion dynamic
+COARIA_MACHINE_DIR=examples/machine_package scripts/ros2_simple_teleop.sh up sample_mucking_loader --motion dynamic
 COARIA_MACHINE_DIR=examples/machine_package scripts/ros2_simple_teleop.sh pub -r 10 --times 60 \
   /sample_mucking_loader/joint_cmd sensor_msgs/msg/JointState \
   "{name: [travel_speed, articulation, side_dump_lever], velocity: [-1.0, 0.3, 10.0]}"

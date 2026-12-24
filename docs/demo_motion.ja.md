@@ -77,7 +77,7 @@ flowchart LR
 ## 3. ホイールローダーの掘削（run_dig.py）
 
 ```bash
-PYTHONPATH=src python scripts/run_dig.py --model cad_wl --material soil
+PYTHONPATH=src python scripts/run_dig.py --machine cad_wl --material soil
 PYTHONPATH=src python scripts/run_dig.py --material coarse_rock --cameras side,front,chase,closeup
 ```
 

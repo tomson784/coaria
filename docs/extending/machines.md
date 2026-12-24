@@ -74,7 +74,7 @@ A wheel loader is a `WheelLoaderSpec` in `MODELS`. The shipped `cad_wl` is built
 4. Run it to check.
 
    ```bash
-   PYTHONPATH=src python scripts/run_dig.py --model <name> --material soil --cameras side
+   PYTHONPATH=src python scripts/run_dig.py --machine <name> --material soil --cameras side
    ```
 
 ### 2.2 Rules to keep
@@ -295,9 +295,10 @@ The Genesis wheel loader accepts `send_command` with `GenesisWLConfig(control_mo
 ## 8. Demo scripts
 
 - Adding a machine type to an existing script is the easiest way.
-  - Wheel loader: `scripts/run_dig.py --model`, `scripts/run_truck_loading.py --model` (selectable automatically from `MODELS`).
+  - Wheel loader: `scripts/run_dig.py --machine`, `scripts/run_truck_loading.py --machine` (selectable automatically from `MODELS`).
   - Machine of chapter 3: `scripts/run_site.py --machine` (accepts the names in `CAD_SITE_MACHINES` and machine packages).
   - Multi-machine: `scripts/run_fleet.py` (`backends/genesis_fleet.py`).
+- The names and kinds of the built-in machines are in one table, `coaria.robots.registry.BUILTIN_MACHINES` (`list_machines(kind)`, `machine_kind(name)`; machine packages on `COARIA_MACHINE_PATH` come after the built-in machines). A new built-in machine goes into this table too. `tests/test_machine_registry.py` checks it against `MODELS` and `CAD_SITE_MACHINES`.
 - Output goes to `outputs/` (not tracked by git). Before putting videos or images into the repository, check chapter 9.
 
 ---

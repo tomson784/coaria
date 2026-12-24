@@ -181,10 +181,10 @@ PYTHONPATH=src python -m pytest -q tests/test_extension_points.py tests/test_ter
 ### 5.2 Genesis での確認
 
 ```bash
-PYTHONPATH=src python scripts/run_dig.py --model cad_wl --material gravel_20_40 --cameras side
+PYTHONPATH=src python scripts/run_dig.py --machine cad_wl --material gravel_20_40 --cameras side
 ```
 
-- `outputs/dig/<model>_<material>/report.json` で、`max_load_kg`（積荷の最大）、`volume_rel_error`（体積の保存の誤差）、`rtf` を見る。時系列は `log.csv`（`payload_kg`、`capacity_m3`、`terrain_force_N` など）。
+- `outputs/dig/<machine>_<material>/report.json` で、`max_load_kg`（積荷の最大）、`volume_rel_error`（体積の保存の誤差）、`rtf` を見る。時系列は `log.csv`（`payload_kg`、`capacity_m3`、`terrain_force_N` など）。
 - 剛体粒プールを使う材料では、`grain_stats` と `log.csv` の `active_rocks` も見る。
 
 ### 5.3 実物と比べるときに測るもの

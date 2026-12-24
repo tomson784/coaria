@@ -121,7 +121,7 @@ export LD_LIBRARY_PATH=/usr/lib/wsl/lib
 | `assets/models` | `cad_wl`、`cad_backhoe`、`cad_backhoe20`（20t、MJCF から変換）、`cad_dozer`、`cad_truck`、ベルトコンベヤ＋ホッパー（CAD の書き出し） | 管理対象（Apache-2.0） |
 | 手元の機械モデル（配布しないモデル。場所はローカルマニフェスト `configs/local/local_models.toml` に書く。Docker では 1 つのフォルダ `assets/<名前>` にまとめ、`COARIA_LOCAL_ASSETS` で指す。既定 `assets/local`） | 手元だけのホイールローダー（名前はローカルマニフェストに登録） | 管理外（ROS 2 のブリッジと機械の入出力では `COARIA_ALLOW_PRIVATE_MODELS=1` も要る） |
 
-管理外の機械モデルは、マニフェストに登録して手元にあるときだけ使えます（`--model <name>` など。書き方は `configs/local_models.example.toml` と [machine_io.ja.md](machine_io.ja.md) §11）。ないと、関連するテストは自動でスキップされます。自分の機械を持ち込む一般の方法は、機械パッケージです（[extending/tutorial_own_machine.ja.md](extending/tutorial_own_machine.ja.md)）。
+管理外の機械モデルは、マニフェストに登録して手元にあるときだけ使えます（実行スクリプトの `--machine <name>`、ROS ブリッジの `--model <name>` など。書き方は `configs/local_models.example.toml` と [machine_io.ja.md](machine_io.ja.md) §11）。ないと、関連するテストは自動でスキップされます。自分の機械を持ち込む一般の方法は、機械パッケージです（[extending/tutorial_own_machine.ja.md](extending/tutorial_own_machine.ja.md)）。
 
 ### 2.5 Docker で動かす
 
@@ -210,11 +210,11 @@ $C run --rm coaria python scripts/run_dig.py --field river --quality fast --came
 
 | 機種 | 入口のスクリプト | 作業・場面 | 運動モデル | 指令のレベル | 土の扱い | ROS 2 ブリッジ |
 |---|---|---|---|---|---|---|
-| `cad_wl` | `run_dig.py`・`run_truck_loading.py`（`--model` の既定）。`run_fleet.py` のホイールローダー | 掘削、トラック積込み、複数台 | `dynamic`（既定）、`kinematic` | 機械レベルの `MachineCommand`（ホイールローダーの駆動モデル）。変換を通した関節レベルの指令（`--joint-converter`）。どちらも `dynamic` だけ | T0、剛体粒プール、MPM（掘削。複数台は `--granular-config`） | あり（`--model cad_wl`）。機械レベルか関節レベル、`dynamic` だけ。シナリオ `pile`・`flat`・`truck_loading` |
-| `cad_backhoe` | `run_site.py --machine cad_backhoe`（既定）。`run_fleet.py` のバックホウ | site の場面: 掘削 → 旋回 → 放土。複数台 | `kinematic`（既定）、`dynamic` | 変換を通した関節レベルの指令だけ（機械レベルの駆動モデルはない） | T0、剛体粒プール、MPM | あり。関節レベルだけ（`--joint-converter` が必須）。`--site-motion kinematic\|dynamic` |
-| `cad_backhoe20` | `run_site.py --machine cad_backhoe20` | site の場面: 掘削 → 旋回 → 放土 | `kinematic`（既定）、`dynamic` | 関節レベルだけ | T0、剛体粒プール（MPM の場面はない） | あり。関節レベルだけ。`--site-motion kinematic\|dynamic` |
-| `cad_dozer` | `run_site.py --machine cad_dozer` | site の場面: ブレードで畝を押す | `kinematic`（既定）、`dynamic` | 関節レベルだけ | T0、剛体粒プール、MPM | あり。関節レベルだけ。`--site-motion kinematic\|dynamic` |
-| `cad_truck` | `run_site.py --machine cad_truck`。`run_truck_loading.py`（`--truck` の既定）。`run_fleet.py` のダンプ 2 台 | site の場面: コンベヤで積込み → 運搬 → ダンプ。トラック積込みの積み先。複数台 | site の場面: `kinematic`（既定）、`dynamic`。トラック積込み: 固定の障害物。複数台: どちらの運動モデルでも剛体 | 関節レベルだけ（荷台＋6 輪） | T0、剛体粒プール、MPM（site の場面の荷降ろしのパッチだけ。`cut` はない） | あり。関節レベルだけ。`--site-motion kinematic\|dynamic`。ホイールローダーの `truck_loading` シナリオの固定のトラックにもなる |
+| `cad_wl` | `run_dig.py`・`run_truck_loading.py`（`--machine` の既定）。`run_fleet.py` のホイールローダー | 掘削、トラック積込み、複数台 | `dynamic`（既定）、`kinematic` | 機械レベルの `MachineCommand`（ホイールローダーの駆動モデル）。変換を通した関節レベルの指令（`--joint-converter`）。どちらも `dynamic` だけ | T0、剛体粒プール、MPM（掘削。複数台は `--granular-config`） | あり（`--model cad_wl`）。機械レベルか関節レベル、`dynamic` だけ。シナリオ `pile`・`flat`・`truck_loading` |
+| `cad_backhoe` | `run_site.py --machine cad_backhoe`（既定）。`run_fleet.py` のバックホウ | site の場面: 掘削 → 旋回 → 放土。複数台 | `kinematic`（既定）、`dynamic` | 変換を通した関節レベルの指令だけ（機械レベルの駆動モデルはない） | T0、剛体粒プール、MPM | あり。関節レベルだけ（`--joint-converter` が必須）。`--motion kinematic\|dynamic` |
+| `cad_backhoe20` | `run_site.py --machine cad_backhoe20` | site の場面: 掘削 → 旋回 → 放土 | `kinematic`（既定）、`dynamic` | 関節レベルだけ | T0、剛体粒プール（MPM の場面はない） | あり。関節レベルだけ。`--motion kinematic\|dynamic` |
+| `cad_dozer` | `run_site.py --machine cad_dozer` | site の場面: ブレードで畝を押す | `kinematic`（既定）、`dynamic` | 関節レベルだけ | T0、剛体粒プール、MPM | あり。関節レベルだけ。`--motion kinematic\|dynamic` |
+| `cad_truck` | `run_site.py --machine cad_truck`。`run_truck_loading.py`（`--truck` の既定）。`run_fleet.py` のダンプ 2 台 | site の場面: コンベヤで積込み → 運搬 → ダンプ。トラック積込みの積み先。複数台 | site の場面: `kinematic`（既定）、`dynamic`。トラック積込み: 固定の障害物。複数台: どちらの運動モデルでも剛体 | 関節レベルだけ（荷台＋6 輪） | T0、剛体粒プール、MPM（site の場面の荷降ろしのパッチだけ。`cut` はない） | あり。関節レベルだけ。`--motion kinematic\|dynamic`。ホイールローダーの `truck_loading` シナリオの固定のトラックにもなる |
 | `fleet_cad` | `run_fleet.py --models cad`（既定） | 複数台の積込み（cad_backhoe＋cad_wl＋cad_truck 2 台） | バックホウとホイールローダー: `kinematic`（既定）、`dynamic`。ダンプ: 剛体 | 外から指令を入れる経路はない（組み込みの `demo` / `idle` の上位の制御だけ） | T0、剛体粒プール、バックホウとホイールローダーの MPM（`--granular-config`） | なし（ブリッジは複数台の場面を載せない。ros2.ja.md 16.6節） |
 
 ![粗い岩での cad_wl の放土](images/wl_cad_wl_coarse_dump.jpg)
@@ -270,7 +270,7 @@ PYTHONPATH=src python scripts/run_site.py --machine cad_backhoe --policy idle --
 # 剛体のバックホウが姿勢を保つか（60 s、カメラ 2 つ）
 PYTHONPATH=src python scripts/run_site.py --machine cad_backhoe --motion dynamic --policy idle --seconds 60 --cameras side,ego
 # ホイールローダー（掘削の場面）、ダンプ積込みの場面
-PYTHONPATH=src python scripts/run_dig.py --model cad_wl --policy idle --viewer --realtime
+PYTHONPATH=src python scripts/run_dig.py --machine cad_wl --policy idle --viewer --realtime
 PYTHONPATH=src python scripts/run_truck_loading.py --policy idle --cameras truck_side,overview
 # 複数台（4 台とも止まったまま）
 PYTHONPATH=src python scripts/run_fleet.py --policy idle --cameras overview,aerial
@@ -282,18 +282,18 @@ PYTHONPATH=src python scripts/run_fleet.py --policy idle --cameras overview,aeri
 
 ```bash
 # 画面なし（最速）
-PYTHONPATH=src python scripts/run_dig.py --model cad_wl --material soil
+PYTHONPATH=src python scripts/run_dig.py --machine cad_wl --material soil
 # 4視点の動画、実物に近い見た目
 PYTHONPATH=src python scripts/run_dig.py --cameras side,front,chase,closeup --quality balanced
 ```
 
-- 結果は `outputs/dig/<model>_<material>[_<tag>]/` に出ます（9.1節）。最後に `report.json` の一部（`rtf`、`step_wall_ms`、`overrun_fraction`、`max_load_kg` など。9.2節）を表示します。
+- 結果は `outputs/dig/<machine>_<material>[_<tag>]/` に出ます（9.1節）。最後に `report.json` の一部（`rtf`、`step_wall_ms`、`overrun_fraction`、`max_load_kg` など。9.2節）を表示します。
 - カメラを付けると、`dig_grid.mp4` が並べた動画、`dig_<視点>.mp4` がカメラごとの動画です。カメラが多いほど遅くなります（実測値は [rtf_matrix.ja.md](rtf_matrix.ja.md)）。
 - `--viewer` は Genesis のウィンドウを開きます（WSL2 では WSLg が要る）。ウィンドウは眺めるためのもので、RTF は下がります。`--realtime` は、シミュレーションが壁時計より速く進まないように待ちを入れます。
 
 | オプション | 既定 | 説明 |
 |---|---|---|
-| `--model` | `cad_wl` | `cad_wl`（assets/models）。ローカルマニフェストに登録した手元の機械モデル（2.4）と、`COARIA_MACHINE_PATH` / `--machine-file` のホイールローダーの機械パッケージ（[extending/tutorial_own_machine.ja.md](extending/tutorial_own_machine.ja.md)）も |
+| `--machine` | `cad_wl` | `cad_wl`（assets/models）。ローカルマニフェストに登録した手元の機械モデル（2.4）と、`COARIA_MACHINE_PATH` / `--machine-file` のホイールローダーの機械パッケージ（[extending/tutorial_own_machine.ja.md](extending/tutorial_own_machine.ja.md)）も |
 | `--machine-file` | なし | 機械パッケージ（`coaria_machine.toml` かそのフォルダ）を `COARIA_MACHINE_PATH` より先に登録する（くり返し可） |
 | `--material` | `soil` | `soil`、`crushed_stone`、`coarse_rock`（6章） |
 | `--policy` | `demo` | `demo`（掘削のデモ）、`idle`（何もしない、4章の「何もしないモード」） |
@@ -323,7 +323,9 @@ PYTHONPATH=src python scripts/run_dig.py --cameras side,front,chase,closeup --qu
 | `--motion` | `dynamic` | 機械の運動モデル: `dynamic`（Genesis の剛体）、`kinematic`（同じ指令から姿勢を直接決める、地形の反力は返さない）。4章の表 |
 | `--cell` | 場面の既定 | T0 の高さ場の格子（m）。既定は 0.1 m。粗いほど掘る・崩す・描く格子が減って速くなり、地形の見た目と掘り跡は粗くなる（GALLERY.md の「T0 の格子の大きさ」）。試したのは 0.1・0.2・0.3 m |
 | `--no-plots` | なし | グラフを作らない |
-| `--out`, `--tag` | `outputs/dig`、なし | 出力先は `<out>/<model>_<material>[_<tag>]/` |
+| `--out`, `--tag` | `outputs/dig`、なし | 出力先は `<out>/<machine>_<material>[_<tag>]/` |
+
+非推奨の別名（0.4.x の間）: `--model`（= `--machine`。`run_truck_loading.py`、`measure_machine_response.py`、`granular_probe_wl.py` も同じ）。
 
 粒子（実験）のオプション（`--granular`、`--granular-*`、`--particle-budget`）は [granular_entities.ja.md](granular_entities.ja.md) にあります。
 
@@ -332,7 +334,7 @@ PYTHONPATH=src python scripts/run_dig.py --cameras side,front,chase,closeup --qu
 ホイールローダーが砕石の山を掬い、ダンプトラックの荷台へ横から積み込みます（Vシェイプ積込み、2杯）。トラックの既定は CAD モデルの `cad_truck` です。
 
 ```bash
-PYTHONPATH=src python scripts/run_truck_loading.py --model cad_wl \
+PYTHONPATH=src python scripts/run_truck_loading.py --machine cad_wl \
     --cameras truck_side,bed,chase,overview
 # 粗い岩（剛体粒プールは既定で60個。120個なら --grains 120、なしなら --grains 0）
 PYTHONPATH=src python scripts/run_truck_loading.py --material coarse_rock
@@ -367,7 +369,7 @@ approach（山へ前進）→ crowd → curl（巻き込み）→ reverse_turn�
 |---|---|
 | ![](images/truck_to_truck_cad_wl.jpg) | ![](images/truck_dump_cad_wl.jpg) |
 
-- 出力は `outputs/truck/<model>_<material>[_<tag>]/` に出ます。中身は `load_grid.mp4`、`load_<視点>.mp4`、`frame_<工程>.png`、`plot_truck.png`、`report.json`、`log.csv`、`truck_bed_final.npy`（荷台の積荷の高さ）です。
+- 出力は `outputs/truck/<machine>_<material>[_<tag>]/` に出ます。中身は `load_grid.mp4`、`load_<視点>.mp4`、`frame_<工程>.png`、`plot_truck.png`、`report.json`、`log.csv`、`truck_bed_final.npy`（荷台の積荷の高さ）です。
 - `report.json` のトラック用の主な項目（ほかの項目は 9.2節）:
   - `truck_load_m3` / `truck_load_kg`: 荷台の積載量。
   - `truck_load_fraction_of_nominal`: 公称積載量に対する割合。
@@ -619,8 +621,8 @@ Genesis の RayTracer（LuisaRender によるパストレーシング、CUDA + O
 
 ```bash
 export COARIA_OPTIX_DIR=$THIRD_PARTY/nvidia-linux-<版>/optix   # WSL2 のとき（下の「導入」）
-PYTHONPATH=src python scripts/run_dig.py --model cad_wl --cameras side --seconds 10 --renderer raytracer
-PYTHONPATH=src python scripts/run_dig.py --model cad_wl --cameras side --renderer raytracer --quality-set spp=256
+PYTHONPATH=src python scripts/run_dig.py --machine cad_wl --cameras side --seconds 10 --renderer raytracer
+PYTHONPATH=src python scripts/run_dig.py --machine cad_wl --cameras side --renderer raytracer --quality-set spp=256
 ```
 
 - 太陽は遠方の球光源、空は発光する環境球です。光の強さは暫定値です。
@@ -839,7 +841,7 @@ COARIA のために CAD で作った自作のモデルです。6 つのパッケ
 
 | 名前 | 機械 | 使い方 |
 |---|---|---|
-| `cad_wl` | ホイールローダー（約 20 t） | `run_dig.py --model cad_wl`、`run_truck_loading.py --model cad_wl` |
+| `cad_wl` | ホイールローダー（約 20 t） | `run_dig.py --machine cad_wl`、`run_truck_loading.py --machine cad_wl` |
 | `cad_backhoe` | バックホウ（ミニショベル、約 3.9 t） | `run_site.py --machine cad_backhoe` |
 | `cad_backhoe20` | バックホウ（20 t 級、MJCF の書き出しを URDF に変換） | `run_site.py --machine cad_backhoe20`（MPM の粒子の場面はない。`run_fleet.py` では選べない） |
 | `cad_dozer` | ブルドーザー | `run_site.py --machine cad_dozer` |
@@ -848,8 +850,8 @@ COARIA のために CAD で作った自作のモデルです。6 つのパッケ
 
 ```bash
 python scripts/preview_cad_models.py                       # 6 モデルの姿勢の一覧画像
-python scripts/run_dig.py --model cad_wl --plant cad --material soil --cameras side,front
-python scripts/run_truck_loading.py --model cad_wl --truck cad_truck --plant cad --cameras truck_side,overview
+python scripts/run_dig.py --machine cad_wl --plant cad --material soil --cameras side,front
+python scripts/run_truck_loading.py --machine cad_wl --truck cad_truck --plant cad --cameras truck_side,overview
 python scripts/run_site.py --machine cad_backhoe --cameras side,front
 python scripts/run_fleet.py --models cad --cameras overview,excavator,loader,follow_b
 bash scripts/run_cad_matrix.sh all                                   # デモと比較をまとめて
@@ -943,7 +945,7 @@ ta, tb = sim.trucks                            # DumpTruck: phase, load.volume, 
 
 ## 9. 出力ファイル
 
-### 9.1 1回の実行で出るもの（`run_dig.py` の例: `outputs/dig/<model>_<material>[_<tag>]/`）
+### 9.1 1回の実行で出るもの（`run_dig.py` の例: `outputs/dig/<machine>_<material>[_<tag>]/`）
 
 | ファイル | 内容 |
 |---|---|
@@ -960,6 +962,8 @@ ta, tb = sim.trucks                            # DumpTruck: phase, load.volume, 
 
 | 項目 | 意味 |
 |---|---|
+| `scene` | 実行したデモの場面: `dig`（`run_dig.py`）、`truck_loading`（`run_truck_loading.py`）、`site`（`run_site.py`）、`fleet`（`run_fleet.py`） |
+| `machine` | 実行した機械（`--machine`。`run_dig.py`、`run_truck_loading.py`、`run_site.py`）。`run_dig.py`・`run_truck_loading.py` は `model` にも同じ値を書く |
 | `rtf` | シミュレーション時間 ÷ 実時間（1以上で実時間より速い）。ビルド時間は含まない |
 | `build_s` | シーンの構築・コンパイルの時間 |
 | `step_wall_ms` | 50 ms の制御1ステップの処理時間の `mean` / `p50` / `p99` / `max` |
@@ -1074,7 +1078,7 @@ print(rows[100]["t"], rows[100]["phase"], rows[100]["q_boom"], rows[100]["payloa
 | `make_gif.py` | 動画から GIF（5.6節） |
 | `make_gallery.py` | デモ動画集 [gallery.ja.md](gallery.ja.md) を作る（`--gifs` で GIF の切り出し、`--check` で古くないかの確認） |
 | `make_youtube_reel.py` | gallery.md の代表を 1 本につないだ YouTube 用の動画（隅に題目・条件・RTF）、チャプター、概要欄、`youtube.toml` の開始時刻（`--dry-run`、`--update-toml`。[demo_videos.ja.md](demo_videos.ja.md#youtube-の動画)） |
-| `measure_machine_response.py` | 機械レベルの指令の段階応答（アクセル、ブレーキ、ブーム、バケット、ステアリング）。SIM 時間、平地。`--out` |
+| `measure_machine_response.py` | 機械レベルの指令の段階応答（アクセル、ブレーキ、ブーム、バケット、ステアリング）。SIM 時間、平地。`--machine`、`--out` |
 | `ros2_docker.sh`, `bench_ros2_bridge.py` | ROS 2 のイメージのビルド・テスト・遅れの計測（[ros2.ja.md](ros2.ja.md)） |
 | `benchmarks/bench_numba_*.py`, `benchmarks/bench_camera_postprocess.py`, `benchmarks/bench_kinematics_fk.py` | numba のカーネルと NumPy の関数ごとの時間（Genesis なし。`benchmarks/` にある。使い方は [benchmarks/README.ja.md](../benchmarks/README.ja.md)） |
 
@@ -1159,7 +1163,7 @@ class MyPolicy:
 | `ModuleNotFoundError: coaria` | `PYTHONPATH=src` を付ける |
 | `tomllib` がないと言われる | システムの Python 3.10 で実行している。venv（Python 3.12）を有効にする（`source .venv/bin/activate`） |
 | `.dae` のメッシュが出ない | `.dae` は pycollada で読む。pycollada は `sim` extra に入っているので、`uv pip install --python .venv/bin/python -e '.[dev,sim]'` をやり直す |
-| 手元だけのモデル（`--model <name>`）が選べない、関連するテストがスキップされる | 機械モデルが手元にない（2.4節）。`cad_wl` を使う |
+| 手元だけのモデル（`--machine <name>`。ROS ブリッジは `--model <name>`）が選べない、関連するテストがスキップされる | 機械モデルが手元にない（2.4節）。`cad_wl` を使う |
 | GPU バックエンドで CUDA が見つからない | `export LD_LIBRARY_PATH=/usr/lib/wsl/lib`（WSL） |
 | RTF が低い、動画が遅い・カクカクする | カメラを減らす、`--res 320x180`、`--quality fast`、`--render async-drop`、`--camera-hz 10`、`--no-shadow`、`--no-scenery`、`--grains` を減らす（`--grains 0` で高さ場だけ） |
 | `--quality camera` で実時間に間に合わない | 想定どおり（5.4節）。データ収集は `--render async` で lockstep にする |

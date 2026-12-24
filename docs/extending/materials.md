@@ -181,10 +181,10 @@ PYTHONPATH=src python -m pytest -q tests/test_extension_points.py tests/test_ter
 ### 5.2 Checking in Genesis
 
 ```bash
-PYTHONPATH=src python scripts/run_dig.py --model cad_wl --material gravel_20_40 --cameras side
+PYTHONPATH=src python scripts/run_dig.py --machine cad_wl --material gravel_20_40 --cameras side
 ```
 
-- In `outputs/dig/<model>_<material>/report.json`, look at `max_load_kg` (maximum payload), `volume_rel_error` (volume conservation error), and `rtf`. The time series is in `log.csv` (`payload_kg`, `capacity_m3`, `terrain_force_N`, and so on).
+- In `outputs/dig/<machine>_<material>/report.json`, look at `max_load_kg` (maximum payload), `volume_rel_error` (volume conservation error), and `rtf`. The time series is in `log.csv` (`payload_kg`, `capacity_m3`, `terrain_force_N`, and so on).
 - For materials that use the grain pool, also look at `grain_stats` and `active_rocks` in `log.csv`.
 
 ### 5.3 What to measure when comparing with real material

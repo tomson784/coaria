@@ -282,7 +282,7 @@ cad_backhoe（ショベル）、cad_wl（ホイールローダー）、ダンプ
 | 反力・失速・滑り・積荷の影響を見る | 動力学的な型 | 運動学的な型は反力を返さない。ただし動力学的な型の反力も較正していない |
 | 機械とダンプ・機械どうしの接触を確かめる | 動力学的な型（剛体接触）＋監視。運動学的な型では監視の報告だけ | [contacts.ja.md](contacts.ja.md) |
 | センサーセット（IMU、GNSS、エンコーダ）を使う | ホイールローダーは動力学的な型。cad_backhoe・cad_backhoe20・cad_dozer・cad_truck は両方の型 | ホイールローダーの運動学的な型は `sensor_taps` がない |
-| ROS 2 で動かす | ホイールローダーは動力学的な型だけ。cad_backhoe・cad_backhoe20・cad_dozer・cad_truck は `site_motion` で選ぶ。複数台は対象外。任意の拡張の外部トピックブリッジ（[ext_topics_bridge.ja.md](ext_topics_bridge.ja.md)）では、ショベルは運動学的な型だけ（反力・油圧・滑りなし）、ホイールローダーは Genesis の動力学的な型（cad_wl、§2.1）で、`site_motion` は使わない | `adapters/ros2/backend.py`、ros2.md、`ext_topics/machines.py` |
+| ROS 2 で動かす | ホイールローダーは動力学的な型だけ。cad_backhoe・cad_backhoe20・cad_dozer・cad_truck は `--motion`（`BridgeConfig.motion`）で選ぶ。複数台は対象外。任意の拡張の外部トピックブリッジ（[ext_topics_bridge.ja.md](ext_topics_bridge.ja.md)）では、ショベルは運動学的な型だけ（反力・油圧・滑りなし）、ホイールローダーは Genesis の動力学的な型（cad_wl、§2.1）で、`--motion` は使わない | `adapters/ros2/backend.py`、ros2.md、`ext_topics/machines.py` |
 | RTF を優先する（リアルタイム、カメラを多く付ける） | 運動学的な型、`--grains 0`、`fast`、deferred | §2 の RTF の表。動力学的な型は RTF が下がる |
 | 作業時間・作業量を見積もる | どちらも使わない | 作業時間と量はシナリオの出力で、予測ではない |
 

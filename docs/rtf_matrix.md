@@ -107,7 +107,7 @@ We measured the RTF (simulation time ÷ wall-clock time) while changing the numb
 
 | Scene | Contents | Command (excerpt) | Length |
 |---|---|---|---|
-| `cad_wl` (dig) | Wheel loader digging (soil). Genesis rigid-body physics + T0 terrain + rigid grain pool (default 60 grains, soil with cohesion and viscous damping) | `scripts/run_dig.py --model cad_wl --plant cad --material soil --seconds 15 --no-plots` | 15 seconds (raytrace 8 seconds) |
+| `cad_wl` (dig) | Wheel loader digging (soil). Genesis rigid-body physics + T0 terrain + rigid grain pool (default 60 grains, soil with cohesion and viscous damping) | `scripts/run_dig.py --machine cad_wl --plant cad --material soil --seconds 15 --no-plots` | 15 seconds (raytrace 8 seconds) |
 | `cad_backhoe` | Excavator (backhoe) digging and loading. The default is pool 60: kinematic motion model (NumPy) + T0 terrain, with a Genesis scene added for the pool. Rows with `--grains 0` are **kinematic motion model (NumPy) + T0 terrain only**, and a Genesis scene is built for rendering only when there is a camera | `scripts/run_site.py --machine cad_backhoe --cycles 1 --seconds 20 --grains 0 --render sync` | 20 seconds requested (the work finishes in 17 seconds. The actual length is `sim_s` in the CSV) |
 | `cad_dozer` / `cad_truck` | Bulldozer pushing / dump truck (loaded by conveyor). Same method as `cad_backhoe` | `scripts/run_site.py --machine cad_dozer ...` etc. | 20 seconds requested |
 | `cad_backhoe20` | 20 t class excavator. Same method as `cad_backhoe` | `scripts/run_site.py --machine cad_backhoe20 --cycles 1 --seconds 20` | 20 seconds requested (finishes in 18.6 seconds kinematic, 19.4 seconds dynamic) |
@@ -849,7 +849,7 @@ Mean per control step (50 ms) [ms].
 | [../scripts/rtf_sweep.py](../scripts/rtf_sweep.py) | Sweep driver (list of conditions, validation, execution, aggregation) |
 | [../scripts/docs_figures/rtf_matrix.py](../scripts/docs_figures/rtf_matrix.py) | Draws Figures 1 and 2 from the CSV (does not use Genesis) |
 
-The CSVs keep the column names they were recorded with. `rtf_sweep.py` now writes the pool columns as `grains`, `grains_req`, `grains_ms` and `grain_stats` and the motion model as `motion` (value `dynamic`), and reads both spellings; the commands in the `cmd` column use the old flags `--rocks` (now `--grains`) and `--dynamics physical|kinematic` (now `--motion dynamic|kinematic`).
+The CSVs keep the column names they were recorded with. `rtf_sweep.py` now writes the pool columns as `grains`, `grains_req`, `grains_ms` and `grain_stats` and the motion model as `motion` (value `dynamic`), and reads both spellings; the commands in the `cmd` column use the old flags `--rocks` (now `--grains`), `--dynamics physical|kinematic` (now `--motion dynamic|kinematic`) and `--model` of `run_dig.py` / `run_truck_loading.py` (now `--machine`).
 
 | Column | Meaning |
 |---|---|

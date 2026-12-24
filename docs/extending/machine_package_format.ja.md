@@ -68,7 +68,7 @@ COARIA はパッケージに書き込まない。準備した URDF とメッシ�
 | キー | 型 | 必須 | 意味 |
 |---|---|---|---|
 | `format` | 整数 | はい | `1` か `2`（種類 `custom` には `2` が要る、§13） |
-| `name` | 文字列 | はい | `--machine` / `--model` / `--truck` に渡すモデル名 |
+| `name` | 文字列 | はい | `--machine`（実行スクリプト）、`--model`（ROS ブリッジ）、`--truck` に渡すモデル名 |
 | `kind` | 文字列 | はい | `excavator`、`dozer`、`wheel_loader`、`dump_truck`、`custom`（独自の機構の機械、§13）のどれか |
 | `urdf` | パス | はい | URDF（パッケージからの相対パス） |
 | `note` | 文字列 | いいえ | 自由記述（レポートに出る） |

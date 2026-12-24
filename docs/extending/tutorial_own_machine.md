@@ -136,7 +136,7 @@ The sample's [coaria_machine.toml](../../examples/machine_package/sample_excavat
 
 ```toml
 format = 1
-name = "sample_excavator"           # the model name for --machine / --model
+name = "sample_excavator"           # the model name for --machine (run scripts) / --model (ROS bridge)
 kind = "excavator"
 urdf = "urdf/sample_excavator.urdf"
 
@@ -415,9 +415,9 @@ sag = 0.03                          # m, static compression under the machine we
 
 ```bash
 export COARIA_MACHINE_PATH=$PWD/examples/machine_package
-$PY scripts/run_dig.py --model sample_wheel_loader --motion kinematic         # CPU
-$PY scripts/run_dig.py --model sample_wheel_loader                            # dynamic (default), CPU
-$PY scripts/run_dig.py --model sample_wheel_loader --device gpu --cameras side,ego --seconds 25
+$PY scripts/run_dig.py --machine sample_wheel_loader --motion kinematic         # CPU
+$PY scripts/run_dig.py --machine sample_wheel_loader                            # dynamic (default), CPU
+$PY scripts/run_dig.py --machine sample_wheel_loader --device gpu --cameras side,ego --seconds 25
 ```
 
 Outputs: `outputs/dig/sample_wheel_loader_soil/` (report.json, log.csv, frames, videos with `--cameras`). Read `max_load_kg` against your bucket's rated capacity x material density (about 2900 kg for the sample), `volume_rel_error` (near 0) and `phase_timeouts` (empty).
@@ -427,7 +427,7 @@ Outputs: `outputs/dig/sample_wheel_loader_soil/` (report.json, log.csv, frames, 
 ### 10.7 Loading a truck
 
 ```bash
-$PY scripts/run_truck_loading.py --model sample_wheel_loader --truck cad_truck --motion kinematic
+$PY scripts/run_truck_loading.py --machine sample_wheel_loader --truck cad_truck --motion kinematic
 ```
 
 The truck-loading demo places the loader, the pile and the truck for the built-in `cad_wl` and `cad_truck`. The sample loader is smaller than `cad_wl`; with it the demo ran but timed out twice in `to_truck` and loaded nothing. That is a layout limit of the demo, not a fault of the package. Write your own loading sequence (your controller) for your machine; the demo stays a smoke check.
@@ -537,7 +537,7 @@ export COARIA_MACHINE_PATH=$PWD/examples/machine_package
 $PY scripts/run_site.py --machine sample_dump_truck                             # kinematic, CPU
 $PY scripts/run_site.py --machine sample_dump_truck --device gpu --cameras side,ego
 $PY scripts/run_site.py --machine sample_dump_truck --device gpu --granular mpm --cameras side   # the tip with particles
-$PY scripts/run_truck_loading.py --model cad_wl --truck sample_dump_truck --motion kinematic
+$PY scripts/run_truck_loading.py --machine cad_wl --truck sample_dump_truck --motion kinematic
 ```
 
 The site demo loads the truck under the belt conveyor, drives it off and tips it. What to read: every phase is done (empty `phase_timeouts`); the load in the bed (about 4.0 m³ for the sample). With MPM particles the load pours out behind the bed at the dump spot. In the truck-loading run with `cad_wl` the demo's dump point is set for `cad_truck`, so a bed of another shape spills over the side (2.52 m³ in the bed and 3.48 m³ over the side for the sample). Read `max_vessel_m3` against `floor area x side_height` plus the heap.
@@ -763,10 +763,10 @@ $PY scripts/run_site.py --machine sample_mucking_loader --motion dynamic --devic
 
 The scene is `[demo]`: flat ground of `terrain_size` with the `piles` ([x, y, radius, height] in m), and the machine standing still (no built-in demo motion). In the dynamic variant, check that roll and pitch stay small (below 0.1 deg for the sample).
 
-To drive it from your controller, start the bridge with the package's converter (§14, §15). A machine with a torque joint needs the bridge's `--site-motion dynamic` (dynamic variant; the kinematic variant refuses it):
+To drive it from your controller, start the bridge with the package's converter (§14, §15). A machine with a torque joint needs the bridge's `--motion dynamic` (dynamic variant; the kinematic variant refuses it):
 
 ```bash
-COARIA_MACHINE_DIR=examples/machine_package scripts/ros2_simple_teleop.sh up sample_mucking_loader --site-motion dynamic
+COARIA_MACHINE_DIR=examples/machine_package scripts/ros2_simple_teleop.sh up sample_mucking_loader --motion dynamic
 COARIA_MACHINE_DIR=examples/machine_package scripts/ros2_simple_teleop.sh pub -r 10 --times 60 \
   /sample_mucking_loader/joint_cmd sensor_msgs/msg/JointState \
   "{name: [travel_speed, articulation, side_dump_lever], velocity: [-1.0, 0.3, 10.0]}"

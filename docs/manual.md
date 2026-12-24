@@ -121,7 +121,7 @@ The default is the CPU.
 | `assets/models` | `cad_wl`, `cad_backhoe`, `cad_backhoe20` (20 t, converted from MJCF), `cad_dozer`, `cad_truck`, belt conveyor + hopper (CAD exports) | Tracked (Apache-2.0) |
 | Local machine models (not distributed; location given in the local manifest `configs/local/local_models.toml`; for Docker kept in one folder `assets/<name>` named by `COARIA_LOCAL_ASSETS`, default `assets/local`) | Local-only wheel loaders (names registered in the local manifest) | Not tracked (the ROS 2 bridge and the machine I/O also require `COARIA_ALLOW_PRIVATE_MODELS=1`) |
 
-Untracked descriptions can be used only when they are registered in the manifest and present locally (`--model <name>` and so on; for the format, see `configs/local_models.example.toml` and [machine_io.md](machine_io.md) §11). If they are missing, the related tests are skipped automatically. The general way to bring your own machine is a machine package ([extending/tutorial_own_machine.md](extending/tutorial_own_machine.md)).
+Untracked descriptions can be used only when they are registered in the manifest and present locally (`--machine <name>` of the run scripts, `--model <name>` of the ROS bridge and so on; for the format, see `configs/local_models.example.toml` and [machine_io.md](machine_io.md) §11). If they are missing, the related tests are skipped automatically. The general way to bring your own machine is a machine package ([extending/tutorial_own_machine.md](extending/tutorial_own_machine.md)).
 
 ### 2.5 Running with Docker
 
@@ -210,11 +210,11 @@ What each machine supports (from the scripts' options, `adapters/ros2/backend.py
 
 | Machine | Entry script | Tasks and scenes | Motion models | Command levels | Soil methods | ROS 2 bridge |
 |---|---|---|---|---|---|---|
-| `cad_wl` | `run_dig.py` and `run_truck_loading.py` (default `--model`); the wheel loader of `run_fleet.py` | Digging; truck loading; multi-machine | `dynamic` (default), `kinematic` | Machine-level `MachineCommand` with the wheel loader drive model; joint-level commands through a converter (`--joint-converter`). Both need `dynamic` | T0, grain pool, MPM (digging; multi-machine with `--granular-config`) | Yes (`--model cad_wl`): machine-level or joint-level, `dynamic` only. Scenarios `pile`, `flat`, `truck_loading` |
-| `cad_backhoe` | `run_site.py --machine cad_backhoe` (default); the excavator of `run_fleet.py` | Site scene: dig → swing → dump; multi-machine | `kinematic` (default), `dynamic` | Joint-level commands through a converter only (no machine-level drive model) | T0, grain pool, MPM | Yes, joint-level only (`--joint-converter` required); `--site-motion kinematic\|dynamic` |
-| `cad_backhoe20` | `run_site.py --machine cad_backhoe20` | Site scene: dig → swing → dump | `kinematic` (default), `dynamic` | Joint-level only | T0, grain pool (no MPM scene) | Yes, joint-level only; `--site-motion kinematic\|dynamic` |
-| `cad_dozer` | `run_site.py --machine cad_dozer` | Site scene: pushes a windrow with the blade | `kinematic` (default), `dynamic` | Joint-level only | T0, grain pool, MPM | Yes, joint-level only; `--site-motion kinematic\|dynamic` |
-| `cad_truck` | `run_site.py --machine cad_truck`; `run_truck_loading.py` (default `--truck`); the two dump trucks of `run_fleet.py` | Site scene: conveyor loading → haul → tip; loading target in truck loading; multi-machine | Site scene: `kinematic` (default), `dynamic`. Truck loading: fixed obstacle. Multi-machine: rigid body in both motion models | Joint-level only (bed + 6 wheels) | T0, grain pool, MPM (unloading patch in the site scene only; no `cut`) | Yes, joint-level only; `--site-motion kinematic\|dynamic`. Also the fixed truck of the wheel loader's `truck_loading` scenario |
+| `cad_wl` | `run_dig.py` and `run_truck_loading.py` (default `--machine`); the wheel loader of `run_fleet.py` | Digging; truck loading; multi-machine | `dynamic` (default), `kinematic` | Machine-level `MachineCommand` with the wheel loader drive model; joint-level commands through a converter (`--joint-converter`). Both need `dynamic` | T0, grain pool, MPM (digging; multi-machine with `--granular-config`) | Yes (`--model cad_wl`): machine-level or joint-level, `dynamic` only. Scenarios `pile`, `flat`, `truck_loading` |
+| `cad_backhoe` | `run_site.py --machine cad_backhoe` (default); the excavator of `run_fleet.py` | Site scene: dig → swing → dump; multi-machine | `kinematic` (default), `dynamic` | Joint-level commands through a converter only (no machine-level drive model) | T0, grain pool, MPM | Yes, joint-level only (`--joint-converter` required); `--motion kinematic\|dynamic` |
+| `cad_backhoe20` | `run_site.py --machine cad_backhoe20` | Site scene: dig → swing → dump | `kinematic` (default), `dynamic` | Joint-level only | T0, grain pool (no MPM scene) | Yes, joint-level only; `--motion kinematic\|dynamic` |
+| `cad_dozer` | `run_site.py --machine cad_dozer` | Site scene: pushes a windrow with the blade | `kinematic` (default), `dynamic` | Joint-level only | T0, grain pool, MPM | Yes, joint-level only; `--motion kinematic\|dynamic` |
+| `cad_truck` | `run_site.py --machine cad_truck`; `run_truck_loading.py` (default `--truck`); the two dump trucks of `run_fleet.py` | Site scene: conveyor loading → haul → tip; loading target in truck loading; multi-machine | Site scene: `kinematic` (default), `dynamic`. Truck loading: fixed obstacle. Multi-machine: rigid body in both motion models | Joint-level only (bed + 6 wheels) | T0, grain pool, MPM (unloading patch in the site scene only; no `cut`) | Yes, joint-level only; `--motion kinematic\|dynamic`. Also the fixed truck of the wheel loader's `truck_loading` scenario |
 | `fleet_cad` | `run_fleet.py --models cad` (default) | Multi-machine loading (cad_backhoe + cad_wl + 2 × cad_truck) | Excavator and wheel loader: `kinematic` (default), `dynamic`. Dump trucks: rigid bodies | No external command path (built-in `demo` / `idle` policies only) | T0, grain pool, MPM for the excavator and the wheel loader (`--granular-config`) | No (the bridge does not host multi-machine scenes, ros2.md §16.6) |
 
 ![cad_wl dumping coarse rock](images/wl_cad_wl_coarse_dump.jpg)
@@ -270,7 +270,7 @@ PYTHONPATH=src python scripts/run_site.py --machine cad_backhoe --policy idle --
 # check whether the rigid-body backhoe holds its pose (60 s, two cameras)
 PYTHONPATH=src python scripts/run_site.py --machine cad_backhoe --motion dynamic --policy idle --seconds 60 --cameras side,ego
 # wheel loader (digging scene), truck loading scene
-PYTHONPATH=src python scripts/run_dig.py --model cad_wl --policy idle --viewer --realtime
+PYTHONPATH=src python scripts/run_dig.py --machine cad_wl --policy idle --viewer --realtime
 PYTHONPATH=src python scripts/run_truck_loading.py --policy idle --cameras truck_side,overview
 # multi-machine (all four stay still)
 PYTHONPATH=src python scripts/run_fleet.py --policy idle --cameras overview,aerial
@@ -282,18 +282,18 @@ To give commands from outside, use the ROS 2 bridge (it waits for external comma
 
 ```bash
 # no display (fastest)
-PYTHONPATH=src python scripts/run_dig.py --model cad_wl --material soil
+PYTHONPATH=src python scripts/run_dig.py --machine cad_wl --material soil
 # video with 4 views, closer-to-real appearance
 PYTHONPATH=src python scripts/run_dig.py --cameras side,front,chase,closeup --quality balanced
 ```
 
-- The results go to `outputs/dig/<model>_<material>[_<tag>]/` (§9.1). At the end, part of `report.json` is printed (`rtf`, `step_wall_ms`, `overrun_fraction`, `max_load_kg` and others; §9.2).
+- The results go to `outputs/dig/<machine>_<material>[_<tag>]/` (§9.1). At the end, part of `report.json` is printed (`rtf`, `step_wall_ms`, `overrun_fraction`, `max_load_kg` and others; §9.2).
 - With cameras, `dig_grid.mp4` is the tiled video and `dig_<view>.mp4` is the video of each camera. More cameras make it slower (measured values in [rtf_matrix.md](rtf_matrix.md)).
 - `--viewer` opens the Genesis window (on WSL2 it needs WSLg). The window is for watching and lowers the RTF. `--realtime` inserts waits so that the simulation does not run faster than the wall clock.
 
 | Option | Default | Description |
 |---|---|---|
-| `--model` | `cad_wl` | `cad_wl` (assets/models). Also the local models registered in the local manifest (§2.4) and wheel-loader machine packages on `COARIA_MACHINE_PATH` / `--machine-file` ([extending/tutorial_own_machine.md](extending/tutorial_own_machine.md)) |
+| `--machine` | `cad_wl` | `cad_wl` (assets/models). Also the local models registered in the local manifest (§2.4) and wheel-loader machine packages on `COARIA_MACHINE_PATH` / `--machine-file` ([extending/tutorial_own_machine.md](extending/tutorial_own_machine.md)) |
 | `--machine-file` | none | Registers a machine package (its `coaria_machine.toml` or directory) in front of `COARIA_MACHINE_PATH` (repeatable) |
 | `--material` | `soil` | `soil`, `crushed_stone`, `coarse_rock` (§6) |
 | `--policy` | `demo` | `demo` (digging demo), `idle` (does nothing; "Idle mode" in §4) |
@@ -323,7 +323,9 @@ PYTHONPATH=src python scripts/run_dig.py --cameras side,front,chase,closeup --qu
 | `--motion` | `dynamic` | Motion model: `dynamic` (Genesis rigid bodies), `kinematic` (pose set directly from the same command; terrain reaction force is not fed back). Table in §4 |
 | `--cell` | scene default | Grid of the T0 height field (m). Default 0.1 m. A coarser grid means fewer cells to dig, collapse and draw, so it runs faster, and the terrain appearance and dig marks become coarser ("T0 grid size" in GALLERY.md). Tried: 0.1, 0.2 and 0.3 m |
 | `--no-plots` | none | Does not create plots |
-| `--out`, `--tag` | `outputs/dig`, none | Output goes to `<out>/<model>_<material>[_<tag>]/` |
+| `--out`, `--tag` | `outputs/dig`, none | Output goes to `<out>/<machine>_<material>[_<tag>]/` |
+
+Deprecated alias (during 0.4.x): `--model` (= `--machine`; also in `run_truck_loading.py`, `measure_machine_response.py` and `granular_probe_wl.py`).
 
 The particle (experimental) options (`--granular`, `--granular-*`, `--particle-budget`) are in [granular_entities.md](granular_entities.md).
 
@@ -332,7 +334,7 @@ The particle (experimental) options (`--granular`, `--granular-*`, `--particle-b
 The wheel loader scoops a crushed stone pile and loads it into the dump truck bed from the side (V-shape loading, 2 passes). The default truck is the CAD model `cad_truck`.
 
 ```bash
-PYTHONPATH=src python scripts/run_truck_loading.py --model cad_wl \
+PYTHONPATH=src python scripts/run_truck_loading.py --machine cad_wl \
     --cameras truck_side,bed,chase,overview
 # coarse rock (rigid grain pool of 60 by default; --grains 120 for 120, --grains 0 for none)
 PYTHONPATH=src python scripts/run_truck_loading.py --material coarse_rock
@@ -367,7 +369,7 @@ approach (drive forward to the pile) → crowd → curl (scoop up) → reverse_t
 |---|---|
 | ![](images/truck_to_truck_cad_wl.jpg) | ![](images/truck_dump_cad_wl.jpg) |
 
-- The output goes to `outputs/truck/<model>_<material>[_<tag>]/`. It contains `load_grid.mp4`, `load_<view>.mp4`, `frame_<phase>.png`, `plot_truck.png`, `report.json`, `log.csv` and `truck_bed_final.npy` (height of the payload in the bed).
+- The output goes to `outputs/truck/<machine>_<material>[_<tag>]/`. It contains `load_grid.mp4`, `load_<view>.mp4`, `frame_<phase>.png`, `plot_truck.png`, `report.json`, `log.csv` and `truck_bed_final.npy` (height of the payload in the bed).
 - Main fields of `report.json` for the truck (other fields in §9.2):
   - `truck_load_m3` / `truck_load_kg`: loaded amount in the bed.
   - `truck_load_fraction_of_nominal`: fraction of the nominal payload.
@@ -619,8 +621,8 @@ Renders with the Genesis RayTracer (path tracing with LuisaRender, CUDA + OptiX)
 
 ```bash
 export COARIA_OPTIX_DIR=$THIRD_PARTY/nvidia-linux-<version>/optix   # for WSL2 ("Installation" below)
-PYTHONPATH=src python scripts/run_dig.py --model cad_wl --cameras side --seconds 10 --renderer raytracer
-PYTHONPATH=src python scripts/run_dig.py --model cad_wl --cameras side --renderer raytracer --quality-set spp=256
+PYTHONPATH=src python scripts/run_dig.py --machine cad_wl --cameras side --seconds 10 --renderer raytracer
+PYTHONPATH=src python scripts/run_dig.py --machine cad_wl --cameras side --renderer raytracer --quality-set spp=256
 ```
 
 - The sun is a distant spherical light source, and the sky is an emissive environment sphere. The light intensities are provisional values.
@@ -839,7 +841,7 @@ Self-made models created in CAD for COARIA. The 6 packages (`assets/models/*_des
 
 | Name | Machine | Usage |
 |---|---|---|
-| `cad_wl` | Wheel loader (about 20 t) | `run_dig.py --model cad_wl`, `run_truck_loading.py --model cad_wl` |
+| `cad_wl` | Wheel loader (about 20 t) | `run_dig.py --machine cad_wl`, `run_truck_loading.py --machine cad_wl` |
 | `cad_backhoe` | Excavator (mini excavator, about 3.9 t) | `run_site.py --machine cad_backhoe` |
 | `cad_backhoe20` | Excavator (20 t class, MJCF export converted to URDF) | `run_site.py --machine cad_backhoe20` (no MPM particle scene; cannot be selected in `run_fleet.py`) |
 | `cad_dozer` | Bulldozer | `run_site.py --machine cad_dozer` |
@@ -848,8 +850,8 @@ Self-made models created in CAD for COARIA. The 6 packages (`assets/models/*_des
 
 ```bash
 python scripts/preview_cad_models.py                       # overview image of the poses of the 6 models
-python scripts/run_dig.py --model cad_wl --plant cad --material soil --cameras side,front
-python scripts/run_truck_loading.py --model cad_wl --truck cad_truck --plant cad --cameras truck_side,overview
+python scripts/run_dig.py --machine cad_wl --plant cad --material soil --cameras side,front
+python scripts/run_truck_loading.py --machine cad_wl --truck cad_truck --plant cad --cameras truck_side,overview
 python scripts/run_site.py --machine cad_backhoe --cameras side,front
 python scripts/run_fleet.py --models cad --cameras overview,excavator,loader,follow_b
 bash scripts/run_cad_matrix.sh all                                   # demos and comparisons in one go
@@ -943,7 +945,7 @@ ta, tb = sim.trucks                            # DumpTruck: phase, load.volume, 
 
 ## 9. Output files
 
-### 9.1 Outputs of one run (example for `run_dig.py`: `outputs/dig/<model>_<material>[_<tag>]/`)
+### 9.1 Outputs of one run (example for `run_dig.py`: `outputs/dig/<machine>_<material>[_<tag>]/`)
 
 | File | Contents |
 |---|---|
@@ -960,6 +962,8 @@ ta, tb = sim.trucks                            # DumpTruck: phase, load.volume, 
 
 | Field | Meaning |
 |---|---|
+| `scene` | Demo scene of the run: `dig` (`run_dig.py`), `truck_loading` (`run_truck_loading.py`), `site` (`run_site.py`), `fleet` (`run_fleet.py`) |
+| `machine` | The machine of the run (`--machine`; `run_dig.py`, `run_truck_loading.py`, `run_site.py`). `run_dig.py` and `run_truck_loading.py` also write `model` with the same value |
 | `rtf` | Simulation time ÷ real time (1 or more means faster than real time). Build time is not included |
 | `build_s` | Time to build and compile the scene |
 | `step_wall_ms` | `mean` / `p50` / `p99` / `max` of the processing time of one 50 ms control step |
@@ -1074,7 +1078,7 @@ The run times in the table are rough guides on the tested PC.
 | `make_gif.py` | GIF from a video (§5.6) |
 | `make_gallery.py` | Creates the demo video collection [gallery.md](gallery.md) (`--gifs` cuts out GIFs, `--check` checks whether it is out of date) |
 | `make_youtube_reel.py` | A YouTube video that joins the representative clips of gallery.md into one (title, conditions and RTF in the corner), chapters, description, start times in `youtube.toml` (`--dry-run`, `--update-toml`; [demo_videos.md](demo_videos.md#youtube-video)) |
-| `measure_machine_response.py` | Step response of machine-level commands (accelerator, brake, boom, bucket, steering). SIM time, flat ground. `--out` |
+| `measure_machine_response.py` | Step response of machine-level commands (accelerator, brake, boom, bucket, steering). SIM time, flat ground. `--machine`, `--out` |
 | `ros2_docker.sh`, `bench_ros2_bridge.py` | Build and test of the ROS 2 image, and delay measurement ([ros2.md](ros2.md)) |
 | `benchmarks/bench_numba_*.py`, `benchmarks/bench_camera_postprocess.py`, `benchmarks/bench_kinematics_fk.py` | Time per function for the numba kernels and NumPy (no Genesis; in `benchmarks/`; usage in [benchmarks/README.md](../benchmarks/README.md)) |
 
@@ -1159,7 +1163,7 @@ class MyPolicy:
 | `ModuleNotFoundError: coaria` | Add `PYTHONPATH=src` |
 | An error says `tomllib` is missing | You are running with the system Python 3.10. Activate the venv (Python 3.12; `source .venv/bin/activate`) |
 | A `.dae` mesh does not appear | `.dae` meshes are read with pycollada, which is in the `sim` extra. Run `uv pip install --python .venv/bin/python -e '.[dev,sim]'` again |
-| A local-only model (`--model <name>`) cannot be selected, related tests are skipped | The description is not present locally (§2.4). Use `cad_wl` |
+| A local-only model (`--machine <name>`; ROS bridge `--model <name>`) cannot be selected, related tests are skipped | The description is not present locally (§2.4). Use `cad_wl` |
 | CUDA is not found with the GPU backend | `export LD_LIBRARY_PATH=/usr/lib/wsl/lib` (WSL) |
 | RTF is low, or the video is slow or choppy | Fewer cameras, `--res 320x180`, `--quality fast`, `--render async-drop`, `--camera-hz 10`, `--no-shadow`, `--no-scenery`, fewer `--grains` (`--grains 0` for the height field only) |
 | `--quality camera` does not keep up with real time | As expected (§5.4). For data collection, use lockstep with `--render async` |
