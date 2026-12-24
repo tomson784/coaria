@@ -327,7 +327,7 @@ flowchart LR
   be -- joint and wheel targets --> gs[Genesis rigid bodies]
   gs -- bucket pose --> ter[HeightfieldTerrain<br/>T0 ledger]
   ter -- reaction force, load weight --> gs
-  ter -- cut_sink / spill_sink --> rocks[GrainPool<br/>rigid grains T1 (default)]
+  ter -- cut_sink / spill_sink --> rocks["GrainPool<br/>rigid grains T1 (default)"]
   ter -- spill_sink --> vessel[VesselLoad<br/>truck bed]
   rocks -- grain and cohesion external forces --> gs
   gs -- wheel positions --> sup[Wheel support boxes]

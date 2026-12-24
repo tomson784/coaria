@@ -254,7 +254,7 @@ The work sequence of every scene has a per-phase timeout (wheel loader 30 s, `ru
 
 The location of the code that decides the motion (policies and phases) and the conditions for advancing phases are in [demo_motion.md](demo_motion.md).
 
-#### Idle mode (`--policy idle`)
+### Idle mode (`--policy idle`)
 
 In all four scripts, `--policy idle` gives a scene in which the machines appear in the field and do nothing (the default is `--policy demo`, the demo motion). The scene layout (pile, initial machine poses, cameras) is the same as in the demo (only the dump truck positions of `run_fleet.py` differ, see below); only the policy is replaced by `coaria.policies.idle`.
 

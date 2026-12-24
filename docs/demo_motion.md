@@ -55,7 +55,7 @@ The `run_*.py` demos and the multi-machine demo repeat the following at a contro
 ```mermaid
 flowchart LR
   A[run_*.py loop] --> B["policy.act(observation)"]
-  B -->|Action (4 values)| C1["GenesisWheelLoaderBackend<br/>send_action → step"]
+  B -->|"Action (4 values)"| C1["GenesisWheelLoaderBackend<br/>send_action → step"]
   B -->|genesis_site MachineCommand| C2["SiteSimulator<br/>send → step"]
   C1 --> D1["_apply_action<br/>joints: position control (PD)<br/>wheels: velocity control"]
   D1 --> E1["scene.step<br/>Genesis rigid bodies"]
