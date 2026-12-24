@@ -2384,31 +2384,47 @@ class GenesisWheelLoaderBackend:
         r.set_dofs_position(np.array([q.get(n, 0.0) for n in names]), idx)
 
     def _init_clash(self) -> None:
-        """Report-only clash monitor of the loader's bucket / boom (CAD collision boxes) against
-        the truck's part boxes (docs/contacts.md); poses from the kinematic loader or the
-        simulated links."""
-        from coaria.robots.clearance import ClashMonitor, link_clash_boxes
+        """Report-only clash monitor of the loader's bucket / boom (CAD collision boxes) and of
+        its body (every other link with collision geometry, the "bodies" section) against the
+        truck's part boxes (docs/contacts.md); poses from the kinematic loader or the simulated
+        links (a link Genesis merged into its fixed parent: that parent and the fixed offset)."""
+        from coaria.robots.clearance import (
+            ClashMonitor,
+            body_clash_boxes,
+            link_clash_boxes,
+            merged_link_poses,
+        )
         if self.cfg.truck is None:
             return
         s = self.spec
         urdf = s.urdf_path(Path(self.cfg.out_dir) / "urdf")
         from coaria.robots.kinematics import URDFKinematics
-        boom = URDFKinematics(urdf).joints[s.boom_joint].child
-        lb = link_clash_boxes(urdf, (s.bucket_link, boom), spacing=0.04)
+        kin = URDFKinematics(urdf)
+        work = (s.bucket_link, kin.joints[s.boom_joint].child)
+        lb = link_clash_boxes(urdf, work, spacing=0.04)
+        body = body_clash_boxes(urdf, work)
         self.clash = ClashMonitor()
         self.timing.setdefault("clash", 0.0)
         if self.kinematic:
             link_T = self._kin.link_T
         else:
-            links = {n: self.robot.get_link(n) for n in dict.fromkeys(lb.links)}
+            def has(n: str) -> bool:
+                try:
+                    self.robot.get_link(n)
+                except Exception:  # noqa: BLE001 - Genesis raises its own exception type
+                    return False
+                return True
+            anchors = merged_link_poses(kin, dict.fromkeys((*lb.links, *body.links)), has)
+            links = {n: (self.robot.get_link(a), off) for n, (a, off) in anchors.items()}
 
             def link_T(n: str) -> np.ndarray:
-                lk = links[n]
+                lk, off = links[n]
                 T = np.eye(4)
                 T[:3, :3] = _quat_to_R(_np(lk.get_quat()).reshape(-1)[:4])
                 T[:3, 3] = _np(lk.get_pos()).reshape(-1)[:3]
-                return T
+                return T @ off
         self.clash.add_machine("loader", lb, link_T)
+        self.clash.add_body("loader", body, link_T)
         self.clash.add_truck("truck", self.cfg.truck, lambda: self.truck_T)
 
     def machine_contacts(self) -> dict | None:

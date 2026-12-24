@@ -166,12 +166,27 @@ class PhysicalLoader:
         return self._T.copy()
 
     def link_T(self, link: str) -> np.ndarray:
+        """World pose of a URDF link: the simulated link, or for one Genesis merged into its
+        parent (a fixed joint: the rear frame) that parent's pose and the fixed offset
+        (`merged_link_poses`)."""
         if link == self.spec.bucket_link:
             return self._T_bucket.copy()
-        lk = self.entity.get_link(link)
+        anchors = self.__dict__.setdefault("_anchors", {})
+        if link not in anchors:
+            from coaria.robots.clearance import merged_link_poses
+
+            def has(n: str) -> bool:
+                try:
+                    self.entity.get_link(n)
+                except Exception:  # noqa: BLE001 - Genesis raises its own exception type
+                    return False
+                return True
+            cur, off = merged_link_poses(self.kin, (link,), has)[link]
+            anchors[link] = (self.entity.get_link(cur), off)
+        lk, off = anchors[link]
         T = np.eye(4)
         T[:3, :3], T[:3, 3] = _quat_to_R(_np(lk.get_quat())), _np(lk.get_pos())
-        return T
+        return T @ off
 
     # -- every tick
     def pre_step(self, dt: float, t_ns: int, terrain: HeightfieldTerrain) -> None:

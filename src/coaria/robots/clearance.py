@@ -248,6 +248,49 @@ def _primitive_points(geo) -> np.ndarray | None:
     return g3 * h
 
 
+def _grid(a: float, b: float, spacing: float) -> np.ndarray:
+    return np.linspace(a, b, max(2, math.ceil((b - a) / spacing) + 1))
+
+
+def _primitive_surface(geo, spacing: float) -> np.ndarray | None:
+    """Surface samples about every `spacing` m of a box / cylinder (axis z) / sphere element
+    (None: other)."""
+    if geo.tag == "box":
+        h = 0.5 * np.array([float(v) for v in geo.get("size").split()])
+        out = []
+        for a in range(3):
+            b, c = (i for i in range(3) if i != a)
+            U, V = np.meshgrid(_grid(-h[b], h[b], spacing), _grid(-h[c], h[c], spacing),
+                               indexing="ij")
+            for sgn in (-1.0, 1.0):
+                P = np.zeros((U.size, 3))
+                P[:, a], P[:, b], P[:, c] = sgn * h[a], U.ravel(), V.ravel()
+                out.append(P)
+        return np.concatenate(out)
+    if geo.tag == "cylinder":
+        r, ln = float(geo.get("radius")), float(geo.get("length"))
+        out = []
+        for z in _grid(-ln / 2, ln / 2, spacing):  # side rings
+            a = np.linspace(0.0, 2 * math.pi, max(8, math.ceil(2 * math.pi * r / spacing)),
+                            endpoint=False)
+            out.append(np.stack([r * np.cos(a), r * np.sin(a), np.full_like(a, z)], axis=1))
+        for rr in _grid(0.0, r, spacing)[:-1]:  # caps (the outer ring is a side ring)
+            a = np.linspace(0.0, 2 * math.pi, max(1, math.ceil(2 * math.pi * rr / spacing)),
+                            endpoint=False)
+            for z in (-ln / 2, ln / 2):
+                out.append(np.stack([rr * np.cos(a), rr * np.sin(a), np.full_like(a, z)], axis=1))
+        return np.concatenate(out)
+    if geo.tag == "sphere":
+        r = float(geo.get("radius"))
+        n = max(12, math.ceil(4 * math.pi * r * r / spacing ** 2))
+        k = np.arange(n) + 0.5
+        z = 1.0 - 2.0 * k / n
+        a = math.pi * (1.0 + math.sqrt(5.0)) * k
+        rho = np.sqrt(1.0 - z * z)
+        return r * np.stack([rho * np.cos(a), rho * np.sin(a), z], axis=1)
+    return None
+
+
 def link_geometry(urdf: str | Path, link: str, mesh_dir: Path | None = None
                   ) -> tuple[str, list[tuple[np.ndarray, ET.Element]]]:
     """("collision" | "visual", [(origin T in the link frame, geometry element)]) of `link`:
@@ -287,13 +330,14 @@ def voxel_points(P: np.ndarray, voxel: float) -> np.ndarray:
 
 
 def link_collision_points(urdf: str | Path, link: str, spacing: float = 0.04,
-                          mesh_dir: Path | None = None, voxel: float | None = None
-                          ) -> np.ndarray:
+                          mesh_dir: Path | None = None, voxel: float | None = None,
+                          dense: bool = False) -> np.ndarray:
     """Surface samples (N, 3) of the collision geometry of `link` (`link_geometry`: the visual
     geometry where the collision mesh lost most of the link) in the link frame (meshes sampled
     every `spacing` m, primitive boxes / cylinders / spheres by their box corners, edge and face
-    centres). voxel: thinned to one sample per cell of that size (`voxel_points`; the triangle
-    samples repeat the shared vertices, a dense CAD mesh gives tens of thousands)."""
+    centres, or with `dense` on their surface every `spacing` m: a wheel cylinder). voxel:
+    thinned to one sample per cell of that size (`voxel_points`; the triangle samples repeat the
+    shared vertices, a dense CAD mesh gives tens of thousands)."""
     from coaria.rendering.lidar_objects import surface_samples
     _, base = _urdf_text_base(urdf, mesh_dir)
     pts = []
@@ -301,7 +345,7 @@ def link_collision_points(urdf: str | Path, link: str, spacing: float = 0.04,
         if geo.tag == "mesh":
             v = surface_samples(_mesh_triangles(geo, base), spacing)
         else:
-            v = _primitive_points(geo)
+            v = _primitive_surface(geo, spacing) if dense else _primitive_points(geo)
             if v is None:
                 continue
         pts.append(v @ Tc[:3, :3].T + Tc[:3, 3])
@@ -386,6 +430,81 @@ def link_clash_boxes(urdf: str | Path, links, max_boxes: int = 3,
             hs.append(h)
     return LinkClashBoxes(tuple(ls), np.array(Ts).reshape(-1, 4, 4), np.array(hs).reshape(-1, 3),
                           pts if spacing is not None else None)
+
+
+def collision_links(urdf: str | Path, mesh_dir: Path | None = None) -> tuple[str, ...]:
+    """The links of `urdf` that have `<collision>` geometry (the physics colliders), in order."""
+    text, _ = _urdf_text_base(urdf, mesh_dir)
+    out = []
+    for lk in ET.fromstring(text).findall("link"):
+        if any(el.find("geometry") is not None and len(el.find("geometry"))
+               for el in lk.findall("collision")):
+            out.append(lk.get("name"))
+    return tuple(out)
+
+
+def body_clash_boxes(urdf: str | Path, exclude=(), spacing: float = 0.08, max_boxes: int = 3,
+                     mesh_dir: Path | None = None) -> LinkClashBoxes:
+    """`LinkClashBoxes` of a machine's body: every link with collision geometry
+    (`collision_links`) except `exclude` (the work links), its samples every `spacing` m (the
+    wheel cylinders on their surface) thinned to one per `spacing` cell, its boxes fitted to
+    them."""
+    skip = set(exclude)
+    ls, Ts, hs, pts = [], [], [], {}
+    for lk in collision_links(urdf, mesh_dir):
+        if lk in skip:
+            continue
+        P = link_collision_points(urdf, lk, spacing, mesh_dir, voxel=spacing, dense=True)
+        if not len(P):
+            continue
+        pts[lk] = P
+        for T, h in fit_boxes(P, max_boxes):
+            ls.append(lk)
+            Ts.append(T)
+            hs.append(h)
+    return LinkClashBoxes(tuple(ls), np.array(Ts).reshape(-1, 4, 4), np.array(hs).reshape(-1, 3),
+                          pts)
+
+
+def merged_link_poses(kin, links, has: Callable[[str], bool]) -> dict[str, tuple[str,
+                                                                                np.ndarray]]:
+    """link -> (anchor, pose of the link in the anchor frame): the link itself (identity) where
+    `has(link)` (the simulator knows it), else its nearest ancestor through fixed joints that the
+    simulator knows (Genesis merges a fixed child into its parent). `kin`: the URDF's
+    `URDFKinematics`. KeyError: no such ancestor."""
+    out = {}
+    for lk in links:
+        cur = lk
+        while not has(cur):
+            j = kin.joints.get(kin.parent_joint.get(cur, ""))
+            if j is None or j.type != "fixed":
+                raise KeyError(f"link {lk!r}: not in the simulation and not fixed to one that is")
+            cur = j.parent
+        off = np.eye(4) if cur == lk else (np.linalg.inv(kin.link_transform(cur, {}))
+                                           @ kin.link_transform(lk, {}))
+        out[lk] = (cur, off)
+    return out
+
+
+def points_in_boxes(P: np.ndarray, B: Boxes, margin: float = 0.0) -> np.ndarray:
+    """(N,) mask: the points `P` (N, 3) within `margin` of (inside the inflated) any box of B."""
+    if len(P) == 0 or len(B) == 0:
+        return np.zeros(len(P), bool)
+    loc = np.einsum("kji,knj->kni", B.R, P[None] - B.c[:, None])
+    return (np.abs(loc) <= B.h[:, None] + margin).all(axis=2).any(axis=0)
+
+
+def points_min_gap(A: np.ndarray, B: np.ndarray, chunk: int = 1024) -> float:
+    """Smallest distance between the point sets A (N, 3) and B (M, 3) (inf: one is empty)."""
+    if len(A) == 0 or len(B) == 0:
+        return math.inf
+    b2 = (B * B).sum(axis=1)
+    best = math.inf
+    for i in range(0, len(A), chunk):
+        a = A[i:i + chunk]
+        d2 = (a * a).sum(axis=1)[:, None] + b2[None] - 2.0 * a @ B.T
+        best = min(best, float(d2.min()))
+    return math.sqrt(max(best, 0.0))
 
 
 def points_depth(P: np.ndarray, B: Boxes) -> tuple[float, int]:
@@ -548,6 +667,62 @@ class _PairStat:
     skip_until: float = -1.0  # no check before this time (the pair is far apart)
     _in: bool = False
 
+    def hit(self, t: float, d: float, worst: dict, tol: float) -> None:
+        """One checked tick with contact depth `d` (> tol: a contact; worst: where, if deepest)."""
+        if d > tol:
+            self.contact_ticks += 1
+            if not self._in:
+                self.episodes += 1
+            self._in = True
+            self.first_s = t if self.first_s is None else self.first_s
+            self.last_s = t
+            if d > self.max_depth:
+                self.max_depth = d
+                self.worst = {**worst, "t": round(t, 2)}
+        else:
+            self._in = False
+
+    def as_dict(self, boxes: bool = True) -> dict:
+        out = {"contact_ticks": self.contact_ticks, "episodes": self.episodes,
+               "max_depth_m": round(self.max_depth, 4),
+               "first_s": None if self.first_s is None else round(self.first_s, 2),
+               "last_s": None if self.last_s is None else round(self.last_s, 2),
+               "worst": self.worst}
+        if boxes:
+            out.update(box_overlap_ticks=self.box_ticks,
+                       max_box_depth_m=round(self.max_box_depth, 4))
+        return out
+
+
+@dataclass
+class _NearStat:
+    near_ticks: int = 0  # ticks with two collision-geometry samples closer than `near`
+    episodes: int = 0
+    min_gap: float = math.inf  # smallest sample distance on those ticks (m)
+    first_s: float | None = None
+    last_s: float | None = None
+    worst: dict = field(default_factory=dict)
+    box_ticks: int = 0  # ticks with a (conservative) box overlap
+    skip_until: float = -1.0
+    _in: bool = False
+
+    def as_dict(self) -> dict:
+        return {"near_ticks": self.near_ticks, "episodes": self.episodes,
+                "min_gap_m": None if math.isinf(self.min_gap) else round(self.min_gap, 4),
+                "first_s": None if self.first_s is None else round(self.first_s, 2),
+                "last_s": None if self.last_s is None else round(self.last_s, 2),
+                "worst": self.worst, "box_overlap_ticks": self.box_ticks}
+
+
+def _merge(a: LinkClashBoxes | None, b: LinkClashBoxes | None) -> LinkClashBoxes:
+    parts = [x for x in (a, b) if x is not None and len(x)]
+    pts: dict = {}
+    for x in parts:
+        pts.update(x.points or {})
+    return LinkClashBoxes(tuple(lk for x in parts for lk in x.links),
+                          np.concatenate([x.T for x in parts]).reshape(-1, 4, 4),
+                          np.concatenate([x.h for x in parts]).reshape(-1, 3), pts)
+
 
 class ClashMonitor:
     """Report-only clash monitor (both dynamics): each `update(t)` poses the registered machine
@@ -562,22 +737,46 @@ class ClashMonitor:
     Recorded: contact ticks, episodes, max sample depth and where, first / last time, and the box
     overlap ticks / depth. A pair whose boxes are apart by a gap g is not checked again for
     g / `rel_speed` s (the parts cannot meet sooner at that relative speed). Never changes the
-    simulation."""
+    simulation.
 
-    def __init__(self, tol: float = 0.0, rel_speed: float = 12.0) -> None:
+    Bodies (`add_body`: a machine's other links with collision geometry, `body_clash_boxes`)
+    add the "bodies" section of the summary, timed apart from the work links:
+
+    - body / truck: as the work links (sample depth in the part boxes);
+    - machine / machine (work links and body of each): box stage with the boxes inflated by
+      `near`, then the smallest distance between the two machines' samples near those boxes; a
+      distance below `near` is a suspected contact ("near", no depth: samples of two surfaces
+      do not give one);
+    - truck / truck: OBB depth of the part boxes (they are the colliders, the wheels are not
+      among them)."""
+
+    def __init__(self, tol: float = 0.0, rel_speed: float = 12.0, near: float = 0.08) -> None:
         self.tol = float(tol)
         self.rel_speed = float(rel_speed)  # m/s: bound of the link / truck relative speed
+        self.near = float(near)  # m: machine / machine sample distance counted as near
         self.machines: dict[str, tuple[LinkClashBoxes, Callable]] = {}
+        self.bodies: dict[str, tuple[LinkClashBoxes, Callable]] = {}
         self.trucks: dict[str, tuple[Boxes, Callable]] = {}
         self.stats: dict[tuple[str, str], _PairStat] = {}
+        self.body_stats: dict[tuple[str, str], _PairStat] = {}
+        self.machine_stats: dict[tuple[str, str], _NearStat] = {}
+        self.truck_stats: dict[tuple[str, str], _PairStat] = {}
         self.ticks = 0
         self.checks = 0  # machine / truck pair checks done (the others were skipped)
+        self.body_checks = 0
         self.wall = 0.0
+        self.body_wall = 0.0
 
     def add_machine(self, name: str, boxes: LinkClashBoxes, link_T: Callable[[str], np.ndarray]
                     ) -> None:
         if len(boxes):
             self.machines[name] = (boxes, link_T)
+
+    def add_body(self, name: str, boxes: LinkClashBoxes, link_T: Callable[[str], np.ndarray]
+                 ) -> None:
+        """The body links of machine `name` (the same name as its `add_machine` work links)."""
+        if len(boxes):
+            self.bodies[name] = (boxes, link_T)
 
     def add_truck(self, name: str, spec, T: Callable[[], np.ndarray]) -> None:
         """The truck's parts: its collision boxes (`truck_part_boxes(floor=True)`: frame, the
@@ -585,45 +784,62 @@ class ClashMonitor:
         self.trucks[name] = (truck_part_boxes(spec, floor=True), T)
 
     def reset(self) -> None:
-        self.stats.clear()
+        for d in (self.stats, self.body_stats, self.machine_stats, self.truck_stats):
+            d.clear()
         self.ticks = 0
-        self.checks = 0
-        self.wall = 0.0
+        self.checks = self.body_checks = 0
+        self.wall = self.body_wall = 0.0
 
+    # -- per tick
     def update(self, t: float) -> None:
         t0 = time.perf_counter()
-        due = [(mn, tn) for mn in self.machines for tn in self.trucks
-               if self.stats.setdefault((mn, tn), _PairStat()).skip_until <= t]
-        if due:
-            trucks = {}
-            for tn in dict.fromkeys(tn for _, tn in due):
-                tb, Tf = self.trucks[tn]
-                B = tb.transformed(Tf())
-                cor = B.corners().reshape(-1, 3)
-                c = cor.mean(axis=0)
-                trucks[tn] = (B, c, float(np.linalg.norm(cor - c, axis=1).max()))
-            for mn in dict.fromkeys(mn for mn, _ in due):
-                lb, lT = self.machines[mn]
-                poses: dict = {}
-
-                def pose(lk, lT=lT, poses=poses):
-                    if lk not in poses:
-                        poses[lk] = np.asarray(lT(lk), float)
-                    return poses[lk]
-                M = lb.world(pose)
-                rm = np.linalg.norm(M.h, axis=1)
-                for tn in [tn for m2, tn in due if m2 == mn]:
-                    self._check(t, mn, tn, lb, M, rm, trucks[tn], pose)
+        poses: dict = {}  # (machine, link) -> pose this tick (work and body share it)
+        trucks: dict = {}  # truck -> (posed boxes, centre, radius) this tick
+        self.checks += self._machine_truck(t, self.machines, self.stats, poses, trucks)
+        t1 = time.perf_counter()
+        self.wall += t1 - t0
+        if self.bodies:
+            n = self._machine_truck(t, self.bodies, self.body_stats, poses, trucks)
+            n += self._machine_machine(t, poses)
+            n += self._truck_truck(t, trucks)
+            self.body_checks += n
+            self.body_wall += time.perf_counter() - t1
         self.ticks += 1
-        self.wall += time.perf_counter() - t0
 
-    def _check(self, t, mn, tn, lb, M, rm, truck, pose) -> None:
+    def _pose(self, mn: str, lT: Callable, poses: dict) -> Callable[[str], np.ndarray]:
+        def pose(lk):
+            key = (mn, lk)
+            if key not in poses:
+                poses[key] = np.asarray(lT(lk), float)
+            return poses[key]
+        return pose
+
+    def _truck(self, tn: str, trucks: dict):
+        if tn not in trucks:
+            tb, Tf = self.trucks[tn]
+            B = tb.transformed(Tf())
+            cor = B.corners().reshape(-1, 3)
+            c = cor.mean(axis=0)
+            trucks[tn] = (B, c, float(np.linalg.norm(cor - c, axis=1).max()))
+        return trucks[tn]
+
+    def _machine_truck(self, t, machines, stats, poses, trucks) -> int:
+        due = [(mn, tn) for mn in machines for tn in self.trucks
+               if stats.setdefault((mn, tn), _PairStat()).skip_until <= t]
+        for mn in dict.fromkeys(mn for mn, _ in due):
+            lb, lT = machines[mn]
+            pose = self._pose(mn, lT, poses)
+            M = lb.world(pose)
+            rm = np.linalg.norm(M.h, axis=1)
+            for tn in [tn for m2, tn in due if m2 == mn]:
+                self._check(t, stats[(mn, tn)], lb, M, rm, self._truck(tn, trucks), pose)
+        return len(due)
+
+    def _check(self, t, st, lb, M, rm, truck, pose) -> None:
         B, c, r = truck
-        st = self.stats[(mn, tn)]
-        self.checks += 1
         gap_s = np.linalg.norm(M.c - c, axis=1) - rm - r
         sel = np.flatnonzero(gap_s <= 0.0)
-        d_box, d = -float(gap_s.min()), -1.0
+        d_box, d, where = -float(gap_s.min()), -1.0, None
         if len(sel):
             D = obb_depth(Boxes(M.c[sel], M.R[sel], M.h[sel]), B)
             far = np.flatnonzero(gap_s > 0.0)  # boxes whose spheres miss: the sphere gap
@@ -646,45 +862,138 @@ class ClashMonitor:
                             d, where = dk, (lk, B.labels[k])
         if d_box <= 0.0:  # apart by at least -d_box: skip while they cannot meet
             st.skip_until = t + (-d_box) / self.rel_speed
-        if d > self.tol:
-            st.contact_ticks += 1
+        st.hit(t, d, {} if where is None else {"link": where[0], "part": where[1]}, self.tol)
+
+    def _whole(self, mn: str) -> LinkClashBoxes:
+        """Work links and body of machine `mn` (cached)."""
+        cache = self.__dict__.setdefault("_whole_cache", {})
+        if mn not in cache:
+            cache[mn] = _merge(self.machines.get(mn, (None,))[0], self.bodies.get(mn, (None,))[0])
+        return cache[mn]
+
+    def _link_T(self, mn: str) -> Callable:
+        return (self.machines.get(mn) or self.bodies[mn])[1]
+
+    def _machine_machine(self, t, poses) -> int:
+        names = list(dict.fromkeys([*self.machines, *self.bodies]))
+        n = 0
+        for i, a in enumerate(names):
+            for b in names[i + 1:]:
+                st = self.machine_stats.setdefault((a, b), _NearStat())
+                if st.skip_until > t:
+                    continue
+                n += 1
+                self._near(t, st, a, b, poses)
+        return n
+
+    def _near(self, t, st, a, b, poses) -> None:
+        la, lb = self._whole(a), self._whole(b)
+        pa, pb = self._pose(a, self._link_T(a), poses), self._pose(b, self._link_T(b), poses)
+        A, B = la.world(pa), lb.world(pb)
+        thr = self.near
+        Dn = obb_depth(A.inflated(thr), B)  # > 0: the boxes are within about thr
+        if float(Dn.max()) <= 0.0:
+            st.skip_until = t + (-float(Dn.max())) / self.rel_speed
+            st._in = False
+            return
+        if float(obb_depth(A, B).max()) > 0.0:
+            st.box_ticks += 1
+        gmin, where = math.inf, None
+        for la_k, lb_k in dict.fromkeys((A.labels[i], B.labels[k])
+                                        for i, k in zip(*np.nonzero(Dn > 0))):
+            Pa, Pb = (la.points or {}).get(la_k), (lb.points or {}).get(lb_k)
+            ia = [i for i, x in enumerate(A.labels) if x == la_k]
+            ib = [k for k, x in enumerate(B.labels) if x == lb_k]
+            if Pa is None or Pb is None or not len(Pa) or not len(Pb):
+                g = 0.0 if float(obb_depth(Boxes(A.c[ia], A.R[ia], A.h[ia]),
+                                           Boxes(B.c[ib], B.R[ib], B.h[ib])).max()) > 0 else math.inf
+            else:
+                Ta, Tb = pa(la_k), pb(lb_k)
+                Wa = Pa @ Ta[:3, :3].T + Ta[:3, 3]
+                Wb = Pb @ Tb[:3, :3].T + Tb[:3, 3]
+                Wa = Wa[points_in_boxes(Wa, Boxes(B.c[ib], B.R[ib], B.h[ib]), thr)]
+                Wb = Wb[points_in_boxes(Wb, Boxes(A.c[ia], A.R[ia], A.h[ia]), thr)]
+                g = points_min_gap(Wa, Wb)
+            if g < gmin:
+                gmin, where = g, (la_k, lb_k)
+        if gmin < thr:
+            st.near_ticks += 1
             if not st._in:
                 st.episodes += 1
             st._in = True
             st.first_s = t if st.first_s is None else st.first_s
             st.last_s = t
-            if d > st.max_depth:
-                st.max_depth = d
-                st.worst = {"link": where[0], "part": where[1], "t": round(t, 2)}
+            if gmin < st.min_gap:
+                st.min_gap = gmin
+                st.worst = {"links": [where[0], where[1]], "t": round(t, 2)}
         else:
             st._in = False
 
+    def _truck_truck(self, t, trucks) -> int:
+        names = list(self.trucks)
+        n = 0
+        for i, a in enumerate(names):
+            for b in names[i + 1:]:
+                st = self.truck_stats.setdefault((a, b), _PairStat())
+                if st.skip_until > t:
+                    continue
+                n += 1
+                (Ba, ca, ra), (Bb, cb, rb) = self._truck(a, trucks), self._truck(b, trucks)
+                gap = float(np.linalg.norm(ca - cb)) - ra - rb
+                if gap > 0.0:
+                    st.skip_until = t + gap / self.rel_speed
+                    st._in = False
+                    continue
+                D = obb_depth(Ba, Bb)
+                d = float(D.max())
+                if d <= 0.0:
+                    st.skip_until = t + (-d) / self.rel_speed
+                i, k = np.unravel_index(int(np.argmax(D)), D.shape)
+                st.hit(t, d, {"parts": [Ba.labels[i], Bb.labels[k]]}, self.tol)
+        return n
+
+    # -- report
     def summary(self) -> dict:
-        pairs = {}
-        for (mn, tn), st in self.stats.items():
-            pairs[f"{mn}/{tn}"] = {
-                "contact_ticks": st.contact_ticks, "episodes": st.episodes,
-                "max_depth_m": round(st.max_depth, 4),
-                "first_s": None if st.first_s is None else round(st.first_s, 2),
-                "last_s": None if st.last_s is None else round(st.last_s, 2),
-                "worst": st.worst,
-                "box_overlap_ticks": st.box_ticks,
-                "max_box_depth_m": round(st.max_box_depth, 4)}
-        return {"pairs": pairs,
-                "contact_ticks": sum(p["contact_ticks"] for p in pairs.values()),
-                "max_depth_m": max([p["max_depth_m"] for p in pairs.values()], default=0.0),
-                "box_overlap_ticks": sum(p["box_overlap_ticks"] for p in pairs.values()),
-                "ticks": self.ticks, "pair_checks": self.checks,
-                "ms_per_tick": round(1e3 * self.wall / max(self.ticks, 1), 4),
-                "method": "conservative OBB stage (work-link boxes fitted to the CAD collision "
-                          "geometry vs truck part boxes: frame, tailgate, front guard, side "
-                          "boards, cab, bed floor plate: the physics colliders), then the "
-                          "collision-geometry surface samples inside the part boxes = contact "
-                          "(max_depth_m); report only (docs/contacts.md)"}
+        pairs = {f"{mn}/{tn}": st.as_dict() for (mn, tn), st in self.stats.items()}
+        out = {"pairs": pairs,
+               "contact_ticks": sum(p["contact_ticks"] for p in pairs.values()),
+               "max_depth_m": max([p["max_depth_m"] for p in pairs.values()], default=0.0),
+               "box_overlap_ticks": sum(p["box_overlap_ticks"] for p in pairs.values()),
+               "ticks": self.ticks, "pair_checks": self.checks,
+               "ms_per_tick": round(1e3 * self.wall / max(self.ticks, 1), 4),
+               "method": "conservative OBB stage (work-link boxes fitted to the CAD collision "
+                         "geometry vs truck part boxes: frame, tailgate, front guard, side "
+                         "boards, cab, bed floor plate: the physics colliders), then the "
+                         "collision-geometry surface samples inside the part boxes = contact "
+                         "(max_depth_m); report only (docs/contacts.md)"}
+        if self.bodies:
+            bp = {f"{mn}/{tn}": st.as_dict() for (mn, tn), st in self.body_stats.items()}
+            mm = {f"{a}/{b}": st.as_dict() for (a, b), st in self.machine_stats.items()}
+            tt = {f"{a}/{b}": st.as_dict(boxes=False) for (a, b), st in self.truck_stats.items()}
+            gaps = [p["min_gap_m"] for p in mm.values() if p["min_gap_m"] is not None]
+            out["bodies"] = {
+                "pairs": bp, "machines": mm, "trucks": tt,
+                "contact_ticks": (sum(p["contact_ticks"] for p in bp.values())
+                                  + sum(p["contact_ticks"] for p in tt.values())),
+                "max_depth_m": max([p["max_depth_m"] for p in (*bp.values(), *tt.values())],
+                                   default=0.0),
+                "near_ticks": sum(p["near_ticks"] for p in mm.values()),
+                "min_gap_m": min(gaps) if gaps else None,
+                "near_m": self.near, "pair_checks": self.body_checks,
+                "ms_per_tick": round(1e3 * self.body_wall / max(self.ticks, 1), 4),
+                "method": "body links (every other link with collision geometry, samples every "
+                          f"{self.near:g} m) vs truck part boxes: sample depth as the work "
+                          "links; machine / machine (work links and body): OBB stage inflated "
+                          f"by {self.near:g} m, then the smallest sample distance < {self.near:g}"
+                          " m = suspected contact (near, no depth); truck / truck: OBB depth of "
+                          "the part boxes (wheels not included); report only "
+                          "(docs/contacts.md)"}
+        return out
 
 
 __all__ = ["COVER_MIN", "TOOL_CONTACT_BIT", "WORK_LINKS", "Boxes", "ClashMonitor",
-           "ExcavatorClearance", "LinkClashBoxes", "TruckSite", "boxes_from", "fit_boxes",
-           "link_clash_boxes", "link_collision_points", "link_geometry", "obb_depth",
-           "obb_depth_pairs", "points_depth", "truck_guard_box", "truck_part_boxes",
+           "ExcavatorClearance", "LinkClashBoxes", "TruckSite", "body_clash_boxes", "boxes_from",
+           "collision_links", "fit_boxes", "link_clash_boxes", "link_collision_points",
+           "link_geometry", "merged_link_poses", "obb_depth", "obb_depth_pairs", "points_depth",
+           "points_in_boxes", "points_min_gap", "truck_guard_box", "truck_part_boxes",
            "truck_wall_boxes", "voxel_points", "work_links"]
