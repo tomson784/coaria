@@ -1,0 +1,9 @@
+# Override with docker/compose.ros2-simple-teleop.viewer.yaml: the host's Xauthority file,
+# read-only (X servers that require a cookie). Added by scripts/ros2_simple_teleop.sh when
+# $XAUTHORITY (or ~/.Xauthority) exists.
+services:
+  bridge:
+    volumes:
+      - ${COARIA_XAUTHORITY:?set COARIA_XAUTHORITY}:/tmp/.coaria-xauthority:ro
+    environment:
+      - XAUTHORITY=/tmp/.coaria-xauthority

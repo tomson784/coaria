@@ -1,0 +1,16 @@
+# Pure pursuit sample for the external excavator topics (crawler).
+# Run: python3 -m coaria.adapters.ros2.ext_topics.samples.path_follower \
+#        examples/ros2_ext_topics/excavator_path.yaml --machine backhoe
+# frame "start": x forward, y left of the machine at its first received pose.
+# In the bridge demo scenario the machine starts at the origin facing +x and the pile is at
+# (9, 4); this square loop stays clear of it.
+vehicle: crawler
+frame: start
+waypoints:
+  - [0.0, 0.0]
+  - [4.0, 0.0]
+  - [4.0, -4.0]
+  - [0.0, -4.0]
+params:
+  cruise_speed: 0.8
+  goal_tolerance: 0.5

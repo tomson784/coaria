@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "COARIA: Construction Operations Architecture for Robotics Integration and Autonomy"
+type: software
+authors:
+  - family-names: "Kawabe"
+    given-names: "Tomohito"
+    orcid: "https://orcid.org/0009-0004-9734-9133"
+license: Apache-2.0
+repository-code: "https://github.com/tomson784/coaria"
+version: 0.1.0
+keywords:
+  - construction machinery
+  - simulation
+  - robotics
+  - Genesis
+  - ROS 2

@@ -1,0 +1,27 @@
+# ROS 2 SIM bridge with the Genesis wheel loader (docs/ros2.md §12).
+# Simulation only; no network, SIM ROS domain, physics on the CPU (no GPU passed in).
+#   scripts/ros2_docker.sh build-genesis | test-genesis | bench-genesis | shell-genesis
+services:
+  ros2-genesis:
+    image: coaria:ros2-genesis
+    build:
+      context: ..                         # filtered by Dockerfile.ros2-genesis.dockerignore
+      dockerfile: docker/Dockerfile.ros2-genesis
+    user: "${COARIA_UID:-1000}:${COARIA_GID:-1000}"
+    volumes:
+      - ..:/workspace                     # source, tests, docs/bench (read-write)
+      - ../assets/models:/workspace/assets/models:ro   # public CAD models (cad_wl, site machines)
+      - coaria-ros2-genesis-cache:/home/coaria/.cache   # Genesis / numba kernel caches
+    tmpfs:
+      - /workspace/assets:rw,mode=0755    # hide assets/ (only the mount above shows: public models)
+      - /workspace/outputs:rw,mode=1777   # hide outputs/ (URDFs etc. generated from assets/); scratch
+      - /workspace/configs/local:rw,mode=0755   # hide the gitignored local manifest / profiles
+    network_mode: none                    # loopback only: DDS cannot leave the container
+    ipc: private
+    shm_size: 1gb                         # Fast DDS shared-memory transport
+    environment:
+      - ROS_DOMAIN_ID=42                  # SIM domain; the bridge refuses others (default 0)
+      - COARIA_SIM_DOMAIN_IDS=42
+      - ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+volumes:
+  coaria-ros2-genesis-cache:

@@ -1,0 +1,65 @@
+# Machine package manifest of the sample wheel loader (format: docs/extending/machine_package_format.md,
+# tutorial: docs/extending/tutorial_own_machine.md). Units: m, rad, rad/s, m/s, N, kg, deg (only
+# where the key says _deg). Numbers are round demo values, not data of a real machine.
+format = 1
+name = "sample_wheel_loader"        # the model name for --model
+kind = "wheel_loader"               # reuses COARIA's wheel loader: articulation / boom / bucket + 4 wheels
+urdf = "urdf/sample_wheel_loader.urdf"
+note = "sample wheel loader of the machine-package tutorial (boxes, cylinders, one bucket mesh)"
+
+[model]                             # how COARIA prepares the URDF
+flip = []                           # joints whose sign is reversed (none: the URDF follows the conventions)
+[[model.paint]]                     # one link gets the first visual's colour; paint the cab
+link = "rear_frame_link"
+rgba = "0.20 0.23 0.26 1"
+bodies = [[[0.15, -0.55, 0.4], [1.05, 0.55, 1.9]]]  # bounding box of the cab (link frame, m)
+label = "cab"
+[model.wheels]                      # wheel link -> [radius, width]: collision cylinder, forward roll positive
+wheel_rl = [0.6, 0.45]
+wheel_rr = [0.6, 0.45]
+wheel_fl = [0.6, 0.45]
+wheel_fr = [0.6, 0.45]
+
+[joints]                            # role -> URDF joint
+steer = "articulation_joint"        # + turns the front frame left
+boom = "boom_joint"                 # + raises the boom
+bucket = "bucket_joint"             # + curls (tilts back) the bucket
+wheels = ["wheel_rl_joint", "wheel_rr_joint", "wheel_fl_joint", "wheel_fr_joint"]  # rear L, rear R, front L, front R
+
+[joint_speed]                       # role -> max |rate| (rad/s)
+steer = 0.5
+boom = 0.35
+bucket = 0.8
+
+[travel]
+max_speed = 3.0                     # m/s
+wheel_radius = 0.6                  # m (the [model.wheels] radius)
+spawn_height = 0.62                 # m: root link height at spawn (axle height + 0.02 m drop)
+
+[tool]                              # bucket contact (T0 outline, grain pool, MPM plates)
+link = "bucket_link"
+mode = "attitude"                   # the payload is what the bucket holds in its attitude
+edge_xz = [0.95, -0.20]             # cutting edge in the bucket link frame (x, z)
+lip_xz = [0.60, 0.70]               # top edge of the opening
+width_margin = 0.025                # side plate thickness kept out of the payload width
+work_links = ["bucket_link", "boom_link"]
+
+[cameras.ego]                       # forward camera on the cab roof (rear frame = "base")
+xyz = [1.10, 0.0, 2.05]             # above the cab roof (1.9 m)
+rpy_deg = [0.0, 15.0, 0.0]          # positive pitch looks down
+vfov_deg = 62.0
+
+[lidars.roof]
+xyz = [0.60, 0.0, 1.95]
+
+[dynamic]                           # --motion dynamic (the default of run_dig.py)
+tractive_force = 80000.0            # N at all wheels together
+max_terrain_force = 110000.0        # N: clamp of the terrain reaction on the bucket
+[dynamic.suspension]                # tyre compliance per wheel (coaria.robots.wheel_suspension)
+sag = 0.03                          # m, static compression under the machine weight
+
+[demo]                              # the built-in dig demo (run_dig.py); measured with
+dig_boom = 0.03                     # scripts/calibrate_dig_boom.py (tutorial §10.4)
+
+[control]                           # control I/O shipped with the package
+converter = "control/converter.py:make_converter"

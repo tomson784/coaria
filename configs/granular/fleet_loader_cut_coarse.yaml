@@ -1,0 +1,12 @@
+# Fleet (scripts/run_fleet.py) with coarse particles, psize 0.2 m on the 0.1 m terrain grid
+# (EXPERIMENTAL, not measured on the GPU yet): the wheel loader digs with the hybrid
+# "cut" scheme, the backhoe stays T0 (its bucket holds fewer than 3 particles across at this
+# size), the truck beds stay heightfield loads. grid_density / budget omitted = auto:
+# grid_density 0.5 / psize = 2.5, budget 512 particles (the volume of 32768 x 0.05 m).
+#   scripts/run_fleet.py --models cad --device gpu --granular-config configs/granular/fleet_loader_cut_coarse.yaml
+solver: mpm
+psize: 0.2
+machines:
+  loader:       {tool: cut, spawn: bucket}
+  excavator:    {tool: t0}
+  dump_truck:   {bed: t0}

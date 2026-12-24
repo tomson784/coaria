@@ -1,0 +1,1 @@
+"""COARIA core package."""

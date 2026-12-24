@@ -1,0 +1,48 @@
+# Standard-message teleop sample (docs/ros2.md §19). Simulation only: no network, SIM ROS
+# domain 42, CPU physics.
+#   scripts/ros2_simple_teleop.sh up <model> | shell | logs | down | test
+# Project name coaria-simple-teleop: separate containers from the other compose files.
+# Mounts as compose.ros2-genesis.yaml: the repository at /workspace; assets/ hidden by a tmpfs
+# except assets/models (public CAD models) read-only; outputs/ and configs/local hidden.
+name: coaria-simple-teleop
+x-teleop: &teleop
+  image: coaria:ros2-genesis
+  user: "${COARIA_UID:-1000}:${COARIA_GID:-1000}"
+  volumes:
+    - ..:/workspace
+    - ../assets/models:/workspace/assets/models:ro
+    - coaria-simple-teleop-cache:/home/coaria/.cache   # Genesis / numba kernel caches
+  tmpfs:
+    - /workspace/assets:rw,mode=0755
+    - /workspace/outputs:rw,mode=1777
+    - /workspace/configs/local:rw,mode=0755
+  shm_size: 1gb                           # Fast DDS shared-memory transport
+  environment:
+    - ROS_DOMAIN_ID=42                    # SIM domain; the bridge and the relay refuse others
+    - COARIA_SIM_DOMAIN_IDS=42
+    - ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+services:
+  bridge:                                 # the SIM bridge (Genesis, ros2_realtime)
+    <<: *teleop
+    network_mode: none                    # loopback only: DDS cannot leave the container
+    ipc: shareable
+    init: true
+    command: ["bash", "-c", "exec python3 -m coaria.adapters.ros2.bridge ${TELEOP_BRIDGE_ARGS:-}"]
+  relay:                                  # Twist / JointState -> MachineCommand
+    <<: *teleop
+    network_mode: "service:bridge"
+    ipc: "service:bridge"
+    init: true
+    depends_on: [bridge]
+    command: ["bash", "-c", "exec python3 -m coaria.adapters.ros2.samples.simple_teleop ${TELEOP_RELAY_ARGS:-}"]
+  shell:                                  # ros2 topic pub / echo in the same network and IPC
+    <<: *teleop
+    network_mode: "service:bridge"
+    ipc: "service:bridge"
+    depends_on: [bridge]
+  test:                                   # tests (bridge and clients in one container)
+    <<: *teleop
+    network_mode: none
+    ipc: private
+volumes:
+  coaria-simple-teleop-cache:

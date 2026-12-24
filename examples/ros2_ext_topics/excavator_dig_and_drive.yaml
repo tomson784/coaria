@@ -1,0 +1,20 @@
+# Drive to the pile, then dig and dump (external excavator topics).
+# Run: python3 -m coaria.adapters.ros2.ext_topics.samples.dig_and_drive \
+#        examples/ros2_ext_topics/excavator_dig_and_drive.yaml --machine backhoe
+# Bridge demo scenario: start at the origin facing +x, pile at (9, 4); the digging base pose
+# (5.4, 4.0, yaw 0) puts the pile 3.6 m ahead. frame "start" = the machine frame at start.
+vehicle: crawler
+kind: excavator
+frame: start
+return: false
+waypoints:
+  - [0.0, 0.0]
+  - [1.5, 0.0]
+  - [3.0, 2.5]
+  - [4.0, 4.0]
+  - [5.4, 4.0]
+params:
+  cruise_speed: 0.8
+  goal_tolerance: 0.4
+# steps: omitted = the default cycle (coaria.control.front_sequence.ExcavatorCycle), the same
+# as excavator_cycle.yaml

@@ -1,0 +1,6 @@
+# Design example only. Starter rejects this backend explicitly.
+[run]
+backend = "genesis"
+physics_hz = 100
+control_hz = 20
+steps = 100

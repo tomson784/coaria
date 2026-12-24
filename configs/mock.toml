@@ -1,0 +1,10 @@
+[run]
+backend = "mock"
+physics_hz = 100
+control_hz = 20
+terrain_hz = 20
+camera_hz = 20
+lidar_hz = 10
+imu_hz = 100
+steps = 100
+seed = 0

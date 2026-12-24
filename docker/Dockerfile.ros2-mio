@@ -1,0 +1,49 @@
+# COARIA machine I/O image (docs/machine_io.md). Simulation only.
+# Base: coaria:ros2-genesis (docker/Dockerfile.ros2-genesis: ROS 2 Jazzy, coaria_msgs, Genesis
+# on the CPU), used as built locally and NOT rebuilt here. Adds the message package
+# coaria_io_msgs (MachineIoInfo, SensorSync) in a separate colcon overlay, so neither base
+# image has to be rebuilt for the new messages.
+# Build context: the repository root, filtered by docker/Dockerfile.ros2-mio.dockerignore to
+# ros2/coaria_io_msgs only (nothing under assets/ enters the image). The repository is
+# bind-mounted at /workspace at run time (docker/compose.ros2-mio.yaml).
+ARG BASE_IMAGE=coaria:ros2-genesis
+FROM ${BASE_IMAGE}
+
+COPY ros2/coaria_io_msgs /opt/mio_ws/src/coaria_io_msgs
+# coaria_msgs again, in this overlay: the base image's copy predates srv/Reset.srv.
+# The overlay is sourced last, so its coaria_msgs (a superset: the existing messages are
+# unchanged) shadows the base's; the base image is not rebuilt.
+COPY ros2/coaria_msgs /opt/mio_ws/src/coaria_msgs
+# System Python and the ROS PATH (no venv), like coaria_msgs in the base image.
+RUN cd /opt/mio_ws \
+    && env -u VIRTUAL_ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+        bash -c '. /opt/ros/jazzy/setup.sh && . /opt/coaria_ws/install/setup.sh && \
+                 colcon build --merge-install --install-base /opt/mio_ws/install \
+                   --packages-select coaria_msgs coaria_io_msgs --event-handlers console_direct-' \
+    && rm -rf build log
+
+RUN printf '%s\n' '#!/bin/bash' 'set -e' \
+        'source /opt/ros/jazzy/setup.bash' \
+        'source /opt/coaria_ws/install/setup.bash' \
+        'source /opt/mio_ws/install/setup.bash' \
+        'exec "$@"' > /opt/coaria_mio_entrypoint.sh \
+    && chmod 755 /opt/coaria_mio_entrypoint.sh
+
+# Import check with the venv's numpy (as the base image does for coaria_msgs); PyYAML for the
+# profile / suite files comes from the ROS apt packages (python3-yaml).
+RUN /opt/coaria_mio_entrypoint.sh python3 -c "import numpy, rclpy, yaml; \
+from coaria_io_msgs.msg import MachineIoInfo, SensorSync, SensorFrameInfo; \
+from coaria_msgs.msg import MachineCommand; from coaria_msgs.srv import Reset, Step; \
+from sensor_msgs.msg import Image, CameraInfo, PointCloud2; \
+i = Image(data=bytes(6)); assert len(i.data) == 6; \
+m = MachineIoInfo(raw_names=['a'], raw_lo=[0.0]); assert list(m.raw_lo) == [0.0]; \
+print('coaria_io_msgs ok, numpy', numpy.__version__, 'yaml', yaml.__version__)"
+# Privacy check (as in the base): no file of the non-public machine descriptions in the image.
+RUN ! find / -xdev \( -path '*/assets/local' \
+      -o -path '*/assets/local_*' -o \( -path '*/assets/*' -iname '*.xacro' \) \
+      -o -name 'local_models.toml' \) \
+      -print | grep .
+
+ENTRYPOINT ["/opt/coaria_mio_entrypoint.sh"]
+CMD ["python3", "-m", "pytest", "-q", "-p", "no:cacheprovider", \
+     "tests/test_ros2_machine_io_bridge.py", "tests/test_ros2_machine_io_nodes.py"]

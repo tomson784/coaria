@@ -1,0 +1,380 @@
+<?xml version="1.0"?>
+<!-- Exported by SolidCraft; units: m, kg, rad -->
+<robot name="wheel_loader">
+  <link name="base_link">
+  </link>
+  <link name="base_link_2">
+    <inertial>
+      <origin xyz="-1.6521411935905859 -5.082037855766864e-5 1.8300036866663203" rpy="0 0 0"/>
+      <mass value="12057.71813983197"/>
+      <inertia ixx="8027.210555273561" ixy="-0.2278524659512757" ixz="-4203.326331563028" iyy="18667.745779046192" iyz="-0.3643013403228919" izz="16176.323615309082"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://wheel_loader_description/meshes/wheel_loader-base_link.stl"/></geometry>
+      <material name="base_link_2_color"><color rgba="0.16470588743686676 0.16862745583057404 0.1764705926179886 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://wheel_loader_description/meshes/wheel_loader-base_link.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="front_frame">
+    <inertial>
+      <origin xyz="-1.8827731287249796e-18 -1.3237180119961052 0.06925717858617274" rpy="0 0 0"/>
+      <mass value="1660.5229752039438"/>
+      <inertia ixx="689.2839693389877" ixy="1.0192161425948142e-12" ixz="-6.30985596217215e-13" iyy="600.5340050848763" iyz="-20.810113033471723" izz="941.5758879146399"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 -1.1500000000000001" rpy="0 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://wheel_loader_description/meshes/wheel_loader-front_frame.stl"/></geometry>
+      <material name="front_frame_color"><color rgba="0.9607843160629272 0.7019608020782471 0.003921568859368563 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 -1.1500000000000001" rpy="0 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://wheel_loader_description/meshes/wheel_loader-front_frame.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="wheel_rear_left">
+    <inertial>
+      <origin xyz="-5.060466613345512e-16 2.2737367544323206e-16 -0.0013340969304122124" rpy="0 0 0"/>
+      <mass value="1412.2371569667712"/>
+      <inertia ixx="275.7686782114012" ixy="-7.642492811806231e-4" ixz="9.825336027193943e-6" iyy="275.7681455054805" iyz="-3.5273780408747336e-5" izz="467.45607050562535"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.8 -1.6500000000000001 -1.1" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://wheel_loader_description/meshes/wheel_loader-wheel_rear_left.stl"/></geometry>
+      <material name="wheel_rear_left_color"><color rgba="0.07450980693101883 0.07450980693101883 0.07450980693101883 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0.8 -1.6500000000000001 -1.1" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://wheel_loader_description/meshes/wheel_loader-wheel_rear_left.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="wheel_rear_right">
+    <inertial>
+      <origin xyz="-7.082668560641913e-16 5.815071034753277e-16 0.0013340969304122111" rpy="0 0 0"/>
+      <mass value="1412.237156966771"/>
+      <inertia ixx="275.7686782113722" ixy="-7.642492894881301e-4" ixz="-9.82532655037493e-6" iyy="275.7681455054654" iyz="3.527376895634508e-5" izz="467.45607050560545"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.8 -1.6500000000000001 1.1" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://wheel_loader_description/meshes/wheel_loader-wheel_rear_right.stl"/></geometry>
+      <material name="wheel_rear_right_color"><color rgba="0.07450980693101883 0.07450980693101883 0.07450980693101883 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0.8 -1.6500000000000001 1.1" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://wheel_loader_description/meshes/wheel_loader-wheel_rear_right.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="wheel_front_left">
+    <inertial>
+      <origin xyz="-5.312001420481433e-16 1.770667140160478e-16 -0.0013340969304123393" rpy="0 0 0"/>
+      <mass value="1412.2371569667707"/>
+      <inertia ixx="275.76867821139155" ixy="7.642492727117561e-4" ixz="9.825338527374154e-6" iyy="275.76814550547573" iyz="3.527377339139894e-5" izz="467.45607050563393"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.8 1.6500000000000001 -1.1" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://wheel_loader_description/meshes/wheel_loader-wheel_front_left.stl"/></geometry>
+      <material name="wheel_front_left_color"><color rgba="0.07450980693101883 0.07450980693101883 0.07450980693101883 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0.8 1.6500000000000001 -1.1" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://wheel_loader_description/meshes/wheel_loader-wheel_front_left.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="wheel_front_right">
+    <inertial>
+      <origin xyz="-5.060466613345512e-16 -2.2737367544323206e-16 0.0013340969304122124" rpy="0 0 0"/>
+      <mass value="1412.2371569667712"/>
+      <inertia ixx="275.7686782114012" ixy="7.642492811806231e-4" ixz="-9.825336027193943e-6" iyy="275.7681455054805" iyz="-3.5273780408747336e-5" izz="467.45607050562535"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.8 1.6500000000000001 1.1" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://wheel_loader_description/meshes/wheel_loader-wheel_front_right.stl"/></geometry>
+      <material name="wheel_front_right_color"><color rgba="0.07450980693101883 0.07450980693101883 0.07450980693101883 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0.8 1.6500000000000001 1.1" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://wheel_loader_description/meshes/wheel_loader-wheel_front_right.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="boom">
+    <inertial>
+      <origin xyz="-0.7401611378546883 -1.0115967308144178 5.545039895114573e-18" rpy="0 0 0"/>
+      <mass value="315.6394204038834"/>
+      <inertia ixx="251.1122885418592" ixy="-107.7803987785286" ixz="-3.7465934313972273e-13" iyy="216.7129823345397" iyz="3.438290653917324e-13" izz="228.04449773750542"/>
+    </inertial>
+    <visual>
+      <origin xyz="-2.15 1.05 0" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://wheel_loader_description/meshes/wheel_loader-boom.stl"/></geometry>
+      <material name="boom_color"><color rgba="0.9607843160629272 0.7019608020782471 0.003921568859368563 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-2.15 1.05 0" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://wheel_loader_description/meshes/wheel_loader-boom.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="lift_cylinder_barrel_left">
+    <inertial>
+      <origin xyz="0.2561212002370993 -0.5410708481330794 0" rpy="0 0 0"/>
+      <mass value="29.55600943719321"/>
+      <inertia ixx="2.6410253837472335" ixy="1.2055952386555029" ixz="1.9935746884186695e-13" iyy="0.6645719586759137" iyz="-2.143048782822037e-13" izz="3.212795581572226"/>
+    </inertial>
+    <visual>
+      <origin xyz="-1 0.7000000000000001 0.545" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://wheel_loader_description/meshes/wheel_loader-lift_cylinder_barrel_left.stl"/></geometry>
+      <material name="lift_cylinder_barrel_left_color"><color rgba="0.16470588743686676 0.16862745583057404 0.1764705926179886 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-1 0.7000000000000001 0.545" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://wheel_loader_description/meshes/wheel_loader-lift_cylinder_barrel_left.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="lift_cylinder_barrel_right">
+    <inertial>
+      <origin xyz="0.2561212002370992 -0.5410708481330794 0" rpy="0 0 0"/>
+      <mass value="29.5560094371932"/>
+      <inertia ixx="2.6410253837474666" ixy="1.2055952386557192" ixz="-1.7398525632881085e-13" iyy="0.6645719586759574" iyz="2.4532768909956036e-13" izz="3.2127955815725358"/>
+    </inertial>
+    <visual>
+      <origin xyz="-1 0.7000000000000001 -0.545" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://wheel_loader_description/meshes/wheel_loader-lift_cylinder_barrel_right.stl"/></geometry>
+      <material name="lift_cylinder_barrel_right_color"><color rgba="0.16470588743686676 0.16862745583057404 0.1764705926179886 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-1 0.7000000000000001 -0.545" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://wheel_loader_description/meshes/wheel_loader-lift_cylinder_barrel_right.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="bucket">
+    <inertial>
+      <origin xyz="-0.014867064503745977 -0.6434501580298245 -4.52824982752393e-17" rpy="0 0 0"/>
+      <mass value="441.8679225113642"/>
+      <inertia ixx="485.70724069844135" ixy="-46.1632602012681" ixz="-4.870817065238953e-13" iyy="478.51727179662686" iyz="1.0281801223754882e-12" izz="171.45648723389206"/>
+    </inertial>
+    <visual>
+      <origin xyz="-0.43 3 0" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://wheel_loader_description/meshes/wheel_loader-bucket.stl"/></geometry>
+      <material name="bucket_color"><color rgba="0.22745098173618317 0.23137255012989044 0.239215686917305 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-0.43 3 0" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://wheel_loader_description/meshes/wheel_loader-bucket.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="bellcrank">
+    <inertial>
+      <origin xyz="0.1687084684390279 -0.0305233025367181 -9.000631592256457e-21" rpy="0 0 0"/>
+      <mass value="27.313477634062618"/>
+      <inertia ixx="0.4009654948640772" ixy="-0.02861315427295566" ixz="-3.593390328536934e-15" iyy="0.7964781707304261" iyz="1.069969702171311e-14" izz="1.0159644650225037"/>
+    </inertial>
+    <visual>
+      <origin xyz="-1.12 2.5500000000000003 0" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://wheel_loader_description/meshes/wheel_loader-bellcrank.stl"/></geometry>
+      <material name="bellcrank_color"><color rgba="0.9607843160629272 0.7019608020782471 0.003921568859368563 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-1.12 2.5500000000000003 0" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://wheel_loader_description/meshes/wheel_loader-bellcrank.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="tilt_cylinder_barrel">
+    <inertial>
+      <origin xyz="-0.31337888631832284 -0.5478841388632938 -2.6384722834254984e-17" rpy="0 0 0"/>
+      <mass value="42.84061096401605"/>
+      <inertia ixx="3.7604819239038356" ixy="-2.0410861179319033" ixz="1.2002691477754519e-14" iyy="1.3590642703668876" iyz="-1.0814315612130874e-14" izz="4.928973129197831"/>
+    </inertial>
+    <visual>
+      <origin xyz="-2.08 1.4999999999999998 0" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://wheel_loader_description/meshes/wheel_loader-tilt_cylinder_barrel.stl"/></geometry>
+      <material name="tilt_cylinder_barrel_color"><color rgba="0.16470588743686676 0.16862745583057404 0.1764705926179886 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-2.08 1.4999999999999998 0" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://wheel_loader_description/meshes/wheel_loader-tilt_cylinder_barrel.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="lift_cylinder_rod_left">
+    <inertial>
+      <origin xyz="-0.21470049922067985 0.4535718515613308 0" rpy="0 0 0"/>
+      <mass value="7.79730730250372"/>
+      <inertia ixx="0.7500576841880663" ixy="0.3518516798357693" ixz="-3.6782489632303787e-14" iyy="0.17326764694744912" iyz="4.098221498387025e-14" izz="0.917105393748173"/>
+    </inertial>
+    <visual>
+      <origin xyz="-1.541 1.843 0.545" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://wheel_loader_description/meshes/wheel_loader-lift_cylinder_rod_left.stl"/></geometry>
+      <material name="lift_cylinder_rod_left_color"><color rgba="0.8156862854957581 0.8274509906768799 0.8392156958580017 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-1.541 1.843 0.545" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://wheel_loader_description/meshes/wheel_loader-lift_cylinder_rod_left.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="lift_cylinder_rod_right">
+    <inertial>
+      <origin xyz="-0.21470049922067963 0.45357185156133056 0" rpy="0 0 0"/>
+      <mass value="7.797307302503718"/>
+      <inertia ixx="0.7500576841881152" ixy="0.35185167983577176" ixz="3.277072400848701e-14" iyy="0.17326764694746224" iyz="-4.5300329732667785e-14" izz="0.9171053937481904"/>
+    </inertial>
+    <visual>
+      <origin xyz="-1.541 1.843 -0.545" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://wheel_loader_description/meshes/wheel_loader-lift_cylinder_rod_right.stl"/></geometry>
+      <material name="lift_cylinder_rod_right_color"><color rgba="0.8156862854957581 0.8274509906768799 0.8392156958580017 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-1.541 1.843 -0.545" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://wheel_loader_description/meshes/wheel_loader-lift_cylinder_rod_right.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="tilt_link">
+    <inertial>
+      <origin xyz="-0.3450000000000001 -0.225 1.9230858868032072e-18" rpy="0 0 0"/>
+      <mass value="8.809619879657943"/>
+      <inertia ixx="0.22629001365337867" ixy="-0.3315073403584274" ixz="3.237957462082294e-16" iyy="0.5184416608360024" iyz="-5.649394342437815e-16" izz="0.7375371515876604"/>
+    </inertial>
+    <visual>
+      <origin xyz="-1.55 2.45 0" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://wheel_loader_description/meshes/wheel_loader-tilt_link.stl"/></geometry>
+      <material name="tilt_link_color"><color rgba="0.9607843160629272 0.7019608020782471 0.003921568859368563 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-1.55 2.45 0" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://wheel_loader_description/meshes/wheel_loader-tilt_link.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="tilt_cylinder_rod">
+    <inertial>
+      <origin xyz="0.2502425129794819 0.4374596688614956 -4.8409808411804805e-18" rpy="0 0 0"/>
+      <mass value="7.764886066318657"/>
+      <inertia ixx="0.6877271693787904" ixy="-0.3895223901416811" ixz="1.139333018785605e-15" iyy="0.22948700901447927" iyz="-1.7165104518220737e-15" izz="0.9110200108675405"/>
+    </inertial>
+    <visual>
+      <origin xyz="-1.356 2.7659999999999996 0" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://wheel_loader_description/meshes/wheel_loader-tilt_cylinder_rod.stl"/></geometry>
+      <material name="tilt_cylinder_rod_color"><color rgba="0.8156862854957581 0.8274509906768799 0.8392156958580017 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-1.356 2.7659999999999996 0" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://wheel_loader_description/meshes/wheel_loader-tilt_cylinder_rod.stl"/></geometry>
+    </collision>
+  </link>
+  <joint name="base_link_2_fixed" type="fixed">
+    <parent link="base_link"/>
+    <child link="base_link_2"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+  <joint name="articulation_joint" type="revolute">
+    <parent link="base_link_2"/>
+    <child link="front_frame"/>
+    <origin xyz="0 0 1.1500000000000001" rpy="0 0 1.5707963267948966"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.6981317007977318" upper="0.6981317007977318" effort="1000" velocity="10"/>
+  </joint>
+  <joint name="wheel_rear_left_joint" type="continuous">
+    <parent link="base_link_2"/>
+    <child link="wheel_rear_left"/>
+    <origin xyz="-1.6500000000000001 1.1 0.8" rpy="0 1.5707963267948966 1.5707963267948966"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="1000" velocity="10"/>
+  </joint>
+  <joint name="wheel_rear_right_joint" type="continuous">
+    <parent link="base_link_2"/>
+    <child link="wheel_rear_right"/>
+    <origin xyz="-1.6500000000000001 -1.1 0.8" rpy="0 1.5707963267948966 1.5707963267948966"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="1000" velocity="10"/>
+  </joint>
+  <joint name="wheel_front_left_joint" type="continuous">
+    <parent link="front_frame"/>
+    <child link="wheel_front_left"/>
+    <origin xyz="1.1 -1.6500000000000001 -0.35000000000000003" rpy="0 1.5707963267948966 0"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="1000" velocity="10"/>
+  </joint>
+  <joint name="wheel_front_right_joint" type="continuous">
+    <parent link="front_frame"/>
+    <child link="wheel_front_right"/>
+    <origin xyz="-1.1 -1.6500000000000001 -0.35000000000000003" rpy="0 1.5707963267948966 0"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="1000" velocity="10"/>
+  </joint>
+  <joint name="boom_joint" type="revolute">
+    <parent link="front_frame"/>
+    <child link="boom"/>
+    <origin xyz="0 -1.05 1" rpy="0 -1.5707963267948966 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="0" upper="1.4835298641951802" effort="1000" velocity="10"/>
+  </joint>
+  <joint name="lift_cylinder_barrel_left_joint" type="revolute">
+    <parent link="front_frame"/>
+    <child link="lift_cylinder_barrel_left"/>
+    <origin xyz="0.545 -0.7000000000000001 -0.15" rpy="0 -1.5707963267948966 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.08726646259971647" upper="0.7853981633974483" effort="1000" velocity="10"/>
+    <mimic joint="boom_joint" multiplier="0.4252" offset="0"/>
+  </joint>
+  <joint name="lift_cylinder_barrel_right_joint" type="revolute">
+    <parent link="front_frame"/>
+    <child link="lift_cylinder_barrel_right"/>
+    <origin xyz="-0.545 -0.7000000000000001 -0.15" rpy="0 -1.5707963267948966 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.08726646259971647" upper="0.7853981633974483" effort="1000" velocity="10"/>
+    <mimic joint="boom_joint" multiplier="0.4252" offset="0"/>
+  </joint>
+  <joint name="bucket_joint" type="revolute">
+    <parent link="boom"/>
+    <child link="bucket"/>
+    <origin xyz="-1.72 -1.95 0" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.8726646259971648" upper="0.6981317007977318" effort="1000" velocity="10"/>
+  </joint>
+  <joint name="bellcrank_joint" type="revolute">
+    <parent link="boom"/>
+    <child link="bellcrank"/>
+    <origin xyz="-1.03 -1.5 0" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.8726646259971648" upper="0.6981317007977318" effort="1000" velocity="10"/>
+    <mimic joint="bucket_joint" multiplier="1" offset="0"/>
+  </joint>
+  <joint name="tilt_cylinder_barrel_joint" type="revolute">
+    <parent link="boom"/>
+    <child link="tilt_cylinder_barrel"/>
+    <origin xyz="-0.07 -0.45 0" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.17453292519943295" upper="0.17453292519943295" effort="1000" velocity="10"/>
+    <mimic joint="bucket_joint" multiplier="0.0487" offset="-0.028099800957108706"/>
+  </joint>
+  <joint name="lift_cylinder_rod_left_joint" type="revolute">
+    <parent link="boom"/>
+    <child link="lift_cylinder_rod_left"/>
+    <origin xyz="-0.609 -0.793 -0.545" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.9599310885968813" upper="0.08726646259971647" effort="1000" velocity="10"/>
+    <mimic joint="boom_joint" multiplier="-0.5748" offset="0"/>
+  </joint>
+  <joint name="lift_cylinder_rod_right_joint" type="revolute">
+    <parent link="boom"/>
+    <child link="lift_cylinder_rod_right"/>
+    <origin xyz="-0.609 -0.793 0.545" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.9599310885968813" upper="0.08726646259971647" effort="1000" velocity="10"/>
+    <mimic joint="boom_joint" multiplier="-0.5748" offset="0"/>
+  </joint>
+  <joint name="tilt_link_joint" type="revolute">
+    <parent link="bellcrank"/>
+    <child link="tilt_link"/>
+    <origin xyz="0.43 0.1 0" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.6981317007977318" upper="0.8726646259971648" effort="1000" velocity="10"/>
+    <mimic joint="bucket_joint" multiplier="-1" offset="0"/>
+  </joint>
+  <joint name="tilt_cylinder_rod_joint" type="revolute">
+    <parent link="bellcrank"/>
+    <child link="tilt_cylinder_rod"/>
+    <origin xyz="0.23600000000000002 -0.216 0" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.7853981633974483" upper="0.8726646259971648" effort="1000" velocity="10"/>
+    <mimic joint="bucket_joint" multiplier="-0.9513" offset="-0.028099800957108706"/>
+  </joint>
+</robot>

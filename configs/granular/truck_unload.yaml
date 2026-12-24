@@ -1,0 +1,6 @@
+# Dump-truck bed: the load becomes particles while the bed is tipped (dump only), otherwise the
+# heightfield vessel load. Digging tools stay T0. (EXPERIMENTAL)
+#   scripts/run_site.py --device gpu --machine cad_truck --granular-config configs/granular/truck_unload.yaml
+solver: mpm
+machines:
+  dump_truck: {bed: unload}

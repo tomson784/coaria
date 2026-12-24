@@ -1,0 +1,3 @@
+# Build context of docker/Dockerfile.ros2-ext-topics: nothing from the repository is needed
+# (com3_msgs is fetched at build time). Above all assets/ and outputs/ stay out.
+*

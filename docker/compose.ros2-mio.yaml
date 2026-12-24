@@ -1,0 +1,37 @@
+# Machine I/O (docs/machine_io.md). Simulation only: no network, SIM ROS domain 42,
+# CPU physics (no GPU passed in).
+#   scripts/ros2_machine_io.sh build | test | test-genesis | demo | shell [--private-models]
+# Project name coaria-mio: separate containers and volumes from the other compose files.
+# Mounts: the repository at /workspace; assets/ hidden by a tmpfs, except assets/models (public
+# machine models) read-only. Local machine descriptions are mounted ONLY by the opt-in
+# override docker/compose.local-models.yaml. outputs/ is a tmpfs (generated URDFs).
+name: coaria-mio
+x-mio: &mio
+  image: coaria:ros2-mio
+  user: "${COARIA_UID:-1000}:${COARIA_GID:-1000}"
+  volumes:
+    - ..:/workspace
+    - ../assets/models:/workspace/assets/models:ro
+    - coaria-ros2-mio-cache:/home/coaria/.cache   # Genesis / numba kernel caches
+  tmpfs:
+    - /workspace/assets:rw,mode=0755      # hides assets/ (only the mounts above show)
+    - /workspace/outputs:rw,mode=1777
+    - /workspace/configs/local:rw,mode=0755   # hides the gitignored local manifest / profiles
+  shm_size: 1gb
+  environment:
+    - ROS_DOMAIN_ID=42                    # SIM domain; every COARIA node refuses others
+    - COARIA_SIM_DOMAIN_IDS=42
+    - ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+    - COARIA_MIO_CONTAINER=1              # tests check the mounts only here
+services:
+  mio:                                    # tests, shell, demo (all nodes in one container)
+    <<: *mio
+    build:
+      context: ..                         # filtered by Dockerfile.ros2-mio.dockerignore
+      dockerfile: docker/Dockerfile.ros2-mio
+      args:
+        BASE_IMAGE: coaria:ros2-genesis
+    network_mode: none
+    ipc: private
+volumes:
+  coaria-ros2-mio-cache:

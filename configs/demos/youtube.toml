@@ -1,0 +1,54 @@
+# The YouTube video of the demo gallery (docs/gallery.md, docs/gallery.ja.md): ONE video that
+# holds every entry.
+#
+#   url = ""      the video, https://www.youtube.com/watch?v=... or https://youtu.be/...
+#                 "" = not uploaded yet; every entry shows "Video in preparation" (「動画 準備中」)
+#   title = ""    optional: the link text of the Japanese page (default 「YouTube で見る」)
+#   title_en = "" optional: the link text of the English page (default "Watch on YouTube")
+#   [start]       <cell id> = the entry's start in the video (whole seconds; its chapter)
+#
+# The video and [start] come from scripts/make_youtube_reel.py: render the reel, upload it by
+# hand, set url, then `make_youtube_reel.py --update-toml` writes [start] from
+# outputs/youtube/reel.json (the same render that was uploaded). Only these keys are allowed,
+# and only ids of gallery.toml under [start] (an unknown id is an error in
+# `scripts/make_gallery.py --check`). Then run scripts/make_gallery.py to update the page.
+
+url = "https://www.youtube.com/watch?v=odLvFnK9Bow"
+
+[start]
+# 掘削（ホイールローダー cad_wl）
+cad_wl_pool_fast_ego = 0
+cad_wl_t0_fast_ego = 24
+cad_wl_mpm_region_fast_ego = 42
+cad_wl_mpm_cut_fast_ego = 57
+cad_wl_mpm_coarse_fast_ego = 72
+cad_wl_pool_coarse_rock_fast_ego = 88
+cad_wl_pool_kinematic_fast_ego = 106
+cad_wl_pool_photo_ego = 123
+cad_wl_pool_raytrace_ego = 141
+# ダンプへの積込み（cad_wl → cad_truck）
+truck_loading_cad_wl_pool_fast_ego = 159
+truck_loading_cad_wl_t0_fast_ego = 179
+truck_loading_cad_wl_pool_kinematic_fast_ego = 197
+# バックホウ（油圧ショベル。cad_backhoe・cad_backhoe20）
+cad_backhoe_pool_fast_ego = 215
+cad_backhoe_pool_physical_fast_ego = 235
+cad_backhoe_mpm_cut_fast_ego = 253
+cad_backhoe20_pool_fast_ego = 271
+cad_backhoe20_pool_physical_fast_ego = 289
+# ブルドーザー（cad_dozer）
+cad_dozer_pool_fast_ego = 307
+cad_dozer_pool_physical_fast_ego = 327
+cad_dozer_mpm_cut_fast_ego = 345
+# ダンプ（cad_truck）
+cad_truck_pool_fast_ego = 363
+cad_truck_pool_physical_fast_ego = 383
+cad_truck_mpm_region_fast_ego = 401
+# 複数台（cad_backhoe＋cad_wl＋cad_truck 2 台）
+fleet_cad_pool_fast_ego = 419
+fleet_cad_pool_physical_fast_ego = 439
+fleet_cad_mpm_region_fast_ego = 457
+fleet_cad_pool_telemetry_fast_ego = 475
+# そのほかの条件
+cad_wl_pool_river_fast_ego = 493
+cad_wl_t0_cell03_fast_ego = 513

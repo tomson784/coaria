@@ -1,0 +1,108 @@
+# COARIA ROS 2 SIM bridge with the Genesis wheel loader (docs/ros2.md §12).
+# Simulation only. Build context: the repository root, filtered by
+# docker/Dockerfile.ros2-genesis.dockerignore to pyproject.toml, ros2/coaria_msgs and
+# ros2/coaria_bridge_cpp only (nothing under assets/ enters the image). The repository is bind-mounted at /workspace at
+# run time (docker/compose.ros2-genesis.yaml), with assets/ hidden.
+# Base: the same pinned ROS 2 Jazzy image as docker/Dockerfile.ros2 (Ubuntu 24.04, Python 3.12).
+FROM ros:jazzy-ros-base@sha256:c7f97b40c5f31c00622bad14535a1fda6cc4d650f3c4c1b21e898cb68e68f75c
+
+ARG DEBIAN_FRONTEND=noninteractive
+# venv support, pytest (apt 7.4.4: the ROS launch_testing pytest plugins are built for it),
+# CycloneDDS, and the headless OpenGL libraries Genesis loads at import (same set as
+# docker/Dockerfile). No NVIDIA library: physics runs on the CPU in this image.
+# The packages named here are pinned to the versions of the image recorded in docs/ros2.md §12.2
+# (2026-12-07): when the Ubuntu / ROS repositories drop a version the build fails instead of
+# silently changing (e.g. CycloneDDS, or the pytest the launch_testing workaround depends on).
+# Their dependencies are not pinned (no snapshot repositories); the full list of installed
+# packages is written to /opt/dpkg-list.txt.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        python3-venv=3.12.3-0ubuntu2.1 python3-dev=3.12.3-0ubuntu2.1 \
+        python3-pytest=7.4.4-1 \
+        ros-jazzy-rmw-cyclonedds-cpp=2.2.4-1noble.20261105.063358 \
+        libegl1=1.7.0-1build1 libgl1=1.7.0-1build1 libgles2=1.7.0-1build1 \
+        libosmesa6=25.1.7-1ubuntu2~24.04.2 libglu1-mesa=9.0.2-1.1build1 \
+        libgl1-mesa-dri=25.2.8-0ubuntu0.24.04.5 libglib2.0-0t64=2.80.0-6ubuntu3.10 \
+        libsm6=2:1.2.3-1build3 libxext6=2:1.3.4-1build2 libxrender1=1:0.9.10-1.1ubuntu0.1 \
+        libx11-6=2:1.8.7-1ubuntu0.1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && dpkg-query -W -f '${Package}=${Version}\n' > /opt/dpkg-list.txt
+
+# coaria_msgs, built with the system Python like every apt ROS package (numpy 1.26 headers).
+# The generated C code only uses NumPy array accessor macros (no import_array / C-API table),
+# so it runs with the venv's NumPy 2.x; checked below and by the tests.
+COPY ros2/coaria_msgs /opt/coaria_ws/src/coaria_msgs
+RUN . /opt/ros/jazzy/setup.sh \
+    && cd /opt/coaria_ws \
+    && colcon build --merge-install --install-base /opt/coaria_ws/install \
+         --event-handlers console_direct- \
+    && rm -rf build log
+
+# Genesis venv on top of the system Python. --system-site-packages keeps the apt Python
+# packages rclpy needs (yaml, lark, ...) visible; the venv's own packages (numpy 2.5.5, ...)
+# come first on sys.path. torch: CPU wheel (no CUDA torch). All venv packages are pinned by
+# docker/ros2-genesis-constraints.txt (including transitive ones).
+ENV VIRTUAL_ENV=/opt/venv PATH=/opt/venv/bin:$PATH PIP_NO_CACHE_DIR=1
+COPY docker/ros2-genesis-constraints.txt /tmp/coaria/constraints.txt
+RUN python3 -m venv --system-site-packages $VIRTUAL_ENV \
+    && pip install torch==2.11.0+cpu --index-url https://download.pytorch.org/whl/cpu \
+         -c /tmp/coaria/constraints.txt
+# The pinned [sim] extra of pyproject.toml (torch already installed above).
+COPY pyproject.toml /tmp/coaria/pyproject.toml
+RUN python3 - <<'PY' > /tmp/reqs.txt
+import tomllib
+extras = tomllib.load(open("/tmp/coaria/pyproject.toml", "rb"))["project"]["optional-dependencies"]
+print("\n".join(r for r in extras["sim"] if not r.startswith("torch")))
+PY
+# gs-madrona (required by genesis-world) declares the NVIDIA CUDA runtime wheels
+# nvidia-cuda-nvrtc-cu12 / nvidia-nvjitlink-cu12. CPU physics does not load them, and no NVIDIA
+# library may be in this image: they are removed right after the install, and
+# the build fails if any NVIDIA wheel or library is left (the empty `nvidia` namespace
+# directory that pip leaves behind is removed after that check).
+RUN pip install -r /tmp/reqs.txt -c /tmp/coaria/constraints.txt \
+    && pip uninstall -y nvidia-cuda-nvrtc-cu12 nvidia-nvjitlink-cu12 \
+    && rm -rf /tmp/coaria /tmp/reqs.txt \
+    && ! pip freeze --local | grep -i '^nvidia' \
+    && ! find / -xdev \( -iname 'libnv*' -o -iname 'libcuda*' \) -print | grep . \
+    && rm -rf /opt/venv/lib/python3.12/site-packages/nvidia \
+    && pip freeze --local > /opt/venv/pip-freeze.txt
+
+RUN printf '%s\n' '#!/bin/bash' 'set -e' \
+        'source /opt/ros/jazzy/setup.bash' \
+        'source /opt/coaria_ws/install/setup.bash' \
+        'exec "$@"' > /opt/coaria_entrypoint.sh \
+    && chmod 755 /opt/coaria_entrypoint.sh
+
+# Import check of the mixed environment: ROS messages (built against numpy 1.26) with the
+# venv's numpy, rclpy and Genesis in one interpreter.
+RUN /opt/coaria_entrypoint.sh python3 -c "import numpy, rclpy, torch, genesis; \
+from sensor_msgs.msg import JointState; from coaria_msgs.msg import MachineCommand; \
+assert numpy.__version__ == '2.5.5', numpy.__version__; \
+m = MachineCommand(values=[1.0, 2.0]); j = JointState(position=[0.1]); \
+print('numpy', numpy.__version__, 'torch', torch.__version__, 'genesis', genesis.__version__)"
+# EXPERIMENTAL C++ ROS front-end of the SIM bridge (opt-in; --frontend cpp). Built
+# last so that the venv layers above stay cached. Needs only the ROS packages of the base image.
+COPY ros2/coaria_bridge_cpp /opt/coaria_ws/src/coaria_bridge_cpp
+RUN . /opt/ros/jazzy/setup.sh && . /opt/coaria_ws/install/setup.sh \
+    && cd /opt/coaria_ws \
+    && colcon build --merge-install --install-base /opt/coaria_ws/install \
+         --packages-select coaria_bridge_cpp --event-handlers console_direct- \
+    && rm -rf build log
+
+# Checks of the final file system (after every COPY / build layer): no file of the non-public
+# machine descriptions, no NVIDIA / CUDA library.
+RUN ! find / -xdev \( -path '*/assets/local' \
+      -o -path '*/assets/local_*' -o \( -path '*/assets/*' -iname '*.xacro' \) \
+      -o -name 'local_models.toml' \) \
+      -print | grep . \
+    && ! find / -xdev \( -iname 'libnv*' -o -iname 'libcuda*' \) -print | grep .
+
+# SIM domain by default (the bridge refuses other domains); localhost discovery only.
+# HOME holds the Genesis / numba kernel caches (a named volume in the compose file).
+ENV PYTHONPATH=/workspace/src PYTHONDONTWRITEBYTECODE=1 \
+    ROS_DOMAIN_ID=42 COARIA_SIM_DOMAIN_IDS=42 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
+    ROS_HOME=/tmp/ros HOME=/home/coaria NUMBA_CACHE_DIR=/home/coaria/.cache/numba
+RUN mkdir -p /home/coaria/.cache /workspace && chmod 1777 /home/coaria /home/coaria/.cache
+WORKDIR /workspace
+ENTRYPOINT ["/opt/coaria_entrypoint.sh"]
+CMD ["python3", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_ros2_config.py", \
+     "tests/test_ros2_genesis.py"]

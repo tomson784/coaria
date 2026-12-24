@@ -1,0 +1,5 @@
+# Build context of docker/Dockerfile.ros2-mio (repository root): only the message package.
+# Above all assets/ and outputs/ stay out.
+*
+!ros2/coaria_io_msgs/**
+!ros2/coaria_msgs/**

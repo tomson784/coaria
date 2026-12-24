@@ -1,0 +1,28 @@
+# OPT-IN override (docs/machine_io.md §11): additionally mounts the local machine
+# descriptions that are not distributed (the local_* models; COARIA_LOCAL_ASSETS) and the local
+# manifest (configs/local/local_models.toml, coaria.local_models) READ-ONLY and sets the local
+# opt-in COARIA_ALLOW_PRIVATE_MODELS=1. Use only on this machine, only with
+# docker/compose.ros2-mio.yaml:
+#   scripts/ros2_machine_io.sh --private-models <command>
+# Never used by default, by the tests or by CI. The image never contains these files (checked
+# at build); generated URDFs go to the outputs/ tmpfs and vanish with the container.
+# COARIA_LOCAL_ASSETS: the folder assets/<name> of this checkout with the descriptions (default
+# assets/local), mounted at the same path inside the container. COARIA_LOCAL_MODELS_FILE: host
+# manifest (default: this checkout's configs/local/local_models.toml); its entries must use
+# paths relative to the repository root (assets/<name>/...) so that they resolve inside the
+# container.
+# The default compose files hide configs/local/ (tmpfs); this override shows only the manifest and
+# the local machine I/O profiles (configs/local/machine_io, scripts/run_machine_io_e2e.sh), both
+# read-only. COARIA_LOCAL_PROFILES_DIR: host directory of those profiles (created by
+# scripts/private_models_optin.sh if missing).
+services:
+  mio:
+    volumes:
+      - ../${COARIA_LOCAL_ASSETS:-assets/local}:/workspace/${COARIA_LOCAL_ASSETS:-assets/local}:ro
+      - ${COARIA_LOCAL_MODELS_FILE:-../configs/local/local_models.toml}:/workspace/configs/local/local_models.toml:ro
+      - ${COARIA_LOCAL_PROFILES_DIR:-../configs/local/machine_io}:/workspace/configs/local/machine_io:ro
+    environment:
+      - COARIA_ALLOW_PRIVATE_MODELS=1
+      - COARIA_LOCAL_ASSETS=${COARIA_LOCAL_ASSETS:-assets/local}
+      - COARIA_PRIVATE_MODELS_MOUNTED=1   # marker for the mount tests (the test suite clears
+                                          # COARIA_ALLOW_PRIVATE_MODELS for every test)

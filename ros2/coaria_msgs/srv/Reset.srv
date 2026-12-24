@@ -1,0 +1,12 @@
+# Reset the simulation. PROVISIONAL. Served by the SIM bridge on <ns>/reset in both
+# modes. The bridge resets the backend at a tick boundary: the simulation time goes back to 0,
+# the epoch increases by one, queued / pending commands and camera frames of the old epoch are
+# dropped (counted). Commands stamped with the old epoch are rejected afterwards. /clock jumps
+# back to 0 (nodes with use_sim_time see time going backwards). Simulation only.
+
+int64 seed                    # backend reset seed
+---
+bool success
+string message
+uint32 epoch                  # epoch after the reset
+MachineFeedback feedback      # first feedback of the new epoch

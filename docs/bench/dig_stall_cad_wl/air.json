@@ -1,0 +1,91 @@
+{
+ "case": "air",
+ "material": "soil",
+ "grain_pool_size": 0,
+ "pile": [
+  [
+   100.0,
+   0.0
+  ],
+  4.5,
+  2.2
+ ],
+ "toe_x": 95.5,
+ "args": {
+  "case": "air",
+  "penetration": 1.0,
+  "bucket_rate": 0.5,
+  "boom_rate": 0.25,
+  "curl_time": 3.0,
+  "raise_time": 4.0,
+  "push_speed": 0.5,
+  "dig_boom": 0.04,
+  "out": "docs/bench/dig_stall_cad_wl/air.csv"
+ },
+ "phase_starts": {
+  "prepare": 0.01,
+  "approach": 0.46,
+  "curl": 15.51,
+  "raise": 18.56
+ },
+ "curl": {
+  "phase": "curl",
+  "joint": "bucket",
+  "cmd": 0.5,
+  "t_phase0": 15.51,
+  "mean_rate": 0.22238968312740326,
+  "min_rate": -0.0012628206750378013,
+  "max_pump_bar": 187.296642578125,
+  "max_load": 0.636457421875,
+  "max_pump_bar_free": 30.946966064453125,
+  "max_load_free": 0.02333756591796875,
+  "min_rate_free": 0.4875850975513458,
+  "max_F_total_kN": 0.0,
+  "max_F_cut_kN": 0.0,
+  "max_F_passive_kN": 0.0,
+  "payload_end_m3": 0.0,
+  "rocks_in_bucket_end_m3": 0.0,
+  "angle_start": -0.0670812726020813,
+  "angle_end": 0.7038445472717285,
+  "limit": [
+   -1.7450000047683716,
+   0.6980000138282776
+  ],
+  "edge_x_end": 29.830714782271812,
+  "speed_mean": 0.5026068436865714,
+  "stalled": true,
+  "stall_t": 1.67,
+  "stall_angle": 0.7044625878334045,
+  "stall_bar": 185.678846875,
+  "stall_load": 0.6287296875,
+  "at_limit": true,
+  "stall_F_total_kN": 0.0
+ },
+ "raise": {
+  "phase": "raise",
+  "joint": "boom",
+  "cmd": 0.25,
+  "t_phase0": 18.56,
+  "mean_rate": 0.24615013599395752,
+  "min_rate": 0.24158599972724915,
+  "max_pump_bar": 170.472340234375,
+  "max_load": 0.020891501953125,
+  "max_pump_bar_free": 26.331790541992188,
+  "max_load_free": 0.0052424970703125,
+  "min_rate_free": 0.24158599972724915,
+  "max_F_total_kN": 0.0,
+  "max_F_cut_kN": 0.0,
+  "max_F_passive_kN": 0.0,
+  "payload_end_m3": 0.0,
+  "rocks_in_bucket_end_m3": 0.0,
+  "angle_start": 0.024341141805052757,
+  "angle_end": 0.9933941960334778,
+  "limit": [
+   0.0,
+   1.483529806137085
+  ],
+  "edge_x_end": 31.232668072811872,
+  "speed_mean": 0.5585581086387097,
+  "stalled": false
+ }
+}

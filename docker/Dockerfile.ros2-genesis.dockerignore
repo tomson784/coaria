@@ -1,0 +1,8 @@
+# Build context of docker/Dockerfile.ros2-genesis (repository root): only the dependency pins,
+# the message package and the experimental C++ front-end. Above all assets/
+# (local-only / non-public machine descriptions and large meshes) and outputs/ stay out.
+*
+!pyproject.toml
+!docker/ros2-genesis-constraints.txt
+!ros2/coaria_msgs/**
+!ros2/coaria_bridge_cpp/**

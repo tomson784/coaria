@@ -1,0 +1,15 @@
+# Approach, then lift / dump / lower (COARIA wheel loader; COARIA extension, not in the external topic set).
+# Run: python3 -m coaria.adapters.ros2.ext_topics.samples.dig_and_drive \
+#        examples/ros2_ext_topics/wheel_loader_dig_and_drive.yaml --machine wheel_loader
+# Bridge "pile" scenario: pile ahead at x = 13 m; stop 3.5 m ahead of the start.
+vehicle: articulated
+kind: wheel_loader
+frame: start
+return: false
+waypoints:
+  - [0.0, 0.0]
+  - [3.5, 0.0]
+params:
+  cruise_speed: 1.0
+  min_turn_radius: 5.0
+  goal_tolerance: 0.5

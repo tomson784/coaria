@@ -1,0 +1,320 @@
+<?xml version="1.0"?>
+<!-- Exported by SolidCraft; units: m, kg, rad -->
+<robot name="backhoe">
+  <link name="base_link">
+  </link>
+  <link name="base_link_2">
+    <inertial>
+      <origin xyz="0.06953772697904799 5.877547819637249e-18 0.24686069757421653" rpy="0 0 0"/>
+      <mass value="618.9620091115213"/>
+      <inertia ixx="102.37097191634432" ixy="4.016328603029251e-15" ixz="1.3229892932711864" iyy="191.14643881444243" iyz="-1.1950760381296276e-14" izz="284.8147005781873"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://backhoe_description/meshes/backhoe-base_link.stl"/></geometry>
+      <material name="base_link_2_color"><color rgba="0.22745098173618317 0.22745098173618317 0.22745098173618317 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://backhoe_description/meshes/backhoe-base_link.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="swing_link">
+    <inertial>
+      <origin xyz="-0.06058709632902961 0.19312645761512118 0.45032196637779814" rpy="0 0 0"/>
+      <mass value="1881.747020317462"/>
+      <inertia ixx="557.5317609459112" ixy="-59.10370584191419" ixz="9.350889477363179" iyy="391.4789211485067" iyz="-59.54246388142433" izz="785.6357051157644"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 -0.4" rpy="0 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://backhoe_description/meshes/backhoe-swing_link.stl"/></geometry>
+      <material name="swing_link_color"><color rgba="0.3333333432674408 0.3333333432674408 0.3333333432674408 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 -0.4" rpy="0 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://backhoe_description/meshes/backhoe-swing_link.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="track_link">
+    <inertial>
+      <origin xyz="1.4480957296303305e-17 2.2838436465877183e-16 0.2" rpy="0 0 0"/>
+      <mass value="127.4335504543738"/>
+      <inertia ixx="50.2923137504387" ixy="-2.8227853509699696e-14" ixz="-2.7820121421307088e-14" iyy="55.697231226284636" iyz="1.5120357914311705e-14" izz="99.06857705981075"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://backhoe_description/meshes/backhoe-track_link.stl"/></geometry>
+      <material name="track_link_color"><color rgba="0.10196078568696976 0.10196078568696976 0.10196078568696976 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://backhoe_description/meshes/backhoe-track_link.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="boom_link">
+    <inertial>
+      <origin xyz="1.0676163827413665 -0.8933163885911166 -2.79940070896237e-16" rpy="0 0 0"/>
+      <mass value="233.2387531875333"/>
+      <inertia ixx="79.44815229771868" ixy="51.8605508574717" ixz="-3.959857540127231e-13" iyy="59.869669888022514" iyz="6.844338181863974e-13" izz="137.7508968573988"/>
+    </inertial>
+    <visual>
+      <origin xyz="-0.9 0.9 -0.3" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://backhoe_description/meshes/backhoe-boom_link.stl"/></geometry>
+      <material name="boom_link_color"><color rgba="0.9490196108818054 0.7176470756530762 0.019607843831181526 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-0.9 0.9 -0.3" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://backhoe_description/meshes/backhoe-boom_link.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="cab_glass_link">
+    <inertial>
+      <origin xyz="0.3926261640211892 0.426370501450939 1.5608300404724826" rpy="0 0 0"/>
+      <mass value="16.371508680000005"/>
+      <inertia ixx="2.550191956796733" ixy="-0.037566599453224124" ixz="0.5056612961349282" iyy="3.046259230368381" iyz="0.1787227525605292" izz="2.529604926286018"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://backhoe_description/meshes/backhoe-cab_glass_link.stl"/></geometry>
+      <material name="cab_glass_link_color"><color rgba="0.37254902720451355 0.5098039507865906 0.5882353186607361 0.4000000059604645"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://backhoe_description/meshes/backhoe-cab_glass_link.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="swing_trim_link">
+    <inertial>
+      <origin xyz="-0.2716658581423188 0.10315147981439582 0.8285113054856571" rpy="0 0 0"/>
+      <mass value="840.3794191816454"/>
+      <inertia ixx="245.93272705739113" ixy="-48.35653239957382" ixz="-38.62300902835853" iyy="400.54902935002417" iyz="-37.31119817723586" izz="416.8028988853713"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://backhoe_description/meshes/backhoe-swing_trim_link.stl"/></geometry>
+      <material name="swing_trim_link_color"><color rgba="0.16862745583057404 0.16862745583057404 0.16862745583057404 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://backhoe_description/meshes/backhoe-swing_trim_link.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="boom_cyl_barrel_link">
+    <inertial>
+      <origin xyz="0.3640494057021699 -0.16573481893644748 0" rpy="0 0 0"/>
+      <mass value="9.80742394597661"/>
+      <inertia ixx="0.10333540346975928" ixy="0.1944534408352323" ixz="1.0094437484358321e-14" iyy="0.44194185557795007" iyz="-6.939925770496046e-15" izz="0.5304674933172443"/>
+    </inertial>
+    <visual>
+      <origin xyz="-0.6000000000000233 1.149999999999988 -0.3" rpy="-1.5707963267948966 0 -1.5707963267948764"/>
+      <geometry><mesh filename="package://backhoe_description/meshes/backhoe-boom_cyl_barrel_link.stl"/></geometry>
+      <material name="boom_cyl_barrel_link_color"><color rgba="0.16862745583057404 0.16862745583057404 0.16862745583057404 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-0.6000000000000233 1.149999999999988 -0.3" rpy="-1.5707963267948966 0 -1.5707963267948764"/>
+      <geometry><mesh filename="package://backhoe_description/meshes/backhoe-boom_cyl_barrel_link.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="arm_link">
+    <inertial>
+      <origin xyz="-0.488625452505642 -0.23549080891137 0" rpy="0 0 0"/>
+      <mass value="57.11442029754265"/>
+      <inertia ixx="2.891618079519543" ixy="-5.73785479912458" ixz="4.0668026295192136e-13" iyy="13.149495340818431" iyz="-4.115231687189826e-13" izz="15.855510713602037"/>
+    </inertial>
+    <visual>
+      <origin xyz="-2.2 3 -0.3" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://backhoe_description/meshes/backhoe-arm_link.stl"/></geometry>
+      <material name="arm_link_color"><color rgba="0.9490196108818054 0.7176470756530762 0.019607843831181526 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-2.2 3 -0.3" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://backhoe_description/meshes/backhoe-arm_link.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="arm_cyl_barrel_link">
+    <inertial>
+      <origin xyz="-0.09376492457083667 -0.36825010376132333 0" rpy="0 0 0"/>
+      <mass value="7.700043593948527"/>
+      <inertia ixx="0.3531601529744534" ixy="-0.08747587628253817" ixz="-1.9684153094490646e-13" iyy="0.03188287071990615" iyz="1.4763114820867983e-13" izz="0.37543351789285206"/>
+    </inertial>
+    <visual>
+      <origin xyz="-2.72 1.9000000000000001 -0.3" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://backhoe_description/meshes/backhoe-arm_cyl_barrel_link.stl"/></geometry>
+      <material name="arm_cyl_barrel_link_color"><color rgba="0.16862745583057404 0.16862745583057404 0.16862745583057404 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-2.72 1.9000000000000001 -0.3" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://backhoe_description/meshes/backhoe-arm_cyl_barrel_link.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="boom_cyl_rod_link">
+    <inertial>
+      <origin xyz="-0.4095444185850638 0.18644832869648872 0" rpy="0 0 0"/>
+      <mass value="3.282650163735972"/>
+      <inertia ixx="0.03938128963053262" ixy="0.0832802019001385" ixz="1.2362481566934274e-14" iyy="0.18439910764987744" iyz="-1.5532348635378955e-14" izz="0.22231272312817205"/>
+    </inertial>
+    <visual>
+      <origin xyz="-1.7510000000000001 1.674 -0.3" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://backhoe_description/meshes/backhoe-boom_cyl_rod_link.stl"/></geometry>
+      <material name="boom_cyl_rod_link_color"><color rgba="0.7843137383460999 0.800000011920929 0.8156862854957581 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-1.7510000000000001 1.674 -0.3" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://backhoe_description/meshes/backhoe-boom_cyl_rod_link.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="bucket_link">
+    <inertial>
+      <origin xyz="-0.24060196832412964 -0.13479647847949391 5.663844493372507e-17" rpy="0 0 0"/>
+      <mass value="78.33015856663319"/>
+      <inertia ixx="2.652706980121952" ixy="0.36889381054382975" ixz="-3.5447942977502754e-14" iyy="6.589303217804667" iyz="3.739821343888511e-14" izz="6.876455350071798"/>
+    </inertial>
+    <visual>
+      <origin xyz="-0.9 3.6 -0.3" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://backhoe_description/meshes/backhoe-bucket_link.stl"/></geometry>
+      <material name="bucket_link_color"><color rgba="0.22745098173618317 0.22745098173618317 0.22745098173618317 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-0.9 3.6 -0.3" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://backhoe_description/meshes/backhoe-bucket_link.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="bucket_cyl_barrel_link">
+    <inertial>
+      <origin xyz="-0.373295650405643 -0.20316337609969876 0" rpy="0 0 0"/>
+      <mass value="6.975631597938958"/>
+      <inertia ixx="0.10221963904451746" ixy="-0.17486361897842742" ixz="1.0472978890024844e-13" iyy="0.3283486395486676" iyz="-2.031505543727711e-13" izz="0.42351686116835985"/>
+    </inertial>
+    <visual>
+      <origin xyz="-2.1310000000000002 3.208 -0.3" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://backhoe_description/meshes/backhoe-bucket_cyl_barrel_link.stl"/></geometry>
+      <material name="bucket_cyl_barrel_link_color"><color rgba="0.16862745583057404 0.16862745583057404 0.16862745583057404 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-2.1310000000000002 3.208 -0.3" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://backhoe_description/meshes/backhoe-bucket_cyl_barrel_link.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="arm_cyl_rod_link">
+    <inertial>
+      <origin xyz="0.09376507542916307 0.36824989623867577 0" rpy="0 0 0"/>
+      <mass value="2.4147336710623266"/>
+      <inertia ixx="0.10965138183459319" ixy="-0.027680290535224313" ixz="4.120827188977797e-15" iyy="0.00798851324843563" iyz="-4.4378138958222434e-15" izz="0.11669941882784719"/>
+    </inertial>
+    <visual>
+      <origin xyz="-2.472 2.874 -0.3" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://backhoe_description/meshes/backhoe-arm_cyl_rod_link.stl"/></geometry>
+      <material name="arm_cyl_rod_link_color"><color rgba="0.7843137383460999 0.800000011920929 0.8156862854957581 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-2.472 2.874 -0.3" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://backhoe_description/meshes/backhoe-arm_cyl_rod_link.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="bucket_cyl_rod_link">
+    <inertial>
+      <origin xyz="0.37329434959435615 0.20316662390030066 0" rpy="0 0 0"/>
+      <mass value="2.328655288990962"/>
+      <inertia ixx="0.03273135634024963" ixy="-0.05870423508303254" ixz="-4.6121565845840517e-14" iyy="0.108646118268099" iyz="1.2013796189397637e-13" izz="0.1405954607758376"/>
+    </inertial>
+    <visual>
+      <origin xyz="-1.08 3.7800000000000002 -0.3" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://backhoe_description/meshes/backhoe-bucket_cyl_rod_link.stl"/></geometry>
+      <material name="bucket_cyl_rod_link_color"><color rgba="0.7843137383460999 0.800000011920929 0.8156862854957581 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-1.08 3.7800000000000002 -0.3" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://backhoe_description/meshes/backhoe-bucket_cyl_rod_link.stl"/></geometry>
+    </collision>
+  </link>
+  <joint name="base_link_2_fixed" type="fixed">
+    <parent link="base_link"/>
+    <child link="base_link_2"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+  <joint name="swing_joint" type="revolute">
+    <parent link="base_link_2"/>
+    <child link="swing_link"/>
+    <origin xyz="0 0 0.4" rpy="0 0 1.5707963267948966"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-3.141592653589793" upper="3.141592653589793" effort="1000" velocity="10"/>
+  </joint>
+  <joint name="track_joint" type="fixed">
+    <parent link="base_link_2"/>
+    <child link="track_link"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+  <joint name="boom_joint" type="revolute">
+    <parent link="swing_link"/>
+    <child link="boom_link"/>
+    <origin xyz="-0.3 -0.9 0.5" rpy="0 -1.5707963267948966 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.6981317007977318" upper="0.6108652381980153" effort="1000" velocity="10"/>
+  </joint>
+  <joint name="cab_glass_joint" type="fixed">
+    <parent link="swing_link"/>
+    <child link="cab_glass_link"/>
+    <origin xyz="0 0 -0.4" rpy="0 0 -1.5707963267948966"/>
+  </joint>
+  <joint name="swing_trim_joint" type="fixed">
+    <parent link="swing_link"/>
+    <child link="swing_trim_link"/>
+    <origin xyz="0 0 -0.4" rpy="0 0 -1.5707963267948966"/>
+  </joint>
+  <joint name="boom_cyl_base_joint" type="continuous">
+    <parent link="swing_link"/>
+    <child link="boom_cyl_barrel_link"/>
+    <origin xyz="-0.3 -1.1500000000000001 0.2" rpy="0 -1.5707963267948966 0"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="1000" velocity="10"/>
+  </joint>
+  <joint name="arm_joint" type="revolute">
+    <parent link="boom_link"/>
+    <child link="arm_link"/>
+    <origin xyz="1.3 -2.1 0" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-1.3089969389957472" upper="0.4363323129985824" effort="1000" velocity="10"/>
+  </joint>
+  <joint name="arm_cyl_base_joint" type="continuous">
+    <parent link="boom_link"/>
+    <child link="arm_cyl_barrel_link"/>
+    <origin xyz="1.82 -1 0" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="1000" velocity="10"/>
+  </joint>
+  <joint name="boom_cyl_tip_joint" type="continuous">
+    <parent link="boom_link"/>
+    <child link="boom_cyl_rod_link"/>
+    <origin xyz="0.851 -0.774 0" rpy="0 0 8.407191626702651e-15"/>
+    <axis xyz="0 0 -1"/>
+    <limit effort="1000" velocity="10"/>
+  </joint>
+  <joint name="bucket_joint" type="revolute">
+    <parent link="arm_link"/>
+    <child link="bucket_link"/>
+    <origin xyz="-1.3 -0.6 0" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-1.6580627893946132" upper="0.6981317007977318" effort="1000" velocity="10"/>
+  </joint>
+  <joint name="bucket_cyl_base_joint" type="continuous">
+    <parent link="arm_link"/>
+    <child link="bucket_cyl_barrel_link"/>
+    <origin xyz="-0.069 -0.20800000000000002 0" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="1000" velocity="10"/>
+  </joint>
+  <joint name="arm_cyl_tip_joint" type="continuous">
+    <parent link="arm_link"/>
+    <child link="arm_cyl_rod_link"/>
+    <origin xyz="0.272 0.126 0" rpy="0 0 -2.467211242486153e-13"/>
+    <axis xyz="0 0 -1"/>
+    <limit effort="1000" velocity="10"/>
+  </joint>
+  <joint name="bucket_cyl_tip_joint" type="continuous">
+    <parent link="bucket_link"/>
+    <child link="bucket_cyl_rod_link"/>
+    <origin xyz="0.18 -0.18 0" rpy="0 0 0"/>
+    <axis xyz="0 0 -1"/>
+    <limit effort="1000" velocity="10"/>
+  </joint>
+</robot>

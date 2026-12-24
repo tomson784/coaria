@@ -1,0 +1,108 @@
+# The YouTube series of all demo cells (scripts/make_youtube_series.py): one video per task,
+# every cell of configs/demos/manifest.toml in exactly one video, shown side by side in tiles.
+#
+# [series]: shared settings. [[video]]: one video.
+#   key, title, title_ja   the output folder and the YouTube titles ({n} = the number of cells;
+#                          the Japanese title goes only into the description and
+#                          series.json; on-screen text is English)
+#   url = ""               optional: the uploaded YouTube video, https://www.youtube.com/watch?v=...
+#                          or https://youtu.be/...; "" = not uploaded yet. scripts/make_gallery.py
+#                          lists the videos with their urls in docs/gallery.md / gallery.ja.md
+#   scene, machines        the cells of the video: the manifest cells of this scene and machines
+#   speed                  playback speed of simulation time (one of [series].speeds)
+#   cameras                each chapter is played once per camera, back to back
+#   quality_axis           "auto" | "quality" | "method": the render quality chapters are one per
+#                          quality (soil methods as tiles) or one per soil method (qualities as
+#                          tiles); auto = per method when the machine has at most 2 soil methods
+#   split_grid_by_motion   the T0 grid chapter split into one chapter per motion model
+#                          (dynamic / kinematic)
+#   [video.camera_of]      <cell id> = camera, for one cell (a missing telemetry_* video falls
+#                          back to the plain camera with a WARNING)
+#   [[video.group]]        optional {title, ids}: chapters given by hand, taken first in order;
+#                          the other cells are grouped automatically
+#
+# Demos are showcase only (physics and rendering checks); nothing here tunes a demo. Nothing is
+# uploaded: the script writes the video, chapters.txt, description.md and series.json.
+
+[series]
+res = [1920, 1080]
+fps = 20
+open_s = 6.0                  # opening card (inside chapter 1, at 0:00)
+card_s = 3.0                  # title card before each comparison (the chapter starts at it)
+target_min = [5, 15]          # WARNING when a video is outside this length (minutes)
+speeds = [1, 1.5, 2, 3, 4]    # allowed playback speeds
+max_tiles = 9                 # a larger group is split into chapters of at most this many tiles
+environment = "i7-14700F, RTX 4060 Ti (WSL2)"
+repository = "https://github.com/tomson784/coaria"   # the repository URL for the Links block of description.md;
+                              # empty: no Links block (WARNING)
+chapter_order = ["method", "grid", "quality"]
+
+[[video]]
+key = "dig"
+title = "COARIA demos: wheel loader digging - {n} conditions side by side"
+title_ja = "COARIA デモ: ホイールローダーの掘削（{n} 条件を並べて比較）"
+url = "https://www.youtube.com/watch?v=nXv5PUrDU8g"
+scene = "dig"
+machines = ["cad_wl"]
+speed = 1
+cameras = ["side", "ego"]     # the clips are ~19 s: the second pass shows the robot front camera
+quality_axis = "auto"
+
+[[video]]
+key = "truck_loading"
+title = "COARIA demos: wheel loader loading a dump truck - {n} conditions side by side"
+title_ja = "COARIA デモ: ホイールローダーのダンプへの積み込み（{n} 条件を並べて比較）"
+url = "https://www.youtube.com/watch?v=CRltBEVSDi0"
+scene = "truck_loading"
+machines = ["cad_wl"]
+speed = 1
+cameras = ["truck_side"]
+quality_axis = "auto"
+split_grid_by_motion = true
+
+[[video]]
+key = "backhoe"
+title = "COARIA demos: backhoes digging and dumping - {n} conditions side by side"
+title_ja = "COARIA デモ: バックホウの掘削と排土（{n} 条件を並べて比較）"
+url = "https://www.youtube.com/watch?v=FfJu3KfXvTY"
+scene = "site"
+machines = ["cad_backhoe", "cad_backhoe20"]
+speed = 1
+cameras = ["side"]
+quality_axis = "auto"
+
+[[video]]
+key = "dozer"
+title = "COARIA demos: bulldozer pushing a windrow - {n} conditions side by side"
+title_ja = "COARIA デモ: ブルドーザーの押土（{n} 条件を並べて比較）"
+url = "https://www.youtube.com/watch?v=b3q974zJf4A"
+scene = "site"
+machines = ["cad_dozer"]
+speed = 1
+cameras = ["side"]
+quality_axis = "auto"
+
+[[video]]
+key = "dump_truck"
+title = "COARIA demos: dump truck loading, hauling and dumping - {n} conditions side by side"
+title_ja = "COARIA デモ: ダンプの積み込み・運搬・荷下ろし（{n} 条件を並べて比較）"
+url = "https://www.youtube.com/watch?v=rik9cfTbOgg"
+scene = "site"
+machines = ["cad_truck"]
+speed = 1
+cameras = ["side"]
+quality_axis = "auto"
+
+[[video]]
+key = "fleet"
+title = "COARIA demos: a fleet of four machines - {n} conditions side by side"
+title_ja = "COARIA デモ: 4 台の建機（{n} 条件を並べて比較）"
+url = "https://www.youtube.com/watch?v=hLhABSwvasI"
+scene = "fleet"
+machines = ["fleet_cad"]
+speed = 2                     # ~107 s per clip: 17 min at 1x
+cameras = ["overview"]
+quality_axis = "auto"
+
+[video.camera_of]
+fleet_cad_pool_telemetry_fast_ego = "telemetry_overview"

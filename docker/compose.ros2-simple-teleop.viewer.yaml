@@ -1,0 +1,13 @@
+# Override for docker/compose.ros2-simple-teleop.yaml (docs/ros2.md §19): the Genesis viewer
+# window of the bridge (`scripts/ros2_simple_teleop.sh up --viewer <model>`). Generic X11 part
+# for any Linux host with an X11 display: the host's X11 sockets (read-only) and DISPLAY, for
+# the bridge container only. The network stays none (an X11 Unix socket is a file, not a
+# network connection) and the ROS domain stays SIM 42. OpenGL: Mesa in the image; without a
+# GPU device in the container that is llvmpipe (software, CPU). The script adds
+# .viewer.xauth.yaml (Xauthority), .viewer.wslg.yaml (WSL2) and .viewer.wsl-gpu.yaml (--wsl-gpu).
+services:
+  bridge:
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix:ro
+    environment:
+      - DISPLAY=${COARIA_DISPLAY:?set COARIA_DISPLAY (the host DISPLAY)}

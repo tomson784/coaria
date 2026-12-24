@@ -1,0 +1,6 @@
+# scripts/ros2_machine_io.sh test-genesis -s tests/test_ros2_machine_io_genesis.py (2026-12-19, coaria:ros2-mio sha256:6404a6f397af, Genesis 1.5.0 CPU, cad_wl). One run, provisional parameters; not targets.
+MEASURED genesis cad_wl CPU: bare step(200) 0.221 s wall per sim s; MachineIoBackend step(1) loop + 11 sensors 0.287 s wall per sim s (1.30x)
+MEASURED imu_rear az over 200 samples (accelerating from reset, includes the post-reset drop): median 9.61, min -0.06, max 14.79 m/s^2; samples 101-200: min 8.46, max 12.46
+MEASURED genesis lockstep 2 s: wall 0.65 s (RTF 3.06); vehicle_speed 4.80 m/s; rear GNSS moved 3.52 m east; boom 0.000 -> 0.381 rad; sensor msgs 1344; step_ms_mean 3.11
+MEASURED genesis controller lockstep 5 s: wall 2.08 s; truth x 4.52 y 0.37 yaw 17.5 deg v 1.05; sources intent=99 fallback=1
+MEASURED genesis realtime 3 s wall: ticks 301, overruns 1, step_ms_mean 3.30, max 11.18; sensor msgs {'gnss_rear': 29, 'gnss_front': 29, 'imu_rear': 294, 'imu_front': 294, 'imu_boom': 294, 'articulation_encoder': 294, 'boom_encoder': 294, 'bucket_encoder': 294, 'wheel_speed': 147}; queue overflow 0

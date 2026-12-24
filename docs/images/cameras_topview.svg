@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="460" viewBox="0 0 720 460" font-family="'Noto Sans CJK JP','Hiragino Sans','Yu Gothic',sans-serif" font-size="13">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#c0463a"/>
+    </marker>
+  </defs>
+  <rect width="720" height="460" fill="#fff"/>
+  <text x="360" y="26" text-anchor="middle" font-size="17" font-weight="bold">カメラの位置（上から見た図、概略）</text>
+
+  <!-- ground -->
+  <rect x="60" y="50" width="600" height="360" fill="#efebe4" stroke="#bbb"/>
+  <!-- pile -->
+  <ellipse cx="470" cy="230" rx="90" ry="75" fill="#b9b2a6" stroke="#8d8578"/>
+  <text x="470" y="234" text-anchor="middle">土山 / 作業対象</text>
+  <!-- machine -->
+  <rect x="250" y="205" width="110" height="50" rx="6" fill="#e07a3c" stroke="#8a4219"/>
+  <rect x="360" y="215" width="22" height="30" fill="#555"/>
+  <text x="305" y="235" text-anchor="middle" fill="#fff" font-weight="bold">機械</text>
+  <path d="M250,195 L380,195" stroke="#333" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="300" y="190" font-size="11">進行方向</text>
+
+  <!-- cameras -->
+  <g fill="#c0463a" stroke="none">
+    <circle cx="410" cy="395" r="9"/>  <!-- side -->
+    <circle cx="640" cy="120" r="9"/>  <!-- front -->
+    <circle cx="160" cy="230" r="9"/>  <!-- chase -->
+    <circle cx="420" cy="330" r="7"/>  <!-- closeup -->
+    <circle cx="90" cy="400" r="9"/>  <!-- overview -->
+  </g>
+  <g stroke="#c0463a" stroke-width="1.6" fill="none">
+    <path d="M410,385 L400,265" marker-end="url(#a)"/>
+    <path d="M630,128 L520,190" marker-end="url(#a)"/>
+    <path d="M170,230 L245,230" marker-end="url(#a)"/>
+    <path d="M425,322 L380,255" marker-end="url(#a)"/>
+    <path d="M100,392 L240,260" marker-end="url(#a)"/>
+  </g>
+  <text x="425" y="420" font-weight="bold">side</text><text x="470" y="420" font-size="11">横から固定</text>
+  <text x="560" y="98" font-weight="bold">front</text><text x="604" y="98" font-size="11">斜め前から固定</text>
+  <text x="110" y="214" font-weight="bold">chase</text><text x="100" y="262" font-size="11">機械の後ろを追従</text>
+  <text x="430" y="352" font-weight="bold">closeup</text><text x="430" y="368" font-size="11">道具（バケット/ブレード）を追従</text>
+  <text x="70" y="440" font-weight="bold">overview</text><text x="140" y="440" font-size="11">高い位置から全体（固定）</text>
+  <text x="560" y="300" font-size="11" fill="#555">cab: 運転席の視点</text>
+  <text x="560" y="316" font-size="11" fill="#555">orbit: 周回（run_site のみ）</text>
+</svg>

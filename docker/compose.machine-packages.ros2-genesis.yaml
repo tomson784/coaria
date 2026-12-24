@@ -1,0 +1,10 @@
+# Override for docker/compose.ros2-genesis.yaml (docs/extending/tutorial_own_machine.md): mounts
+# a directory of machine packages (or one package) READ-ONLY at /machines and points
+# COARIA_MACHINE_PATH there. Used by scripts/ros2_docker.sh when COARIA_MACHINE_DIR is set
+# (absolute path). Network and ROS domain stay those of the base file.
+services:
+  ros2-genesis:
+    volumes:
+      - ${COARIA_MACHINE_DIR:?set COARIA_MACHINE_DIR}:/machines:ro
+    environment:
+      - COARIA_MACHINE_PATH=/machines

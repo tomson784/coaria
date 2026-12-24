@@ -1,0 +1,7 @@
+# Security reports do not go through issues: use the repository's Security tab
+# ("Report a vulnerability"; see SECURITY.md).
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability (private)
+    url: https://github.com/tomson784/coaria/security/advisories/new
+    about: Do not open a public issue for a vulnerability. Use GitHub private vulnerability reporting (see SECURITY.md).

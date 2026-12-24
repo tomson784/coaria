@@ -1,0 +1,98 @@
+# Machine package manifest of the sample mucking loader (format: docs/extending/machine_package_format.md,
+# tutorial: docs/extending/tutorial_own_machine.md, "A machine with its own mechanism"). Units: m, rad,
+# rad/s, m/s, N m, kg. Numbers are round demo values of a fictional machine, not data of a real one.
+format = 2                          # kind "custom" needs format 2
+name = "sample_mucking_loader"      # the model name for --machine
+kind = "custom"                     # its own mechanism: roles, drive modes and locomotion below
+urdf = "urdf/sample_mucking_loader.urdf"
+note = "sample low-profile mucking loader with a side-dump bucket (boxes, cylinders, one bucket mesh)"
+
+[model]                             # how COARIA prepares the URDF
+flip = []                           # joints whose sign is reversed (none: the URDF follows the conventions)
+no_collision = ["boom_cyl_l_barrel", "boom_cyl_l_rod", "boom_cyl_r_barrel", "boom_cyl_r_rod",
+                "side_cyl_barrel", "side_cyl_rod"]
+[[model.linkages]]                  # display cylinders: posed from the driven joints, no force
+barrel = "boom_cyl_l_barrel_joint"
+rod = "boom_cyl_l_rod_joint"
+[[model.linkages]]
+barrel = "boom_cyl_r_barrel_joint"
+rod = "boom_cyl_r_rod_joint"
+[[model.linkages]]
+barrel = "side_cyl_barrel_joint"
+rod = "side_cyl_rod_joint"
+[[model.paint]]                     # one link gets the first visual's colour; paint the cab
+link = "rear_frame_link"
+rgba = "0.20 0.23 0.26 1"
+bodies = [[[-0.9, 0.55, 0.6], [-0.2, 1.15, 1.9]]]  # bounding box of the cab (link frame, m)
+label = "cab"
+
+# driven joints: [joints.<role>] with a free role name
+[joints.steer]
+joint = "articulation_joint"
+mode = "position"                   # the command is the articulation angle (rad)
+speed = 0.5                         # rad/s: how fast the target is approached
+effort = 40000.0                    # N m: actuator limit (dynamic model)
+positive = "turns the front frame left"
+
+[joints.boom]
+joint = "boom_joint"
+mode = "velocity"                   # the command is the boom rate (rad/s)
+speed = 0.4
+effort = 170000.0
+positive = "raises the boom"
+
+[joints.bucket]
+joint = "bucket_joint"
+mode = "velocity"
+speed = 0.8
+effort = 40000.0
+positive = "curls (tilts back) the bucket"
+
+[joints.side_dump]
+joint = "side_dump_joint"
+mode = "torque"                     # the command is the joint torque (N m), clamped to effort
+speed = 1.5                         # rad/s: range of the reported velocity only
+effort = 20000.0
+positive = "lifts the bucket's left end (pours to the right)"
+
+[locomotion]
+type = "articulated"                # all wheels driven together, steered by the articulation
+steer = "steer"                     # role of the articulation joint
+wheel_radius = 0.6
+front_length = 1.6                  # m: hinge -> front axle
+rear_length = 1.6                   # m: hinge -> rear axle
+gauge = 1.9                         # m between the left and right wheel centre lines
+max_speed = 2.5                     # m/s
+max_yaw_rate = 0.4                  # rad/s
+
+[tool]                              # bucket contact (T0 outline, cut, payload, reaction)
+link = "bucket_link"
+mode = "attitude"                   # the payload is what the bucket holds in its attitude
+edge_xz = [1.20, -0.50]             # cutting edge in the bucket link frame (x, z)
+lip_xz = [0.70, 0.36]               # top edge of the opening
+width_margin = 0.025                # side plate thickness kept out of the payload width
+side_pour = true                    # the load pours over the lower side plate when tilted sideways
+work_links = ["bucket_link", "boom_link"]
+
+[cameras.ego]                       # forward camera on the cab roof (rear frame = "base")
+xyz = [-0.1, 0.85, 1.65]             # just ahead of the cab front face, at eye height
+rpy_deg = [0.0, 12.0, 0.0]          # positive pitch looks down
+vfov_deg = 70.0
+
+[lidars.roof]
+xyz = [-0.6, 0.0, 1.55]
+
+[dynamic]                           # --motion dynamic: rollers under the axles stand in for the wheels
+roller_mass = 300.0                 # kg per roller (roller_radius: the wheel radius)
+track_width = 0.45                  # m: tyre width
+body = [3.0, 1.4, 0.25]             # chassis collision box above the rollers (m)
+drawbar = 2.0                       # roller torque = drawbar x weight x radius in total (skid turns need it)
+[dynamic.rate_accel]                # rad/s^2: the joint rate ramps (no torque-limit overshoot)
+steer = 0.5
+
+[demo]                              # the check scene: flat ground and one pile ahead (no demo motion)
+terrain_size = [24.0, 12.0]
+piles = [[6.5, 0.0, 2.0, 1.0]]      # [x, y, radius, height] (m)
+
+[control]                           # control I/O shipped with the package
+converter = "control/converter.py:make_converter"

@@ -1,0 +1,15 @@
+# Bulldozer with the hybrid "cut" scheme and large particles, psize 0.1 m = one cell of the 0.1 m
+# terrain grid (EXPERIMENTAL; the demo size of "MPM large
+# particles"). As dozer_cut.yaml: the band in front of the blade becomes particles in place, what
+# the blade leaves behind goes back to T0. grid_density 5 = 0.5 / psize; budget 4096 = 4.1 m3
+# (the small windrow is 2.6 m3). Other machines stay T0.
+#   scripts/run_site.py --device gpu --machine cad_dozer --granular-config configs/granular/dozer_cut_0.1.yaml
+solver: mpm
+psize: 0.1
+grid_density: 5
+budget: 4096
+machines:
+  dozer:        {tool: cut}
+  wheel_loader: {tool: t0}
+  excavator:    {tool: t0}
+  dump_truck:   {bed: t0}

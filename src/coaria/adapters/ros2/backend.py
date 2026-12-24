@@ -1,0 +1,406 @@
+"""Backends the SIM bridge can host (ROS-free).
+
+The bridge needs a simulation backend that accepts machine-level commands:
+`CommandSimBackend`. `make_backend` builds
+- "mock": `MockMachineBackend` (no physics engine, any tick; `cameras`: synthetic frames;
+  `lidars`: synthetic clouds of the flat ground).
+- "genesis": `GenesisWheelLoaderBackend` with `control_mode="machine"`,
+  no viewer unless `show_viewer` (docs/ros2.md §19), physics on the CPU by default. No
+  cameras unless `cameras` is given
+  (render_mode "auto": rendered by the render worker process (GenesisWLConfig.render_mode
+  "async"); "sync": in the step). Only public models are
+  allowed (`GENESIS_MODELS`); the non-public local descriptions (`local_*`) are refused
+  unless the local opt-in is in force (`coaria.private_models`).
+  Genesis is imported lazily (only when the backend connects).
+- scenario "truck_loading": the truck-loading demo layout of `coaria.policies.truck_loading_site`
+  (as scripts/run_truck_loading.py: static truck `truck` at TRUCK_POSE, enlarged terrain, the
+  fixed views CAMERAS); Genesis wheel loader only (not the site machines).
+- LiDAR (opt-in `lidars`): forwarded to the Genesis wheel loader, the site machines
+  and the Mock (`lidar_hz`, `lidar_pattern`; `lidar_wait` = lockstep: no LiDAR tick
+  skipped, the scan runs inline on the physics thread; realtime: worker
+  thread, a busy tick is skipped).
+"""
+from __future__ import annotations
+
+import gc
+import importlib.util
+from typing import Protocol, runtime_checkable
+
+from coaria.core.contracts import Observation
+from coaria.core.machine import MachineCommand, MachineSchema
+from coaria.core.naming import BRIDGE_RENDER_MODE_LEGACY, LEGACY_MOTION, warn_renamed
+from coaria.private_models import check_private_model, is_private, private_models_allowed
+
+BACKENDS = ("mock", "genesis")
+# public wheel loader: from assets/models (cad_wl)
+GENESIS_MODELS = ("cad_wl",)
+# local-only wheel loaders (local_*, local manifest of coaria.local_models): not public;
+# hosted only with the local opt-in COARIA_ALLOW_PRIVATE_MODELS=1 (coaria.private_models)
+# site machines: joint-level commands only (`--joint-converter`); cameras
+# and LiDAR; = coaria.backends.site_joint.JOINT_SITE_MACHINES
+SITE_JOINT_MODELS = ("cad_backhoe", "cad_backhoe20", "cad_dozer", "cad_truck")
+
+
+def is_site_joint_model(model: str) -> bool:
+    """A site machine with joint-level commands: `SITE_JOINT_MODELS` or a machine package on
+    $COARIA_MACHINE_PATH (excavator / dozer / dump truck)."""
+    if model in SITE_JOINT_MODELS:
+        return True
+    from coaria.machines.package import SITE_KINDS, find_kind
+    return find_kind(model, SITE_KINDS) is not None
+
+
+def is_wheel_loader_package(model: str) -> bool:
+    """A wheel-loader machine package on $COARIA_MACHINE_PATH."""
+    from coaria.machines.package import find_kind
+    return find_kind(model, ("wheel_loader",)) is not None
+
+
+def is_truck_package(model: str) -> bool:
+    """A dump-truck machine package on $COARIA_MACHINE_PATH."""
+    from coaria.machines.package import find_kind
+    return find_kind(model, ("dump_truck",)) is not None
+
+
+SITE_MOTIONS = ("kinematic", "dynamic")  # motion models of a hosted site machine
+SITE_DYNAMICS = SITE_MOTIONS  # deprecated name (S4); old value "physical" is still accepted
+GENESIS_TICK_NS = 10_000_000  # Genesis physics dt 10 ms (100 Hz): the verified rate
+# pile in front of the machine (default) | pile moved away | pile + static truck (loading demo)
+SCENARIOS = ("pile", "flat", "truck_loading")
+TRUCK_SCENARIOS = ("truck_loading",)  # scenarios with a truck (`truck`)
+BRIDGE_TRUCKS = ("cad_truck",)  # = coaria.robots.dump_truck.TRUCKS
+DEFAULT_TRUCK = "cad_truck"
+DEVICES = ("cpu", "gpu")
+FLAT_PILE_CENTER = (100.0, 0.0)  # outside the 24 m x 20 m terrain: flat ground
+# LiDAR pattern presets (coaria.rendering.lidar_model); checked here without
+# importing the model so that the ROS-free config can validate the name
+LIDAR_PATTERNS = ("generic16", "generic32")
+# scan rate cap of these presets (lidar_model.MAX_LIDAR_HZ_3D): checked when the config is parsed, not only when the backend is built
+MAX_LIDAR_HZ_3D = 10
+# LiDAR point fields (lidar_model.LIDAR_FIELDS): "xyzi" (default,
+# point_step 16) | "xyzirt" (+ ring uint16, time float32: point_step 22; provisional)
+LIDAR_FIELDS = ("xyzi", "xyzirt")
+# bodies the LiDAR sees besides the terrain (lidar_objects.LIDAR_OBJECTS):
+# "off" (default: terrain only) | "scene" (rigid grains; plus the truck + bed load in the
+# wheel loader's truck_loading scenario) | "all" (+ own links; on cad_truck also its bed load)
+# (the machine's links and the truck as their visual triangle meshes)
+LIDAR_OBJECTS = ("off", "scene", "all")
+# bridge render_mode -> SiteConfig.render_mode (no render worker on the site).
+# "auto" (the default; was "async"; still accepted) depends on the mode: realtime (render_wait False) -> "split" (vis / draw /
+# read-back on separate ticks: no overrun spike, images identical to deferred), lockstep and
+# direct (render_wait True) -> "deferred". "deferred" / "split" force one of them.
+SITE_RENDER_MODES = {"auto": ("deferred", "split"), "sync": "sync", "deferred": "deferred",
+                     "split": "split"}
+# bridge render_mode -> GenesisWLConfig.render_mode (the wheel loader keeps its own value set:
+# "auto" = its render worker process "async"; "deferred" is its own deferred read-back)
+WL_RENDER_MODES = {"auto": "async", "sync": "sync", "deferred": "deferred"}
+
+
+def bridge_render_mode(render_mode: str, where: str = "render_mode") -> str:
+    """The canonical bridge render mode: the old value "async" maps to "auto" with a
+    DeprecationWarning; other values are returned as they are."""
+    if render_mode in BRIDGE_RENDER_MODE_LEGACY:
+        new = BRIDGE_RENDER_MODE_LEGACY[render_mode]
+        warn_renamed(f"{where}={render_mode}", f"{where}={new}", "bridge", stacklevel=2)
+        return new
+    return render_mode
+
+
+def freeze_gc_after_connect() -> bool:
+    """Bridge processes (the `bridge` / `shm_host` command lines, opt-in `freeze_gc=True`), after
+    the backend connect: collect once, then move every object alive now (scene, kernels, model
+    data) to the permanent generation, so that the collections triggered by the per-step ROS
+    objects no longer scan them. Measured before this change: one full collection of about
+    100 ms inside 3000 lockstep steps of the Genesis wheel loader (an earlier generated wheel
+    loader, since removed; direct: none). Objects created later
+    are collected as usual. Process-wide: library users (tests, in-process bridges) do not
+    freeze unless they ask, and the bridge that froze undoes it in stop()
+    (`unfreeze_gc`). Returns whether it may undo it: only when nothing else in the process
+    had frozen objects before (gc.unfreeze() releases every frozen object)."""
+    first = gc.get_freeze_count() == 0
+    gc.collect()
+    gc.freeze()
+    return first
+
+
+def unfreeze_gc() -> None:
+    """Undo `freeze_gc_after_connect` (when it returned True)."""
+    gc.unfreeze()
+
+
+@runtime_checkable
+class CommandSimBackend(Protocol):
+    schema: MachineSchema
+    tick_ns: int
+
+    def connect(self) -> None: ...
+    def disconnect(self) -> None: ...
+    def observe(self) -> Observation: ...
+    def send_command(self, cmd: MachineCommand) -> None: ...  # raises ValueError if rejected
+    def step(self, ticks: int = 1) -> Observation: ...
+
+
+def resolve_truck(scenario: str, truck: str = "") -> str:
+    """The truck of `scenario` ("" = DEFAULT_TRUCK for a truck scenario, "" otherwise);
+    ValueError for an unknown truck or a truck asked of a scenario without one."""
+    if scenario not in TRUCK_SCENARIOS:
+        if truck:
+            raise ValueError(f"truck {truck!r} needs a truck scenario {TRUCK_SCENARIOS} "
+                             f"(scenario {scenario!r})")
+        return ""
+    truck = truck or DEFAULT_TRUCK
+    if truck not in BRIDGE_TRUCKS and not is_truck_package(truck):
+        raise ValueError(f"unknown truck {truck!r} (choose from {BRIDGE_TRUCKS}, or a "
+                         "dump-truck machine package on $COARIA_MACHINE_PATH)")
+    return truck
+
+
+def check_genesis_options(tick_ns: int, model: str, material: str, scenario: str,
+                          device: str, truck: str = "") -> None:
+    """Validate the Genesis options without importing Genesis (raises ValueError)."""
+    check_private_model(model, "the bridge")
+    if model not in GENESIS_MODELS and not is_private(model) \
+            and not is_site_joint_model(model) and not is_wheel_loader_package(model):
+        raise ValueError(f"unknown Genesis model {model!r} (choose from {GENESIS_MODELS}, or a "
+                         f"site machine {SITE_JOINT_MODELS} or a machine package "
+                         "($COARIA_MACHINE_PATH))")
+    if tick_ns != GENESIS_TICK_NS:
+        raise ValueError(f"the Genesis backend runs its physics at 100 Hz: tick_ns must be "
+                         f"{GENESIS_TICK_NS} (got {tick_ns}); other rates are not verified")
+    if scenario not in SCENARIOS:
+        raise ValueError(f"unknown scenario {scenario!r} (choose from {SCENARIOS})")
+    truck = resolve_truck(scenario, truck)
+    if truck and is_site_joint_model(model):
+        raise ValueError(f"scenario {scenario!r} hosts a wheel loader, not the site machine "
+                         f"{model!r}")
+    if truck == "cad_truck":
+        from coaria.robots.cad_models import CAD_MODELS
+        if not CAD_MODELS["cad_truck"].available():
+            raise ValueError("truck 'cad_truck' needs assets/models/dump_truck_description, "
+                             "which is not present here")
+    if device not in DEVICES:
+        raise ValueError(f"unknown device {device!r} (choose from {DEVICES})")
+    from coaria.terrain.heightfield import MATERIALS
+    if material not in MATERIALS:
+        raise ValueError(f"unknown material {material!r} (choose from {sorted(MATERIALS)})")
+    if model == "cad_wl":
+        from coaria.robots.cad_models import CAD_MODELS
+        if not CAD_MODELS["cad_wl"].available():
+            raise ValueError("model 'cad_wl' needs assets/models/wheel_loader_description, "
+                             "which is not present here (hidden in the ROS containers)")
+
+
+def check_hosted_backend(backend: CommandSimBackend) -> None:
+    """Apply the model / tick guards to a backend built outside `make_backend` (injected into
+    the bridge). A backend with a `cfg.model` (the Genesis wheel loader) must be a public
+    model at the verified 100 Hz tick; other backends (Mock) are not checked here."""
+    model = getattr(getattr(backend, "cfg", None), "model", None)
+    if model is None:
+        return
+    check_private_model(model, "the bridge")
+    if model not in GENESIS_MODELS and not is_private(model) \
+            and not is_wheel_loader_package(model):
+        raise ValueError(f"unknown Genesis model {model!r} (choose from {GENESIS_MODELS}, or a "
+                         "wheel-loader machine package)")
+    if backend.tick_ns != GENESIS_TICK_NS:
+        raise ValueError(f"the Genesis backend runs its physics at 100 Hz: tick_ns must be "
+                         f"{GENESIS_TICK_NS} (got {backend.tick_ns})")
+
+
+__all__ = ["BACKENDS", "BRIDGE_TRUCKS", "DEFAULT_TRUCK", "DEVICES", "GENESIS_MODELS",
+           "GENESIS_TICK_NS", "LIDAR_FIELDS", "LIDAR_OBJECTS", "LIDAR_PATTERNS", "MAX_LIDAR_HZ_3D",
+           "SCENARIOS", "SITE_DYNAMICS", "SITE_JOINT_MODELS", "SITE_MOTIONS",
+           "SITE_RENDER_MODES", "TRUCK_SCENARIOS", "WL_RENDER_MODES", "CommandSimBackend",
+           "bridge_render_mode", "check_genesis_options", "check_hosted_backend",
+           "is_site_joint_model", "is_truck_package", "is_wheel_loader_package", "make_backend", "private_models_allowed", "resolve_truck"]
+
+
+_UNSET = object()  # marks an old keyword that was not given
+
+
+def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: str = "soil",
+                 scenario: str = "pile", device: str = "cpu", seed: int = 0,
+                 cameras: tuple[str, ...] = (), camera_res: tuple[int, int] = (640, 360),
+                 camera_hz: int = 20, render_mode: str = "auto", render_wait: bool = True,
+                 render_quality: str = "fast", renderer: str = "rasterizer",
+                 depth_cameras: tuple[str, ...] = (),
+                 grain_pool: int | None = None,
+                 control_mode: str = "machine",
+                 site_motion: str = "kinematic",
+                 lidars: tuple[str, ...] = (), lidar_hz: int = 10,
+                 lidar_pattern: str = "generic16",
+                 lidar_wait: bool = True, truck: str = "",
+                 lidar_fields: str = "xyzi", lidar_objects: str = "off",
+                 show_viewer: bool = False,
+                 rock_pool: object = _UNSET,
+                 site_dynamics: object = _UNSET) -> CommandSimBackend:
+    """Build (do not connect) a backend. The Genesis options are ignored by "mock".
+    `grain_pool` (Genesis): rigid grain pool size, None = material default, 0 = T0 only
+    (`rock_pool`: its deprecated old name).
+    `render_mode` (bridge value, `SITE_RENDER_MODES`): "auto" (default; old name "async",
+    accepted with a DeprecationWarning) = the wheel loader's render worker process
+    (GenesisWLConfig.render_mode "async"), "sync" = in the step, "deferred" = deferred read-back.
+    `render_wait` (Genesis "auto"): True = wait for the previous frame at a camera tick
+    (lockstep, no frame lost), False = skip the camera tick while the worker is busy (realtime).
+    `control_mode` (Genesis): "machine" (machine-level schema, default) or "joint" (joint-level
+    schema; the bridge puts a `coaria.joint_io` converter in front).
+    A site machine (`SITE_JOINT_MODELS`) is hosted as a
+    `coaria.backends.site_joint.SiteJointBackend` (its site scenario: terrain, piles, material
+    crushed stone; `material` / `scenario` do not apply): control mode "joint" only,
+    `site_motion` "kinematic" (default, as the site demos) or "dynamic" (`site_dynamics`:
+    its deprecated old name, old value "physical" accepted); cameras with
+    `render_mode` "auto" -> the site's "deferred" with `render_wait` (lockstep, direct) and
+    "split" without (realtime), "sync" -> "sync", "deferred" / "split" force that mode
+    (`SITE_RENDER_MODES`; "split" only for the site machines; the bridge's
+    `BridgeConfig` takes "deferred" for the site machines only).
+    `lidars`: LiDAR mount names, `lidar_hz` (divides the physics rate),
+    `lidar_pattern` (`LIDAR_PATTERNS`), `lidar_wait` (True = lockstep: the scan runs inline on
+    the physics thread, no scan lost; False = realtime: skip a LiDAR tick while the worker is busy),
+    `lidar_fields` (`LIDAR_FIELDS`; "xyzirt" adds ring and time),
+    `lidar_objects` (`LIDAR_OBJECTS`, Genesis only: "scene" / "all" add
+    the truck, rigid grains and (all) the machine's own links to what the LiDAR sees; the
+    links and the truck as their visual meshes).
+    `truck` (scenario "truck_loading" only): `BRIDGE_TRUCKS`, "" = DEFAULT_TRUCK.
+    `depth_cameras`: cameras that also hand over a depth image (subset of
+    `cameras`; Mock: synthetic).
+    `show_viewer` (Genesis only, docs/ros2.md §19): open the Genesis interactive viewer window
+    (needs a display). The viewer draws on the physics thread; Genesis' own real-time pacing
+    of the viewer is turned off (viewer_realtime_factor None: the bridge paces the physics).
+    Refused with cameras (their offscreen render modes exclude the viewer) and with the Mock."""
+    if rock_pool is not _UNSET:
+        if grain_pool is not None:
+            raise TypeError("make_backend: both 'grain_pool' and 'rock_pool' given")
+        warn_renamed("rock_pool", "grain_pool", "make_backend")
+        grain_pool = rock_pool  # type: ignore[assignment]
+    if site_dynamics is not _UNSET:
+        if site_motion != "kinematic":
+            raise TypeError("make_backend: both 'site_motion' and 'site_dynamics' given")
+        warn_renamed("site_dynamics", "site_motion", "make_backend")
+        site_motion = site_dynamics  # type: ignore[assignment]
+    render_mode = bridge_render_mode(render_mode, "make_backend: render_mode")
+    if control_mode not in ("machine", "joint"):
+        raise ValueError("control_mode must be 'machine' or 'joint'")
+    if control_mode == "joint" and name != "genesis":
+        raise ValueError("control_mode 'joint' needs the Genesis backend")
+    if lidar_objects not in LIDAR_OBJECTS:
+        raise ValueError(f"unknown lidar_objects {lidar_objects!r} (choose from "
+                         f"{LIDAR_OBJECTS})")
+    if show_viewer and name != "genesis":
+        raise ValueError("show_viewer needs the Genesis backend (the Mock has no scene to show)")
+    if show_viewer and cameras:
+        raise ValueError("show_viewer is not supported together with cameras (the camera "
+                         "render modes of the bridge render offscreen)")
+    vkw = {"show_viewer": True, "viewer_realtime_factor": None} if show_viewer else {}
+    if name == "mock":
+        if lidars and lidar_objects != "off":
+            raise ValueError("lidar_objects: the Mock's synthetic flat-ground cloud has no "
+                             "bodies to see (Genesis backend only)")
+        from coaria.backends.mock_machine import MockMachineBackend
+        lkw = ({"lidars": tuple(lidars), "lidar_hz": lidar_hz, "lidar_pattern": lidar_pattern,
+                "lidar_fields": lidar_fields} if lidars else {})
+        dkw = {"depth_cameras": tuple(depth_cameras)} if depth_cameras else {}
+        return MockMachineBackend(tick_ns=tick_ns, cameras=tuple(cameras), camera_hz=camera_hz,
+                                  camera_res=tuple(camera_res), **dkw, **lkw)
+    if name == "genesis":
+        check_genesis_options(tick_ns, model, material, scenario, device, truck)
+        if importlib.util.find_spec("genesis") is None:
+            raise RuntimeError("Genesis is not installed in this environment "
+                               "(use the coaria:ros2-genesis image, docs/ros2.md §12)")
+        lkw = ({"lidars": tuple(lidars), "lidar_hz": lidar_hz, "lidar_pattern": lidar_pattern,
+                "lidar_wait": lidar_wait, "lidar_fields": lidar_fields} if lidars else {})
+        if lidars and lidar_objects != "off":  # the keys only when asked for (opt-in)
+            lkw["lidar_objects"] = lidar_objects
+        if is_site_joint_model(model):
+            ckw = ({"cameras": tuple(cameras), "camera_res": tuple(camera_res),
+                    "camera_hz": camera_hz, "render_quality": render_quality,
+                    "renderer": renderer,
+                    "render_mode": _site_render_mode(render_mode, render_wait)}
+                   if cameras else {})
+            if depth_cameras:
+                ckw["depth_cameras"] = tuple(depth_cameras)
+            return _site_backend(model, control_mode, site_motion, device, seed, grain_pool,
+                                 {**ckw, **lkw, **vkw})
+        if cameras and render_mode == "split":  # ("deferred" is GenesisWLConfig's own mode)
+            raise ValueError("render_mode 'split' is for the site machines "
+                             f"({', '.join(SITE_JOINT_MODELS)})")
+        from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfig
+        kw = {"pile_center": FLAT_PILE_CENTER} if scenario == "flat" else {}
+        if scenario in TRUCK_SCENARIOS:
+            kw.update(_truck_loading_layout(resolve_truck(scenario, truck)))
+        if cameras:
+            kw.update(camera_res=tuple(camera_res), camera_hz=camera_hz,
+                      render_mode=WL_RENDER_MODES.get(render_mode, render_mode),
+                      render_wait=render_wait,
+                      render_quality=render_quality, renderer=renderer)
+        if depth_cameras:
+            kw["depth_cameras"] = tuple(depth_cameras)
+        cfg = GenesisWLConfig(model=model, material=material, device=device, seed=seed,
+                              physics_hz=1_000_000_000 // tick_ns, control_mode=control_mode,
+                              cameras=tuple(cameras), grain_pool=grain_pool,
+                              **_known_fields(GenesisWLConfig, {**lkw, **vkw}), **kw)
+        return GenesisWheelLoaderBackend(cfg)
+    raise ValueError(f"unknown backend {name!r} (choose from {BACKENDS})")
+
+
+def _truck_loading_layout(truck: str) -> dict:
+    """GenesisWLConfig fields of the truck-loading layout (as truck_scenario.truck_loading_config;
+    the pile stays the default one)."""
+    from coaria.policies.truck_loading_site import (
+        CAMERAS,
+        TERRAIN_ORIGIN,
+        TERRAIN_SIZE,
+        TRUCK_POSE,
+    )
+    from coaria.robots.dump_truck import TRUCKS
+    return {"terrain_origin": TERRAIN_ORIGIN, "terrain_size": TERRAIN_SIZE,
+            "truck": TRUCKS[truck], "truck_pose": TRUCK_POSE, "camera_fixed": dict(CAMERAS)}
+
+
+def _site_render_mode(render_mode: str, render_wait: bool = True) -> str:
+    """The SiteConfig.render_mode for the bridge's `render_mode` (`SITE_RENDER_MODES`): "auto"
+    (old name "async", accepted) is "deferred" when frames are waited for (lockstep, direct) and
+    "split" in realtime."""
+    render_mode = BRIDGE_RENDER_MODE_LEGACY.get(render_mode, render_mode)
+    try:
+        m = SITE_RENDER_MODES[render_mode]
+    except KeyError:
+        raise ValueError(f"render_mode must be one of {tuple(SITE_RENDER_MODES)}, got "
+                         f"{render_mode!r}") from None
+    if isinstance(m, tuple):
+        return m[0] if render_wait else m[1]
+    return m
+
+
+def _known_fields(cls, kw: dict) -> dict:
+    """`kw` unchanged if every key is a dataclass field of `cls`; ValueError otherwise (a
+    sensor option asked of a config class that does not have it, e.g. before its LiDAR)."""
+    import dataclasses
+    names = {f.name for f in dataclasses.fields(cls)}
+    missing = [k for k in kw if k not in names]
+    if missing:
+        raise ValueError(f"{cls.__name__} has no {missing}: this backend does not support the "
+                         "requested sensors (LiDAR)")
+    return kw
+
+
+def _site_backend(model: str, control_mode: str, motion: str, device: str, seed: int,
+                  grain_pool: int | None, sensors: dict):
+    """`sensors`: SiteConfig camera / LiDAR fields (cameras, camera_res, camera_hz,
+    render_quality, renderer, render_mode, lidars, lidar_hz, lidar_pattern, lidar_wait, lidar_fields,
+    lidar_objects; show_viewer, viewer_realtime_factor),
+    only those
+    asked for."""
+    if control_mode != "joint":
+        raise ValueError(f"site machine {model!r}: the bridge hosts it with joint-level "
+                         "commands only (--joint-converter)")
+    motion = LEGACY_MOTION.get(motion, motion)
+    if motion not in SITE_MOTIONS:
+        raise ValueError(f"site_motion must be one of {SITE_MOTIONS}, got {motion!r}")
+    from coaria.backends.genesis_site import SiteConfig, SiteSimulator
+    from coaria.backends.site_joint import SiteJointBackend
+    from coaria.backends.site_scenarios import build_scenario
+    # grain_pool None: the site's own default (none: the bridge numbers stay T0-only)
+    cfg, _ = build_scenario(model, motion=motion, device=device, seed=seed,
+                            grain_pool=0 if grain_pool is None else grain_pool,
+                            out_dir="outputs/bridge_site", **_known_fields(SiteConfig, sensors))
+    return SiteJointBackend(SiteSimulator(cfg))

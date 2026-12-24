@@ -1,0 +1,50 @@
+# Optional adapters
+
+English | [日本語](README.ja.md)
+
+Adapters connect COARIA to third-party frameworks. Core (`coaria.core`, `machines`, `terrain`,
+`policies`) never imports them.
+
+## ROS 2 (`ros2/`, docs/ros2.md)
+
+- `config.py`, `buffers.py`, `backend.py`: ROS-free (SIM domain guard, latest-wins slot and
+  lockstep FIFO, the `CommandSimBackend` protocol, `make_backend`). Tested on the host without ROS.
+- `mapping.py`: `coaria.core.machine` <-> `coaria_msgs` (needs the built messages).
+- `bridge.py`: SIM bridge node, `python3 -m coaria.adapters.ros2.bridge`. Hosts
+  `MockMachineBackend` or Genesis (`--backend genesis`: no viewer, CPU by default
+  (`--device gpu` optional), 10 ms tick only). Genesis models: the public wheel loader
+  cad_wl (machine-level commands), or cad_backhoe /
+  cad_backhoe20 / cad_dozer / cad_truck (joint-level commands); see
+  `GENESIS_MODELS` and `SITE_JOINT_MODELS` in `backend.py`. Cameras, depth images and LiDAR
+  are opt-in. Modes `ros2_realtime` and `ros2_lockstep`. Publishes `bridge_status` (diagnostics); backend failures
+  are logged and reported, never silent. No ground truth on any topic.
+- `tracker.py`: `TrackerNode`, `python3 -m coaria.adapters.ros2.tracker`. Target (`/<machine>/target`,
+  schema `wheel_loader_target/0.1`) -> `coaria.control.TargetTracker` -> `/<machine>/command`.
+  Realtime (topic or in-process policy) or lockstep (drives the bridge `step` service).
+- `planner.py`: `PlannerNode`. Runs `dig` or `raise_lower` on an Observation built from feedback
+  and publishes targets.
+- Messages: `ros2/coaria_msgs` (MachineCommand, MachineFeedback, Step.srv, Reset.srv) and
+  `ros2/coaria_io_msgs` (MachineIoInfo, for the machine I/O profiles).
+- Runs in Docker: `scripts/ros2_docker.sh {build,test,bench,shell}`
+  (ROS 2 Jazzy, `docker/Dockerfile.ros2`, no network, SIM domain 42), and
+  `scripts/ros2_docker.sh {build,test,bench,shell}-genesis` (ROS 2 + Genesis,
+  `docker/Dockerfile.ros2-genesis`, docs/ros2.md §12).
+- The bridge and nodes refuse non-SIM ROS domains.
+- `scripts/ros2_docker.sh test` without arguments runs only the config and bridge tests; pass
+  `tests/test_ros2_tracking.py tests/test_target_tracking.py` explicitly for M4.
+- C++ ROS front-end with POSIX shared memory (experimental, opt-in `--frontend cpp`; the
+  default stays `--frontend python`): `shm.py` (segment layout), `shm_host.py` (ROS-free
+  physics host) and `ros2/coaria_bridge_cpp`. See docs/ros2.md §13.
+- `machine_io/` (+ `machine_io_demo.py`, `machine_io_eval.py`): machine I/O profiles, the
+  algorithm-side nodes and sample algorithms (docs/machine_io.md,
+  `scripts/ros2_machine_io.sh`).
+- `samples/`: sample nodes on the SIM bridge. `simple_teleop.py` relays standard messages
+  (`cmd_vel` Twist, `joint_cmd` JointState) to `MachineCommand` for the sample joint converters;
+  `teleop_mapping.py` is its ROS-free part (docs/ros2.md §19, `scripts/ros2_simple_teleop.sh`).
+- `ext_topics/`: an optional extension, a bridge for one external ROS 2 topic set on top of the
+  simulators (docs/ext_topics_bridge.md, `scripts/ros2_ext_topics.sh`).
+
+## Not implemented
+
+- LeRobot: Robot adapter compatible with the real-machine integrator's setup and Gymnasium environment, pinned version.
+- Eden, OpenPI, GR00T, Gymnasium: optional, not core dependencies.

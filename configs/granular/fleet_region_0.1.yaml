@@ -1,0 +1,14 @@
+# Fleet (scripts/run_fleet.py) with the "region" scheme and large particles, psize 0.1 m
+# (EXPERIMENTAL, the demo size of "MPM large particles"). As
+# fleet_region.yaml: a local patch of the pile becomes particles while the bucket works in it.
+# grid_density 5 = 0.5 / psize; budget 8192 = 8.2 m3 (4.1 m3 per patch). The truck beds stay
+# heightfield loads. Not measured on the GPU.
+#   scripts/run_fleet.py --models cad --device gpu --granular-config configs/granular/fleet_region_0.1.yaml
+solver: mpm
+psize: 0.1
+grid_density: 5
+budget: 8192
+machines:
+  loader:       {tool: region}
+  excavator:    {tool: region}
+  dump_truck:   {bed: t0}

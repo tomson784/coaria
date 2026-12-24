@@ -1,0 +1,195 @@
+<?xml version="1.0"?>
+<!-- Sample mucking loader for the COARIA machine-package tutorial
+     (docs/extending/tutorial_own_machine.md, "A machine with its own mechanism").
+     An original, fictional low-profile articulated loader for tunnel mucking whose bucket also
+     tilts sideways (side dump), drawn with boxes and cylinders (the bucket is a small mesh,
+     meshes/bucket.stl, written by tools/make_bucket_stl.py). Not a real product; sizes and
+     masses are round numbers of a machine of about 12 t.
+     Conventions (REP-103): x forward, y left, z up. Every link frame is parallel to the machine
+     axes at the zero pose and sits on its joint. rear_frame_link (the root) is on the ground
+     under the articulation hinge, midway between the axles (1.6 m to each).
+     Driven joints: articulation (+ turns the front frame left), boom (+ raises), bucket (+ curls,
+     tilts back), side_dump (+ lifts the bucket's left end: the load pours to the right).
+     Display-only joints: the two boom cylinders and the side-dump cylinder (barrel / rod pairs,
+     posed from the driven joints by [[model.linkages]]; no force of their own). -->
+<robot name="sample_mucking_loader">
+  <material name="body_orange"><color rgba="0.90 0.45 0.10 1"/></material>
+  <material name="cab_dark"><color rgba="0.20 0.23 0.26 1"/></material>
+  <material name="tyre"><color rgba="0.10 0.10 0.10 1"/></material>
+  <material name="steel"><color rgba="0.32 0.32 0.33 1"/></material>
+  <material name="chrome"><color rgba="0.75 0.75 0.78 1"/></material>
+
+  <!-- rear frame: engine compartment, rear bumper, hinge block and the side-mounted cab -->
+  <link name="rear_frame_link">
+    <inertial><origin xyz="-1.5 0 0.9"/><mass value="6200"/>
+      <inertia ixx="2400" ixy="0" ixz="0" iyy="5200" iyz="0" izz="5800"/></inertial>
+    <visual><origin xyz="-1.85 0 1.0"/><geometry><box size="2.7 1.7 0.9"/></geometry>
+      <material name="body_orange"/></visual>
+    <visual><origin xyz="-3.3 0 0.8"/><geometry><box size="0.3 1.8 0.6"/></geometry>
+      <material name="steel"/></visual>
+    <visual><origin xyz="-0.2 0 0.8"/><geometry><box size="0.4 0.8 0.5"/></geometry>
+      <material name="steel"/></visual>
+    <visual><origin xyz="-0.55 0.85 1.25"/><geometry><box size="0.7 0.6 1.3"/></geometry>
+      <material name="cab_dark"/></visual>
+    <collision><origin xyz="-1.85 0 1.0"/><geometry><box size="2.7 1.7 0.9"/></geometry></collision>
+  </link>
+
+  <joint name="wheel_rl_joint" type="fixed">
+    <origin xyz="-1.6 0.95 0.6"/><parent link="rear_frame_link"/><child link="wheel_rl"/>
+  </joint>
+  <joint name="wheel_rr_joint" type="fixed">
+    <origin xyz="-1.6 -0.95 0.6"/><parent link="rear_frame_link"/><child link="wheel_rr"/>
+  </joint>
+
+  <joint name="articulation_joint" type="revolute">
+    <origin xyz="0 0 0"/><parent link="rear_frame_link"/><child link="front_frame_link"/>
+    <axis xyz="0 0 1"/><limit lower="-0.70" upper="0.70" effort="40000" velocity="1.0"/>
+  </joint>
+
+  <!-- front frame: hinge -> front axle (1.6, 0, 0.6) and the boom towers -->
+  <link name="front_frame_link">
+    <inertial><origin xyz="1.0 0 0.8"/><mass value="2600"/>
+      <inertia ixx="700" ixy="0" ixz="0" iyy="900" iyz="0" izz="1100"/></inertial>
+    <visual><origin xyz="1.1 0 0.8"/><geometry><box size="1.8 1.4 0.6"/></geometry>
+      <material name="body_orange"/></visual>
+    <visual><origin xyz="0.7 0 1.15"/><geometry><box size="0.4 1.2 0.3"/></geometry>
+      <material name="body_orange"/></visual>
+    <collision><origin xyz="1.1 0 0.8"/><geometry><box size="1.8 1.4 0.6"/></geometry></collision>
+  </link>
+
+  <joint name="wheel_fl_joint" type="fixed">
+    <origin xyz="1.6 0.95 0.6"/><parent link="front_frame_link"/><child link="wheel_fl"/>
+  </joint>
+  <joint name="wheel_fr_joint" type="fixed">
+    <origin xyz="1.6 -0.95 0.6"/><parent link="front_frame_link"/><child link="wheel_fr"/>
+  </joint>
+
+  <joint name="boom_joint" type="revolute">
+    <origin xyz="0.7 0 1.25"/><parent link="front_frame_link"/><child link="boom_link"/>
+    <axis xyz="0 -1 0"/><limit lower="-0.30" upper="1.00" effort="170000" velocity="1.0"/>
+  </joint>
+
+  <!-- boom: pivot -> bucket pin (1.9, 0, -0.5) -->
+  <link name="boom_link">
+    <inertial><origin xyz="0.95 0 -0.25"/><mass value="900"/>
+      <inertia ixx="110" ixy="0" ixz="0" iyy="340" iyz="0" izz="400"/></inertial>
+    <visual><origin xyz="0.95 0 -0.25" rpy="0 0.2577 0"/><geometry><box size="2.1 1.0 0.2"/></geometry>
+      <material name="body_orange"/></visual>
+    <collision><origin xyz="0.95 0 -0.25" rpy="0 0.2577 0"/><geometry><box size="2.1 1.0 0.2"/></geometry></collision>
+  </link>
+
+  <joint name="bucket_joint" type="revolute">
+    <origin xyz="1.9 0 -0.5"/><parent link="boom_link"/><child link="tilt_carrier_link"/>
+    <axis xyz="0 -1 0"/><limit lower="-1.20" upper="0.90" effort="40000" velocity="1.5"/>
+  </joint>
+
+  <!-- tilt carrier: the frame behind the bucket that carries the side-dump hinge -->
+  <link name="tilt_carrier_link">
+    <inertial><origin xyz="-0.2 0 0"/><mass value="150"/>
+      <inertia ixx="40" ixy="0" ixz="0" iyy="5" iyz="0" izz="40"/></inertial>
+    <visual><origin xyz="-0.22 0 -0.05"/><geometry><box size="0.12 1.7 0.25"/></geometry>
+      <material name="steel"/></visual>
+  </link>
+
+  <joint name="side_dump_joint" type="revolute">
+    <origin xyz="0 0 0"/><parent link="tilt_carrier_link"/><child link="bucket_link"/>
+    <axis xyz="1 0 0"/><limit lower="-0.05" upper="0.80" effort="20000" velocity="1.5"/>
+  </joint>
+
+  <!-- bucket: mesh in this frame (origin = bucket pin, on the side-dump axis); opening toward
+       +x, cutting edge at (1.20, -0.50), lip (top plate front edge) at (0.70, 0.36) -->
+  <link name="bucket_link">
+    <inertial><origin xyz="0.45 0 -0.15"/><mass value="1100"/>
+      <inertia ixx="440" ixy="0" ixz="0" iyy="230" iyz="0" izz="520"/></inertial>
+    <visual><geometry><mesh filename="package://sample_mucking_loader/meshes/bucket.stl"/></geometry>
+      <material name="steel"/></visual>
+    <collision><geometry><mesh filename="package://sample_mucking_loader/meshes/bucket.stl"/></geometry></collision>
+  </link>
+
+  <!-- boom cylinders (display only): barrel on the front frame, rod on the boom -->
+  <joint name="boom_cyl_l_barrel_joint" type="revolute">
+    <origin xyz="0.5 0.62 0.55"/><parent link="front_frame_link"/><child link="boom_cyl_l_barrel"/>
+    <axis xyz="0 1 0"/><limit lower="-1.5" upper="1.5" effort="1" velocity="10"/>
+  </joint>
+  <link name="boom_cyl_l_barrel">
+    <inertial><origin xyz="0.3 0 0.17"/><mass value="40"/>
+      <inertia ixx="1" ixy="0" ixz="0" iyy="2" iyz="0" izz="2"/></inertial>
+    <visual><origin xyz="0.307 0 0.169" rpy="0 1.068 0"/><geometry><cylinder radius="0.08" length="0.7"/></geometry>
+      <material name="steel"/></visual>
+  </link>
+  <joint name="boom_cyl_l_rod_joint" type="revolute">
+    <origin xyz="0.8 0.62 -0.15"/><parent link="boom_link"/><child link="boom_cyl_l_rod"/>
+    <axis xyz="0 1 0"/><limit lower="-1.5" upper="1.5" effort="1" velocity="10"/>
+  </joint>
+  <link name="boom_cyl_l_rod">
+    <inertial><origin xyz="-0.26 0 -0.14"/><mass value="15"/>
+      <inertia ixx="0.3" ixy="0" ixz="0" iyy="0.6" iyz="0" izz="0.6"/></inertial>
+    <visual><origin xyz="-0.263 0 -0.145" rpy="0 1.068 0"/><geometry><cylinder radius="0.04" length="0.6"/></geometry>
+      <material name="chrome"/></visual>
+  </link>
+  <joint name="boom_cyl_r_barrel_joint" type="revolute">
+    <origin xyz="0.5 -0.62 0.55"/><parent link="front_frame_link"/><child link="boom_cyl_r_barrel"/>
+    <axis xyz="0 1 0"/><limit lower="-1.5" upper="1.5" effort="1" velocity="10"/>
+  </joint>
+  <link name="boom_cyl_r_barrel">
+    <inertial><origin xyz="0.3 0 0.17"/><mass value="40"/>
+      <inertia ixx="1" ixy="0" ixz="0" iyy="2" iyz="0" izz="2"/></inertial>
+    <visual><origin xyz="0.307 0 0.169" rpy="0 1.068 0"/><geometry><cylinder radius="0.08" length="0.7"/></geometry>
+      <material name="steel"/></visual>
+  </link>
+  <joint name="boom_cyl_r_rod_joint" type="revolute">
+    <origin xyz="0.8 -0.62 -0.15"/><parent link="boom_link"/><child link="boom_cyl_r_rod"/>
+    <axis xyz="0 1 0"/><limit lower="-1.5" upper="1.5" effort="1" velocity="10"/>
+  </joint>
+  <link name="boom_cyl_r_rod">
+    <inertial><origin xyz="-0.26 0 -0.14"/><mass value="15"/>
+      <inertia ixx="0.3" ixy="0" ixz="0" iyy="0.6" iyz="0" izz="0.6"/></inertial>
+    <visual><origin xyz="-0.263 0 -0.145" rpy="0 1.068 0"/><geometry><cylinder radius="0.04" length="0.6"/></geometry>
+      <material name="chrome"/></visual>
+  </link>
+
+  <!-- side-dump cylinder (display only): barrel on the tilt carrier, rod on the bucket's left -->
+  <joint name="side_cyl_barrel_joint" type="revolute">
+    <origin xyz="-0.28 0.92 -0.40"/><parent link="tilt_carrier_link"/><child link="side_cyl_barrel"/>
+    <axis xyz="1 0 0"/><limit lower="-1.5" upper="1.5" effort="1" velocity="10"/>
+  </joint>
+  <link name="side_cyl_barrel">
+    <inertial><origin xyz="0 0 0.22"/><mass value="25"/>
+      <inertia ixx="0.5" ixy="0" ixz="0" iyy="0.5" iyz="0" izz="0.1"/></inertial>
+    <visual><origin xyz="0 0 0.325"/><geometry><cylinder radius="0.07" length="0.65"/></geometry>
+      <material name="steel"/></visual>
+  </link>
+  <joint name="side_cyl_rod_joint" type="revolute">
+    <origin xyz="-0.28 0.92 0.30"/><parent link="bucket_link"/><child link="side_cyl_rod"/>
+    <axis xyz="1 0 0"/><limit lower="-1.5" upper="1.5" effort="1" velocity="10"/>
+  </joint>
+  <link name="side_cyl_rod">
+    <inertial><origin xyz="0 0 -0.22"/><mass value="10"/>
+      <inertia ixx="0.2" ixy="0" ixz="0" iyy="0.2" iyz="0" izz="0.05"/></inertial>
+    <visual><origin xyz="0 0 -0.375"/><geometry><cylinder radius="0.035" length="0.75"/></geometry>
+      <material name="chrome"/></visual>
+  </link>
+
+  <!-- wheels: cylinders across the axle (radius 0.6 m, width 0.45 m), drawn only: the
+       dynamic model stands rollers in for them ([dynamic]) -->
+  <link name="wheel_rl">
+    <inertial><mass value="300"/><inertia ixx="32" ixy="0" ixz="0" iyy="54" iyz="0" izz="32"/></inertial>
+    <visual><origin rpy="1.5708 0 0"/><geometry><cylinder radius="0.6" length="0.45"/></geometry>
+      <material name="tyre"/></visual>
+  </link>
+  <link name="wheel_rr">
+    <inertial><mass value="300"/><inertia ixx="32" ixy="0" ixz="0" iyy="54" iyz="0" izz="32"/></inertial>
+    <visual><origin rpy="1.5708 0 0"/><geometry><cylinder radius="0.6" length="0.45"/></geometry>
+      <material name="tyre"/></visual>
+  </link>
+  <link name="wheel_fl">
+    <inertial><mass value="300"/><inertia ixx="32" ixy="0" ixz="0" iyy="54" iyz="0" izz="32"/></inertial>
+    <visual><origin rpy="1.5708 0 0"/><geometry><cylinder radius="0.6" length="0.45"/></geometry>
+      <material name="tyre"/></visual>
+  </link>
+  <link name="wheel_fr">
+    <inertial><mass value="300"/><inertia ixx="32" ixy="0" ixz="0" iyy="54" iyz="0" izz="32"/></inertial>
+    <visual><origin rpy="1.5708 0 0"/><geometry><cylinder radius="0.6" length="0.45"/></geometry>
+      <material name="tyre"/></visual>
+  </link>
+</robot>

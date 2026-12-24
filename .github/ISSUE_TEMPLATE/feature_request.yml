@@ -1,0 +1,30 @@
+name: Feature request
+description: Propose a new feature or a change in behaviour.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what is missing?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+    validations:
+      required: true
+  - type: dropdown
+    id: layer
+    attributes:
+      label: Layer
+      multiple: true
+      options:
+        - core (contracts, machines, terrain, policies)
+        - simulation backend (Genesis)
+        - terrain / granular
+        - sensors / rendering
+        - ROS 2 adapter
+        - docs
+        - other

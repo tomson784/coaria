@@ -1,0 +1,1 @@
+"""COARIA adapters package."""

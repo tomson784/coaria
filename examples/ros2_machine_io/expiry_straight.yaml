@@ -1,0 +1,10 @@
+# Long straight path for the expiry check of the machine I/O end-to-end runs: the harness
+# stops the controller while the machine drives (scripts/run_machine_io_e2e.sh). The goal is not
+# meant to be reached. PROVISIONAL sample values.
+frame: start
+waypoints:
+  - [0.0, 0.0]
+  - [80.0, 0.0]
+params:
+  cruise_speed: 1.5
+  goal_tolerance: 0.8

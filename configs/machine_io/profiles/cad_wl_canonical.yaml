@@ -1,0 +1,36 @@
+# PROVISIONAL (docs/machine_io.md §4.5). Identity profile for the public CAD wheel
+# loader cad_wl: RAW == the canonical schema wheel_loader/0.1,
+# identity actuator, TargetTracker controller; geometry read from the cad_wl URDF at runtime
+# (assets/models; rear axle -> hinge 1.65 m, hinge -> front axle 1.65 m, stop 40 deg).
+# NOT machine data.
+format: coaria.machine_io.profile/0.2
+profile:
+  id: cad_wl_canonical
+  version: "0.1"
+  kind: canonical                          # raw / calibration are the canonical schema itself
+  canonical: wheel_loader/0.1
+  intent: wheel_loader_intent/0.1
+  sensor_suite: cad_wl_basic/0.1
+  provisional: true
+  doc: "Identity profile for the public CAD wheel loader cad_wl"
+geometry: {from_model: cad_wl}
+timing: {command_hz: 20, ttl_periods: 3}
+intent: {ttl_s: 0.3, max_age_s: 0.2, clock_skew_s: 0.01, accept_unstamped: false, v_eps: 0.05,
+         implement_position_kp: 2.0}
+controller:
+  type: tracker_calibrated
+  tracker: {}
+  feedback:                                # the canonical feedback carries every quantity
+    vehicle_speed:      output:vehicle_speed
+    articulation_angle: output:articulation_angle
+    boom_angle:         output:boom_angle
+    bucket_angle:       output:bucket_angle
+  saturation: {}
+  resolution: {}
+output_models:                             # 報告の雑音・分解能・遅れ（仮）
+  vehicle_speed:      {noise_std: 0.02,  quantum: 0.01,  latency_s: 0.02}
+  articulation_angle: {noise_std: 0.002, quantum: 0.001, latency_s: 0.02}
+  boom_angle:         {noise_std: 0.002, quantum: 0.001, latency_s: 0.02}
+  bucket_angle:       {noise_std: 0.002, quantum: 0.001, latency_s: 0.02}
+actuators:
+  default: {type: identity}

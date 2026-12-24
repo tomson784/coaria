@@ -1,0 +1,11 @@
+{
+  "solver": "mpm",
+  "psize": 0.05,
+  "grid_density": 10,
+  "machines": {
+    "wheel_loader": {"tool": "region"},
+    "excavator": {"tool": "region"},
+    "dozer": {"tool": "region"},
+    "dump_truck": {"bed": "unload"}
+  }
+}

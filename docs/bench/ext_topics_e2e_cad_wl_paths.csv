@@ -1,0 +1,7 @@
+machine,scenario,index,x,y
+wheel_loader,dig_and_drive,0,-0.0089,-0.0000
+wheel_loader,dig_and_drive,1,3.4911,0.0000
+wheel_loader,path,0,-0.0080,-0.0000
+wheel_loader,path,1,2.9920,0.0000
+wheel_loader,path,2,6.9920,-3.0000
+wheel_loader,path,3,6.9920,-9.0000

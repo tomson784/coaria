@@ -1,0 +1,27 @@
+COARIA
+Copyright 2026 Tomohito Kawabe
+
+This product includes software developed by Tomohito Kawabe.
+
+The machine models under assets/models/ (wheel loader, backhoe,
+20 t class backhoe, bulldozer, dump truck, belt conveyor) are original works
+of Tomohito Kawabe and are licensed under the Apache License, Version 2.0,
+like the rest of this repository.
+
+Product, model and company names that may appear in this repository are used
+for description only; they are the property of their owners, and no
+affiliation or endorsement is implied. Machine parameters are not
+manufacturer data.
+
+The machine models (assets/models) are fictional machines made for simulation
+demos and do not represent any real product. Their dimensions, masses,
+inertias, joint limits and other parameters are approximate or assumed values;
+their validity and accuracy are not guaranteed. They are not intended or
+suitable for machine design, performance or safety evaluation, or the control
+of a real machine, and results obtained with them should not be relied on for
+those purposes. This statement is informational and does not modify the
+License.
+
+Parts of src/coaria/backends/deferred_readback.py follow the framebuffer
+readback sequence of Genesis 1.5.0 (Apache-2.0), genesis/ext/pyrender
+(originally pyrender, MIT).

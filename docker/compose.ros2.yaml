@@ -1,0 +1,22 @@
+# ROS 2 adapter (docs/ros2.md). Simulation only; no network, SIM ROS domain.
+#   scripts/ros2_docker.sh build | test | bench | shell
+services:
+  ros2:
+    image: coaria:ros2-jazzy
+    build:
+      context: ../ros2                    # coaria_msgs, coaria_bridge_cpp
+      dockerfile: ../docker/Dockerfile.ros2
+    user: "${COARIA_UID:-1000}:${COARIA_GID:-1000}"
+    volumes:
+      - ..:/workspace                     # source, tests, docs/bench (read-write)
+    tmpfs:
+      - /workspace/assets:ro              # hide assets/ (machine descriptions) from this container
+      - /workspace/outputs:rw,mode=1777   # hide outputs/ (URDFs etc. generated from assets/); scratch
+      - /workspace/configs/local:rw,mode=0755   # hide the gitignored local manifest / profiles
+    network_mode: none                    # loopback only: DDS cannot leave the container
+    ipc: private
+    shm_size: 512mb                       # Fast DDS shared-memory transport
+    environment:
+      - ROS_DOMAIN_ID=42                  # SIM domain; the bridge refuses others (default 0)
+      - COARIA_SIM_DOMAIN_IDS=42
+      - ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST

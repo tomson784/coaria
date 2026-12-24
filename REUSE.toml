@@ -1,0 +1,9 @@
+# REUSE specification 3.2 (https://reuse.software/). Covers every file in the repository,
+# including assets and binary files that cannot carry per-file headers.
+version = 1
+
+[[annotations]]
+path = "**"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Tomohito Kawabe and contributors"
+SPDX-License-Identifier = "Apache-2.0"

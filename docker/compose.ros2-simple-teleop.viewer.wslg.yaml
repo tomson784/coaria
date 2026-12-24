@@ -1,0 +1,11 @@
+# WSL2 only: override with docker/compose.ros2-simple-teleop.viewer.yaml for WSLg (added by
+# scripts/ros2_simple_teleop.sh when /mnt/wslg exists). Mounts /mnt/wslg read-only (WSLg's X11
+# and Wayland sockets; /tmp/.X11-unix on WSL2 points there) and passes WAYLAND_DISPLAY with
+# WSLg's runtime directory. Network none, SIM domain 42 unchanged.
+services:
+  bridge:
+    volumes:
+      - /mnt/wslg:/mnt/wslg:ro
+    environment:
+      - WAYLAND_DISPLAY=${COARIA_WAYLAND_DISPLAY:-wayland-0}
+      - XDG_RUNTIME_DIR=/mnt/wslg/runtime-dir

@@ -1,0 +1,110 @@
+# PROVISIONAL example (docs/machine_io.md §5). NOT machine data: mounts, rates,
+# latencies and noise are invented placeholders, not taken from any machine description.
+# A full example sensor set for a generic wheel loader (3 IMU, 2 GNSS, articulation / boom /
+# bucket encoders, wheel speed, strain, cab environment).
+format: coaria.machine_io.suite/0.1
+suite:
+  id: wl_full_example
+  version: "0.1"
+  provisional: true
+  doc: "generic wheel loader, full example sensor set (placeholders)"
+datum: {lat_deg: 35.0, lon_deg: 139.0, alt_m: 50.0}
+seed: 0
+sensors:
+  - name: gnss_rear
+    type: gnss
+    mirrors: "rear GNSS antenna (RTK rover)"
+    frame_id: gnss_rear_link
+    mount: {link: rear_body, xyz: [-1.5, 0.0, 3.0], rpy_deg: [0, 0, 0]}
+    rate_hz: 10
+    latency_s: 0.1
+    noise: {std: [0.02, 0.02, 0.04], bias_rw: [0.0, 0.0, 0.0], dropout_p: 0.0, outages_s: []}
+    params: {fix: rtk_fixed}
+  - name: gnss_front
+    type: gnss
+    mirrors: "front GNSS antenna (RTK rover)"
+    frame_id: gnss_front_link
+    mount: {link: front_body, xyz: [1.2, 0.0, 3.0], rpy_deg: [0, 0, 0]}
+    rate_hz: 10
+    latency_s: 0.1
+    noise: {std: [0.02, 0.02, 0.04]}
+    params: {fix: rtk_fixed}
+  - name: imu_rear
+    type: imu
+    mirrors: "IMU on the rear body"
+    frame_id: imu_rear_link
+    mount: {link: rear_body, xyz: [0.0, 0.0, 1.0], rpy_deg: [0, 0, 0]}
+    rate_hz: 100
+    latency_s: 0.0
+    noise: {gyro_std: 0.002, accel_std: 0.03, gyro_bias_rw: 1.0e-5, accel_bias_rw: 1.0e-4}
+    params: {orientation: false, accel_lowpass_samples: 1}
+  - name: imu_front
+    type: imu
+    mirrors: "IMU on the front body"
+    frame_id: imu_front_link
+    mount: {link: front_body, xyz: [0.5, 0.0, 1.0], rpy_deg: [0, 0, 0]}
+    rate_hz: 100
+    latency_s: 0.0
+    noise: {gyro_std: 0.002, accel_std: 0.03, gyro_bias_rw: 1.0e-5, accel_bias_rw: 1.0e-4}
+    params: {orientation: false, accel_lowpass_samples: 1}
+  - name: imu_boom
+    type: imu
+    mirrors: "IMU on the boom"
+    frame_id: imu_boom_link
+    mount: {link: boom, xyz: [1.0, 0.0, 0.3], rpy_deg: [0, 0, 0]}
+    rate_hz: 100
+    latency_s: 0.0
+    noise: {gyro_std: 0.002, accel_std: 0.03, gyro_bias_rw: 1.0e-5, accel_bias_rw: 1.0e-4}
+    params: {orientation: false, accel_lowpass_samples: 1}
+  - name: articulation_encoder
+    type: joint_encoder
+    mirrors: "steering (articulation) encoder"
+    frame_id: articulation_joint
+    mount: {link: rear_body, xyz: [0, 0, 0], rpy_deg: [0, 0, 0]}
+    rate_hz: 100
+    latency_s: 0.0
+    noise: {std: [0.0], quantum: 0.0015}
+    params: {joint: articulation}
+  - name: boom_encoder
+    type: joint_encoder
+    mirrors: "boom angle sensor"
+    frame_id: boom_joint
+    mount: {link: front_body, xyz: [0, 0, 0], rpy_deg: [0, 0, 0]}
+    rate_hz: 100
+    latency_s: 0.0
+    noise: {std: [0.0], quantum: 0.0015}
+    params: {joint: boom}
+  - name: bucket_encoder
+    type: joint_encoder
+    mirrors: "bucket angle sensor"
+    frame_id: bucket_joint
+    mount: {link: boom, xyz: [0, 0, 0], rpy_deg: [0, 0, 0]}
+    rate_hz: 100
+    latency_s: 0.0
+    noise: {std: [0.0], quantum: 0.0015}
+    params: {joint: bucket}
+  - name: wheel_speed
+    type: wheel_speed
+    mirrors: "transmission output speed sensor"
+    frame_id: base_link
+    mount: {link: rear_body, xyz: [0, 0, 0], rpy_deg: [0, 0, 0]}
+    rate_hz: 50
+    latency_s: 0.0
+    noise: {std: [0.02], scale_error: 0.0}
+    params: {wheels: all}
+  - name: strain_boom
+    type: strain
+    mirrors: "strain gauge on the boom (declared only; not produced by this contract)"
+    frame_id: strain_boom_link
+    mount: {link: boom, xyz: [0.5, 0.0, 0.0], rpy_deg: [0, 0, 0]}
+    rate_hz: 10
+    latency_s: 0.0
+    noise: {}
+  - name: env_cab
+    type: env
+    mirrors: "cab temperature / humidity (declared only; not produced by this contract)"
+    frame_id: cab_link
+    mount: {link: rear_body, xyz: [0.0, 0.0, 2.5], rpy_deg: [0, 0, 0]}
+    rate_hz: 1
+    latency_s: 0.0
+    noise: {}

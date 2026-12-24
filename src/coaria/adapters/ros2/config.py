@@ -1,0 +1,408 @@
+"""Bridge configuration and SIM / real-machine domain separation (ROS-free).
+
+The bridge only starts when ROS_DOMAIN_ID is set explicitly to an allowed SIM domain
+(COARIA_SIM_DOMAIN_IDS, default "42") that is not a denied domain (COARIA_DENIED_DOMAIN_IDS,
+default "0", the usual default of real robots), and discovery is restricted to localhost
+(ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST; set when unset). This is a configuration guard for
+the simulation.
+"""
+from __future__ import annotations
+
+import os
+from collections.abc import Mapping, MutableMapping
+from dataclasses import dataclass
+from enum import Enum
+
+from coaria.adapters.ros2.backend import (
+    LIDAR_FIELDS,
+    LIDAR_OBJECTS,
+    LIDAR_PATTERNS,
+    MAX_LIDAR_HZ_3D,
+    SITE_JOINT_MODELS,
+    SITE_MOTIONS,
+    TRUCK_SCENARIOS,
+    bridge_render_mode,
+    is_site_joint_model,
+    resolve_truck,
+)
+from coaria.core.naming import (
+    BRIDGE_RENDER_MODE_LEGACY,
+    BRIDGE_RENDER_MODES,
+    LEGACY_MOTION,
+    renamed_fields,
+    render_fields,
+    take_renamed,
+)
+
+DEFAULT_SIM_DOMAIN_IDS = "42"
+# Evaluation-only namespace: privileged topics (ground truth) live under it, outside
+# every machine namespace. Algorithm-side nodes refuse to subscribe below it (safe_subscribe).
+EVAL_PREFIX = "/coaria_eval"
+EVAL_GT_ENV = "COARIA_EVAL_GT"  # must be "1" (with --publish-eval-gt) to publish ground truth
+DEFAULT_DENIED_DOMAIN_IDS = "0"
+LOCALHOST = "LOCALHOST"
+
+
+class BridgeMode(str, Enum):
+    REALTIME = "ros2_realtime"  # physics thread paced by wall clock, never waits on ROS
+    LOCKSTEP = "ros2_lockstep"  # physics advances only on the step service
+
+
+class DomainError(RuntimeError):
+    """Raised when the ROS environment is not an explicit, local SIM domain."""
+
+
+def parse_id_set(text: str) -> frozenset[int]:
+    """Parse "42", "40-49", "42,43,50-52" into a set of domain ids (0..232)."""
+    out: set[int] = set()
+    for part in text.replace(" ", "").split(","):
+        if not part:
+            continue
+        lo, sep, hi = part.partition("-")
+        try:
+            a = int(lo)
+            b = int(hi) if sep else a
+        except ValueError:
+            raise ValueError(f"invalid domain id range {part!r}") from None
+        if not 0 <= a <= b <= 232:
+            raise ValueError(f"domain id range {part!r} outside 0..232")
+        out.update(range(a, b + 1))
+    return frozenset(out)
+
+
+def check_sim_domain(env: MutableMapping[str, str] | None = None) -> int:
+    """Return the SIM domain id or raise DomainError. Sets localhost discovery when unset.
+
+    `env` defaults to os.environ (modified in place so that rclpy sees the discovery range).
+    """
+    env = os.environ if env is None else env
+    raw = env.get("ROS_DOMAIN_ID")
+    if raw is None or raw.strip() == "":
+        raise DomainError("ROS_DOMAIN_ID is not set: set an explicit SIM domain "
+                          f"(allowed: COARIA_SIM_DOMAIN_IDS, default {DEFAULT_SIM_DOMAIN_IDS})")
+    try:
+        domain = int(raw)
+    except ValueError:
+        raise DomainError(f"ROS_DOMAIN_ID={raw!r} is not an integer") from None
+    allowed = parse_id_set(env.get("COARIA_SIM_DOMAIN_IDS", DEFAULT_SIM_DOMAIN_IDS))
+    denied = parse_id_set(env.get("COARIA_DENIED_DOMAIN_IDS", DEFAULT_DENIED_DOMAIN_IDS))
+    if domain in denied:
+        raise DomainError(f"ROS_DOMAIN_ID={domain} is a denied (real-machine) domain")
+    if domain not in allowed:
+        raise DomainError(f"ROS_DOMAIN_ID={domain} is not an allowed SIM domain "
+                          f"({sorted(allowed)})")
+    rng = env.get("ROS_AUTOMATIC_DISCOVERY_RANGE")
+    if rng is None or rng.strip() == "":
+        env["ROS_AUTOMATIC_DISCOVERY_RANGE"] = LOCALHOST
+    elif rng.strip().upper() != LOCALHOST:
+        raise DomainError(f"ROS_AUTOMATIC_DISCOVERY_RANGE={rng!r}: the SIM bridge requires "
+                          f"{LOCALHOST}")
+    if env.get("ROS_STATIC_PEERS", "").strip():
+        raise DomainError("ROS_STATIC_PEERS is set: the SIM bridge allows no remote peers")
+    return domain
+
+
+TRUCK_LOADING_DEFAULT_MODEL = "cad_wl"  # --scenario truck_loading without --model (as the nodes)
+
+
+@render_fields()  # renderer + render_quality, old presets photo / raytrace
+@renamed_fields(rock_pool=("grain_pool", None),  # old name: read alias
+                site_dynamics=("site_motion", LEGACY_MOTION))  # S4
+@dataclass(frozen=True)
+class BridgeConfig:
+    machine: str = "wheel_loader"  # topic namespace: /<machine>/command, /feedback, ...
+    mode: BridgeMode = BridgeMode.REALTIME
+    executor: str = "single"  # "single" | "multi" (both modes)
+    backend: str = "mock"  # see coaria.adapters.ros2.backend.make_backend
+    tick_ns: int = 10_000_000  # physics tick, 100 Hz
+    # Genesis backend only (ignored by "mock"; validated by make_backend)
+    model: str = "cad_wl"  # public model cad_wl (assets/models), or a site machine below
+    material: str = "soil"
+    scenario: str = "pile"  # "pile" (pile in front) | "flat" (pile moved away) | "truck_loading"
+    # scenario "truck_loading" only: "cad_truck"; "" = cad_truck (refused with the other
+    # scenarios)
+    truck: str = ""
+    device: str = "cpu"
+    seed: int = 0
+    # rigid grain pool of the Genesis backend: None = material default (60 grains for
+    # materials with a GrainSpec), 0 = T0 height field only (the bridge numbers of older reports)
+    grain_pool: int | None = None
+    status_period_s: float = 1.0  # bridge_status (diagnostics) period, wall clock
+    real_time_factor: float = 1.0  # realtime mode pacing (sim seconds per wall second)
+    lockstep_queue: int = 1024  # bounded FIFO of topic commands in lockstep mode
+    # lockstep, single executor: after answering a step, run the command-independent part of
+    # the next tick (backend.prepare_next_tick, if the backend has one) while the client
+    # prepares its next request; same results
+    lockstep_prepare: bool = True
+    publish_clock: bool = True
+    publish_joint_states: bool = True  # true joint angles; forced off with a machine I/O profile
+    # machine I/O: RAW command schema + sensor suite instead of the canonical schema
+    machine_io_profile: str = ""  # profile id (configs/machine_io/profiles) or YAML path
+    # "<id>/<version>"; default: the profile's suite. Without a profile: a site
+    # machine's suite (suite.machine = the model) with joint_converter, e.g.
+    # "cad_backhoe_basic/0.1"
+    sensor_suite: str = ""
+    publish_tf_static: bool = False  # sensor / body-fixed camera mounts on /tf_static
+    publish_eval_gt: bool = False  # EVALUATION ground truth under EVAL_PREFIX (needs EVAL_GT_ENV)
+    # joint-level commands: the Genesis backend in control mode "joint" behind a
+    # converter (coaria.joint_io): "identity", "sample_wl_drive" or "package.module:Factory".
+    # The command topic then carries the converter's schema. "" = machine-level (default)
+    joint_converter: str = ""
+    # site machines (model cad_backhoe / cad_backhoe20 / cad_dozer / cad_truck;
+    # needs joint_converter): motion model "kinematic" (default, as the site demos) | "dynamic"
+    # (was site_dynamics "kinematic" | "physical")
+    site_motion: str = "kinematic"
+    # cameras: opt-in; none by default (the no-sensor bridge is unchanged)
+    cameras: tuple[str, ...] = ()  # e.g. ("ego",); Genesis: CAMERA_PRESETS; Mock: synthetic
+    camera_res: tuple[int, int] = (640, 360)  # (width, height)
+    camera_hz: int = 20  # must divide the physics rate
+    # "auto" (default; old name "async"; accepted with a warning) picks per machine.
+    # Genesis wheel loader: render worker process (realtime: skip a camera tick while busy;
+    # lockstep: explicit wait, no frame lost). Site machines
+    # (rendering stays on the physics thread): the site's "split" in realtime (vis / draw /
+    # read back on 3 different ticks) and its "deferred" read-back in lockstep (same images and
+    # stamps). "deferred" / "split" (site machines only) force one; "sync" = render / read in
+    # the step (lockstep only)
+    render_mode: str = "auto"
+    # render settings. With Genesis cameras only the rasterizer with fast / balanced
+    # (the camera look warps the image geometry: refused, see __post_init__)
+    renderer: str = "rasterizer"
+    render_quality: str = "fast"
+    # depth images: opt-in subset of `cameras` that also publish
+    # sensors/camera/<cam>/depth (32FC1, metres along the optical axis, +inf = no return) with
+    # the header / frame_info / camera_info of the RGB image. Empty = nothing changes
+    depth_cameras: tuple[str, ...] = ()
+    # camera image transport (opt-in): "raw" (default, the
+    # sensor_msgs/Image rgb8 image_raw as before) | "jpeg" | "png" (CompressedImage on
+    # image_raw/compressed) | "zstd" (image_raw/zstd) | "h264" | "hevc" (FFMPEGPacket on
+    # image_raw/ffmpeg); a non-raw transport replaces image_raw (camera_info, frame_info and
+    # depth unchanged). Knobs: coaria.adapters.ros2.camera_encode.CameraTransport
+    camera_transport: str = "raw"
+    camera_quality: int | None = None  # None = the transport's default
+    camera_bitrate_kbps: int = 0  # h264 / hevc: > 0 = bitrate target instead of CRF / CQ
+    camera_encoder: str = "auto"  # h264 / hevc: auto | libx264 | h264_nvenc | libx265 | ...
+    camera_preset: str = ""  # h264 / hevc: "" = ultrafast (software) / p1 (NVENC)
+    camera_gop_s: float = 1.0  # h264 / hevc: seconds between keyframes
+    # measurement only (off = ""): CSV of every published camera image (cam, epoch, sequence,
+    # stamp_ns, t_capture, t_encoded, t_published; CLOCK_MONOTONIC seconds) written at stop
+    camera_timing_log: str = ""
+    # LiDAR: opt-in; none by default. Names of coaria.robots.lidar_mounts (e.g.
+    # ("roof",)); Mock: synthetic flat-ground clouds. Points from the T0 height field only
+    lidars: tuple[str, ...] = ()
+    lidar_hz: int = 10  # must divide the physics rate
+    lidar_pattern: str = "generic16"  # coaria.rendering.lidar_model preset
+    # PointCloud2 fields (provisional until the real-machine integrator
+    # agrees): "xyzi"
+    # (default, point_step 16, unchanged) | "xyzirt" (+ ring uint16, time float32, step 22)
+    lidar_fields: str = "xyzi"
+    # bodies seen besides the terrain (opt-in, Genesis): "off" (default,
+    # unchanged) | "scene" (rigid grains; + the truck and bed load in the wheel loader's
+    # truck_loading) | "all" (+ the machine's own links; on cad_truck also its bed load). The
+    # machine's links and the truck are seen as their visual triangle meshes (numba from the sim extra, else NumPy with one warning: slow scans)
+    lidar_objects: str = "off"
+    # measurement only (docs/ros2.md §16.7.2), opt-in: the backend's timers per tick in
+    # bridge_status / tick_profile_stats() and, in realtime, the per-tick lateness profile
+    # (coaria.adapters.ros2.tick_profile). Off: no extra keys and no profiling per tick
+    tick_profile: bool = False
+    # docs/machine_io.md §7.3, opt-in: a topic remap table id
+    # (configs/machine_io/remaps/<id>.yaml, e.g. "wl_example_names") or YAML path; its rules
+    # (--ros-args -r) rename some topics to a real stack's names. "" = no renaming
+    topic_map: str = ""
+    # opt-in (docs/ros2.md §19): open the Genesis interactive viewer window (Genesis backend,
+    # no cameras; needs a display: DISPLAY / WSLg). The viewer draws on the physics thread
+    # (as scripts/run_site.py --viewer), so the RTF may drop. Off = no window (default)
+    viewer: bool = False
+
+    def __post_init__(self) -> None:
+        if self.render_mode in BRIDGE_RENDER_MODE_LEGACY:  # async -> auto
+            object.__setattr__(self, "render_mode",
+                               bridge_render_mode(self.render_mode, "BridgeConfig: render_mode"))
+        if not self.machine.replace("_", "").isalnum():
+            raise ValueError(f"invalid machine name {self.machine!r}")
+        if self.executor not in ("single", "multi"):
+            raise ValueError("executor must be 'single' or 'multi'")
+        if type(self.tick_ns) is not int or self.tick_ns <= 0:
+            raise ValueError("tick_ns must be a positive integer")
+        if not self.real_time_factor > 0:
+            raise ValueError("real_time_factor must be positive")
+        if self.lockstep_queue < 1:
+            raise ValueError("lockstep_queue must be >= 1")
+        if self.grain_pool is not None and (type(self.grain_pool) is not int or self.grain_pool < 0):
+            raise ValueError("grain_pool must be None (material default) or an integer >= 0")
+        if not self.status_period_s > 0:
+            raise ValueError("status_period_s must be positive")
+        if self.joint_converter and self.backend != "genesis":
+            raise ValueError("joint_converter needs the Genesis backend (control mode 'joint')")
+        if self.site_motion not in SITE_MOTIONS:
+            raise ValueError(f"site_motion must be one of {SITE_MOTIONS}")
+        if is_site_joint_model(self.model) and self.backend == "genesis" \
+                and not self.joint_converter:
+            raise ValueError(f"model {self.model!r} (site machine) needs joint_converter "
+                             "(joint-level commands)")
+        resolve_truck(self.scenario, self.truck)  # raises ValueError
+        if self.scenario in TRUCK_SCENARIOS and is_site_joint_model(self.model):
+            raise ValueError(f"scenario {self.scenario!r} hosts a wheel loader, not the site "
+                             f"machine {self.model!r}")
+        if self.joint_converter and self.machine_io_profile:
+            raise ValueError("joint_converter and machine_io_profile are exclusive (a profile "
+                             "maps to the machine-level schema)")
+        if self.publish_eval_gt and not self.machine_io_profile:
+            raise ValueError("publish_eval_gt needs machine_io_profile")
+        # without a profile, a site machine's suite on its joint-level commands
+        # (SensorSuiteBackend)
+        if self.sensor_suite and not self.machine_io_profile \
+                and not (self.joint_converter and is_site_joint_model(self.model)):
+            raise ValueError("sensor_suite needs machine_io_profile, or joint_converter "
+                             f"with a site machine ({', '.join(SITE_JOINT_MODELS)})")
+        if self.publish_tf_static and not (self.machine_io_profile or self.sensor_suite
+                                           or self.cameras or self.lidars):
+            raise ValueError("publish_tf_static needs machine_io_profile, sensor_suite, cameras "
+                             "or lidars (the mounts it publishes)")
+        for what, names in (("cameras", self.cameras), ("lidars", self.lidars),
+                            ("depth_cameras", self.depth_cameras)):
+            if not isinstance(names, tuple) or len(set(names)) != len(names) \
+                    or not all(isinstance(c, str) and c.replace("_", "").isalnum()
+                               for c in names):
+                raise ValueError(f"{what} must be a tuple of distinct names, got {names!r}")
+        if len(self.camera_res) != 2 or min(self.camera_res) < 1:
+            raise ValueError("camera_res must be (width, height) > 0")
+        if self.cameras:
+            hz = 1_000_000_000 // self.tick_ns
+            if 1_000_000_000 % self.tick_ns or self.camera_hz < 1 or hz % self.camera_hz:
+                raise ValueError(f"camera_hz {self.camera_hz} must divide the physics rate")
+        if (self.camera_transport, self.camera_quality, self.camera_bitrate_kbps,
+                self.camera_encoder, self.camera_preset, self.camera_gop_s) != (
+                "raw", None, 0, "auto", "", 1.0):
+            self.camera_transport_options()  # raises ValueError
+            if not self.cameras:
+                raise ValueError("camera_transport options need cameras")
+            if self.camera_transport in ("h264", "hevc") and (self.camera_res[0] % 2
+                                                             or self.camera_res[1] % 2):
+                raise ValueError(f"camera_transport {self.camera_transport} needs an even "
+                                 f"camera_res, got {self.camera_res}")
+        if self.lidars:
+            hz = 1_000_000_000 // self.tick_ns
+            if 1_000_000_000 % self.tick_ns or self.lidar_hz < 1 or hz % self.lidar_hz:
+                raise ValueError(f"lidar_hz {self.lidar_hz} must divide the physics rate")
+            if self.lidar_hz > MAX_LIDAR_HZ_3D:
+                raise ValueError(f"lidar_hz {self.lidar_hz} is above {MAX_LIDAR_HZ_3D} Hz, the "
+                                 f"scan rate cap of the 3D LiDAR presets")
+            if self.lidar_pattern not in LIDAR_PATTERNS:
+                raise ValueError(f"unknown lidar_pattern {self.lidar_pattern!r} (choose from "
+                                 f"{LIDAR_PATTERNS})")
+            if self.lidar_fields not in LIDAR_FIELDS:
+                raise ValueError(f"unknown lidar_fields {self.lidar_fields!r} (choose from "
+                                 f"{LIDAR_FIELDS})")
+            if self.lidar_objects not in LIDAR_OBJECTS:
+                raise ValueError(f"unknown lidar_objects {self.lidar_objects!r} (choose from "
+                                 f"{LIDAR_OBJECTS})")
+        if self.cameras and self.backend == "genesis":
+            # fail closed: CameraInfo is an undistorted pinhole, so refuse
+            # a preset whose camera model warps the geometry before anything is built
+            from coaria.rendering.quality import pinhole_refusal, render_quality
+            reason = pinhole_refusal(render_quality(self.render_quality, self.renderer))
+            if reason is not None:
+                raise ValueError(f"cameras: CameraInfo would not describe the images: {reason}")
+        if self.depth_cameras:
+            missing = [c for c in self.depth_cameras if c not in self.cameras]
+            if missing:
+                raise ValueError(f"depth_cameras {missing} are not among the cameras "
+                                 f"{self.cameras}")
+            if self.backend == "genesis":
+                from coaria.rendering.depth_image import depth_refusal
+                from coaria.rendering.quality import render_quality
+                reason = depth_refusal(render_quality(self.render_quality, self.renderer))
+                if reason is not None:
+                    raise ValueError(f"depth_cameras: {reason}")
+        if self.topic_map:
+            from .topic_map import load_topic_map
+            tm = load_topic_map(self.topic_map)  # ValueError / FileNotFoundError
+            if tm.namespace != f"/{self.machine}":
+                raise ValueError(f"topic_map {tm.full_id} is for the namespace {tm.namespace}, "
+                                 f"the bridge uses /{self.machine} (set machine accordingly)")
+        if self.viewer and self.backend != "genesis":
+            raise ValueError("viewer needs the Genesis backend (the Mock has no scene to show)")
+        if self.viewer and self.cameras:
+            raise ValueError("viewer is not supported together with cameras (the camera "
+                             "render modes of the bridge render offscreen); drop one of them")
+        if self.render_mode not in BRIDGE_RENDER_MODES:
+            raise ValueError("render_mode must be 'auto', 'sync', 'deferred' or 'split'")
+        if self.cameras and self.render_mode in ("split", "deferred") and not (
+                self.backend == "genesis" and is_site_joint_model(self.model)):
+            raise ValueError(f"render_mode {self.render_mode!r} is for the site machines on "
+                             "Genesis "
+                             f"({', '.join(SITE_JOINT_MODELS)})")
+        if self.cameras and self.render_mode == "sync" and self.mode is BridgeMode.REALTIME:
+            raise ValueError("render_mode 'sync' renders inside the physics step: refused in "
+                             "ros2_realtime (physics must not wait for rendering); use auto")
+
+    def camera_transport_options(self):
+        """The camera encoding options (camera_encode.CameraTransport; ValueError if invalid)."""
+        from .camera_encode import CameraTransport
+        return CameraTransport(self.camera_transport, self.camera_quality,
+                               self.camera_bitrate_kbps, self.camera_encoder,
+                               self.camera_preset, self.camera_gop_s)
+
+    @property
+    def resolved_truck(self) -> str:
+        """The truck of the scenario ("" without one)."""
+        return resolve_truck(self.scenario, self.truck)
+
+    @property
+    def effective_executor(self) -> str:
+        # Lockstep no longer forces "multi": the step service awaits topic commands without
+        # blocking the executor thread.
+        return self.executor
+
+    def topic(self, leaf: str) -> str:
+        return f"/{self.machine}/{leaf}"
+
+
+def config_from_mapping(values: Mapping[str, object]) -> BridgeConfig:
+    """Build a config from CLI-like string values (unknown keys rejected). The old key
+    `rock_pool` is accepted for `grain_pool` and `site_dynamics` (old value "physical") for
+    `site_motion` (deprecated, both = ValueError); `render_mode` "async" is the old
+    name of "auto" (BridgeConfig maps it with a DeprecationWarning, S6)."""
+    values = take_renamed(values, "grain_pool", "rock_pool", "bridge config")
+    values = take_renamed(values, "site_motion", "site_dynamics", "bridge config",
+                          LEGACY_MOTION)
+    kw: dict[str, object] = {}
+    for k, v in values.items():
+        if v is None:
+            continue
+        if k == "mode":
+            kw[k] = BridgeMode(str(v))
+        elif k in ("cameras", "lidars", "depth_cameras"):
+            kw[k] = (tuple(c for c in str(v).replace(" ", "").split(",") if c)
+                     if isinstance(v, str) else tuple(v))  # type: ignore[arg-type]
+        elif k == "camera_res":
+            if isinstance(v, str):
+                w, sep, h = v.lower().partition("x")
+                if not sep:
+                    raise ValueError(f"camera_res {v!r}: expected WIDTHxHEIGHT")
+                kw[k] = (int(w), int(h))
+            else:
+                kw[k] = tuple(int(x) for x in v)  # type: ignore[union-attr]
+        elif k == "grain_pool":
+            kw[k] = None if v is None or v == "" else int(v)  # type: ignore[arg-type]
+        elif k == "camera_quality":
+            kw[k] = None if v == "" else int(v)  # type: ignore[arg-type]
+        elif k in ("tick_ns", "lockstep_queue", "seed", "camera_hz", "lidar_hz",
+                   "camera_bitrate_kbps"):
+            kw[k] = int(v)  # type: ignore[arg-type]
+        elif k in ("real_time_factor", "status_period_s", "camera_gop_s"):
+            kw[k] = float(v)  # type: ignore[arg-type]
+        elif k in ("publish_clock", "publish_joint_states", "publish_tf_static",
+                   "publish_eval_gt", "lockstep_prepare", "tick_profile", "viewer"):
+            kw[k] = v if isinstance(v, bool) else str(v).lower() in ("1", "true", "yes")
+        elif k in ("machine", "executor", "backend", "model", "material", "scenario", "device",
+                   "machine_io_profile", "sensor_suite", "render_mode", "render_quality", "renderer",
+                   "joint_converter", "site_motion", "lidar_pattern", "lidar_fields",
+                   "lidar_objects", "truck", "topic_map", "camera_transport",
+                   "camera_encoder", "camera_preset", "camera_timing_log"):
+            kw[k] = str(v)
+        else:
+            raise ValueError(f"unknown bridge option {k!r}")
+    if "model" not in kw and kw.get("scenario") == "truck_loading":
+        kw["model"] = TRUCK_LOADING_DEFAULT_MODEL  # the planner/tracker default (cad_wl)
+    return BridgeConfig(**kw)  # type: ignore[arg-type]

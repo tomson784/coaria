@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<!-- Exported by SolidCraft; units: m, kg, rad -->
+<robot name="belt_conveyor">
+  <link name="base_link">
+    <inertial>
+      <origin xyz="2.9562674223248013 -0.043965691508703886 2.2773205340319715" rpy="0 0 0"/>
+      <mass value="3193.2700850000415"/>
+      <inertia ixx="5959.83739831106" ixy="194.7669816731382" ixz="-1377.5071365806687" iyy="27974.72865989762" iyz="-5.0505656404837" izz="26704.845587375243"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://belt_conveyor_description/meshes/belt_conveyor-base.stl"/></geometry>
+      <material name="base_link_color"><color rgba="0.10196078568696976 0.10196078568696976 0.10196078568696976 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://belt_conveyor_description/meshes/belt_conveyor-base.stl"/></geometry>
+    </collision>
+  </link>
+</robot>

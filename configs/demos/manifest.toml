@@ -1,0 +1,469 @@
+# Demo videos: what to record, how, and when a recording is out of date.
+#
+# One file for the whole set of showcase videos (outputs/videos, GALLERY.md):
+#   - [scripts], [machines], [methods], [qualities]: how a cell becomes a command line;
+#   - [[unsupported]]: machine × method pairs that are not offered, with the reason;
+#   - [motion], [[unsupported_motion]]: the motion models of the machines (dynamic /
+#     kinematic; formerly [dynamics]) and the machines that do not
+#     have one yet;
+#   - [[matrix]] and [[cell]]: the cells to record;
+#   - [[milestone]]: the implementation stages and which cells each one changes. A recording
+#     made before a milestone that affects its cell is out of date and is recorded again.
+# Read by scripts/demo_manifest.py; scripts/demos.py shows the status and records the cells
+# (docs/demo_videos.md). Demos are showcase only: the arguments pick a scene, a method and the
+# cameras; motions and parameters are the built-in ones and are not tuned here.
+#
+# Names: "@group" stands for every machine of [groups]; "*" for everything.
+
+root = "outputs/videos/demos"          # where `demos.py record` writes; old runs go to previous_demos
+
+[groups]
+wl = ["cad_wl"]
+cad_site = ["cad_backhoe", "cad_backhoe20", "cad_dozer", "cad_truck"]
+site = ["cad_backhoe", "cad_backhoe20", "cad_dozer", "cad_truck"]
+fleet = ["fleet_cad"]
+backhoe = ["cad_backhoe", "cad_backhoe20"]
+truck = ["cad_truck"]
+
+# A scene is one demo script. {machine} and the machine's vars are filled in.
+[scripts.dig]
+argv = ["scripts/run_dig.py", "--model", "{machine}", "--material", "soil", "--seconds", "20",
+        "--no-plots"]
+ego_cameras = "ego,side"
+cameras = "side"
+material = "soil"
+match = { material = "soil", _dry = false, field = "pit", randomize_camera = false, plant = "cad" }
+motion = "dynamic"           # the scene's default motion model
+cell = 0.1                   # the scene's default T0 grid cell size (m); see [variants.cell01]
+
+[scripts.truck_loading]
+argv = ["scripts/run_truck_loading.py", "--model", "{machine}", "--material", "crushed_stone",
+        "--truck", "{truck}"]
+ego_cameras = "ego,truck_side,chase,bed"
+cameras = "truck_side,bed,chase,overview"
+material = "crushed_stone"
+match = { material = "crushed_stone", field = "pit", randomize_camera = false, plant = "cad" }
+motion = "dynamic"
+cell = 0.1                   # the scene's default T0 grid cell size (m); see [variants.cell01]
+
+[scripts.site]
+argv = ["scripts/run_site.py", "--machine", "{machine}"]
+ego_cameras = "ego,side"
+cameras = "side"
+material = "crushed_stone"   # the site scenarios' material (run_site.py --material, default)
+match = { material = "crushed_stone", _dry = false, field = "pit", randomize_camera = false }
+motion = "kinematic"
+cell = 0.1                   # the scene's default T0 grid cell size (m); see [variants.cell01]
+
+[scripts.fleet]
+argv = ["scripts/run_fleet.py", "--models", "{models}"]
+ego_cameras = "overview,ego_excavator,ego_loader,ego_truck_b"
+cameras = "overview"
+material = "crushed_stone"
+match = { material = "crushed_stone", field = "pit", randomize_camera = false, telemetry = false }
+motion = "kinematic"
+# --motion covers the excavator and the wheel loader only; the dump trucks are always Genesis
+# rigid bodies (dynamic). The pages and the reel show this label instead of the [motion] one.
+motion_label = { kinematic = "バックホウ・ホイールローダーは運動学的な型、ダンプは動力学的な型" }
+motion_label_en = { kinematic = "excavator and wheel loader kinematic, dump trucks dynamic" }
+cell = 0.2                   # the scene's default T0 grid cell size (m); see [variants.cell01]
+
+# Only the assets/models (CAD) machines are recorded (decision of 2026-12-09). The generated
+# wheel loaders and dump truck were removed from the tree on 2026-12-19, the earlier local site
+# machines (legacy_*) and the fleet "legacy" set on 2026-12-17.
+[machines]
+# Labels name the machine only: every CAD machine has both motion models, shown in the tables'
+# own motion model column (a label suffix such as "（運動学）" read as "kinematic only").
+cad_wl = { script = "dig", label = "ホイールローダー cad_wl", truck = "cad_truck" }
+cad_backhoe = { script = "site", label = "バックホウ cad_backhoe", granular_scene = "small_pile" }
+# 20 t class: no particle scene (MPM methods are [[unsupported]])
+cad_backhoe20 = { script = "site", label = "バックホウ 20t cad_backhoe20" }
+cad_dozer = { script = "site", label = "ブルドーザー cad_dozer", granular_scene = "small_windrow" }
+cad_truck = { script = "site", label = "ダンプ cad_truck", granular_scene = "dump" }
+fleet_cad = { script = "fleet", label = "複数台（cad_backhoe＋cad_wl＋cad_truck 2 台）", models = "cad" }
+
+# PBD (liquid) is not a demo method any more (the user's decision, 2026-12-09); the code path
+# `--granular pbd` stays.
+# Soil methods: extra arguments per scene, as in docs/granular_entities.md §4 / §6 ({machine} and
+# the machine's vars are filled in). A scene that is missing is not offered (see
+# [[unsupported]] for the reason shown in the tables).
+[methods.t0]
+label = "T0 だけ（高さ場、`--grains 0`）"
+dig = ["--grains", "0"]
+truck_loading = ["--grains", "0"]
+site = ["--grains", "0"]
+fleet = ["--grains", "0"]
+
+[methods.pool]
+label = "剛体粒プール（既定）"
+dig = []
+truck_loading = []
+site = []
+fleet = []
+
+[methods.mpm_region]
+label = "MPM 局所パッチ（region）"
+dig = ["--granular", "mpm", "--device", "gpu"]
+site = ["--granular", "mpm", "--granular-scene", "{granular_scene}", "--device", "gpu"]
+fleet = ["--granular-config", "configs/granular/fleet_region.yaml", "--device", "gpu"]
+
+[methods.mpm_cut]
+label = "MPM 削った分だけ（cut）"
+dig = ["--granular-scene", "small_pile", "--granular-config", "configs/granular/hybrid_dig.yaml",
+       "--device", "gpu"]
+site = ["--granular-scene", "{granular_scene}", "--granular-config",
+        "configs/granular/hybrid_dig.yaml", "--device", "gpu"]
+fleet = ["--granular-config", "configs/granular/fleet_loader_cut.yaml", "--device", "gpu"]
+# the dozer turns the band in front of its blade into particles (BladeFeeder)
+machines.cad_dozer = ["--granular-config", "configs/granular/dozer_cut.yaml", "--device", "gpu"]
+
+[methods.mpm_coarse]
+label = "MPM 大きな粒子（0.1 m）"
+dig = ["--granular-scene", "small_pile", "--granular-config", "configs/granular/coarse_0.1.yaml",
+       "--device", "gpu"]
+site = ["--granular-scene", "{granular_scene}", "--granular-config",
+        "configs/granular/coarse_0.1.yaml", "--device", "gpu"]
+fleet = ["--granular-config", "configs/granular/fleet_cut_0.1.yaml", "--device", "gpu"]
+# per machine, instead of its scene's arguments: the dozer and the dump truck have particles
+# only as a local patch (region), so their large particles are that patch at 0.1 m
+machines.cad_dozer = ["--granular", "mpm", "--granular-scene", "small_windrow", "--granular-psize",
+                      "0.1", "--granular-grid-density", "5", "--device", "gpu"]
+machines.cad_truck = ["--granular", "mpm", "--granular-scene", "dump", "--granular-psize", "0.1",
+                      "--granular-grid-density", "5", "--device", "gpu"]
+
+# Materials (coaria.terrain.heightfield.MATERIALS). A cell without a material uses its scene's
+# own (`material` of [scripts]); the "materials" matrix adds the others at fast quality. Soil
+# with and without the grain bonds (cohesion and viscous damping) differs only where grains exist:
+# the rigid grain pool; T0 and MPM have no such parameter.
+[materials.soil]
+label = "土砂（粘着あり）"
+material = "soil"
+
+[materials.soil_dry]
+label = "土砂（粘着なし、`--grain-cohesion 0`）"
+material = "soil"
+args = ["--grain-cohesion", "0"]
+dry = true
+methods = ["pool"]
+reason = "粘着は剛体粒プールの粒だけの設定（T0・MPM にはない）"
+
+[materials.crushed_stone]
+label = "砕石"
+material = "crushed_stone"
+
+[materials.coarse_rock]
+label = "粗い岩"
+material = "coarse_rock"
+methods = ["t0", "pool"]
+reason = "粒子モードと粗い岩は併用できない"
+
+# Variants of a cell beyond method / material / quality: the other background field, the camera
+# sensor model sampled per camera (the variety a VLA dataset needs), the fleet video
+# with the telemetry overlay. `machines` limits a variant (default all).
+[variants.river]
+label = "河川跡のフィールド（`--field river`）"
+args = ["--field", "river"]
+match = { field = "river" }
+
+[variants.randcam]
+label = "カメラ画像の後処理のばらつき（`--randomize-camera`）"
+args = ["--randomize-camera"]
+match = { randomize_camera = true }
+
+[variants.telemetry]
+label = "バケットにかかる力・関節角・リアルタイム性の重ね描き（`--telemetry`）"
+args = ["--telemetry"]
+match = { telemetry = true }
+machines = ["@fleet"]
+
+# T0 heightfield cell (`--cell`, 2026-12-11): the same scene on a 0.1 / 0.2 / 0.3 m grid. The
+# scene defaults are 0.1 m (dig, truck loading, site) and 0.2 m (fleet); the cell is always
+# given explicitly so the three columns are comparable. Runs are matched by report["cell"]
+# (runs before the option have no key and match none of them).
+[variants.cell01]
+label = "T0 の格子 0.1 m（`--cell 0.1`）"
+args = ["--cell", "0.1"]
+match = { cell = 0.1 }
+table = "cell"          # its own gallery table, not "そのほかの条件"
+
+[variants.cell02]
+label = "T0 の格子 0.2 m（`--cell 0.2`）"
+args = ["--cell", "0.2"]
+match = { cell = 0.2 }
+table = "cell"          # its own gallery table, not "そのほかの条件"
+
+[variants.cell03]
+label = "T0 の格子 0.3 m（`--cell 0.3`）"
+args = ["--cell", "0.3"]
+match = { cell = 0.3 }
+table = "cell"          # its own gallery table, not "そのほかの条件"
+
+# Motion model (formerly --dynamics physical|kinematic): every machine
+# gets a dynamic and a kinematic variant, chosen with `--motion` (all four scripts). The default
+# of each scene is `motion` in [scripts]; a cell with the other one adds the table's `args` and
+# gets the suffix `_<id_suffix>` in its id (the suffix keeps the old name "physical": cell ids
+# key the recordings). Runs are matched by report["motion"] (older runs: report["dynamics"],
+# "physical" = dynamic); a report without either key counts as its scene's default. The other
+# motion model is recorded only at quality fast with the ego camera, for T0, the machine's
+# default method and the particle methods it offers (the "motion" / "motion_mpm" matrices
+# below); the other qualities stay default-only.
+[motion.dynamic]
+id_suffix = "physical"
+label = "動力学的（Genesis の剛体、反力を返す）"
+args = ["--motion", "dynamic"]
+
+[motion.kinematic]
+id_suffix = "kinematic"
+label = "運動学的（指令から姿勢を直接、反力は返さない）"
+args = ["--motion", "kinematic"]
+
+# Render settings (--renderer x --quality). The keys are the cell names of the old
+# single-word presets and stay in the cell IDs; the argv uses the new spelling (the stale check
+# compares cli_compat.canonical_argv, which maps the old spelling of recorded runs to it).
+[qualities]
+fast = ["--quality", "fast"]
+balanced = ["--quality", "balanced"]
+photo = ["--quality", "camera"]
+raytrace = ["--renderer", "raytracer", "--quality", "camera"]
+
+# First match wins. Pairs not listed here are offered when the method has arguments for the
+# machine's scene.
+[[unsupported]]
+machines = ["cad_truck"]
+methods = ["mpm_cut"]
+reason = "ダンプには削る道具がない（粒子は荷台から降ろすときの局所パッチだけ）"
+
+[[unsupported]]
+machines = ["cad_backhoe20"]
+methods = ["mpm_region", "mpm_cut", "mpm_coarse"]
+reason = "20t バックホウには粒子の場面がまだない"
+
+# Machine × motion model pairs that are not offered yet ([[unsupported_motion]] with `machines`,
+# `motion`, `reason`; first match wins). A rule with `methods` covers only those soil methods
+# (motion model x particles).
+# the dynamic cad_truck, cad_backhoe and cad_dozer (site; cad_backhoe20
+# likewise) and the dynamic fleet (CAD models) exist.
+# The non-default motion model with the MPM methods: no rule at present (the only machines
+# without a dynamic variant, the earlier local site machines, were removed on 2026-12-17).
+
+# Cells. A matrix is the product of its lists, minus the unsupported pairs. `ego = true` adds
+# the forward-facing ego camera (the view a VLA policy would get) to the scene's cameras, so one run
+# fills both the soil table and the ego table of GALLERY.md.
+[[matrix]]
+name = "all"              # every machine x every soil method it supports x every quality
+machines = ["*"]
+methods = ["*"]
+qualities = ["fast", "balanced", "photo", "raytrace"]
+ego = true
+
+[[matrix]]
+name = "materials"        # the other materials at fast, with the ego camera
+machines = ["*"]
+methods = ["*"]
+materials = ["soil", "soil_dry", "crushed_stone", "coarse_rock"]
+qualities = ["fast"]
+ego = true
+
+[[matrix]]
+name = "variants"         # field, camera randomization, telemetry: default method, fast, ego
+machines = ["*"]
+methods = ["default"]
+variants = ["river", "randcam", "telemetry"]
+qualities = ["fast"]
+ego = true
+
+[[matrix]]
+name = "truck_loading"    # loading a dump truck: T0 / pool x every material
+scene = "truck_loading"
+machines = ["cad_wl"]
+methods = ["t0", "pool"]
+materials = ["", "soil", "soil_dry", "crushed_stone", "coarse_rock"]
+qualities = ["fast"]
+ego = true
+
+[[matrix]]
+name = "motion"           # the other motion model: T0 and default method, fast, ego
+machines = ["*"]
+methods = ["t0", "default"]
+motion = ["other"]
+qualities = ["fast"]
+ego = true
+
+[[matrix]]
+name = "motion_mpm"       # the other motion model x the particle methods, fast, ego
+machines = ["*"]
+methods = ["mpm_region", "mpm_cut", "mpm_coarse"]
+motion = ["other"]
+qualities = ["fast"]
+ego = true
+
+[[matrix]]
+name = "truck_loading_motion"   # the same for loading a dump truck
+scene = "truck_loading"
+machines = ["cad_wl"]
+methods = ["t0", "default"]
+motion = ["other"]
+qualities = ["fast"]
+ego = true
+
+[[matrix]]
+name = "cell"             # T0 heightfield cell 0.1 / 0.2 / 0.3 m: T0 only, scene motion model, fast, ego
+machines = ["*"]
+methods = ["t0"]
+variants = ["cell01", "cell02", "cell03"]
+qualities = ["fast"]
+ego = true
+
+[[matrix]]
+name = "truck_loading_cell"   # the same for loading a dump truck
+scene = "truck_loading"
+machines = ["cad_wl"]
+methods = ["t0"]
+variants = ["cell01", "cell02", "cell03"]
+qualities = ["fast"]
+ego = true
+
+[[matrix]]
+name = "cell_motion"      # the same three cells with the scene's other motion model
+machines = ["*"]
+methods = ["t0"]
+variants = ["cell01", "cell02", "cell03"]
+motion = ["other"]
+qualities = ["fast"]
+ego = true
+
+[[matrix]]
+name = "truck_loading_cell_motion"
+scene = "truck_loading"
+machines = ["cad_wl"]
+methods = ["t0"]
+variants = ["cell01", "cell02", "cell03"]
+motion = ["other"]
+qualities = ["fast"]
+ego = true
+
+# Single showcase cells beyond the tables.
+# Automatic checks of every recorded run (scripts/demo_checks.py): NG / 注意 thresholds. They
+# flag runs for a look; they are not calibrated.
+[checks]
+volume_rel_error = 1e-9      # NG above: the volume ledger
+rim_overflow_share = 0.15    # 注意 above: share of the truck load that went over the bed rim
+side_spill_m3 = 0.2          # 注意 above: material dropped beside the truck
+outside_m3 = 1e-6            # 注意 above: material that left the terrain / particle region
+border_above_rim_m = 0.15    # 注意 above: load at the bed wall standing above the rim
+machine_contact_m = 0.05     # NG above (注意 above 0): work-link geometry inside a truck part (clash monitor)
+
+# Implementation stages, oldest first. `date` is the local time the change reached main; a
+# recording made before it lacks the change (git history is not consulted). `affects` names the
+# cells whose videos change with the milestone: machines (or groups), methods, qualities,
+# scenes; a missing key means all. A recording made before a milestone that affects its cell is
+# out of date. When merging a change that shows in the videos, add a milestone here with its
+# date and affects.
+[[milestone]]
+id = "S1"
+date = "2026-12-03 22:43"
+label = "最初の版（Genesis のホイールローダー、T0 地形ですくう）"
+
+[[milestone]]
+id = "S2"
+date = "2026-12-04 01:26"
+label = "車輪の支え、粗い岩の剛体プール、採石場の景観"
+
+[[milestone]]
+id = "S3"
+date = "2026-12-04 08:56"
+label = "現場機械（運動学）とダンプへの積込み"
+affects = { machines = ["@site", "@wl"] }
+
+[[milestone]]
+id = "S4"
+date = "2026-12-04 12:18"
+label = "非同期描画、道具モード、複数台デモ"
+
+[[milestone]]
+id = "S5"
+date = "2026-12-06 20:34"
+label = "ダンプトラックを Genesis の剛体に"
+affects = { scenes = ["truck_loading", "fleet"] }
+
+[[milestone]]
+id = "S6"
+date = "2026-12-07 00:04"
+label = "assets/models の建機モデル（cad_*）"
+affects = { machines = ["cad_wl", "@cad_site", "fleet_cad"] }
+
+[[milestone]]
+id = "S7"
+date = "2026-12-07 01:14"
+label = "運転席の色、ホイールローダーの車輪ばね"
+affects = { machines = ["@wl", "@cad_site", "@fleet"] }
+
+[[milestone]]
+id = "S8"
+date = "2026-12-07 11:40"
+label = "レイトレースに運動学の機械の姿勢を反映"
+affects = { machines = ["@site", "@fleet"], qualities = ["raytrace"] }
+
+[[milestone]]
+id = "S9"
+date = "2026-12-08 07:59"
+label = "荷台のヘリの修正、複数台の計測値入り動画"
+affects = { machines = ["@truck", "@fleet"], scenes = ["site", "truck_loading", "fleet"] }
+
+[[milestone]]
+id = "S10"
+date = "2026-12-08 07:59"
+label = "岩の雲・積荷の描画の修正（frozen-rocks）"
+affects = { machines = ["@wl", "@fleet"] }
+
+[[milestone]]
+id = "S11"
+date = "2026-12-08 14:34"
+label = "地形の NumPy 高速化"
+
+[[milestone]]
+id = "S12"
+date = "2026-12-09 00:51"
+label = "積荷の山の頂上が尖る問題の修正"
+
+[[milestone]]
+id = "S13"
+date = "2026-12-09 02:58"
+label = "バケットの積荷が裏に透ける問題の修正"
+affects = { machines = ["@wl", "@backhoe", "@fleet"] }
+
+[[milestone]]
+id = "S14"
+date = "2026-12-09 12:39"
+label = "剛体粒プールを全材料の既定に（ホイールローダー）、土砂の粘着"
+affects = { machines = ["@wl"], methods = ["pool"] }
+
+[[milestone]]
+id = "S15"
+date = "2026-12-09 16:23"
+label = "複数台デモにも剛体粒プール"
+affects = { machines = ["@fleet"], methods = ["pool"] }
+
+[[milestone]]
+id = "S16"
+date = "2026-12-11 12:56"
+label = "複数台デモの T0 の格子の既定を 0.1 m から 0.2 m に（RTF 優先の既定）"
+affects = { machines = ["@fleet"] }
+
+[[milestone]]
+id = "S17"
+date = "2026-12-16 09:35"
+label = "cad_backhoe20 の上部旋回体の質量の配分と放土の位置 7.0 / 5.1 m"
+affects = { machines = ["cad_backhoe20"] }
+
+[[milestone]]
+id = "S18"
+date = "2026-12-16 10:36"
+label = "cad_backhoe20 のトルクの上限の見直し 200 / 320 / 260 / 130 kN·m"
+affects = { machines = ["cad_backhoe20"] }  # the kinematic cells too (no motion key; S17 covers them anyway)
+
+[[milestone]]
+id = "S19"
+date = "2026-12-16 12:42"
+label = "バケットの外面が押した材料は入れない（入口の判定）"
+affects = { machines = ["cad_wl", "cad_backhoe", "cad_backhoe20", "fleet_cad"] }  # cad_dozer: its demos are unchanged (same heights)

@@ -1,0 +1,62 @@
+# Machine package manifest of the sample dump truck (format: docs/extending/machine_package_format.md,
+# tutorial: docs/extending/tutorial_own_machine.md). Units: m, rad, rad/s, m/s, N m, kg, deg (only
+# where the key says _deg). Numbers are round demo values, not data of a real machine.
+format = 1
+name = "sample_dump_truck"          # the model name for --machine / --truck
+kind = "dump_truck"                 # reuses COARIA's dump truck: tipping bed, skid-steered wheels
+urdf = "urdf/sample_dump_truck.urdf"
+note = "sample dump truck of the machine-package tutorial (boxes and cylinders only)"
+
+[model]
+[[model.paint]]                     # one link gets the first visual's colour; paint the cab
+link = "base_link"
+rgba = "0.16 0.36 0.62 1"
+bodies = [[[2.0, -1.0, 0.7], [3.6, 1.0, 2.6]]]   # bounding box of the cab (link frame, m)
+label = "cab"
+[model.wheels]                      # wheel link -> [radius, width]
+wheel_front_left = [0.45, 0.35]
+wheel_front_right = [0.45, 0.35]
+wheel_rear_left = [0.45, 0.35]
+wheel_rear_right = [0.45, 0.35]
+
+[joints]
+vessel = "bed_joint"                # negative tips the bed up (front rises)
+wheels = ["wheel_front_left_joint", "wheel_front_right_joint",   # axle by axle as bed.axles_x,
+          "wheel_rear_left_joint", "wheel_rear_right_joint"]     # left then right
+
+[joint_speed]
+vessel = 0.25                       # rad/s
+
+[travel]
+max_speed = 1.5                     # m/s
+max_yaw_rate = 0.35                 # rad/s
+# track_length (wheelbase) and track_gauge default to bed.axles_x and bed.track
+
+[bed]                               # truck frame: origin on the ground under the bed centre, x to the cab
+link = "bed_link"                   # the vessel link (child of the vessel joint)
+floor_x = [-1.80, 1.60]             # inner floor, m
+floor_y = [-0.95, 0.95]
+floor_z = 1.05                      # floor top (the load ledger's floor)
+side_height = 0.50                  # side boards / tailgate above the floor
+wall = 0.06                         # wall thickness
+guard_height = 0.90                 # front guard above the floor
+cab_x = [2.00, 3.60]                # cab box (a collider for the loader's bucket)
+cab_width = 2.00
+cab_z = [0.70, 2.60]
+wheel_radius = 0.45
+axles_x = [2.40, -0.90]             # front axle first
+track = 1.70                        # m between the left and right wheels
+nominal_payload_kg = 4000.0
+empty_mass = 4500.0                 # --motion dynamic: the generated physics body
+bed_torque = 300000.0               # --motion dynamic: hoist torque limit (N m; tutorial §11.4)
+
+[cameras.ego]
+xyz = [3.65, 0.0, 2.30]
+rpy_deg = [0.0, 10.0, 0.0]
+vfov_deg = 55.0
+
+[lidars.roof]
+xyz = [3.00, 0.0, 2.75]
+
+[control]                           # control I/O shipped with the package
+converter = "control/converter.py:make_converter"

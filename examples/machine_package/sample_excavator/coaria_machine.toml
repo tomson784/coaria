@@ -1,0 +1,71 @@
+# Machine package manifest of the sample excavator (format: docs/extending/machine_package_format.md,
+# tutorial: docs/extending/tutorial_own_machine.md). Units: m, rad, rad/s, m/s, N m, kg, deg (only
+# where the key says _deg). Numbers are round demo values, not data of a real machine.
+format = 1
+name = "sample_excavator"           # the model name for --machine / --model
+kind = "excavator"                  # reuses COARIA's excavator: swing / boom / arm / bucket
+urdf = "urdf/sample_excavator.urdf"
+note = "sample excavator of the machine-package tutorial (boxes, cylinders, one bucket mesh)"
+
+[model]                             # how COARIA prepares the URDF
+flip = []                           # joints whose sign is reversed (none: the URDF follows the conventions)
+
+[joints]                            # role -> URDF joint
+swing = "swing_joint"
+boom = "boom_joint"
+arm = "arm_joint"
+bucket = "bucket_joint"
+
+[joint_speed]                       # role -> max |rate| (rad/s)
+swing = 0.7
+boom = 0.4
+arm = 0.5
+bucket = 0.8
+
+[travel]
+track_length = 1.8                  # contact length of one track (m)
+track_gauge = 1.2                   # distance between the track centre lines (m)
+max_speed = 1.0                     # m/s
+max_yaw_rate = 0.4                  # rad/s
+body_link = "swing_link"            # upper structure (the ego camera swings with it)
+
+[tool]                              # bucket contact (T0 outline, grain pool, MPM plates)
+link = "bucket_link"
+mode = "drive"                      # the payload rides with the bucket
+edge_xz = [-0.25, -0.62]            # cutting edge in the bucket link frame (x, z)
+lip_xz = [-0.10, 0.02]              # top edge of the opening
+mouth_lip_xz = [-0.10, 0.0]         # MPM plates: opening from the edge to here
+width_margin = 0.02                 # side plate thickness kept out of the payload width
+work_links = ["bucket_link", "arm_link", "boom_link"]
+
+[cameras.ego]                       # forward camera on the cab roof (swings with swing_link)
+parent = "swing_link"
+xyz = [0.75, 0.30, 1.35]
+rpy_deg = [0.0, 22.0, 0.0]          # positive pitch looks down
+vfov_deg = 72.0
+
+[lidars.roof]
+parent = "swing_link"
+xyz = [0.30, 0.30, 1.43]
+
+[dynamic]                           # --motion dynamic: roller crawler and torque-limited joints
+roller_radius = 0.15
+roller_mass = 30.0                  # kg per roller
+track_width = 0.30
+body = [2.0, 1.5, 0.45]             # chassis collision box above the rollers (m)
+[dynamic.joint_torque]              # N m, both directions
+swing = 42000.0
+boom = 20000.0
+arm = 33000.0
+bucket = 12500.0
+
+[demo]                              # the built-in excavator demo, scaled (1.0 = a 3.9 t machine)
+scale = 1.0
+[demo.init_joints]
+boom = 0.4
+arm = -0.6
+bucket = 1.2
+
+[control]                           # control I/O shipped with the package
+converter = "control/sample_converter.py:make_converter"
+suites = ["control/sample_excavator_basic.yaml"]

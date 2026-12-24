@@ -1,0 +1,113 @@
+# PROVISIONAL (docs/machine_io.md §4.8). NOT machine data and not a real sensor
+# installation: a minimal sensor set for the public CAD 20 t class backhoe cad_backhoe20
+# (assets/models/backhoe20_description), joint-level commands,
+# kinematic or dynamic. The same sensors as cad_backhoe_basic; mounts from
+# that public export only (normalised link frames, mesh vertex bounds, 2026-12-15):
+# Link / joint names are the URDF's (as the camera / LiDAR extrinsics and joint_states):
+#   base_link  = URDF root: ground point of the undercarriage centre; swing bearing (top of the
+#                car body) 1.1 m above it.
+#   swing_link = upper structure: origin on the swing axis 1.1 m above the ground; counterweight
+#                top 1.1 m above the origin at x -2.75..-2.05 m, width y -1.36..1.36 m; cab
+#                (left) roof 1.94 m above the origin.
+# Two GNSS antennas on short poles on the counterweight (left / right), as common for
+# excavator machine guidance; no dual-antenna heading output here (gnss_heading is optional).
+format: coaria.machine_io.suite/0.1
+suite:
+  id: cad_backhoe20_basic
+  version: "0.1"
+  machine: cad_backhoe20                             # 論理リンク・関節（coaria.machines.site_machine_io）
+  provisional: true
+  doc: "公開の cad_backhoe20（20 t 級）用の最小構成（GNSS 2、IMU 2、関節エンコーダー 4、履帯速度 2）"
+datum: {lat_deg: 35.0, lon_deg: 139.0, alt_m: 50.0}   # シミュレーションの map 原点（ENU）の測地座標
+seed: 0
+sensors:
+  - name: gnss_left
+    type: gnss
+    mirrors: "GNSS antenna, counterweight left (RTK rover)"
+    frame_id: gnss_left_link
+    mount: {link: swing_link, xyz: [-2.4, 0.9, 1.3], rpy_deg: [0, 0, 0]}    # カウンターウェイト上 0.2 m
+    rate_hz: 10
+    latency_s: 0.1
+    noise: {std: [0.02, 0.02, 0.04]}
+    params: {fix: rtk_fixed}
+  - name: gnss_right
+    type: gnss
+    mirrors: "GNSS antenna, counterweight right (RTK rover)"
+    frame_id: gnss_right_link
+    mount: {link: swing_link, xyz: [-2.4, -0.9, 1.3], rpy_deg: [0, 0, 0]}
+    rate_hz: 10
+    latency_s: 0.1
+    noise: {std: [0.02, 0.02, 0.04]}
+    params: {fix: rtk_fixed}
+  - name: imu_upper
+    type: imu
+    mirrors: "IMU on the upper structure"
+    frame_id: imu_upper_link
+    mount: {link: swing_link, xyz: [0.0, 0.0, 0.5], rpy_deg: [0, 0, 0]}
+    rate_hz: 100
+    latency_s: 0.0
+    noise: {gyro_std: 0.002, accel_std: 0.03, gyro_bias_rw: 1.0e-5, accel_bias_rw: 1.0e-4}
+    params: {orientation: false, accel_lowpass_samples: 1}
+  - name: imu_base
+    type: imu
+    mirrors: "IMU on the undercarriage"
+    frame_id: imu_base_link
+    mount: {link: base_link, xyz: [0.0, 0.0, 0.8], rpy_deg: [0, 0, 0]}
+    rate_hz: 100
+    latency_s: 0.0
+    noise: {gyro_std: 0.002, accel_std: 0.03, gyro_bias_rw: 1.0e-5, accel_bias_rw: 1.0e-4}
+    params: {orientation: false, accel_lowpass_samples: 1}
+  - name: swing_encoder
+    type: joint_encoder
+    mirrors: "swing angle encoder"
+    frame_id: swing_joint
+    mount: {link: swing_link, xyz: [0, 0, 0], rpy_deg: [0, 0, 0]}
+    rate_hz: 100
+    latency_s: 0.0
+    noise: {std: [0.0], quantum: 0.0015}             # rad（12 bit 相当）
+    params: {joint: swing_joint}                     # swing_joint | boom_joint | arm_joint | bucket_joint
+  - name: boom_encoder
+    type: joint_encoder
+    mirrors: "boom angle sensor"
+    frame_id: boom_joint
+    mount: {link: boom_link, xyz: [0, 0, 0], rpy_deg: [0, 0, 0]}
+    rate_hz: 100
+    latency_s: 0.0
+    noise: {std: [0.0], quantum: 0.0015}
+    params: {joint: boom_joint}
+  - name: arm_encoder
+    type: joint_encoder
+    mirrors: "arm angle sensor"
+    frame_id: arm_joint
+    mount: {link: arm_link, xyz: [0, 0, 0], rpy_deg: [0, 0, 0]}
+    rate_hz: 100
+    latency_s: 0.0
+    noise: {std: [0.0], quantum: 0.0015}
+    params: {joint: arm_joint}
+  - name: bucket_encoder
+    type: joint_encoder
+    mirrors: "bucket angle sensor"
+    frame_id: bucket_joint
+    mount: {link: bucket_link, xyz: [0, 0, 0], rpy_deg: [0, 0, 0]}
+    rate_hz: 100
+    latency_s: 0.0
+    noise: {std: [0.0], quantum: 0.0015}
+    params: {joint: bucket_joint}
+  - name: track_speed_left
+    type: track_speed
+    mirrors: "left travel motor speed sensor"
+    frame_id: base_link
+    mount: {link: base_link, xyz: [0, 0, 0], rpy_deg: [0, 0, 0]}
+    rate_hz: 50
+    latency_s: 0.0
+    noise: {std: [0.02], scale_error: 0.0}
+    params: {side: left}                             # left | right（履帯の周速 m/s）
+  - name: track_speed_right
+    type: track_speed
+    mirrors: "right travel motor speed sensor"
+    frame_id: base_link
+    mount: {link: base_link, xyz: [0, 0, 0], rpy_deg: [0, 0, 0]}
+    rate_hz: 50
+    latency_s: 0.0
+    noise: {std: [0.02], scale_error: 0.0}
+    params: {side: right}

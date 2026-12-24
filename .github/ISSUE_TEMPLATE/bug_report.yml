@@ -1,0 +1,36 @@
+name: Bug report
+description: Something does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Security vulnerabilities: do not open an issue; see SECURITY.md.
+        Do not attach confidential CAD data, rosbags, site data, credentials or personal paths.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Command and configuration
+      description: The exact command, the config file (or its relevant part), and the backend (mock / genesis / ROS 2 bridge).
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: Error message, traceback, or the relevant part of report.json.
+      render: text
+  - type: textarea
+    id: env
+    attributes:
+      label: Environment
+      description: COARIA commit, OS (or WSL2), GPU and driver, Python, Genesis and torch versions, Docker image if used.
+    validations:
+      required: true

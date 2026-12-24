@@ -1,0 +1,17 @@
+# Pure pursuit sample for the COARIA wheel loader (articulated; COARIA extension, not in the external topic set).
+# Run: python3 -m coaria.adapters.ros2.ext_topics.samples.path_follower \
+#        examples/ros2_ext_topics/wheel_loader_path.yaml --machine wheel_loader
+# The curvature is limited by min_turn_radius (cad_wl: about 4.53 m at the bridge articulation limit
+# of +-40 deg, R = (Lf + Lr cos g) / sin g; 5 m used).
+# In the bridge "pile" scenario the pile is ahead at x = 13 m; this path turns right before it.
+vehicle: articulated
+frame: start
+waypoints:
+  - [0.0, 0.0]
+  - [3.0, 0.0]
+  - [7.0, -3.0]
+  - [7.0, -9.0]
+params:
+  cruise_speed: 1.5
+  min_turn_radius: 5.0
+  goal_tolerance: 1.0  # cad_wl on Genesis ends the last leg about 0.85 m off it (2026-12-19 E2E)

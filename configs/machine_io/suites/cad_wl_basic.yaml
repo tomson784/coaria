@@ -1,0 +1,65 @@
+# PROVISIONAL (docs/machine_io.md §4.5). NOT machine data and not a real sensor
+# installation: a minimal GNSS / IMU set with the mounts on the public CAD wheel
+# loader cad_wl (assets/models/wheel_loader_description). Mount positions come only
+# from that public export (normalised link frames, coaria.robots.cad_models; mesh vertex
+# bounds):
+#   rear_body  = ground point under the rear-axle centre (wheel radius 0.8 m; the rear frame
+#                link is 0.8 m above it). Rear hood top about 2.1 m above the ground at
+#                x -1.8..-1.4 m; cab x 0.27..1.62 m, roof 3.33 m above the ground.
+#   front_body = the front frame link: origin at the articulation hinge, 1.65 m ahead of the
+#                rear axle and 1.15 m above the ground; frame top about 0.15 m above the hinge
+#                at x 0..0.4 m; boom pivot 1.05 m ahead of and 1.0 m above the hinge.
+format: coaria.machine_io.suite/0.1
+suite:
+  id: cad_wl_basic
+  version: "0.1"
+  provisional: true
+  doc: "公開の cad_wl 用の最小構成（取付位置は cad_wl の寸法から）"
+datum: {lat_deg: 35.0, lon_deg: 139.0, alt_m: 50.0}   # シミュレーションの map 原点（ENU）の測地座標
+seed: 0                                              # 乱数（センサー名・epoch と組み合わせる）
+sensors:
+  - name: gnss_rear
+    type: gnss
+    mirrors: "rear GNSS antenna (RTK rover)"
+    frame_id: gnss_rear_link
+    mount: {link: rear_body, xyz: [-1.6, 0.0, 2.3], rpy_deg: [0, 0, 0]}   # 後部フード上 0.2 m
+    rate_hz: 10
+    latency_s: 0.1                                   # tick に量子化
+    noise: {std: [0.02, 0.02, 0.04], bias_rw: [0.0, 0.0, 0.0], dropout_p: 0.0, outages_s: []}
+    params: {fix: rtk_fixed}                         # none | single | rtk_float | rtk_fixed
+  - name: gnss_front
+    type: gnss
+    mirrors: "front GNSS antenna (RTK rover)"
+    frame_id: gnss_front_link
+    mount: {link: front_body, xyz: [0.3, 0.0, 0.8], rpy_deg: [0, 0, 0]}   # ヒンジ直前、ブームの回転軸より後ろ。前フレームの上面から約 0.65 m の仮想のポール
+    rate_hz: 10
+    latency_s: 0.1
+    noise: {std: [0.02, 0.02, 0.04]}
+    params: {fix: rtk_fixed}
+  - name: imu_rear
+    type: imu
+    mirrors: "IMU on the rear body"
+    frame_id: imu_rear_link
+    mount: {link: rear_body, xyz: [0.0, 0.0, 1.2], rpy_deg: [0, 0, 0]}    # 後車軸の上、フレーム上
+    rate_hz: 100
+    latency_s: 0.0
+    noise: {gyro_std: 0.002, accel_std: 0.03, gyro_bias_rw: 1.0e-5, accel_bias_rw: 1.0e-4}
+    params: {orientation: false, accel_lowpass_samples: 1}
+  - name: articulation_encoder
+    type: joint_encoder
+    mirrors: "steering (articulation) encoder"
+    frame_id: articulation_joint
+    mount: {link: rear_body, xyz: [0, 0, 0], rpy_deg: [0, 0, 0]}
+    rate_hz: 100
+    latency_s: 0.0
+    noise: {std: [0.0], quantum: 0.0015}             # rad（12 bit 相当）
+    params: {joint: articulation}                    # articulation | boom | bucket
+  - name: wheel_speed
+    type: wheel_speed
+    mirrors: "transmission output speed sensor"
+    frame_id: base_link
+    mount: {link: rear_body, xyz: [0, 0, 0], rpy_deg: [0, 0, 0]}
+    rate_hz: 50
+    latency_s: 0.0
+    noise: {std: [0.02], scale_error: 0.0}
+    params: {wheels: all}                            # all のみ実装（全輪の平均の周速 m/s。front / rear はエラー）

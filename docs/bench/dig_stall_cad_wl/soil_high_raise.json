@@ -1,0 +1,62 @@
+{
+ "case": "soil_high",
+ "material": "soil",
+ "grain_pool_size": 60,
+ "pile": [
+  [
+   14.0,
+   0.0
+  ],
+  5.5,
+  3.5
+ ],
+ "toe_x": 8.5,
+ "args": {
+  "case": "soil_high",
+  "penetration": 2.5,
+  "bucket_rate": 0.5,
+  "boom_rate": 0.25,
+  "curl_time": 0.0,
+  "raise_time": 4.0,
+  "push_speed": 0.5,
+  "dig_boom": 0.04,
+  "out": "docs/bench/dig_stall_cad_wl/soil_high_raise.csv"
+ },
+ "phase_starts": {
+  "prepare": 0.01,
+  "approach": 0.46,
+  "curl": null,
+  "raise": 7.21
+ },
+ "curl": {
+  "phase": "curl",
+  "reached": false
+ },
+ "raise": {
+  "phase": "raise",
+  "joint": "boom",
+  "cmd": 0.25,
+  "t_phase0": 7.21,
+  "mean_rate": 0.250622034072876,
+  "min_rate": 0.1502692699432373,
+  "max_pump_bar": 221.653800625,
+  "max_load": 0.771191375,
+  "max_pump_bar_free": 221.653800625,
+  "max_load_free": 0.771191375,
+  "min_rate_free": 0.1502692699432373,
+  "max_F_total_kN": 393.7853760496289,
+  "max_F_cut_kN": 175.9926905834437,
+  "max_F_passive_kN": 228.95440897026577,
+  "payload_end_m3": 3.614487907751934,
+  "rocks_in_bucket_end_m3": 0.0,
+  "angle_start": 0.006343885790556669,
+  "angle_end": 0.9912296533584595,
+  "limit": [
+   0.0,
+   1.483529806137085
+  ],
+  "edge_x_end": 11.460884000502991,
+  "speed_mean": 0.5025788442302548,
+  "stalled": false
+ }
+}

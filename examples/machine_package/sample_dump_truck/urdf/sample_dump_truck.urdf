@@ -1,0 +1,90 @@
+<?xml version="1.0"?>
+<!-- Sample dump truck for the COARIA machine-package tutorial (docs/extending/tutorial_own_machine.md).
+     An original, simplified two-axle truck drawn with boxes and cylinders only. Not a real
+     product; sizes and masses are round numbers of a truck of about 4.5 t empty.
+     Conventions (REP-103): x forward (towards the cab), y left, z up. Every link frame is
+     parallel to the machine axes at the zero pose and sits on its joint. base_link is on the
+     ground under the centre of the bed floor.
+     The bed (bed_link) hangs on its rear hinge (bed_joint at x -1.95, z 0.95); negative values
+     tip it up (front rises). Inner floor: x -1.80 .. 1.60, y -0.95 .. 0.95, top at z 1.05; side
+     boards 0.5 m and front guard 0.9 m above the floor; walls 0.06 m thick. -->
+<robot name="sample_dump_truck">
+  <material name="frame_dark"><color rgba="0.15 0.15 0.16 1"/></material>
+  <material name="cab_blue"><color rgba="0.16 0.36 0.62 1"/></material>
+  <material name="bed_grey"><color rgba="0.55 0.56 0.55 1"/></material>
+  <material name="tyre"><color rgba="0.10 0.10 0.10 1"/></material>
+
+  <!-- chassis rails and the cab -->
+  <link name="base_link">
+    <inertial><origin xyz="1.0 0 0.9"/><mass value="3300"/>
+      <inertia ixx="900" ixy="0" ixz="0" iyy="6000" iyz="0" izz="6200"/></inertial>
+    <visual><origin xyz="0.7 0 0.75"/><geometry><box size="5.8 0.9 0.3"/></geometry>
+      <material name="frame_dark"/></visual>
+    <visual><origin xyz="2.8 0 1.65"/><geometry><box size="1.6 2.0 1.9"/></geometry>
+      <material name="cab_blue"/></visual>
+    <collision><origin xyz="0.7 0 0.75"/><geometry><box size="5.8 0.9 0.3"/></geometry></collision>
+    <collision><origin xyz="2.8 0 1.65"/><geometry><box size="1.6 2.0 1.9"/></geometry></collision>
+  </link>
+
+  <joint name="wheel_front_left_joint" type="continuous">
+    <origin xyz="2.4 0.85 0.45"/><parent link="base_link"/><child link="wheel_front_left"/>
+    <axis xyz="0 1 0"/><limit effort="10000" velocity="20"/>
+  </joint>
+  <joint name="wheel_front_right_joint" type="continuous">
+    <origin xyz="2.4 -0.85 0.45"/><parent link="base_link"/><child link="wheel_front_right"/>
+    <axis xyz="0 1 0"/><limit effort="10000" velocity="20"/>
+  </joint>
+  <joint name="wheel_rear_left_joint" type="continuous">
+    <origin xyz="-0.9 0.85 0.45"/><parent link="base_link"/><child link="wheel_rear_left"/>
+    <axis xyz="0 1 0"/><limit effort="10000" velocity="20"/>
+  </joint>
+  <joint name="wheel_rear_right_joint" type="continuous">
+    <origin xyz="-0.9 -0.85 0.45"/><parent link="base_link"/><child link="wheel_rear_right"/>
+    <axis xyz="0 1 0"/><limit effort="10000" velocity="20"/>
+  </joint>
+
+  <joint name="bed_joint" type="revolute">
+    <origin xyz="-1.95 0 0.95"/><parent link="base_link"/><child link="bed_link"/>
+    <axis xyz="0 1 0"/><limit lower="-0.90" upper="0.0" effort="100000" velocity="0.5"/>
+  </joint>
+
+  <!-- bed in the hinge frame: floor plate (top 0.10 = z 1.05 in the truck frame), tailgate,
+       side boards, front guard -->
+  <link name="bed_link">
+    <inertial><origin xyz="1.85 0 0.3"/><mass value="800"/>
+      <inertia ixx="350" ixy="0" ixz="0" iyy="900" iyz="0" izz="1100"/></inertial>
+    <visual><origin xyz="1.85 0 0.075"/><geometry><box size="3.52 2.02 0.05"/></geometry>
+      <material name="bed_grey"/></visual>
+    <visual><origin xyz="0.12 0 0.35"/><geometry><box size="0.06 2.02 0.5"/></geometry>
+      <material name="bed_grey"/></visual>
+    <visual><origin xyz="3.58 0 0.55"/><geometry><box size="0.06 2.02 0.9"/></geometry>
+      <material name="bed_grey"/></visual>
+    <visual><origin xyz="1.85 0.98 0.35"/><geometry><box size="3.52 0.06 0.5"/></geometry>
+      <material name="bed_grey"/></visual>
+    <visual><origin xyz="1.85 -0.98 0.35"/><geometry><box size="3.52 0.06 0.5"/></geometry>
+      <material name="bed_grey"/></visual>
+    <collision><origin xyz="1.85 0 0.075"/><geometry><box size="3.52 2.02 0.05"/></geometry></collision>
+  </link>
+
+  <!-- wheels: cylinders across the axle (radius 0.45 m, width 0.35 m) -->
+  <link name="wheel_front_left">
+    <inertial><mass value="100"/><inertia ixx="6" ixy="0" ixz="0" iyy="10" iyz="0" izz="6"/></inertial>
+    <visual><origin rpy="1.5708 0 0"/><geometry><cylinder radius="0.45" length="0.35"/></geometry>
+      <material name="tyre"/></visual>
+  </link>
+  <link name="wheel_front_right">
+    <inertial><mass value="100"/><inertia ixx="6" ixy="0" ixz="0" iyy="10" iyz="0" izz="6"/></inertial>
+    <visual><origin rpy="1.5708 0 0"/><geometry><cylinder radius="0.45" length="0.35"/></geometry>
+      <material name="tyre"/></visual>
+  </link>
+  <link name="wheel_rear_left">
+    <inertial><mass value="100"/><inertia ixx="6" ixy="0" ixz="0" iyy="10" iyz="0" izz="6"/></inertial>
+    <visual><origin rpy="1.5708 0 0"/><geometry><cylinder radius="0.45" length="0.35"/></geometry>
+      <material name="tyre"/></visual>
+  </link>
+  <link name="wheel_rear_right">
+    <inertial><mass value="100"/><inertia ixx="6" ixy="0" ixz="0" iyy="10" iyz="0" izz="6"/></inertial>
+    <visual><origin rpy="1.5708 0 0"/><geometry><cylinder radius="0.45" length="0.35"/></geometry>
+      <material name="tyre"/></visual>
+  </link>
+</robot>

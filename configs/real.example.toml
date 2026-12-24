@@ -1,0 +1,6 @@
+# Design example only. Hardware backend is disabled and not implemented.
+[run]
+backend = "real_ros2"
+physics_hz = 100
+control_hz = 20
+steps = 100

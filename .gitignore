@@ -1,0 +1,69 @@
+# Python
+.venv/
+.venv-nyx/
+.venv-*/
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.egg
+wheels/
+.tox/
+.nox/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+.ipynb_checkpoints/
+dist/
+
+# Build / colcon (ROS 2 workspace artifacts)
+build/
+install/
+log/
+
+# Simulation outputs (reports, videos, expanded URDF, terrain dumps, profiles)
+outputs/
+runs/
+*.prof
+*.log
+*.mp4
+*.npy
+
+# Datasets, bags, model weights
+*.mcap
+*.db3
+*.bag
+rosbag2_*/
+*.pt
+*.safetensors
+
+# Secrets and local tool settings
+.env
+.env.*
+!.env.example
+.claude/
+
+# Editor / OS
+.vscode/
+.idea/
+*.swp
+*.code-workspace
+*:Zone.Identifier
+.DS_Store
+Thumbs.db
+
+# assets/: only the CAD models and the READMEs (English, Japanese) are tracked. Local-only machine descriptions
+# (found through configs/local/local_models.toml, coaria.local_models) are never committed;
+# see assets/README.md.
+assets/*
+!assets/models/
+!assets/README.md
+!assets/README.ja.md
+
+
+# Local-only machine I/O files (identified values, private-model profiles). The
+# directory's own .gitignore is tracked so that it exists in every checkout.
+configs/local/*
+!configs/local/.gitignore

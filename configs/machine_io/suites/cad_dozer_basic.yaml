@@ -1,0 +1,102 @@
+# PROVISIONAL (docs/machine_io.md §4.8). NOT machine data and not a real sensor
+# installation: a minimal sensor set for the public CAD dozer cad_dozer (assets/models/
+# bulldozer_description), joint-level commands, kinematic or dynamic.
+# Mounts from that public export only (normalised link frames, mesh vertex bounds, 2026-12-12):
+# Link / joint names are the URDF's (as the camera / LiDAR extrinsics and joint_states):
+#   base_link = URDF root: ground point of the machine centre; cab / ROPS roof about 3.0 m
+#               above it at x -0.94..0.54 m, y -0.52..0.52 m.
+#   blade     = blade link (after blade lift and tilt): origin on the tilt axis; blade face
+#               x 0..0.32 m, width y -1.68..1.68 m, top 0.79 m above the origin.
+# One GNSS antenna on the cab roof and two on masts at the blade ends (1 m above the blade top),
+# as common for dozer machine control.
+format: coaria.machine_io.suite/0.1
+suite:
+  id: cad_dozer_basic
+  version: "0.1"
+  machine: cad_dozer                                 # 論理リンク・関節（coaria.machines.site_machine_io）
+  provisional: true
+  doc: "公開の cad_dozer 用の最小構成（GNSS 3、IMU 2、関節エンコーダー 2、履帯速度 2）"
+datum: {lat_deg: 35.0, lon_deg: 139.0, alt_m: 50.0}   # シミュレーションの map 原点（ENU）の測地座標
+seed: 0
+sensors:
+  - name: gnss_cab
+    type: gnss
+    mirrors: "GNSS antenna on the cab roof (RTK rover)"
+    frame_id: gnss_cab_link
+    mount: {link: base_link, xyz: [-0.2, 0.0, 3.1], rpy_deg: [0, 0, 0]}   # 屋根上 0.1 m
+    rate_hz: 10
+    latency_s: 0.1
+    noise: {std: [0.02, 0.02, 0.04]}
+    params: {fix: rtk_fixed}
+  - name: gnss_blade_left
+    type: gnss
+    mirrors: "GNSS antenna on the left blade mast (RTK rover)"
+    frame_id: gnss_blade_left_link
+    mount: {link: blade, xyz: [0.15, 1.5, 1.8], rpy_deg: [0, 0, 0]}  # ブレード上端から 1 m のマスト
+    rate_hz: 10
+    latency_s: 0.1
+    noise: {std: [0.02, 0.02, 0.04]}
+    params: {fix: rtk_fixed}
+  - name: gnss_blade_right
+    type: gnss
+    mirrors: "GNSS antenna on the right blade mast (RTK rover)"
+    frame_id: gnss_blade_right_link
+    mount: {link: blade, xyz: [0.15, -1.5, 1.8], rpy_deg: [0, 0, 0]}
+    rate_hz: 10
+    latency_s: 0.1
+    noise: {std: [0.02, 0.02, 0.04]}
+    params: {fix: rtk_fixed}
+  - name: imu_base
+    type: imu
+    mirrors: "IMU on the main frame"
+    frame_id: imu_base_link
+    mount: {link: base_link, xyz: [0.0, 0.0, 1.0], rpy_deg: [0, 0, 0]}
+    rate_hz: 100
+    latency_s: 0.0
+    noise: {gyro_std: 0.002, accel_std: 0.03, gyro_bias_rw: 1.0e-5, accel_bias_rw: 1.0e-4}
+    params: {orientation: false, accel_lowpass_samples: 1}
+  - name: imu_blade
+    type: imu
+    mirrors: "blade slope sensor (IMU on the blade back)"
+    frame_id: imu_blade_link
+    mount: {link: blade, xyz: [0.3, 0.0, 0.3], rpy_deg: [0, 0, 0]}
+    rate_hz: 100
+    latency_s: 0.0
+    noise: {gyro_std: 0.002, accel_std: 0.03, gyro_bias_rw: 1.0e-5, accel_bias_rw: 1.0e-4}
+    params: {orientation: false, accel_lowpass_samples: 1}
+  - name: blade_lift_encoder
+    type: joint_encoder
+    mirrors: "blade lift angle (from the lift cylinder stroke)"
+    frame_id: blade_lift_joint
+    mount: {link: blade_arm, xyz: [0, 0, 0], rpy_deg: [0, 0, 0]}
+    rate_hz: 100
+    latency_s: 0.0
+    noise: {std: [0.0], quantum: 0.0015}             # rad（12 bit 相当）
+    params: {joint: blade_lift_joint}                # blade_lift_joint | blade_tilt_joint
+  - name: blade_tilt_encoder
+    type: joint_encoder
+    mirrors: "blade tilt angle (from the tilt cylinder stroke)"
+    frame_id: blade_tilt_joint
+    mount: {link: blade, xyz: [0, 0, 0], rpy_deg: [0, 0, 0]}
+    rate_hz: 100
+    latency_s: 0.0
+    noise: {std: [0.0], quantum: 0.0015}
+    params: {joint: blade_tilt_joint}
+  - name: track_speed_left
+    type: track_speed
+    mirrors: "left travel motor speed sensor"
+    frame_id: base_link
+    mount: {link: base_link, xyz: [0, 0, 0], rpy_deg: [0, 0, 0]}
+    rate_hz: 50
+    latency_s: 0.0
+    noise: {std: [0.02], scale_error: 0.0}
+    params: {side: left}                             # left | right（履帯の周速 m/s）
+  - name: track_speed_right
+    type: track_speed
+    mirrors: "right travel motor speed sensor"
+    frame_id: base_link
+    mount: {link: base_link, xyz: [0, 0, 0], rpy_deg: [0, 0, 0]}
+    rate_hz: 50
+    latency_s: 0.0
+    noise: {std: [0.02], scale_error: 0.0}
+    params: {side: right}

@@ -1,0 +1,14 @@
+# Per-machine particle profile (EXPERIMENTAL, coaria.terrain.granular_profile).
+# Digging tools use the hybrid "cut" scheme: the ground stays the heightfield (T0), only what a
+# bucket cuts becomes MPM particles, particles that reach the ground go back into it. Dump-truck
+# beds stay heightfield loads (particles that fall into a bed join its load).
+#   scripts/run_dig.py  --device gpu --granular-config configs/granular/hybrid_dig.yaml ...
+#   scripts/run_site.py --device gpu --machine cad_backhoe --granular-config configs/granular/hybrid_dig.yaml
+solver: mpm
+psize: 0.05
+grid_density: 10
+machines:
+  wheel_loader: {tool: cut, spawn: bucket}
+  excavator:    {tool: cut, spawn: bucket}
+  dozer:        {tool: t0}
+  dump_truck:   {bed: t0}

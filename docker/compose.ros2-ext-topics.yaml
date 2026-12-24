@@ -1,0 +1,46 @@
+# External topic bridge (docs/ext_topics_bridge.md). Simulation only: no network, SIM ROS domain, CPU physics.
+#   scripts/ros2_ext_topics.sh build | test | demo | shell
+# Project name coaria-ext-topics: separate containers and volumes from the other compose files.
+# Mounts: the repository at /workspace; assets/ hidden by a tmpfs, except assets/models
+# (public machine models, cad_backhoe) read-only. Local machine descriptions are never mounted.
+# outputs/ is a tmpfs (cache of the prepared CAD meshes).
+name: coaria-ext-topics
+x-ext-topics: &ext_topics
+  image: coaria:ros2-ext-topics
+  user: "${COARIA_UID:-1000}:${COARIA_GID:-1000}"
+  volumes:
+    - ..:/workspace
+    - ../assets/models:/workspace/assets/models:ro
+    - coaria-ros2-ext-topics-cache:/home/coaria/.cache   # Genesis / numba kernel caches
+  tmpfs:
+    - /workspace/assets:rw,mode=0755      # hides assets/ (only the models mount above shows)
+    - /workspace/outputs:rw,mode=1777
+    - /workspace/configs/local:rw,mode=0755   # hides the gitignored local manifest / profiles
+  shm_size: 1gb
+  environment:
+    - ROS_DOMAIN_ID=42                    # SIM domain; the bridge refuses others
+    - COARIA_SIM_DOMAIN_IDS=42
+    - ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+    - COARIA_EXT_TOPICS_CONTAINER=1       # tests check the mounts below only here
+services:
+  ext-topics:                             # tests, shell (bridge and clients in one container)
+    <<: *ext_topics
+    build:
+      context: ..                         # filtered by Dockerfile.ros2-ext-topics.dockerignore
+      dockerfile: docker/Dockerfile.ros2-ext-topics
+      args:
+        BASE_IMAGE: coaria:ros2-genesis
+    network_mode: none
+    ipc: private
+  bridge:                                 # demo: the bridge process
+    <<: *ext_topics
+    network_mode: none
+    ipc: shareable
+    command: ["bash", "-c", "exec python3 -m coaria.adapters.ros2.ext_topics.bridge ${EXT_TOPICS_BRIDGE_ARGS:-}"]
+  samples:                                # demo: sample nodes in the bridge's network / IPC namespace
+    <<: *ext_topics
+    network_mode: "service:bridge"
+    ipc: "service:bridge"
+    depends_on: [bridge]
+volumes:
+  coaria-ros2-ext-topics-cache:

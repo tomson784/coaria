@@ -1,0 +1,139 @@
+<?xml version="1.0"?>
+<!-- Exported by SolidCraft; units: m, kg, rad -->
+<!-- COARIA copy (assets/models/backhoe20_description): changed in meshdir="../meshes", the mesh files renamed excavator-<part>.stl -> backhoe20-<part>.stl, and the upper_structure inertial (scripts/fix_backhoe20_mass.py; the export had the whole mesh at one uniform density). Source of urdf/backhoe20.urdf (scripts/mjcf_to_urdf.py, coaria.robots.mjcf_urdf). -->
+<mujoco model="excavator">
+  <compiler angle="radian" autolimits="true" meshdir="../meshes"/>
+  <asset>
+    <mesh name="excavator-base_link" file="backhoe20-base_link.stl"/>
+    <mesh name="excavator-upper_structure" file="backhoe20-upper_structure.stl"/>
+    <mesh name="excavator-boom" file="backhoe20-boom.stl"/>
+    <mesh name="excavator-boom-collision" file="backhoe20-boom-collision.stl"/>
+    <mesh name="excavator-arm" file="backhoe20-arm.stl"/>
+    <mesh name="excavator-bucket" file="backhoe20-bucket.stl"/>
+    <mesh name="excavator-bucket-collision" file="backhoe20-bucket-collision.stl"/>
+    <mesh name="excavator-boom_cyl_l_barrel" file="backhoe20-boom_cyl_l_barrel.stl"/>
+    <mesh name="excavator-boom_cyl_l_rod" file="backhoe20-boom_cyl_l_rod.stl"/>
+    <mesh name="excavator-boom_cyl_r_barrel" file="backhoe20-boom_cyl_r_barrel.stl"/>
+    <mesh name="excavator-boom_cyl_r_rod" file="backhoe20-boom_cyl_r_rod.stl"/>
+    <mesh name="excavator-arm_cyl_barrel" file="backhoe20-arm_cyl_barrel.stl"/>
+    <mesh name="excavator-arm_cyl_rod" file="backhoe20-arm_cyl_rod.stl"/>
+    <mesh name="excavator-bucket_cyl_barrel" file="backhoe20-bucket_cyl_barrel.stl"/>
+    <mesh name="excavator-bucket_cyl_rod" file="backhoe20-bucket_cyl_rod.stl"/>
+    <mesh name="excavator-side_links" file="backhoe20-side_links.stl"/>
+    <mesh name="excavator-bucket_link" file="backhoe20-bucket_link.stl"/>
+  </asset>
+  <worldbody>
+    <body name="base_link_2" pos="0 0 0" xyaxes="1 0 0 0 1 0">
+      <inertial pos="-0.029695046008418297 2.994729236822362e-16 0.5717433807408263" mass="7000" fullinertia="6153.70479634843 8819.267220707949 13964.009819332336 -8.402277834062869e-13 -25.304941688440135 4.474017962731924e-14"/>
+      <geom type="mesh" mesh="excavator-base_link" pos="0 0 0" xyaxes="1 0 0 0 1 0" rgba="0.10196078568696976 0.10196078568696976 0.10196078568696976 1" contype="0" conaffinity="0"/>
+      <geom type="box" size="2.225 0.3 0.45" pos="0 1.1 0.45" xyaxes="1 0 0 0 1 0" group="3"/>
+      <geom type="box" size="2.225 0.3 0.45" pos="0 -1.1 0.45" xyaxes="1 0 0 0 1 0" group="3"/>
+      <geom type="box" size="1.3 0.8 0.25" pos="0 0 0.75" xyaxes="1 0 0 0 1 0" group="3"/>
+      <body name="upper_structure" pos="0 0 1.1" xyaxes="0 1 0 -1 0 0">
+        <inertial pos="0.013289 1.24448 0.554229" mass="8200.0" fullinertia="16042.597054 6109.760028 19664.235784 257.235742 -204.401165 162.907859"/>
+        <joint name="swing_joint" type="hinge" pos="0 0 0" axis="0 0 1" ref="0" range="-3.141592653589793 3.141592653589793"/>
+        <geom type="mesh" mesh="excavator-upper_structure" pos="0 0 -1.1" xyaxes="0 -1 0 1 0 0" rgba="0.9490196108818054 0.7176470756530762 0.019607843831181526 1" contype="0" conaffinity="0"/>
+        <geom type="box" size="1.975 1.355 0.1" pos="0 0.075 0.1" xyaxes="0 -1 0 1 0 0" group="3"/>
+        <geom type="box" size="0.35000000000000003 1.355 0.55" pos="1.1368683772161603e-16 2.4 0.55" xyaxes="0 -1 0 1 0 0" group="3"/>
+        <geom type="box" size="0.975 1.3 0.5" pos="0 1.075 0.7000000000000001" xyaxes="0 -1 0 1 0 0" group="3"/>
+        <geom type="box" size="0.85 0.4525 0.87" pos="0.9025 -0.9500000000000001 1.07" xyaxes="0 -1 0 1 0 0" group="3"/>
+        <geom type="box" size="0.9500000000000001 0.3275 0.5" pos="-1.0275 -0.9500000000000001 0.7000000000000001" xyaxes="0 -1 0 1 0 0" group="3"/>
+        <body name="boom_cyl_l_barrel" pos="0.25 -1.5 0.2" xyaxes="0 0 1 0 1 0">
+          <inertial pos="0.5244817573788985 -0.3048422223253419 -2.842170943040401e-17" mass="150" fullinertia="6.084672125679158 16.804655019165715 22.273561527364095 9.409426086206846 1.4837140801778953e-5 2.3560171245043415e-6"/>
+          <joint name="boom_cyl_l_root" type="hinge" pos="0 0 0" axis="0 0 1" ref="0"/>
+          <geom type="mesh" mesh="excavator-boom_cyl_l_barrel" pos="-1.3 1.5 0.25" xyaxes="0 -1 0 0 0 -1" rgba="0.9490196108818054 0.7176470756530762 0.019607843831181526 1" contype="0" conaffinity="0"/>
+          <body name="boom_cyl_l_rod" pos="0 0 0" xyaxes="0 0 -1 0.502510606781924 0.8645710439701659 0">
+            <inertial pos="2.842170943040401e-17 -2.250058254617216e-6 1.6813623288611304" mass="60" fullinertia="7.808940133512781 7.805137734830011 0.08236433500785628 -3.912113239738322e-7 -4.496524528471948e-6 -5.873516290828345e-6"/>
+            <joint name="boom_cyl_l_stroke" type="slide" pos="0 0 0" axis="0 0 1" ref="0" range="-1 1"/>
+            <geom type="mesh" mesh="excavator-boom_cyl_l_rod" pos="-0.25 0.6435927771387477 -1.877708267334102" xyaxes="0 -0.8645710439701659 0.502510606781924 1 0 0" rgba="0.8509804010391235 0.8509804010391235 0.8509804010391235 1" contype="0" conaffinity="0"/>
+          </body>
+        </body>
+        <body name="boom_cyl_r_barrel" pos="-0.55 -1.5 0.2" xyaxes="0 0 1 0 1 0">
+          <inertial pos="0.5244817573788987 -0.3048422223253419 0" mass="150" fullinertia="6.084672125675099 16.804655019162478 22.27356152735703 9.409426086203107 1.4837141765395749e-5 2.356015674738008e-6"/>
+          <joint name="boom_cyl_r_root" type="hinge" pos="0 0 0" axis="0 0 1" ref="0"/>
+          <geom type="mesh" mesh="excavator-boom_cyl_r_barrel" pos="-1.3 1.5 -0.55" xyaxes="0 -1 0 0 0 -1" rgba="0.9490196108818054 0.7176470756530762 0.019607843831181526 1" contype="0" conaffinity="0"/>
+          <body name="boom_cyl_r_rod" pos="0 0 0" xyaxes="0 0 -1 0.502510606781924 0.8645710439701659 0">
+            <inertial pos="0 -2.250058255071963e-6 1.6813623288611292" mass="60" fullinertia="7.808939581694919 7.805137186158073 0.08236432689236944 -3.8596828911861065e-7 -4.0209563568190705e-6 -5.2944666000744185e-6"/>
+            <joint name="boom_cyl_r_stroke" type="slide" pos="0 0 0" axis="0 0 1" ref="0" range="-1 1"/>
+            <geom type="mesh" mesh="excavator-boom_cyl_r_rod" pos="0.55 0.6435927771387477 -1.877708267334102" xyaxes="0 -0.8645710439701659 0.502510606781924 1 0 0" rgba="0.8509804010391235 0.8509804010391235 0.8509804010391235 1" contype="0" conaffinity="0"/>
+          </body>
+        </body>
+        <body name="boom" pos="-0.15 -0.9 0.8" xyaxes="0 0 1 0 1 0">
+          <inertial pos="1.7736554735261556 -2.095660928818492 5.566113364067145e-16" mass="1700" fullinertia="3193.7826970782626 1493.0227773667002 4582.926124155 1912.0282434060593 -3.8584607918505973e-4 3.662638028356107e-4"/>
+          <joint name="boom_joint" type="hinge" pos="0 0 0" axis="0 0 1" ref="0" range="-0.8726646259971648 0.6108652381980153"/>
+          <geom type="mesh" mesh="excavator-boom" pos="-1.9000000000000001 0.9 -0.15" xyaxes="0 -1 0 0 0 -1" rgba="0.9490196108818054 0.7176470756530762 0.019607843831181526 1" contype="0" conaffinity="0"/>
+          <geom type="mesh" mesh="excavator-boom-collision" pos="-1.9000000000000001 0.9 -0.15" xyaxes="0 -1 0 0 0 -1" group="3"/>
+          <body name="arm_cyl_barrel" pos="2.9 -2 0" xyaxes="1 0 0 0 1 0">
+            <inertial pos="0.14588470240788592 -0.7707302644166097 0" mass="180" fullinertia="40.74796024738618 2.33076344778256 42.17993013620777 7.541899685198077 5.77136745392356e-6 2.575695285284495e-6"/>
+            <joint name="arm_cyl_root" type="hinge" pos="0 0 0" axis="0 0 1" ref="0"/>
+            <geom type="mesh" mesh="excavator-arm_cyl_barrel" pos="-4.8 2.9 -0.15" xyaxes="0 -1 0 0 0 -1" rgba="0.9490196108818054 0.7176470756530762 0.019607843831181526 1" contype="0" conaffinity="0"/>
+            <body name="arm_cyl_rod" pos="0 0 0" xyaxes="0.9825537539256395 0.18597881773641348 0 0 0 1">
+              <inertial pos="3.3461575094406724e-7 5.6843418860808e-17 2.181265206650167" mass="70" fullinertia="14.113183828695504 14.117832951388257 0.11160534715407402 -3.180141471996894e-5 9.59604885173968e-5 -1.4294248511050389e-5"/>
+              <joint name="arm_cyl_stroke" type="slide" pos="0 0 0" axis="0 0 1" ref="0" range="-1.2 1.2"/>
+              <geom type="mesh" mesh="excavator-arm_cyl_rod" pos="-4.176919447407469 -0.15 -3.7421042115191385" xyaxes="-0.18597881773641345 0 0.9825537539256393 0 -1 0" rgba="0.8509804010391235 0.8509804010391235 0.8509804010391235 1" contype="0" conaffinity="0"/>
+            </body>
+          </body>
+          <body name="arm" pos="2.85 -4.936 0" xyaxes="1 0 0 0 1 0">
+            <inertial pos="-0.9936672248444707 -0.27537108619464473 -7.958078640513122e-16" mass="900" fullinertia="87.80890568422018 955.2445034118492 1019.6766341415668 -238.40739664068573 1.5133167650836431e-6 -5.918581136565834e-6"/>
+            <joint name="arm_joint" type="hinge" pos="0 0 0" axis="0 0 1" ref="0" range="-0.8726646259971648 1.0471975511965976"/>
+            <geom type="mesh" mesh="excavator-arm" pos="-4.75 5.836 -0.15" xyaxes="0 -1 0 0 0 -1" rgba="0.9490196108818054 0.7176470756530762 0.019607843831181526 1"/>
+            <body name="bucket" pos="-2.8011999999999997 -0.7506000000000004 0" xyaxes="1 0 0 0 1 0">
+              <inertial pos="-0.6147927706231121 0.04202996000040932 -3.885878219565126e-16" mass="750" fullinertia="178.93774238593832 233.51800662807133 236.88058469747648 77.95068391070356 -1.6431460322847142e-10 8.118479745959134e-11"/>
+              <joint name="bucket_joint" type="hinge" pos="0 0 0" axis="0 0 1" ref="0" range="-1.5707963267948966 1.0471975511965976"/>
+              <geom type="mesh" mesh="excavator-bucket" pos="-1.9488 6.586600000000001 -0.15" xyaxes="0 -1 0 0 0 -1" rgba="0.9490196108818054 0.7176470756530762 0.019607843831181526 1" contype="0" conaffinity="0"/>
+              <geom type="mesh" mesh="excavator-bucket-collision" pos="-1.9488 6.586600000000001 -0.15" xyaxes="0 -1 0 0 0 -1" group="3"/>
+              <body name="bucket_link" pos="-0.05039999999999986 -0.3137999999999993 0" xyaxes="1 0 0 0 1 0">
+                <inertial pos="0.2475342394620102 -0.03479778442043244 0" mass="50" fullinertia="0.10917052953570965 1.067278052815665 1.0865939718852582 0.13740390140546715 -1.9459540011721615e-14 -2.5081184903996756e-13"/>
+                <joint name="bucket_link_lower" type="hinge" pos="0 0 0" axis="0 0 -1" ref="0"/>
+                <geom type="mesh" mesh="excavator-bucket_link" pos="-1.8984 6.900399999999999 -0.15" xyaxes="0 -1 0 0 0 -1" rgba="0.9490196108818054 0.7176470756530762 0.019607843831181526 1" contype="0" conaffinity="0"/>
+              </body>
+            </body>
+            <body name="bucket_cyl_barrel" pos="0.3201000000000004 -0.28689999999999966 0" xyaxes="1 0 0 0 1 0">
+              <inertial pos="-0.7514377466978595 -0.23782125434646603 0" mass="120" fullinertia="2.906390718376895 25.52348216343233 28.04121985854435 -7.954870251971258 3.115106992180913e-5 -5.707165709639466e-5"/>
+              <joint name="bucket_cyl_root" type="hinge" pos="0 0 0" axis="0 0 1" ref="0"/>
+              <geom type="mesh" mesh="excavator-bucket_cyl_barrel" pos="-5.0701 6.1229 -0.15" xyaxes="0 -1 0 0 0 -1" rgba="0.9490196108818054 0.7176470756530762 0.019607843831181526 1" contype="0" conaffinity="0"/>
+              <body name="bucket_cyl_rod" pos="0 0 0" xyaxes="0 0 1 -0.3017371957278815 0.9533911394146026 0">
+                <inertial pos="2.842170943040401e-17 -2.064543904452876e-6 2.1610306238123553" mass="50" fullinertia="9.514187628447232 9.513704756189112 0.0546766221395908 2.6493099302085377e-7 -2.5624417883123186e-5 -5.6621733968872434e-5"/>
+                <joint name="bucket_cyl_stroke" type="slide" pos="0 0 0" axis="0 0 1" ref="0" range="-1.2 1.2"/>
+                <geom type="mesh" mesh="excavator-bucket_cyl_rod" pos="-0.15 7.367356363581602 2.9862817402237316" xyaxes="0 -0.9533911394146026 0.3017371957278815 -1 0 0" rgba="0.8509804010391235 0.8509804010391235 0.8509804010391235 1" contype="0" conaffinity="0"/>
+              </body>
+            </body>
+            <body name="side_links" pos="-2.3665000000000003 -0.6341000000000003 0" xyaxes="1 0 0 0 1 0">
+              <inertial pos="0.007333333280000072 -0.3665933306671997 -1.4788973099735983e-17" mass="60" fullinertia="4.204549571781915 2.618598596157435 1.6477228565179955 0.03173806484482877 1.5548126121536191e-12 -3.781024394119941e-12"/>
+              <joint name="side_link_joint" type="hinge" pos="0 0 0" axis="0 0 1" ref="0"/>
+              <geom type="mesh" mesh="excavator-side_links" pos="-2.3835 6.4701 -0.15" xyaxes="0 -1 0 0 0 -1" rgba="0.9490196108818054 0.7176470756530762 0.019607843831181526 1" contype="0" conaffinity="0"/>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+  <equality>
+    <connect name="boom_cyl_l_tip_1" body1="boom_cyl_l_rod" body2="boom" anchor="0 2.9464035575301752e-6 2.1919986016399093"/>
+    <connect name="boom_cyl_l_tip_2" body1="boom_cyl_l_rod" body2="boom" anchor="-0.01 2.9464035575301752e-6 2.1919986016399093"/>
+    <connect name="boom_cyl_r_tip_1" body1="boom_cyl_r_rod" body2="boom" anchor="0 2.9464035575301752e-6 2.1919986016399093"/>
+    <connect name="boom_cyl_r_tip_2" body1="boom_cyl_r_rod" body2="boom" anchor="-0.01 2.9464035575301752e-6 2.1919986016399093"/>
+    <connect name="arm_cyl_tip_1" body1="arm_cyl_rod" body2="arm" anchor="1.2799918631571928e-5 0 2.8497192843920884"/>
+    <connect name="arm_cyl_tip_2" body1="arm_cyl_rod" body2="arm" anchor="1.2799918631571928e-5 0.01 2.8497192843920884"/>
+    <connect name="bucket_cyl_tip_1" body1="bucket_cyl_rod" body2="side_links" anchor="0 1.214388713651715e-5 2.807448302258214"/>
+    <connect name="bucket_cyl_tip_2" body1="bucket_cyl_rod" body2="side_links" anchor="0.01 1.214388713651715e-5 2.807448302258214"/>
+    <connect name="bucket_link_upper_1" body1="side_links" body2="bucket_link" anchor="0.01 -0.4998999999999996 0"/>
+    <connect name="bucket_link_upper_2" body1="side_links" body2="bucket_link" anchor="0.01 -0.4998999999999996 0.01"/>
+  </equality>
+  <actuator>
+    <motor name="swing_joint" joint="swing_joint"/>
+    <motor name="boom_cyl_l_root" joint="boom_cyl_l_root"/>
+    <motor name="boom_cyl_l_stroke" joint="boom_cyl_l_stroke"/>
+    <motor name="boom_cyl_r_root" joint="boom_cyl_r_root"/>
+    <motor name="boom_cyl_r_stroke" joint="boom_cyl_r_stroke"/>
+    <motor name="boom_joint" joint="boom_joint"/>
+    <motor name="arm_cyl_root" joint="arm_cyl_root"/>
+    <motor name="arm_cyl_stroke" joint="arm_cyl_stroke"/>
+    <motor name="arm_joint" joint="arm_joint"/>
+    <motor name="bucket_joint" joint="bucket_joint"/>
+    <motor name="bucket_link_lower" joint="bucket_link_lower"/>
+    <motor name="bucket_cyl_root" joint="bucket_cyl_root"/>
+    <motor name="bucket_cyl_stroke" joint="bucket_cyl_stroke"/>
+    <motor name="side_link_joint" joint="side_link_joint"/>
+  </actuator>
+</mujoco>

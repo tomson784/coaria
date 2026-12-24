@@ -1,0 +1,326 @@
+# Demo gallery (docs/gallery.md, docs/gallery.ja.md): the representative cells of configs/demos/manifest.toml.
+#
+# docs/gallery.md (English) and docs/gallery.ja.md (Japanese) are GENERATED from this file,
+# configs/demos/youtube.toml and the manifest by scripts/make_gallery.py; do not edit the pages by
+# hand. Every Japanese text has its English counterpart next to it (title / title_en, intro /
+# intro_en, caption / caption_en; checked). The YouTube reel uses the Japanese ones. One place
+# for the list:
+#   - [gif]: the defaults of the GIF of every entry (docs/media/gallery/<id>.gif), cut from the
+#     cell's recording under outputs/videos/demos/<id>/ by `make_gallery.py --gifs`;
+#   - [camera]: which video of the recording the GIF is cut from, per scene (the mp4 whose name
+#     ends with "_<camera>.mp4", e.g. dig_side.mp4, fleet_overview.mp4);
+#   - [reel]: the defaults of the one YouTube video of all entries (make_youtube_reel.py);
+#   - [[section]]: the page sections in order (title, title_en, optional intro and intro_en),
+#     each with its [[section.entry]] list.
+#
+# An entry:
+#   id         a cell id of the manifest (scripts/demos.py table lists them); checked
+#   caption    one sentence shown under the title (optional)
+#   title      the entry's title (optional; default from the machine and the soil method)
+#   caption_en, title_en: the English page's caption and title; required with caption / title
+#              (checked; the default title_en comes from LABEL_EN in make_gallery.py)
+#   camera     video to cut the GIF from (optional; default [camera] of the scene); one of the
+#              scene's cameras / ego_cameras in the manifest, or for fleet telemetry_<view>
+#              (overview, excavator, loader, truck_b): the overlay video that
+#              scripts/make_fleet_telemetry_video.py makes from a --telemetry run. That video is
+#              not made by `demos.py record`; run the tool on the cell's run folder before --gifs.
+#   start_s, duration_s, fps, width, colors, speed: GIF overrides (optional; default [gif])
+#              start_s / duration_s: the window that shows the scene's whole work cycle, start
+#              to end (e.g. truck loading: scoop, carry, dump into the bed, load in the bed).
+#              Keep speed 1.0: the page does not say that a GIF is sped up.
+#   reel_start_s, reel_duration_s: the clip of the YouTube reel (scripts/make_youtube_reel.py;
+#              optional; default start_s and [reel].duration_s). >= 10 s (a YouTube chapter)
+#   reel_box   where the reel draws the entry's text box (optional; default --corner of
+#              make_youtube_reel.py, tl): tl, tr, bl, br (a corner over the video) or above (a
+#              band above the video, scaled down to make room; for a video whose corners hold
+#              its own text, e.g. telemetry_overview)
+#
+# Width: 360-480 px (checked). Over max_mb the builder lowers fps, colours and the width, but
+# not below 360 px; a GIF still over the limit is kept with a WARNING (shorten duration_s).
+#
+# Demos are showcase only (CAD models only; no PBD, no SPH / FEM). Keep about 20-30 entries:
+# every GIF is tracked in git.
+
+[gif]
+start_s = 0.0        # start of the clip in the video (s)
+duration_s = 8.0     # length of the clip (s of video)
+fps = 6.0            # GIF frames per second of video
+width = 400          # px (360-480)
+colors = 96          # shared palette
+speed = 1.0          # playback speed factor
+max_mb = 1.5         # size limit; the builder lowers fps / colors / width (>= 360) to fit
+
+[reel]
+# The one YouTube video of the gallery (scripts/make_youtube_reel.py; docs/demo_videos.md).
+duration_s = 18.0    # clip length per entry (s of video; shorter videos are used whole)
+card_s = 2.0         # section title card (s)
+open_s = 4.0         # opening card (s)
+environment = "i7-14700F・RTX 4060 Ti（WSL2）"   # where the RTF of the runs was measured
+repository = "https://github.com/tomson784/coaria"   # repository URL for the links of description.md (empty: no links; or --repository)
+
+[camera]
+dig = "side"
+truck_loading = "truck_side"
+site = "side"
+fleet = "overview"
+
+[[section]]
+title = "掘削（ホイールローダー cad_wl）"
+title_en = "Dig (wheel loader cad_wl)"
+intro = "`run_dig.py`。ホイールローダーが山に入ってすくい、後退して放土する。場面の既定は動力学的な型と剛体粒プール。"
+intro_en = "`run_dig.py`. The wheel loader drives into the pile, scoops, reverses and dumps. The scene's defaults are the dynamic variant and the rigid grain pool."
+
+[[section.entry]]
+id = "cad_wl_pool_fast_ego"
+caption = "動力学的な型、剛体粒プール、土砂（粘着あり）。土砂は T0 の高さ場と剛体粒プール。"
+caption_en = "Dynamic variant, rigid grain pool, soil (cohesive). The soil is the T0 height field and the rigid grain pool."
+duration_s = 18.5
+reel_start_s = 0.5
+
+[[section.entry]]
+id = "cad_wl_t0_fast_ego"
+caption = "粒なし（`--grains 0`）。土砂は T0 の高さ場だけ。"
+caption_en = "No grains (`--grains 0`). The soil is the T0 height field only."
+duration_s = 18.5
+reel_start_s = 0.5
+
+[[section.entry]]
+id = "cad_wl_mpm_region_fast_ego"
+caption = "Genesis の MPM の粒子を局所のパッチに置く（region）。"
+caption_en = "Genesis MPM particles in a local patch (region)."
+duration_s = 15.0
+
+[[section.entry]]
+id = "cad_wl_mpm_cut_fast_ego"
+caption = "削った分だけ MPM の粒子にする（cut）。"
+caption_en = "Only the cut soil becomes MPM particles (cut)."
+duration_s = 15.0
+
+[[section.entry]]
+id = "cad_wl_mpm_coarse_fast_ego"
+caption = "MPM の粒子を 0.1 m に大きくした版。"
+caption_en = "MPM particles enlarged to 0.1 m."
+duration_s = 15.0
+
+[[section.entry]]
+id = "cad_wl_pool_coarse_rock_fast_ego"
+caption = "材料を粗い岩にしたもの。"
+caption_en = "The material is coarse rock."
+duration_s = 19.0
+reel_start_s = 1.0
+
+[[section.entry]]
+id = "cad_wl_pool_kinematic_fast_ego"
+caption = "運動学的な型（指令から姿勢を直接決め、反力は返さない）。"
+caption_en = "Kinematic variant (the pose is set directly from the commands; no reaction forces are returned)."
+duration_s = 16.5
+
+[[section.entry]]
+id = "cad_wl_pool_photo_ego"
+caption = "ラスタライザーで見た目 camera（カメラらしい後処理: レンズのゆがみ・もや・JPEG など）。"
+caption_en = "Rasterizer with the camera look (camera-like post-processing: lens distortion, haze, JPEG and more)."
+start_s = 4.0
+duration_s = 13.5
+fps = 2.5
+width = 360
+colors = 64
+reel_start_s = 0.5
+
+[[section.entry]]
+id = "cad_wl_pool_raytrace_ego"
+caption = "レイトレーサー（パストレース、オフライン）で見た目 camera。"
+caption_en = "Ray tracer (path tracing, offline) with the camera look."
+start_s = 4.0
+duration_s = 13.5
+fps = 2.5
+width = 360
+colors = 64
+reel_start_s = 0.5
+
+[[section]]
+title = "ダンプへの積込み（cad_wl → cad_truck）"
+title_en = "Truck loading (cad_wl → cad_truck)"
+intro = "`run_truck_loading.py`。cad_wl が砕石をすくい、cad_truck の荷台に積む。"
+intro_en = "`run_truck_loading.py`. cad_wl scoops crushed stone and loads it into the bed of cad_truck."
+
+[[section.entry]]
+id = "truck_loading_cad_wl_pool_fast_ego"
+caption = "cad_wl は動力学的な型、剛体粒プール、砕石。砕石は T0 の高さ場と剛体粒プール。"
+caption_en = "cad_wl as the dynamic variant, rigid grain pool, crushed stone. The crushed stone is the T0 height field and the rigid grain pool."
+start_s = 7.5
+duration_s = 26.5
+reel_start_s = 10.5
+
+[[section.entry]]
+id = "truck_loading_cad_wl_t0_fast_ego"
+caption = "粒なし（`--grains 0`）。荷台の積荷も高さ場。"
+caption_en = "No grains (`--grains 0`). The payload in the bed is a height field too."
+start_s = 6.0
+duration_s = 24.0
+reel_start_s = 10.5
+
+[[section.entry]]
+id = "truck_loading_cad_wl_pool_kinematic_fast_ego"
+caption = "cad_wl を運動学的な型にしたもの。"
+caption_en = "cad_wl as the kinematic variant."
+start_s = 4.5
+duration_s = 24.0
+reel_start_s = 6.0
+
+[[section]]
+title = "バックホウ（油圧ショベル。cad_backhoe・cad_backhoe20）"
+title_en = "Excavator (backhoe; cad_backhoe, cad_backhoe20)"
+intro = "`run_site.py`。1 台で動かす。場面の既定は運動学的な型。cad_backhoe20 は 20t クラスで、MPM の粒子の場面はない。"
+intro_en = "`run_site.py`. One machine at a time. The scene's default is the kinematic variant. cad_backhoe20 is a 20 t class machine and has no MPM particle scene."
+
+[[section.entry]]
+id = "cad_backhoe_pool_fast_ego"
+caption = "運動学的な型、剛体粒プール、砕石。"
+caption_en = "Kinematic variant, rigid grain pool, crushed stone."
+duration_s = 15.0
+
+[[section.entry]]
+id = "cad_backhoe_pool_physical_fast_ego"
+caption = "動力学的な型（Genesis の剛体、反力を返す）。"
+caption_en = "Dynamic variant (Genesis rigid bodies; reaction forces are returned)."
+duration_s = 15.0
+
+[[section.entry]]
+id = "cad_backhoe_mpm_cut_fast_ego"
+caption = "削った分だけ MPM の粒子にする（cut）。"
+caption_en = "Only the cut soil becomes MPM particles (cut)."
+duration_s = 15.0
+
+[[section.entry]]
+id = "cad_backhoe20_pool_fast_ego"
+caption = "20t クラスのバックホウ。運動学的な型、剛体粒プール、砕石。"
+caption_en = "The 20 t class excavator. Kinematic variant, rigid grain pool, crushed stone."
+duration_s = 16.5
+reel_start_s = 15.0
+
+[[section.entry]]
+id = "cad_backhoe20_pool_physical_fast_ego"
+caption = "20t クラスのバックホウの動力学的な型。"
+caption_en = "The 20 t class excavator as the dynamic variant."
+duration_s = 17.0
+reel_start_s = 15.0
+
+[[section]]
+title = "ブルドーザー（cad_dozer）"
+title_en = "Bulldozer (cad_dozer)"
+intro = "`run_site.py`。ブレードで切った土を前に三日月形の押土として押す。"
+intro_en = "`run_site.py`. The blade cuts the soil and pushes it ahead as a crescent-shaped berm."
+
+[[section.entry]]
+id = "cad_dozer_pool_fast_ego"
+caption = "運動学的な型、剛体粒プール、砕石。"
+caption_en = "Kinematic variant, rigid grain pool, crushed stone."
+duration_s = 24.0
+
+[[section.entry]]
+id = "cad_dozer_pool_physical_fast_ego"
+caption = "動力学的な型。"
+caption_en = "Dynamic variant."
+start_s = 0.0
+duration_s = 54.0
+fps = 4.0
+reel_start_s = 16.0
+
+[[section.entry]]
+id = "cad_dozer_mpm_cut_fast_ego"
+caption = "ブレードの前の帯を MPM の粒子にする（cut）。"
+caption_en = "The band in front of the blade becomes MPM particles (cut)."
+duration_s = 16.0
+reel_start_s = 1.0
+
+[[section]]
+title = "ダンプ（cad_truck）"
+title_en = "Dump truck (cad_truck)"
+intro = "`run_site.py`。コンベヤの下で積込み、荷台を傾けて排出する。"
+intro_en = "`run_site.py`. The truck is loaded under the conveyor and tips its bed to unload."
+
+[[section.entry]]
+id = "cad_truck_pool_fast_ego"
+caption = "運動学的な型、剛体粒プール、砕石。"
+caption_en = "Kinematic variant, rigid grain pool, crushed stone."
+start_s = 14.0
+duration_s = 48.0
+reel_start_s = 40.0
+
+[[section.entry]]
+id = "cad_truck_pool_physical_fast_ego"
+caption = "動力学的な型。"
+caption_en = "Dynamic variant."
+start_s = 14.0
+duration_s = 48.0
+reel_start_s = 40.0
+
+[[section.entry]]
+id = "cad_truck_mpm_region_fast_ego"
+caption = "荷台から降ろすところを MPM の局所パッチにする（region）。"
+caption_en = "The unloading from the bed is an MPM local patch (region)."
+start_s = 14.0
+duration_s = 48.0
+reel_start_s = 40.0
+
+[[section]]
+title = "複数台（cad_backhoe＋cad_wl＋cad_truck 2 台）"
+title_en = "Fleet (cad_backhoe + cad_wl + two cad_truck)"
+intro = "`run_fleet.py --models cad`。1 枚の地形を共有し、配車の合図で協調して積み込む。場面の既定は、バックホウとホイールローダーが運動学的な型。ダンプは動力学的な型（Genesis の剛体）で、`--motion` では変わらない。"
+intro_en = "`run_fleet.py --models cad`. The machines share one terrain and load together, coordinated by dispatch signals. The scene's default for the excavator and the wheel loader is the kinematic variant. The dump trucks are dynamic variants (Genesis rigid bodies); `--motion` does not change them."
+
+[[section.entry]]
+id = "fleet_cad_pool_fast_ego"
+caption = "バックホウとホイールローダーは運動学的な型、ダンプは動力学的な型。剛体粒プール、砕石。"
+caption_en = "The excavator and the wheel loader are kinematic variants, the dump trucks dynamic variants. Rigid grain pool, crushed stone."
+start_s = 37.0
+duration_s = 36.0
+reel_start_s = 54.0
+
+[[section.entry]]
+id = "fleet_cad_pool_physical_fast_ego"
+caption = "バックホウとホイールローダーも動力学的な型にしたもの（ダンプはいつも動力学的な型）。"
+caption_en = "The excavator and the wheel loader as dynamic variants too (the dump trucks are always dynamic variants)."
+start_s = 49.0
+duration_s = 35.0
+reel_start_s = 62.0
+
+[[section.entry]]
+id = "fleet_cad_mpm_region_fast_ego"
+caption = "MPM の局所パッチ（region）を置いた版。"
+caption_en = "With an MPM local patch (region)."
+start_s = 37.0
+duration_s = 36.0
+reel_start_s = 54.0
+
+[[section.entry]]
+id = "fleet_cad_pool_telemetry_fast_ego"
+caption = "`--telemetry` でバケットにかかる力（T0 の地形モデル。運動学的な型では機械に返さない）・関節角・リアルタイム性を telemetry.csv に記録し、`make_fleet_telemetry_video.py` で俯瞰の映像に重ね描きした動画。重ね描きは撮影の後に別に作る。"
+caption_en = "`--telemetry` records the forces on the buckets (T0 terrain model; the kinematic variant does not feed them back to the machines), joint angles and real-time performance to telemetry.csv, and `make_fleet_telemetry_video.py` draws them over the overview video. The overlay is made separately after recording."
+start_s = 39.0
+duration_s = 34.0
+reel_start_s = 54.0
+camera = "telemetry_overview"
+reel_box = "above"     # its 3D view, text panel and charts fill every corner
+
+[[section]]
+title = "そのほかの条件"
+title_en = "Other conditions"
+intro = "場面と建機は上と同じで、フィールドや地形の格子を変えたもの。"
+intro_en = "The same scenes and machines as above, with a different field or terrain grid."
+
+[[section.entry]]
+id = "cad_wl_pool_river_fast_ego"
+caption = "背景のフィールドを河川跡にしたもの。"
+caption_en = "The background field is the river bed."
+start_s = 0.5
+duration_s = 18.0
+reel_start_s = 0.5
+
+[[section.entry]]
+id = "cad_wl_t0_cell03_fast_ego"
+caption = "T0 の高さ場の格子を 0.3 m にしたもの（既定は 0.1 m）。"
+caption_en = "The T0 height field grid is 0.3 m (default 0.1 m)."
+start_s = 0.5
+duration_s = 18.5
+reel_start_s = 1.0

@@ -1,0 +1,52 @@
+# COARIA ROS 2 adapter environment (docs/ros2.md). Simulation only.
+# Build context: ros2/ (coaria_msgs and the experimental C++ front-end coaria_bridge_cpp). The
+# repository is bind-mounted at /workspace at run time (docker/compose.ros2.yaml); nothing under
+# assets/ enters the image.
+# Base: official ROS 2 Jazzy image, pinned by digest (pulled 2026-12-07,
+# ros:jazzy-ros-base, Ubuntu 24.04, rclpy 7.1.13).
+FROM ros:jazzy-ros-base@sha256:c7f97b40c5f31c00622bad14535a1fda6cc4d650f3c4c1b21e898cb68e68f75c
+
+ARG DEBIAN_FRONTEND=noninteractive
+# Core needs no third-party package (numpy is already in the base image for the tools).
+# pytest for the in-container tests; CycloneDDS as the second RMW for the benchmark.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        python3-pytest ros-jazzy-rmw-cyclonedds-cpp \
+    && rm -rf /var/lib/apt/lists/*
+
+# coaria_msgs: MachineCommand, MachineFeedback, Step (ros2/coaria_msgs).
+COPY coaria_msgs /opt/coaria_ws/src/coaria_msgs
+RUN . /opt/ros/jazzy/setup.sh \
+    && cd /opt/coaria_ws \
+    && colcon build --merge-install --install-base /opt/coaria_ws/install \
+         --event-handlers console_direct- \
+    && rm -rf build log
+
+# EXPERIMENTAL C++ ROS front-end of the SIM bridge (opt-in; --frontend cpp).
+COPY coaria_bridge_cpp /opt/coaria_ws/src/coaria_bridge_cpp
+RUN . /opt/ros/jazzy/setup.sh && . /opt/coaria_ws/install/setup.sh \
+    && cd /opt/coaria_ws \
+    && colcon build --merge-install --install-base /opt/coaria_ws/install \
+         --packages-select coaria_bridge_cpp --event-handlers console_direct- \
+    && rm -rf build log
+
+# Privacy check of the final file system: no local-only machine description and no local
+# manifest (generic paths only; coaria.local_models).
+RUN ! find / -xdev \( -path '*/assets/local' \
+      -o -path '*/assets/local_*' -o \( -path '*/assets/*' -iname '*.xacro' \) \
+      -o -name 'local_models.toml' \) \
+      -print | grep .
+
+RUN printf '%s\n' '#!/bin/bash' 'set -e' \
+        'source /opt/ros/jazzy/setup.bash' \
+        'source /opt/coaria_ws/install/setup.bash' \
+        'exec "$@"' > /opt/coaria_entrypoint.sh \
+    && chmod 755 /opt/coaria_entrypoint.sh
+
+# SIM domain by default (the bridge refuses other domains); localhost discovery only.
+ENV PYTHONPATH=/workspace/src PYTHONDONTWRITEBYTECODE=1 \
+    ROS_DOMAIN_ID=42 COARIA_SIM_DOMAIN_IDS=42 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
+    ROS_HOME=/tmp/ros HOME=/tmp
+WORKDIR /workspace
+ENTRYPOINT ["/opt/coaria_entrypoint.sh"]
+CMD ["python3", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_ros2_config.py", \
+     "tests/test_ros2_bridge.py"]

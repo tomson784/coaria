@@ -1,0 +1,14 @@
+# WSL2 only, opt-in (`scripts/ros2_simple_teleop.sh up --viewer --wsl-gpu <model>`): GPU
+# OpenGL for the viewer through Mesa's D3D12 driver, same overlay as docker/compose.wsl.yaml and
+# docker/compose.ros2-mio.wsl.yaml. Mounts the host's WSL GPU libraries
+# read-only at run time and passes /dev/dxg; nothing is copied into the image, no driver
+# change. Physics stays on the CPU (CPU torch in this image).
+services:
+  bridge:
+    volumes:
+      - /usr/lib/wsl:/usr/lib/wsl:ro
+    devices:
+      - /dev/dxg
+    environment:
+      - LD_LIBRARY_PATH=/usr/lib/wsl/lib
+      - GALLIUM_DRIVER=d3d12

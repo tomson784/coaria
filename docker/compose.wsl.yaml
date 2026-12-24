@@ -1,0 +1,13 @@
+# WSL2 only: GPU OpenGL through Mesa's D3D12 driver (without this the rasterizer falls back to
+# llvmpipe, a CPU software renderer). Mounts the host's WSL GPU
+# libraries read-only at run time; nothing is copied into the image.
+#   docker compose -f docker/compose.yaml -f docker/compose.wsl.yaml run --rm coaria ...
+services:
+  coaria:
+    volumes:
+      - /usr/lib/wsl:/usr/lib/wsl:ro
+    devices:
+      - /dev/dxg
+    environment:
+      - LD_LIBRARY_PATH=/usr/lib/wsl/lib
+      - GALLIUM_DRIVER=d3d12

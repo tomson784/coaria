@@ -1,0 +1,16 @@
+# Bulldozer with the hybrid "cut" scheme (EXPERIMENTAL): the ground
+# stays the heightfield (T0); the material in the band in front of the blade (1.5 m ahead of the
+# cutting edge, above its level) becomes MPM particles in place, the particles the blade pushes
+# stay particles, and those it leaves behind (berm, spill past the blade ends) go back to T0 as
+# they touch it (coaria.terrain.granular_lifecycle.BladeFeeder; `spawn` is not used by a blade).
+# Budget omitted = the site default for cad_dozer (24576 x 0.05 m, 3.07 m3; the small windrow is
+# 2.6 m3). Other machines stay T0.
+#   scripts/run_site.py --device gpu --machine cad_dozer --granular-config configs/granular/dozer_cut.yaml
+solver: mpm
+psize: 0.05
+grid_density: 10
+machines:
+  dozer:        {tool: cut}
+  wheel_loader: {tool: t0}
+  excavator:    {tool: t0}
+  dump_truck:   {bed: t0}

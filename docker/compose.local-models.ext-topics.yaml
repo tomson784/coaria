@@ -1,0 +1,21 @@
+# OPT-IN override for docker/compose.ros2-ext-topics.yaml, same content as
+# docker/compose.local-models.yaml (docs/machine_io.md §11): mounts the local machine
+# descriptions that are not distributed (COARIA_LOCAL_ASSETS), the local manifest and the local machine
+# I/O profiles (configs/local/machine_io) READ-ONLY over
+# the repository mount and sets COARIA_ALLOW_PRIVATE_MODELS=1, in every service of that file.
+# Only through
+#   scripts/ros2_ext_topics.sh --private-models <command>
+# Never used by default, by the tests or by CI; the image never contains these files.
+x-private: &private
+  volumes:
+    - ../${COARIA_LOCAL_ASSETS:-assets/local}:/workspace/${COARIA_LOCAL_ASSETS:-assets/local}:ro
+    - ${COARIA_LOCAL_MODELS_FILE:-../configs/local/local_models.toml}:/workspace/configs/local/local_models.toml:ro
+    - ${COARIA_LOCAL_PROFILES_DIR:-../configs/local/machine_io}:/workspace/configs/local/machine_io:ro
+  environment:
+    - COARIA_ALLOW_PRIVATE_MODELS=1
+    - COARIA_LOCAL_ASSETS=${COARIA_LOCAL_ASSETS:-assets/local}
+    - COARIA_PRIVATE_MODELS_MOUNTED=1     # marker for the mount tests
+services:
+  ext-topics: *private
+  bridge: *private
+  samples: *private

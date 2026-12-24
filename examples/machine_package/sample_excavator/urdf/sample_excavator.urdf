@@ -1,0 +1,93 @@
+<?xml version="1.0"?>
+<!-- Sample excavator for the COARIA machine-package tutorial (docs/extending/tutorial_own_machine.md).
+     An original, simplified machine drawn with boxes and cylinders (the bucket is a small mesh,
+     meshes/bucket.stl, written by tools/make_bucket_stl.py). Not a real product; sizes and masses
+     are round numbers of a small (about 3.9 t) excavator.
+     Conventions (REP-103): x forward, y left, z up. Every link frame is parallel to the machine
+     axes at the zero pose and sits on its joint. base_link is on the ground under the swing axis.
+     Joint signs: swing + turns left, boom + raises, arm + swings the arm out, bucket + curls. -->
+<robot name="sample_excavator">
+  <material name="track_grey"><color rgba="0.18 0.18 0.19 1"/></material>
+  <material name="body_orange"><color rgba="0.93 0.52 0.12 1"/></material>
+  <material name="cab_dark"><color rgba="0.22 0.25 0.28 1"/></material>
+  <material name="steel"><color rgba="0.30 0.30 0.31 1"/></material>
+
+  <!-- undercarriage: two track frames and the car body -->
+  <link name="base_link">
+    <inertial><origin xyz="0 0 0.25"/><mass value="900"/>
+      <inertia ixx="207.2" ixy="0" ixz="0" iyy="285.9" iyz="0" izz="462.8"/></inertial>
+    <visual><origin xyz="0 0.6 0.2"/><geometry><box size="1.8 0.3 0.4"/></geometry>
+      <material name="track_grey"/></visual>
+    <visual><origin xyz="0 -0.6 0.2"/><geometry><box size="1.8 0.3 0.4"/></geometry>
+      <material name="track_grey"/></visual>
+    <visual><origin xyz="0 0 0.33"/><geometry><box size="1.1 0.9 0.24"/></geometry>
+      <material name="track_grey"/></visual>
+    <collision><origin xyz="0 0.6 0.2"/><geometry><box size="1.8 0.3 0.4"/></geometry></collision>
+    <collision><origin xyz="0 -0.6 0.2"/><geometry><box size="1.8 0.3 0.4"/></geometry></collision>
+  </link>
+
+  <joint name="swing_joint" type="revolute">
+    <origin xyz="0 0 0.45"/><parent link="base_link"/><child link="swing_link"/>
+    <axis xyz="0 0 1"/><limit lower="-3.14159265" upper="3.14159265" effort="40000" velocity="1.0"/>
+  </joint>
+
+  <!-- upper structure: deck, cab (left of the boom), engine hood and counterweight -->
+  <link name="swing_link">
+    <inertial><origin xyz="-0.25 0 0.4"/><mass value="2600"/>
+      <inertia ixx="541.7" ixy="0" ixz="0" iyy="801.7" iyz="0" izz="992.3"/></inertial>
+    <visual><origin xyz="0 0 0.06"/><geometry><box size="1.7 1.3 0.12"/></geometry>
+      <material name="body_orange"/></visual>
+    <visual><origin xyz="0.3 0.3 0.7"/><geometry><box size="0.8 0.62 1.16"/></geometry>
+      <material name="body_orange"/></visual>
+    <visual><origin xyz="-0.45 0 0.4"/><geometry><box size="0.8 1.3 0.56"/></geometry>
+      <material name="body_orange"/></visual>
+    <visual><origin xyz="-0.75 0 0.25"/><geometry><cylinder radius="0.15" length="1.3"/></geometry>
+      <material name="body_orange"/></visual>
+    <collision><origin xyz="0 0 0.06"/><geometry><box size="1.7 1.3 0.12"/></geometry></collision>
+    <collision><origin xyz="0.3 0.3 0.7"/><geometry><box size="0.8 0.62 1.16"/></geometry></collision>
+    <collision><origin xyz="-0.45 0 0.4"/><geometry><box size="0.8 1.3 0.56"/></geometry></collision>
+  </link>
+
+  <joint name="boom_joint" type="revolute">
+    <origin xyz="0.75 -0.25 0.45"/><parent link="swing_link"/><child link="boom_link"/>
+    <axis xyz="0 -1 0"/><limit lower="-0.70" upper="0.61" effort="20000" velocity="1.0"/>
+  </joint>
+
+  <!-- boom: pivot -> arm pivot (2.1, 0, 1.3) -->
+  <link name="boom_link">
+    <inertial><origin xyz="1.05 0 0.65"/><mass value="240"/>
+      <inertia ixx="1.6" ixy="0" ixz="0" iyy="123.0" iyz="0" izz="122.7"/></inertial>
+    <visual><origin xyz="1.05 0 0.65" rpy="0 -0.5543 0"/><geometry><box size="2.55 0.18 0.22"/></geometry>
+      <material name="body_orange"/></visual>
+    <collision><origin xyz="1.05 0 0.65" rpy="0 -0.5543 0"/><geometry><box size="2.55 0.18 0.22"/></geometry></collision>
+  </link>
+
+  <joint name="arm_joint" type="revolute">
+    <origin xyz="2.1 0 1.3"/><parent link="boom_link"/><child link="arm_link"/>
+    <axis xyz="0 -1 0"/><limit lower="-1.31" upper="0.44" effort="33000" velocity="1.0"/>
+  </joint>
+
+  <!-- arm: pivot -> bucket pin (0.6, 0, -1.3) -->
+  <link name="arm_link">
+    <inertial><origin xyz="0.3 0 -0.65"/><mass value="70"/>
+      <inertia ixx="0.3" ixy="0" ixz="0" iyy="12.1" iyz="0" izz="12.0"/></inertial>
+    <visual><origin xyz="0.3 0 -0.65" rpy="0 1.1384 0"/><geometry><box size="1.5 0.14 0.16"/></geometry>
+      <material name="body_orange"/></visual>
+    <collision><origin xyz="0.3 0 -0.65" rpy="0 1.1384 0"/><geometry><box size="1.5 0.14 0.16"/></geometry></collision>
+  </link>
+
+  <joint name="bucket_joint" type="revolute">
+    <origin xyz="0.6 0 -1.3"/><parent link="arm_link"/><child link="bucket_link"/>
+    <axis xyz="0 1 0"/><limit lower="-0.70" upper="1.66" effort="12500" velocity="1.5"/>
+  </joint>
+
+  <!-- bucket: mesh in this frame (origin = bucket pin); opening toward -x, cutting edge at
+       (-0.25, -0.62), lip (top plate front edge) at (-0.10, 0.02) -->
+  <link name="bucket_link">
+    <inertial><origin xyz="0.05 0 -0.25"/><mass value="80"/>
+      <inertia ixx="4.6" ixy="0" ixz="0" iyy="5.3" iyz="0" izz="3.4"/></inertial>
+    <visual><geometry><mesh filename="package://sample_excavator/meshes/bucket.stl"/></geometry>
+      <material name="steel"/></visual>
+    <collision><geometry><mesh filename="package://sample_excavator/meshes/bucket.stl"/></geometry></collision>
+  </link>
+</robot>

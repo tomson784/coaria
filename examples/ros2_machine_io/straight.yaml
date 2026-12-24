@@ -1,0 +1,10 @@
+# Straight sample path for the machine I/O end-to-end runs (scripts/run_machine_io_e2e.sh).
+# frame: start = the machine frame at the first estimated pose (x forward, y left).
+# PROVISIONAL sample values (not tuned on a machine).
+frame: start
+waypoints:
+  - [0.0, 0.0]
+  - [30.0, 0.0]
+params:
+  cruise_speed: 1.5
+  goal_tolerance: 0.8

@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="430" viewBox="0 0 960 430" font-family="'Noto Sans CJK JP','Hiragino Sans','Yu Gothic',sans-serif" font-size="14">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#444"/>
+    </marker>
+  </defs>
+  <rect width="960" height="430" fill="#fff"/>
+  <text x="480" y="28" text-anchor="middle" font-size="18" font-weight="bold">シミュレーションの1回の実行で起きること</text>
+
+  <!-- command -->
+  <rect x="20" y="70" width="170" height="110" rx="10" fill="#eef3fb" stroke="#4a78c2"/>
+  <text x="105" y="96" text-anchor="middle" font-weight="bold">1. コマンド</text>
+  <text x="105" y="122" text-anchor="middle" font-size="12">scripts/run_dig.py</text>
+  <text x="105" y="140" text-anchor="middle" font-size="12">scripts/run_site.py</text>
+  <text x="105" y="162" text-anchor="middle" font-size="12">機種・材料・カメラを指定</text>
+
+  <!-- loop box -->
+  <rect x="230" y="50" width="480" height="300" rx="12" fill="#fafafa" stroke="#999" stroke-dasharray="6 4"/>
+  <text x="470" y="72" text-anchor="middle" font-weight="bold">2. 制御ループ（20 Hz = 50 ms ごとに繰り返す）</text>
+
+  <rect x="250" y="90" width="200" height="70" rx="8" fill="#fff4e0" stroke="#d08a1c"/>
+  <text x="350" y="116" text-anchor="middle" font-weight="bold">作業スクリプト（Policy）</text>
+  <text x="350" y="138" text-anchor="middle" font-size="12">関節角・速度だけを見て</text>
+  <text x="350" y="154" text-anchor="middle" font-size="12">次の操作指令を出す</text>
+
+  <rect x="490" y="90" width="200" height="70" rx="8" fill="#e8f5e9" stroke="#3c8d40"/>
+  <text x="590" y="116" text-anchor="middle" font-weight="bold">機械モデル</text>
+  <text x="590" y="138" text-anchor="middle" font-size="12">物理 100 Hz × 5 tick</text>
+  <text x="590" y="154" text-anchor="middle" font-size="12">（ホイールローダーは Genesis 物理）</text>
+
+  <rect x="490" y="185" width="200" height="70" rx="8" fill="#efe7f7" stroke="#7a4fb0"/>
+  <text x="590" y="211" text-anchor="middle" font-weight="bold">T0 地形（高さ場）</text>
+  <text x="590" y="233" text-anchor="middle" font-size="12">切削・積載・押し出し・こぼれ</text>
+  <text x="590" y="249" text-anchor="middle" font-size="12">体積台帳は厳密</text>
+
+  <rect x="250" y="265" width="200" height="70" rx="8" fill="#fde9e7" stroke="#c0463a"/>
+  <text x="350" y="291" text-anchor="middle" font-weight="bold">カメラ描画（任意）</text>
+  <text x="350" y="313" text-anchor="middle" font-size="12">--cameras で台数を指定</text>
+  <text x="350" y="329" text-anchor="middle" font-size="12">一番重い処理</text>
+
+  <path d="M450,125 L488,125" stroke="#444" stroke-width="2" marker-end="url(#a)"/>
+  <text x="469" y="117" text-anchor="middle" font-size="11">指令</text>
+  <path d="M590,160 L590,183" stroke="#444" stroke-width="2" marker-end="url(#a)"/>
+  <path d="M490,240 C460,240 460,300 452,300" stroke="#444" stroke-width="2" fill="none" marker-end="url(#a)"/>
+  <path d="M300,265 C300,200 300,190 300,162" stroke="#444" stroke-width="2" fill="none" marker-end="url(#a)" stroke-dasharray="4 3"/>
+  <text x="246" y="215" font-size="11">状態（観測）</text>
+
+  <path d="M190,125 L248,125" stroke="#444" stroke-width="2" marker-end="url(#a)"/>
+
+  <!-- outputs -->
+  <rect x="750" y="60" width="190" height="290" rx="10" fill="#f3f3f3" stroke="#666"/>
+  <text x="845" y="86" text-anchor="middle" font-weight="bold">3. 出力（outputs/...）</text>
+  <text x="765" y="118" font-size="12">・*_grid.mp4（多視点）</text>
+  <text x="765" y="142" font-size="12">・*_&lt;視点&gt;.mp4</text>
+  <text x="765" y="166" font-size="12">・frame_&lt;工程&gt;.png</text>
+  <text x="765" y="190" font-size="12">・plot_*.png</text>
+  <text x="765" y="214" font-size="12">・report.json</text>
+  <text x="780" y="232" font-size="11" fill="#555">RTF・ステップ時間・体積誤差</text>
+  <text x="765" y="256" font-size="12">・log.csv</text>
+  <text x="780" y="274" font-size="11" fill="#555">50 ms ごとの全状態</text>
+  <text x="765" y="298" font-size="12">・height_*.npy</text>
+  <text x="780" y="316" font-size="11" fill="#555">地形の前後</text>
+
+  <path d="M710,200 L748,200" stroke="#444" stroke-width="2" marker-end="url(#a)"/>
+
+  <text x="480" y="385" text-anchor="middle" font-size="12" fill="#555">ホイールローダー（run_dig.py）は Genesis の剛体物理で車両を動かす。</text>
+  <text x="480" y="405" text-anchor="middle" font-size="12" fill="#555">バックホウ・ブルドーザー・ダンプ（run_site.py）は既定で運動学的な型。地形は両方とも T0 高さ場。</text>
+</svg>

@@ -1,0 +1,60 @@
+# PROVISIONAL EXAMPLE (S8, docs/machine_io.md §7.3). An example layout that
+# shows how to map COARIA's bridge topics onto the topic names of a real machine's stack. The
+# target names below are generic, conventional names chosen by COARIA; they are NOT the names
+# of any real machine or integrator. For your own stack, write your own table (new id, or a
+# YAML file passed by path: --topic-map <path>).
+# Opt-in: the bridge applies it only with --topic-map wl_example_names (and --machine wl). It
+# is a set of ROS remapping rules (--ros-args -r from:=to) on the bridge node: contents, stamps
+# (acquisition time) and tf frame names (gnss_front_link, lidar_roof, ...) do not change.
+# Simulated outputs only: sensor models with noise and latency, never ground truth (the
+# evaluation topics under /coaria_eval are never renamed; the loader refuses them).
+format: coaria.ros2.topic_map/0.1
+topic_map:
+  id: wl_example_names
+  version: "0.1"
+  namespace: /wl
+  provisional: true
+  doc: "COARIA の SIM ブリッジのトピックを一般的な例の名前へ（付け替えの例。暫定）"
+  intended_for:                     # the bridge options every entry below is published with
+    model: cad_wl
+    machine_io_profile: cad_wl_canonical
+    sensor_suite: cad_wl_multi_sensor/0.1
+    cameras: [ego]
+    lidars: [roof, rear]
+remaps:
+  # GNSS (2): front / rear antenna
+  - {from: /wl/sensors/gnss/gnss_front, to: /wl/gps/antenna1/navsat, type: sensor_msgs/msg/NavSatFix}
+  - {from: /wl/sensors/gnss/gnss_rear, to: /wl/gps/antenna2/navsat, type: sensor_msgs/msg/NavSatFix}
+  # IMU (3): front body / rear body / cab
+  - {from: /wl/sensors/imu/imu_front, to: /wl/inertial/front_body, type: sensor_msgs/msg/Imu}
+  - {from: /wl/sensors/imu/imu_rear, to: /wl/inertial/rear_body, type: sensor_msgs/msg/Imu}
+  - {from: /wl/sensors/imu/imu_cab, to: /wl/inertial/cabin, type: sensor_msgs/msg/Imu}
+  # steering (articulation) encoder: JointState, name = [articulation] (the joint), rad
+  - {from: /wl/sensors/joint/articulation_encoder, to: /wl/joint_sensors/articulation_angle, type: sensor_msgs/msg/JointState}
+  # camera: COARIA's body-fixed "ego" camera (roof front edge, looking forward)
+  - {from: /wl/sensors/camera/ego/image_raw, to: /wl/front_camera/image, type: sensor_msgs/msg/Image}
+  - {from: /wl/sensors/camera/ego/camera_info, to: /wl/front_camera/info, type: sensor_msgs/msg/CameraInfo}
+  - {from: /wl/sensors/camera/ego/frame_info, to: /wl/front_camera/meta, type: coaria_io_msgs/msg/SensorFrameInfo,
+     note: "COARIA only (epoch / sequence of the image); a real camera has none"}
+  # LiDAR (2): the cab-roof mount (top) and the rear-frame end (back)
+  - {from: /wl/sensors/lidar/roof, to: /wl/top_lidar/cloud, type: sensor_msgs/msg/PointCloud2}
+  - {from: /wl/sensors/lidar/roof/frame_info, to: /wl/top_lidar/meta, type: coaria_io_msgs/msg/SensorFrameInfo,
+     note: "COARIA only"}
+  - {from: /wl/sensors/lidar/rear, to: /wl/back_lidar/cloud, type: sensor_msgs/msg/PointCloud2}
+  - {from: /wl/sensors/lidar/rear/frame_info, to: /wl/back_lidar/meta, type: coaria_io_msgs/msg/SensorFrameInfo,
+     note: "COARIA only"}
+kept:                               # COARIA names kept on purpose (not renamed)
+  - {topic: /wl/command, reason: "RAW MachineCommand of the profile. A real command boundary is usually a different message type defined by the integrator: a thin relay is added once its definition is given (not a rename)"}
+  - {topic: /wl/feedback, reason: "COARIA MachineFeedback (applied RAW, command state); no real counterpart in this example"}
+  - {topic: /wl/joint_states, reason: "true joint angles: not published with a machine I/O profile (ground truth, not a sensor)"}
+  - {topic: /wl/sensors/wheel_speed/wheel_speed, reason: "not part of the example sensor set cad_wl_multi_sensor"}
+  - {topic: /wl/sensors/camera/ego/depth, reason: "opt-in depth image (--depth-cameras); not part of this example"}
+  - {topic: /wl/machine_io/info, reason: "COARIA contract (ids, sha256, RAW ranges)"}
+  - {topic: /wl/machine_io/status, reason: "COARIA diagnostics"}
+  - {topic: /wl/machine_io/sensor_sync, reason: "COARIA lockstep marker (counts per sensor name: COARIA names)"}
+  - {topic: /wl/bridge_status, reason: "COARIA diagnostics"}
+  - {topic: /clock, reason: "standard global name (simulation time)"}
+  - {topic: /tf_static, reason: "standard global name; frame names stay COARIA's"}
+not_simulated:                      # parts of a real machine without a COARIA output
+  - {real: sensor types without a model (e.g. strain), reason: "the suite format can declare them (cad_wl_multi_sensor declares one strain entry as an example); nothing is published, nothing is faked"}
+  - {real: pose estimate, reason: "a GNSS-based pose estimate of the real stack, not a sensor; COARIA publishes no odometry for it (its ground truth stays on /coaria_eval, opt-in)"}

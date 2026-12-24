@@ -1,0 +1,58 @@
+# COARIA external topic bridge image (docs/ext_topics_bridge.md). Simulation only.
+# Base: coaria:ros2-genesis (docker/Dockerfile.ros2-genesis; ROS 2 Jazzy + Genesis CPU), used as
+# built locally. It is not rebuilt here. scripts/ros2_ext_topics.sh build stops when the local tag
+# is missing (docs/ext_topics_bridge.md).
+# Adds com3_msgs (public com3_ros repository, path com3_msgs/) in a separate colcon overlay. The
+# package is NOT part of the COARIA repository (not vendored, not redistributed): the tarball of
+# the pinned commit is fetched at build time and checked against a pinned sha256.
+# Build context: the repository root, filtered by docker/Dockerfile.ros2-ext-topics.dockerignore to
+# nothing (no file of the repository, above all nothing under assets/, enters the image).
+ARG BASE_IMAGE=coaria:ros2-genesis
+FROM ${BASE_IMAGE}
+
+ARG COM3_ROS_SHA=00955589763fb3212cf573f380d8ff0e5fd67a01
+# sha256 of the com3_ros archive of <COM3_ROS_SHA> fetched below
+# (downloaded twice on 2026-12-07, identical)
+ARG COM3_ROS_SHA256=e361e4a408cd08e2a7fcf3990942816cb95250bae203fd3ca6e59d59242e8871
+
+# Fetch, verify, extract com3_msgs only. Built with the system Python and the ROS PATH (no venv)
+# like coaria_msgs in the base image. Only com3_msgs is built (--packages-select).
+RUN set -eux; \
+    mkdir -p /opt/ext_topics_ws/src /tmp/com3; \
+    /usr/bin/python3 -c "import urllib.request,sys; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])" \
+        "https://github.com/pwri-opera/com3_ros/archive/${COM3_ROS_SHA}.tar.gz" /tmp/com3/com3_ros.tar.gz; \
+    echo "${COM3_ROS_SHA256}  /tmp/com3/com3_ros.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/com3/com3_ros.tar.gz -C /tmp/com3 "com3_ros-${COM3_ROS_SHA}/com3_msgs"; \
+    mv "/tmp/com3/com3_ros-${COM3_ROS_SHA}/com3_msgs" /opt/ext_topics_ws/src/com3_msgs; \
+    rm -rf /tmp/com3; \
+    printf '%s\n' "com3_msgs from https://github.com/pwri-opera/com3_ros at ${COM3_ROS_SHA}" \
+        "tarball sha256 ${COM3_ROS_SHA256}; licence: see com3_msgs/LICENSE.md (Apache-2.0 text)," \
+        "package.xml says TODO. Not redistributed by COARIA." > /opt/ext_topics_ws/SOURCE.txt; \
+    cd /opt/ext_topics_ws; \
+    env -u VIRTUAL_ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+        bash -c '. /opt/ros/jazzy/setup.sh && . /opt/coaria_ws/install/setup.sh && \
+                 colcon build --merge-install --install-base /opt/ext_topics_ws/install \
+                   --packages-select com3_msgs --event-handlers console_direct-'; \
+    rm -rf build log
+
+RUN printf '%s\n' '#!/bin/bash' 'set -e' \
+        'source /opt/ros/jazzy/setup.bash' \
+        'source /opt/coaria_ws/install/setup.bash' \
+        'source /opt/ext_topics_ws/install/setup.bash' \
+        'exec "$@"' > /opt/coaria_ext_topics_entrypoint.sh \
+    && chmod 755 /opt/coaria_ext_topics_entrypoint.sh
+
+# Import check with the venv's numpy (as the base image does for coaria_msgs).
+RUN /opt/coaria_ext_topics_entrypoint.sh python3 -c "import numpy, rclpy; \
+from com3_msgs.msg import JointCmd; from nav_msgs.msg import Odometry; \
+m = JointCmd(joint_name=['boom_joint'], control_type=0, position=[0.1]); \
+assert list(m.position) == [0.1]; print('com3_msgs ok, numpy', numpy.__version__)"
+# Privacy check (as in the base): no file of the non-public machine descriptions in the image.
+RUN ! find / -xdev \( -path '*/assets/local' \
+      -o -path '*/assets/local_*' -o \( -path '*/assets/*' -iname '*.xacro' \) \
+      -o -name 'local_models.toml' \) \
+      -print | grep .
+
+ENTRYPOINT ["/opt/coaria_ext_topics_entrypoint.sh"]
+CMD ["python3", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_ext_topics_mapping.py", \
+     "tests/test_ros2_ext_topics_bridge.py"]

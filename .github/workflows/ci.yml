@@ -1,0 +1,104 @@
+# SPDX-FileCopyrightText: 2026 Tomohito Kawabe
+# SPDX-License-Identifier: Apache-2.0
+#
+# CI without GPU, Genesis or ROS 2. Tests that need them skip (-rs prints why), so this does
+# not cover the Genesis backends, rendering on a GPU or the ROS 2 bridge; those are run locally
+# and in the Docker images (docs/manual.md, docs/ros2.md).
+# Action majors (checkout v4, setup-python v5) were chosen offline; check the current majors.
+name: ci
+# Runs only for main: a push to main (including a merged pull request) and a pull request
+# whose base is main (opened, updated, reopened). Other branches do not start it.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'ruff>=0.17,<0.18'
+      - run: ruff check --no-cache src tests scripts
+
+  core:
+    # Core needs no third-party package: only the [dev] extra (pytest, ruff) is installed.
+    # The file list holds every test file with passing tests in a [dev]-only venv
+    # (determined 2026-12-17 with Python 3.12); the rest skip there.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.11', '3.12']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: python -m pip install -e '.[dev]'
+      - name: every test module collects without numpy / trimesh / Genesis / ROS 2
+        run: python -m pytest -q -p no:cacheprovider --collect-only
+      - name: core tests
+        run: >-
+          python -m pytest -q -rs -p no:cacheprovider
+          tests/test_can_codec.py
+          tests/test_cli.py
+          tests/test_contract.py
+          tests/test_demo_checks.py
+          tests/test_demo_manifest.py
+          tests/test_docs_pairing.py
+          tests/test_front_sequence.py
+          tests/test_gallery.py
+          tests/test_granular_profile.py
+          tests/test_gl_release.py
+          tests/test_gt_isolation.py
+          tests/test_idle_policy.py
+          tests/test_joint_command.py
+          tests/test_local_models.py
+          tests/test_machine_contract.py
+          tests/test_machine_io_intent_book.py
+          tests/test_machine_io_profile.py
+          tests/test_machine_io_ros_static.py
+          tests/test_machine_io_schema.py
+          tests/test_ext_topics_e2e_metrics.py
+          tests/test_ext_topics_mapping.py
+          tests/test_path_following.py
+          tests/test_private_models_optin.py
+          tests/test_provenance.py
+          tests/test_ros2_config.py
+          tests/test_ros2_convert.py
+          tests/test_sensor_suite.py
+          tests/test_target_tracking.py
+          tests/test_tick_profile.py
+          tests/test_video_coverage.py
+          tests/test_youtube_reel.py
+      - run: coaria run --config configs/mock.toml
+
+  test:
+    # Everything that runs without GPU, Genesis or ROS 2 ([test] extra; needs Python >= 3.12).
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.12', '3.13']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - run: python -m pip install -e '.[dev,test]'
+      - run: python -m pytest -q -rs -p no:cacheprovider
+        env:
+          MPLBACKEND: Agg

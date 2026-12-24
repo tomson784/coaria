@@ -1,0 +1,16 @@
+# Lockstep step. Advances the simulation by `ticks` physics ticks and returns the
+# feedback after the last tick. Only served by a bridge in lockstep mode.
+
+uint32 ticks                  # >= 1
+# Optional command applied before stepping (atomic with the step; no topic race).
+bool with_command
+MachineCommand command
+# If wait: wait until a topic command with sequence >= wait_sequence has been received
+# (up to wait_timeout_s; <= 0 means 1 s) before stepping. Fails without stepping on timeout.
+bool wait
+uint64 wait_sequence
+float64 wait_timeout_s
+---
+bool success
+string message
+MachineFeedback feedback

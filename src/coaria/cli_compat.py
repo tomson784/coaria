@@ -1,0 +1,278 @@
+"""Deprecated CLI spellings that keep working (argparse only, no heavy imports).
+
+A renamed option is registered with `add_renamed_option(parser, new, old, value_map)`: the new
+spelling is the documented one; the old one is hidden from --help, writes the same dest and
+maps old values. After parsing, `check_renamed(parser, ns)` rejects giving both spellings and
+prints one deprecation line per old spelling used.
+
+`RENAMED_FLAGS` lists every renamed flag (old -> (new, value_map)); a flag that keeps its name
+but renames values has itself as key. `canonical_argv` rewrites an argument list to the new
+spelling, so scripts/demo_manifest.py can compare recorded runs with the manifest regardless of
+the spelling the run used.
+
+Render settings: `add_render_options` registers `--renderer` and `--quality` (or the
+bridge's `--render-quality`); `check_renamed` then resolves them to the canonical pair
+(`coaria.core.naming.normalize_render`): old values photo / raytrace map with a deprecation line
+("raytrace" also sets --renderer raytracer), an unset quality becomes the renderer's default and
+the ray tracer with fast / balanced is a usage error. `canonical_argv` expands `--quality
+raytrace` to `--renderer raytracer --quality camera` (`RENAMED_VALUE_EXPANSIONS`).
+
+Limits: a required renamed option is enforced by `check_renamed` (argparse cannot require "one
+of two spellings"), so callers must call it after every parse; `canonical_argv` maps only the
+first value after a flag (enough for the single-value flags renamed so far).
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from collections.abc import Mapping
+from typing import Any
+
+from coaria.core.naming import (
+    RENDER_QUALITIES,
+    RENDER_QUALITY_LEGACY,
+    RENDERER_QUALITIES,
+    RENDERERS,
+    normalize_render,
+)
+
+__all__ = [
+    "RENAMED_FLAGS",
+    "RENAMED_VALUE_EXPANSIONS",
+    "add_renamed_option",
+    "add_render_options",
+    "canonical_argv",
+    "check_renamed",
+]
+
+# old flag -> (new flag, {old value: new value} or None). Filled by the rename steps.
+RENAMED_FLAGS: dict[str, tuple[str, dict | None]] = {
+    # S3: rigid grain pool, rock -> grain
+    "--rocks": ("--grains", None),
+    "--show-parked-rocks": ("--show-parked-grains", None),
+    # S4: motion model, --dynamics {kinematic,physical} -> --motion {kinematic,dynamic}
+    "--dynamics": ("--motion", {"physical": "dynamic"}),
+    "--site-dynamics": ("--site-motion", {"physical": "dynamic"}),
+    # S6: ROS bridge render mode value async -> auto (same flag; run_* --render is not renamed)
+    "--render-mode": ("--render-mode", {"async": "auto"}),
+    # render presets split into --renderer and --quality; photo -> camera (same flag),
+    # raytrace -> --renderer raytracer --quality camera (RENAMED_VALUE_EXPANSIONS)
+    "--quality": ("--quality", {"photo": "camera"}),
+    "--render-quality": ("--render-quality", {"photo": "camera"}),
+}
+
+# (flag, old value) -> the new tokens that replace "flag old-value" in `canonical_argv` (a value
+# that became two settings)
+RENAMED_VALUE_EXPANSIONS: dict[tuple[str, str], tuple[str, ...]] = {
+    ("--quality", "raytrace"): ("--renderer", "raytracer", "--quality", "camera"),
+    ("--render-quality", "raytrace"): ("--renderer", "raytracer", "--render-quality", "camera"),
+}
+
+RENDERER_HELP = ("rendering method (coaria.rendering.quality): rasterizer (default; "
+                 "real time) | raytracer (LuisaRender path tracing, offline; quality camera only)")
+QUALITY_HELP = ("look vs render time (coaria.rendering.quality): fast | balanced | camera "
+                "(camera-like post-processing: supersampling, sky and haze, lens distortion, "
+                "JPEG); default: fast with the rasterizer, camera with the raytracer")
+
+_NO_VALUE = ("store_true", "store_false", "store_const", "count", "append_const")
+
+
+def _map(value_map: Mapping | None, v: Any) -> tuple[Any, bool]:
+    """(mapped value, whether an old value was used); lists are mapped element-wise."""
+    if not value_map:
+        return v, False
+    if isinstance(v, list):
+        out = [_map(value_map, x) for x in v]
+        return [x for x, _ in out], any(u for _, u in out)
+    try:
+        if v in value_map:
+            return value_map[v], True
+    except TypeError:
+        pass
+    return v, False
+
+
+def _track(action: argparse.Action, value_map: Mapping | None) -> None:
+    """Swap the class of `action` for a subclass that records use and maps old values."""
+    base = type(action)
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        values, old_value = _map(value_map, values)
+        self._coaria_used = True
+        if old_value:
+            self._coaria_old_values = True
+        base.__call__(self, parser, namespace, values, option_string)
+
+    action.__class__ = type(f"Renamed{base.__name__}", (base,), {"__call__": __call__})
+    action._coaria_used = False
+    action._coaria_old_values = False
+
+
+def add_renamed_option(parser_or_group, new: str, old: str | None,
+                       value_map: Mapping | None = None, **kw) -> argparse.Action:
+    """Register option `new` (with **kw as for add_argument) and its deprecated spelling `old`.
+
+    `old` writes the same dest, is hidden from --help and accepts the old values of
+    `value_map` (mapped to the new ones). With `old=None` (or `old == new`) only the values are
+    renamed: the flag accepts the old values as deprecated aliases. Returns the new action.
+
+    `required=True` applies to the pair: argparse sees both spellings as optional and
+    `check_renamed` errors out when neither was given (call it after every parse)."""
+    vm = dict(value_map) if value_map else None
+    kw_new = dict(kw)
+    choices = kw.get("choices")
+    if vm and choices is not None:
+        kw_new["choices"] = list(choices) + [k for k in vm if k not in choices]
+        if "metavar" not in kw and kw.get("action") not in _NO_VALUE:
+            kw_new["metavar"] = "{" + ",".join(map(str, choices)) + "}"
+    act_new = parser_or_group.add_argument(new, **kw_new)
+    _track(act_new, vm)
+    act_new._coaria_new = new
+    act_new._coaria_value_map = vm
+    if old is None or old == new:
+        return act_new
+    if act_new.required:  # enforced for the pair in check_renamed
+        act_new.required = False
+        act_new._coaria_required = True
+    kw_old = {k: v for k, v in kw_new.items()
+              if k not in ("help", "metavar", "default", "required")}
+    kw_old.update(dest=act_new.dest, help=argparse.SUPPRESS, default=argparse.SUPPRESS)
+    act_old = parser_or_group.add_argument(old, **kw_old)
+    _track(act_old, vm)
+    act_old._coaria_old_of = (act_new, old, new)
+    return act_new
+
+
+def add_render_options(parser_or_group, quality_flag: str = "--quality",
+                       renderer_help: str | None = None, quality_help: str | None = None
+                       ) -> tuple[argparse.Action, argparse.Action]:
+    """Register `--renderer {rasterizer,raytracer}` and `quality_flag {fast,balanced,camera}`
+    (both default to None = unset). The quality flag also accepts the old presets
+    photo / raytrace (hidden from --help). `check_renamed(parser, ns)` resolves the pair: call
+    it after every parse. Returns (renderer action, quality action)."""
+    act_r = parser_or_group.add_argument(
+        "--renderer", default=None, choices=list(RENDERERS),
+        help=RENDERER_HELP if renderer_help is None else renderer_help)
+    act_q = parser_or_group.add_argument(
+        quality_flag, default=None, choices=[*RENDER_QUALITIES, *RENDER_QUALITY_LEGACY],
+        metavar="{" + ",".join(RENDER_QUALITIES) + "}",
+        help=QUALITY_HELP if quality_help is None else quality_help)
+    act_q._coaria_render = (act_r, quality_flag)
+    return act_r, act_q
+
+
+def _resolve_render(parser: argparse.ArgumentParser, ns: argparse.Namespace,
+                    lines: list[str]) -> None:
+    """Canonical renderer / quality in `ns` for every `add_render_options` pair."""
+    for a in parser._actions:
+        pair = getattr(a, "_coaria_render", None)
+        if pair is None:
+            continue
+        act_r, flag = pair
+        r, q = getattr(ns, act_r.dest, None), getattr(ns, a.dest, None)
+        if q in RENDER_QUALITY_LEGACY:
+            implied, new_q = RENDER_QUALITY_LEGACY[q]
+            if implied is not None and r not in (None, implied):
+                parser.error(f"{flag} {q} is the old name of --renderer {implied} {flag} "
+                             f"{new_q}; it cannot be combined with --renderer {r}")
+            lines.append(f"warning: {flag} {q} is deprecated, use "
+                         + (f"--renderer {implied} " if implied else "") + f"{flag} {new_q}")
+            r, q = implied or r, new_q
+        if r == "raytracer" and q is not None and q not in RENDERER_QUALITIES[r]:
+            parser.error(f"--renderer raytracer offers only {flag} "
+                         f"{'|'.join(RENDERER_QUALITIES[r])}, not {q} (the ray tracer is an "
+                         "offline camera look; use the rasterizer for fast / balanced)")
+        r, q = normalize_render(r, q, flag)
+        setattr(ns, act_r.dest, r)
+        setattr(ns, a.dest, q)
+
+
+def check_renamed(parser: argparse.ArgumentParser, ns: argparse.Namespace | None = None,
+                  file=None) -> None:
+    """After parse_args: error out when both spellings were given, print one deprecation line
+    (to stderr) per old spelling or old value used, and error out when a required renamed
+    option was given in neither spelling. With `ns`, also resolve the render settings of
+    `add_render_options` in place (canonical renderer and quality). Resets the record for the next parse; the record is
+    only reset here, so a parser reused without calling this keeps the previous parse's state."""
+    file = file if file is not None else sys.stderr
+    lines: list[str] = []
+    if ns is not None:
+        _resolve_render(parser, ns, lines)
+    for a in parser._actions:
+        pair = getattr(a, "_coaria_old_of", None)
+        if pair is None:
+            continue
+        act_new, old, new = pair
+        if getattr(act_new, "_coaria_required", False) and not (
+                a._coaria_used or act_new._coaria_used):
+            _reset(parser)
+            parser.error(f"the following arguments are required: {new}")
+        if a._coaria_used and act_new._coaria_used:
+            _reset(parser)
+            parser.error(f"{new} and its deprecated spelling {old} given; use {new} only")
+        if a._coaria_used:
+            msg = f"warning: {old} is deprecated, use {new}"
+            if a._coaria_old_values:
+                vm = act_new._coaria_value_map or {}
+                msg += " (" + ", ".join(f"{k} -> {v}" for k, v in vm.items()) + ")"
+            lines.append(msg)
+    for a in parser._actions:
+        if getattr(a, "_coaria_new", None) and a._coaria_used and a._coaria_old_values:
+            vm = a._coaria_value_map or {}
+            lines.append(f"warning: deprecated value for {a._coaria_new} ("
+                         + ", ".join(f"{k} -> {v}" for k, v in vm.items()) + ")")
+    _reset(parser)
+    for m in lines:
+        print(m, file=file)
+
+
+def _reset(parser: argparse.ArgumentParser) -> None:
+    for a in parser._actions:
+        if hasattr(a, "_coaria_used"):
+            a._coaria_used = False
+            a._coaria_old_values = False
+
+
+def canonical_argv(argv: list[str], table: Mapping[str, tuple[str, Mapping | None]] | None = None
+                   ) -> list[str]:
+    """`argv` with old flags/values rewritten to the new spelling (token order kept).
+
+    Handles `--flag value` and `--flag=value`; idempotent. A value that became two settings
+    (`RENAMED_VALUE_EXPANSIONS`, default table only) is replaced by the new tokens in place. Only the first value after a flag
+    is mapped: with nargs='+'/'*' later old values stay as they are (the argparse side maps
+    every element), so table entries must be single-value flags."""
+    table = RENAMED_FLAGS if table is None else table
+    lookup: dict[str, tuple[str, Mapping | None]] = dict(table)
+    for new, vm in table.values():
+        if vm and new not in lookup:
+            lookup[new] = (new, vm)
+    expand = RENAMED_VALUE_EXPANSIONS if table is RENAMED_FLAGS else {}
+    out: list[str] = []
+    i = 0
+    while i < len(argv):
+        tok = argv[i]
+        flag, eq, val = tok.partition("=")
+        if not eq and i + 1 < len(argv):
+            val = argv[i + 1]
+        if tok.startswith("--") and (flag, val) in expand:
+            new_toks = list(expand[(flag, val)])
+            # a flag of the expansion already in argv (e.g. --renderer raytracer) is not repeated
+            present = {argv[k] for k in range(len(argv)) if k != i}
+            for k in range(0, len(new_toks), 2):
+                if new_toks[k] not in present or new_toks[k] == flag:
+                    out += new_toks[k:k + 2]
+            i += 1 if eq else 2
+            continue
+        if tok.startswith("--") and flag in lookup:
+            new, vm = lookup[flag]
+            if eq:
+                out.append(f"{new}={_map(vm, val)[0]}")
+            else:
+                out.append(new)
+                if vm and i + 1 < len(argv) and not argv[i + 1].startswith("--"):
+                    out.append(_map(vm, argv[i + 1])[0])
+                    i += 1
+        else:
+            out.append(tok)
+        i += 1
+    return out

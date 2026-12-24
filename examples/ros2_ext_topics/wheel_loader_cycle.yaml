@@ -1,0 +1,12 @@
+# Lift / tilt sequence sample for the COARIA wheel loader (front_cmd; COARIA extension).
+# Run: python3 -m coaria.adapters.ros2.ext_topics.samples.front_controller \
+#        examples/ros2_ext_topics/wheel_loader_cycle.yaml --machine wheel_loader --mode position
+# lift_joint + = up, tilt_joint + = curl (rack back); rad; provisional names and signs.
+kind: wheel_loader
+steps:
+  - {name: carry, targets: {lift_joint: 0.0, tilt_joint: 0.3}}
+  - {name: rack_back, targets: {tilt_joint: 0.6}}
+  - {name: raise, targets: {lift_joint: 1.0}}
+  - {name: dump, targets: {tilt_joint: -0.6}, dwell: 0.5}
+  - {name: level, targets: {tilt_joint: 0.0}}
+  - {name: lower, targets: {lift_joint: 0.0}}

@@ -1,0 +1,322 @@
+<?xml version="1.0"?>
+<!-- Exported by SolidCraft; units: m, kg, rad -->
+<robot name="robot">
+  <link name="base_link">
+  </link>
+  <link name="base_link_2">
+    <inertial>
+      <origin xyz="-0.050558624408526015 -0.01460570771287469 1.2922620561691578" rpy="0 0 0"/>
+      <mass value="9790.693159748871"/>
+      <inertia ixx="6207.576365804827" ixy="-8.793403150399534" ixz="249.4343305265451" iyy="11984.23523735412" iyz="5.616712648308008" izz="9563.32494394396"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://robot_description/meshes/robot-base_link.stl"/></geometry>
+      <material name="base_link_2_color"><color rgba="0.11764705926179886 0.11764705926179886 0.11764705926179886 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://robot_description/meshes/robot-base_link.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="track_left">
+    <inertial>
+      <origin xyz="-2.5678137401718885e-7 0.9500000000000001 0.5100000946278295" rpy="0 0 0"/>
+      <mass value="380.64392736750625"/>
+      <inertia ixx="69.99272933724154" ixy="7.589425502968477e-13" ixz="0.003013895980148289" iyy="530.3523783207713" iyz="9.269461517086383e-13" izz="480.25463825393757"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://robot_description/meshes/robot-track_left.stl"/></geometry>
+      <material name="track_left_color"><color rgba="0.11764705926179886 0.11764705926179886 0.11764705926179886 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://robot_description/meshes/robot-track_left.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="track_right">
+    <inertial>
+      <origin xyz="-2.567813717396724e-7 -0.9499999999999998 0.5100000946278296" rpy="0 0 0"/>
+      <mass value="380.64392736750585"/>
+      <inertia ixx="69.99272933724724" ixy="-9.56698695593852e-13" ixz="0.003013895980422083" iyy="530.3523783207696" iyz="9.269461517086324e-13" izz="480.2546382539356"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://robot_description/meshes/robot-track_right.stl"/></geometry>
+      <material name="track_right_color"><color rgba="0.11764705926179886 0.11764705926179886 0.11764705926179886 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://robot_description/meshes/robot-track_right.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="sprocket_left">
+    <inertial>
+      <origin xyz="0 -2.27373675443232e-16 0.0103521690163509" rpy="0 0 0"/>
+      <mass value="59.630048155925884"/>
+      <inertia ixx="2.132936486700157" ixy="1.5622741162629177e-13" ixz="9.575228454514657e-14" iyy="2.1329364867000336" iyz="-4.0316751387430133e-13" izz="4.080612922699398"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.51 -1.3 -0.9500000000000001" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://robot_description/meshes/robot-sprocket_left.stl"/></geometry>
+      <material name="sprocket_left_color"><color rgba="0.22745098173618317 0.22745098173618317 0.22745098173618317 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0.51 -1.3 -0.9500000000000001" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://robot_description/meshes/robot-sprocket_left.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="sprocket_right">
+    <inertial>
+      <origin xyz="0 -2.2737367544323206e-16 -0.0103521690163509" rpy="0 0 0"/>
+      <mass value="59.63004815592592"/>
+      <inertia ixx="2.132936486697719" ixy="-9.222456879874773e-13" ixz="8.012954338251852e-13" iyy="2.132936486698427" iyz="-8.567309669829025e-13" izz="4.080612922697708"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.51 -1.3 0.9500000000000001" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://robot_description/meshes/robot-sprocket_right.stl"/></geometry>
+      <material name="sprocket_right_color"><color rgba="0.22745098173618317 0.22745098173618317 0.22745098173618317 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0.51 -1.3 0.9500000000000001" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://robot_description/meshes/robot-sprocket_right.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="idler_left">
+    <inertial>
+      <origin xyz="-1.1368683772161603e-16 0 0" rpy="0 0 0"/>
+      <mass value="82.03829077718976"/>
+      <inertia ixx="3.2924623323062385" ixy="2.419496111254896e-13" ixz="-4.3853367016494984e-13" iyy="3.292462332307028" iyz="-1.492022601940519e-12" izz="6.269232450229826"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.51 1.3 -0.9500000000000001" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://robot_description/meshes/robot-idler_left.stl"/></geometry>
+      <material name="idler_left_color"><color rgba="0.22745098173618317 0.22745098173618317 0.22745098173618317 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0.51 1.3 -0.9500000000000001" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://robot_description/meshes/robot-idler_left.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="idler_right">
+    <inertial>
+      <origin xyz="-5.115907697472722e-16 0 -1.1368683772161603e-16" rpy="0 0 0"/>
+      <mass value="82.03829077718979"/>
+      <inertia ixx="3.292462332308313" ixy="-6.04874027813729e-13" ixz="-2.369089942270439e-13" iyy="3.29246233230821" iyz="4.838992222509832e-13" izz="6.2692324502320504"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.51 1.3 0.9500000000000001" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://robot_description/meshes/robot-idler_right.stl"/></geometry>
+      <material name="idler_right_color"><color rgba="0.22745098173618317 0.22745098173618317 0.22745098173618317 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0.51 1.3 0.9500000000000001" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://robot_description/meshes/robot-idler_right.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="blade_arm">
+    <inertial>
+      <origin xyz="0.0012506591158279435 -1.377117286404351 2.0271172890577597e-16" rpy="0 0 0"/>
+      <mass value="174.6709053133039"/>
+      <inertia ixx="317.0904678901347" ixy="0.1415224246540172" ixz="-2.217145911854407e-6" iyy="220.30500027836771" iyz="9.790999265454298e-4" izz="97.47272577660775"/>
+    </inertial>
+    <visual>
+      <origin xyz="-0.45 0 0" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://robot_description/meshes/robot-blade_arm.stl"/></geometry>
+      <material name="blade_arm_color"><color rgba="0.9490196108818054 0.7058823704719543 0.03921568766236305 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-0.45 0 0" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://robot_description/meshes/robot-blade_arm.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="lift_cylinder_left">
+    <inertial>
+      <origin xyz="0.26897297933954994 0.09610708222689755 0" rpy="0 0 0"/>
+      <mass value="23.789287919190723"/>
+      <inertia ixx="0.36705275544862004" ixy="-0.8613516744972614" ixz="-6.2272041630911156e-6" iyy="2.4713462048534742" iyz="7.225529522562129e-7" izz="2.777883443276959"/>
+    </inertial>
+    <visual>
+      <origin xyz="-1.6500000000000001 1.6500000000000001 0.65" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://robot_description/meshes/robot-lift_cylinder_left.stl"/></geometry>
+      <material name="lift_cylinder_left_color"><color rgba="0.9490196108818054 0.7058823704719543 0.03921568766236305 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-1.6500000000000001 1.6500000000000001 0.65" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://robot_description/meshes/robot-lift_cylinder_left.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="lift_cylinder_right">
+    <inertial>
+      <origin xyz="0.2689729793395495 0.09610708222689732 3.410605131648481e-16" rpy="0 0 0"/>
+      <mass value="23.78928791919071"/>
+      <inertia ixx="0.3670527573065372" ixy="-0.8613516757860871" ixz="6.227429847319359e-6" iyy="2.4713461927345657" iyz="-7.224977564651601e-7" izz="2.7778834324435566"/>
+    </inertial>
+    <visual>
+      <origin xyz="-1.6500000000000001 1.6500000000000001 -0.65" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://robot_description/meshes/robot-lift_cylinder_right.stl"/></geometry>
+      <material name="lift_cylinder_right_color"><color rgba="0.9490196108818054 0.7058823704719543 0.03921568766236305 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-1.6500000000000001 1.6500000000000001 -0.65" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://robot_description/meshes/robot-lift_cylinder_right.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="ripper">
+    <inertial>
+      <origin xyz="0.027352655916835826 0.7342285882564789 -4.1994258363382207e-17" rpy="0 0 0"/>
+      <mass value="125.16972795657013"/>
+      <inertia ixx="38.853509275798196" ixy="-0.08755200993873224" ixz="-6.230797314604073e-8" iyy="34.669167940968876" iyz="-1.368079190618102e-6" izz="7.279504377344873"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.7000000000000001 -1.78 0" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://robot_description/meshes/robot-ripper.stl"/></geometry>
+      <material name="ripper_color"><color rgba="0.9490196108818054 0.7058823704719543 0.03921568766236305 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0.7000000000000001 -1.78 0" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://robot_description/meshes/robot-ripper.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="blade">
+    <inertial>
+      <origin xyz="0.14516054138412934 2.436119826701684e-6 0.12972131767981343" rpy="0 0 0"/>
+      <mass value="593.0742749999998"/>
+      <inertia ixx="578.1458156063021" ixy="1.6227950241630867e-5" ixz="0.5291861395780003" iyy="74.9529975648862" iyz="1.3685335975719304e-4" izz="648.6062101933433"/>
+    </inertial>
+    <visual>
+      <origin xyz="-0.45 0 -2.14" rpy="0 -1.5707963267948966 -3.141592653589793"/>
+      <geometry><mesh filename="package://robot_description/meshes/robot-blade.stl"/></geometry>
+      <material name="blade_color"><color rgba="0.9490196108818054 0.7058823704719543 0.03921568766236305 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-0.45 0 -2.14" rpy="0 -1.5707963267948966 -3.141592653589793"/>
+      <geometry><mesh filename="package://robot_description/meshes/robot-blade.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="lift_rod_left">
+    <inertial>
+      <origin xyz="0 -2.3943074659655395e-5 0.5460186740853978" rpy="0 0 0"/>
+      <mass value="6.8054306403228475"/>
+      <inertia ixx="1.0322587148569675" ixy="1.7953071102096317e-8" ixz="1.3816066091941272e-6" iyy="1.0319562996807015" iyz="1.1076486137309985e-5" izz="0.004630813505768077"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.65 2.1088110663348343 0.9989573997442228" rpy="3.141592653589793 -0.3430057782934495 -1.5707963267948966"/>
+      <geometry><mesh filename="package://robot_description/meshes/robot-lift_rod_left.stl"/></geometry>
+      <material name="lift_rod_left_color"><color rgba="0.7215686440467834 0.7372549176216125 0.7607843279838562 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0.65 2.1088110663348343 0.9989573997442228" rpy="3.141592653589793 -0.3430057782934495 -1.5707963267948966"/>
+      <geometry><mesh filename="package://robot_description/meshes/robot-lift_rod_left.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="lift_rod_right">
+    <inertial>
+      <origin xyz="3.296918293926865e-15 -2.3943074655562664e-5 0.5460186740853997" rpy="0 0 0"/>
+      <mass value="6.8054306403228875"/>
+      <inertia ixx="1.0322587148570501" ixy="-1.795328841946575e-8" ixz="-1.3816066953268587e-6" iyy="1.0319562996806642" iyz="1.1076486411693621e-5" izz="0.004630813505713289"/>
+    </inertial>
+    <visual>
+      <origin xyz="-0.65 2.1088110663348343 0.9989573997442228" rpy="3.141592653589793 -0.3430057782934495 -1.5707963267948966"/>
+      <geometry><mesh filename="package://robot_description/meshes/robot-lift_rod_right.stl"/></geometry>
+      <material name="lift_rod_right_color"><color rgba="0.7215686440467834 0.7372549176216125 0.7607843279838562 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-0.65 2.1088110663348343 0.9989573997442228" rpy="3.141592653589793 -0.3430057782934495 -1.5707963267948966"/>
+      <geometry><mesh filename="package://robot_description/meshes/robot-lift_rod_right.stl"/></geometry>
+    </collision>
+  </link>
+  <joint name="base_link_2_fixed" type="fixed">
+    <parent link="base_link"/>
+    <child link="base_link_2"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+  <joint name="Rigid_Group_113_128" type="fixed">
+    <parent link="base_link_2"/>
+    <child link="track_left"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+  <joint name="Rigid_Group_113_131" type="fixed">
+    <parent link="base_link_2"/>
+    <child link="track_right"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+  <joint name="sprocket_left_joint" type="continuous">
+    <parent link="base_link_2"/>
+    <child link="sprocket_left"/>
+    <origin xyz="-1.3 0.9500000000000001 0.51" rpy="0 1.5707963267948966 1.5707963267948966"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="1000" velocity="10"/>
+  </joint>
+  <joint name="sprocket_right_joint" type="continuous">
+    <parent link="base_link_2"/>
+    <child link="sprocket_right"/>
+    <origin xyz="-1.3 -0.9500000000000001 0.51" rpy="0 1.5707963267948966 1.5707963267948966"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="1000" velocity="10"/>
+  </joint>
+  <joint name="idler_left_joint" type="continuous">
+    <parent link="base_link_2"/>
+    <child link="idler_left"/>
+    <origin xyz="1.3 0.9500000000000001 0.51" rpy="0 1.5707963267948966 1.5707963267948966"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="1000" velocity="10"/>
+  </joint>
+  <joint name="idler_right_joint" type="continuous">
+    <parent link="base_link_2"/>
+    <child link="idler_right"/>
+    <origin xyz="1.3 -0.9500000000000001 0.51" rpy="0 1.5707963267948966 1.5707963267948966"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="1000" velocity="10"/>
+  </joint>
+  <joint name="blade_lift_joint" type="revolute">
+    <parent link="base_link_2"/>
+    <child link="blade_arm"/>
+    <origin xyz="0 0 0.45" rpy="0 -1.5707963267948966 1.5707963267948966"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.13962634015954636" upper="0.3141592653589793" effort="1000" velocity="10"/>
+  </joint>
+  <joint name="lift_cylinder_left_joint" type="revolute">
+    <parent link="base_link_2"/>
+    <child link="lift_cylinder_left"/>
+    <origin xyz="1.6500000000000001 0.65 1.6500000000000001" rpy="0 -1.5707963267948966 1.5707963267948966"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.17453292519943295" upper="0.2617993877991494" effort="1000" velocity="10"/>
+  </joint>
+  <joint name="lift_cylinder_right_joint" type="revolute">
+    <parent link="base_link_2"/>
+    <child link="lift_cylinder_right"/>
+    <origin xyz="1.6500000000000001 -0.65 1.6500000000000001" rpy="0 -1.5707963267948966 1.5707963267948966"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.17453292519943295" upper="0.2617993877991494" effort="1000" velocity="10"/>
+  </joint>
+  <joint name="ripper_joint" type="revolute">
+    <parent link="base_link_2"/>
+    <child link="ripper"/>
+    <origin xyz="-1.78 0 0.7000000000000001" rpy="0 1.5707963267948966 1.5707963267948966"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.5235987755982988" upper="0.2617993877991494" effort="1000" velocity="10"/>
+  </joint>
+  <joint name="blade_tilt_joint" type="revolute">
+    <parent link="blade_arm"/>
+    <child link="blade"/>
+    <origin xyz="0 -2.14 0" rpy="1.5707963267948966 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.17453292519943295" upper="0.17453292519943295" effort="1000" velocity="10"/>
+  </joint>
+  <joint name="lift_rod_left_joint" type="prismatic">
+    <parent link="lift_cylinder_left"/>
+    <child link="lift_rod_left"/>
+    <origin xyz="0 0 0" rpy="0 -1.5707963267948966 0.34300577829344947"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.7000000000000001" upper="0.32" effort="1000" velocity="10"/>
+  </joint>
+  <joint name="lift_rod_right_joint" type="prismatic">
+    <parent link="lift_cylinder_right"/>
+    <child link="lift_rod_right"/>
+    <origin xyz="0 0 0" rpy="0 -1.5707963267948966 0.34300577829344947"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.7000000000000001" upper="0.32" effort="1000" velocity="10"/>
+  </joint>
+</robot>

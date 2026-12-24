@@ -1,0 +1,91 @@
+{
+ "case": "soil",
+ "material": "soil",
+ "grain_pool_size": 60,
+ "pile": [
+  [
+   13.0,
+   0.0
+  ],
+  4.5,
+  2.2
+ ],
+ "toe_x": 8.5,
+ "args": {
+  "case": "soil",
+  "penetration": 1.0,
+  "bucket_rate": 0.5,
+  "boom_rate": 0.25,
+  "curl_time": 3.0,
+  "raise_time": 4.0,
+  "push_speed": 0.5,
+  "dig_boom": 0.04,
+  "out": "docs/bench/dig_stall_cad_wl/soil.csv"
+ },
+ "phase_starts": {
+  "prepare": 0.01,
+  "approach": 0.46,
+  "curl": 3.06,
+  "raise": 6.11
+ },
+ "curl": {
+  "phase": "curl",
+  "joint": "bucket",
+  "cmd": 0.5,
+  "t_phase0": 3.06,
+  "mean_rate": 0.2267831563949585,
+  "min_rate": -0.02416950650513172,
+  "max_pump_bar": 223.508415625,
+  "max_load": 0.778464375,
+  "max_pump_bar_free": 89.278746484375,
+  "max_load_free": 0.13435484375,
+  "min_rate_free": 0.4878856837749481,
+  "max_F_total_kN": 71.4191900556257,
+  "max_F_cut_kN": 36.22254126442004,
+  "max_F_passive_kN": 12.607636855217772,
+  "payload_end_m3": 2.6303085401294295,
+  "rocks_in_bucket_end_m3": 0.00011992014433833973,
+  "angle_start": -0.06451006233692169,
+  "angle_end": 0.7041620016098022,
+  "limit": [
+   -1.7450000047683716,
+   0.6980000138282776
+  ],
+  "edge_x_end": 10.949169589528998,
+  "speed_mean": 0.5218688531950408,
+  "stalled": true,
+  "stall_t": 1.67,
+  "stall_angle": 0.7046745419502258,
+  "stall_bar": 193.289062890625,
+  "stall_load": 0.65805359375,
+  "at_limit": true,
+  "stall_F_total_kN": 40.8751826496369
+ },
+ "raise": {
+  "phase": "raise",
+  "joint": "boom",
+  "cmd": 0.25,
+  "t_phase0": 6.11,
+  "mean_rate": 0.2477833330631256,
+  "min_rate": 0.19829115271568298,
+  "max_pump_bar": 196.5827265625,
+  "max_load": 0.28984675,
+  "max_pump_bar_free": 98.91092125,
+  "max_load_free": 0.28984675,
+  "min_rate_free": 0.19829115271568298,
+  "max_F_total_kN": 80.55938572474426,
+  "max_F_cut_kN": 32.151251051901156,
+  "max_F_passive_kN": 0.0,
+  "payload_end_m3": 1.7786215359153497,
+  "rocks_in_bucket_end_m3": 0.005921598529150587,
+  "angle_start": 0.017330948263406754,
+  "angle_end": 0.9967849850654602,
+  "limit": [
+   0.0,
+   1.483529806137085
+  ],
+  "edge_x_end": 10.872819337450574,
+  "speed_mean": 0.567437870536052,
+  "stalled": false
+ }
+}

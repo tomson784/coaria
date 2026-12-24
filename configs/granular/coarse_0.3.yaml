@@ -1,0 +1,15 @@
+# Coarse particles, psize 0.3 m on the 0.1 m terrain grid (EXPERIMENTAL; not measured on
+# the GPU yet). Only the wheel loader uses particles, with the hybrid "cut" scheme: the ground
+# stays the heightfield (T0), what the bucket cuts becomes MPM particles; a cut smaller than one
+# particle stays on the ground and is cut again (CutFeeder carry). The backhoe bucket (cad_backhoe
+# 0.36 m wide) holds fewer than 3 particles across: the excavator stays T0 (a particle tool is an
+# error there). grid_density / budget omitted = auto: grid_density 0.5 / psize = 1.67, budget =
+# the volume of 32768 x 0.05 m particles = 152 particles (wheel loader).
+#   scripts/run_dig.py --device gpu --granular-config configs/granular/coarse_0.3.yaml
+solver: mpm
+psize: 0.3
+machines:
+  wheel_loader: {tool: cut, spawn: bucket}
+  excavator:    {tool: t0}
+  dozer:        {tool: t0}
+  dump_truck:   {bed: t0}

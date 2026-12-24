@@ -1,0 +1,16 @@
+# WSL2 only, opt-in: GPU OpenGL through Mesa's D3D12 driver for the camera rendering of the
+# machine I/O image (same overlay as docker/compose.wsl.yaml). Physics stays
+# on the CPU (torch is the CPU wheel in this image). Mounts the host's WSL GPU libraries
+# read-only at run time and passes /dev/dxg; nothing is copied into the image, no driver change.
+# Without it the rasterizer in the container is llvmpipe (CPU).
+#   docker compose -f docker/compose.ros2-mio.yaml -f docker/compose.ros2-mio.wsl.yaml run --rm mio ...
+#   scripts/ros2_machine_io.sh --wsl-gpu <command> ...
+services:
+  mio:
+    volumes:
+      - /usr/lib/wsl:/usr/lib/wsl:ro
+    devices:
+      - /dev/dxg
+    environment:
+      - LD_LIBRARY_PATH=/usr/lib/wsl/lib
+      - GALLIUM_DRIVER=d3d12

@@ -1,0 +1,33 @@
+date,branch,run,dynamics,cameras,render,seconds,rtf_steps,vis_s,render_s,machines_s,trucks_s
+2026-12-11,main(2026-12-11),c0,kinematic,none,deferred,15,1.346,0.00,0.00,11.14,6.94
+2026-12-11,main(2026-12-11),c1,kinematic,overview,deferred,15,0.626,5.73,7.22,11.83,7.38
+2026-12-11,main(2026-12-11),c1ego,kinematic,ego_loader,deferred,15,0.619,5.78,7.33,11.92,7.42
+2026-12-11,main(2026-12-11),c4d,kinematic,overview+ego_excavator+ego_loader+ego_truck_b,deferred,15,0.517,5.85,11.77,12.22,7.60
+2026-12-11,main(2026-12-11),c4s,kinematic,overview+ego_excavator+ego_loader+ego_truck_b,sync,15,0.461,5.88,15.11,12.34,7.70
+2026-12-11,main(2026-12-11),c4ns,kinematic,4 (no shadow / no scenery),deferred,15,0.536,5.86,10.69,12.13,7.54
+2026-12-11,main(2026-12-11),p4d,physical,overview+ego_excavator+ego_loader+ego_truck_b,deferred,8,0.470,2.44,6.37,9.05,8.24
+2026-12-11,perf/fleet-render,c1,kinematic,overview,deferred,15,0.754,3.48,6.39,10.81,6.70
+2026-12-11,perf/fleet-render,c4d,kinematic,overview+ego_excavator+ego_loader+ego_truck_b,deferred,15,0.622,3.69,9.63,11.61,7.18
+2026-12-11,perf/fleet-render,c4s,kinematic,overview+ego_excavator+ego_loader+ego_truck_b,sync,15,0.538,3.60,13.75,11.37,7.03
+2026-12-11,perf/fleet-render,p4d,physical,overview+ego_excavator+ego_loader+ego_truck_b,deferred,8,0.532,1.73,5.18,8.95,8.16
+2026-12-11,main(2026-12-11),site cad_backhoe,kinematic,ego+side,deferred,30,1.343(rtf),3.52,9.07,,
+2026-12-11,main(2026-12-11),site cad_backhoe,kinematic,ego+side,sync,30,0.982(rtf),3.42,17.54,,
+2026-12-11,perf/fleet-render,site cad_backhoe,kinematic,ego+side,deferred,30,1.409(rtf),3.47,8.30,,
+2026-12-11,perf/fleet-render,site cad_backhoe,kinematic,ego+side,sync,30,1.008(rtf),3.41,16.84,,
+2026-12-11,perf/render-prep,c4d,kinematic,overview+ego_excavator+ego_loader+ego_truck_b,deferred,15,0.749,2.79,6.74,11.24,6.97
+2026-12-11,perf/render-prep cell=0.1,c0 (30 s),kinematic,none,deferred,30,1.518,0.00,0.00,19.76,12.77
+2026-12-11,perf/render-prep cell=0.1,c4d (30 s),kinematic,overview+ego_excavator+ego_loader+ego_truck_b,deferred,30,0.738,5.54,13.98,21.92,14.28
+2026-12-11,perf/render-prep cell=0.2,c0 (30 s),kinematic,none,deferred,30,1.666,0.00,0.00,18.01,12.63
+2026-12-11,perf/render-prep cell=0.2,c4d (30 s),kinematic,overview+ego_excavator+ego_loader+ego_truck_b,deferred,30,0.853,4.16,12.06,19.67,13.81
+2026-12-11,perf/render-prep cell=0.2,r480 (30 s),kinematic,4 cameras 480x270,deferred,30,0.879,,,,
+2026-12-11,perf/render-prep cell=0.2,r320 (30 s),kinematic,4 cameras 320x180,deferred,30,0.890,,,,
+2026-12-11,perf/render-prep cell=0.2,ns640 (30 s),kinematic,4 cameras no shadow,deferred,30,0.881,,,,
+2026-12-11,perf/render-prep cell=0.2,c2 (30 s),kinematic,overview+ego_loader,deferred,30,1.018,,,,
+2026-12-11,perf/render-prep cell=0.1,full demo (95.9 s),kinematic,none,deferred,95.9,1.680,,,,
+2026-12-11,perf/render-prep cell=0.2,full demo (95.9 s),kinematic,none,deferred,95.9,1.805,,,,
+2026-12-11,main(2026-12-11),ab1,kinematic,overview+ego_excavator+ego_loader+ego_truck_b,deferred,30,0.894,3.94,11.63,18.67,13.10
+2026-12-11,main(2026-12-11),ab2,kinematic,overview+ego_excavator+ego_loader+ego_truck_b,deferred,30,0.878,4.05,11.71,19.08,13.39
+2026-12-11,perf/render-prep2,ab3,kinematic,overview+ego_excavator+ego_loader+ego_truck_b,deferred,30,0.915,3.87,10.93,18.68,13.08
+2026-12-11,perf/render-prep2,ab4,kinematic,overview+ego_excavator+ego_loader+ego_truck_b,deferred,30,0.898,3.98,11.05,19.05,13.39
+2026-12-11,main(2026-12-11),ab1,kinematic,none,deferred,30,1.797,0.00,0.00,16.69,11.69
+2026-12-11,main(2026-12-11),ab2,kinematic,none,deferred,30,1.793,0.00,0.00,16.73,11.76

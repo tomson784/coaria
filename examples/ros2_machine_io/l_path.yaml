@@ -1,0 +1,12 @@
+# Sample path for coaria.adapters.ros2.machine_io.samples.path_follower.
+# frame: start = the machine frame at the first estimated pose (x forward, y left), so the
+# file works for any start; map = the map frame of the sensor suite datum (ENU).
+# PROVISIONAL sample values (not tuned on a machine).
+frame: start
+waypoints:
+  - [0.0, 0.0]
+  - [20.0, 0.0]
+  - [20.0, 20.0]
+params:              # coaria.control.path_following.PathFollowerParams.articulated_loader overrides
+  cruise_speed: 1.5
+  goal_tolerance: 0.8

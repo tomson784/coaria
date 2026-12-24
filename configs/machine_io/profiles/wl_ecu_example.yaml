@@ -1,0 +1,114 @@
+# PROVISIONAL example (docs/machine_io.md). NOT machine data and no particular machine.
+# Raw signal formats follow public documents (see docs/machine_io.md §4.1):
+#   valves: Danfoss "PVE Series 4 for PVG 32/100/120 and PVHC, Technical Information",
+#           BC152886484010en-000910 (April 2020), section "PVE Control" (PWM: neutral 50 %, A 25 %, B 75 %)
+#   accelerator: SAE J1939 SPN 91 in EEC2 (PGN 61443), as listed in the FMS-Standard 02.00 (2010-11-11)
+# Timing, actuator response, sensor noise and the CAN frames other than EEC2 are invented examples.
+format: coaria.machine_io.profile/0.2     # ファイル形式の版
+profile:
+  id: wl_ecu_example                       # RAW スキーマの機械名。スキーマ ID は "wl_ecu_example/0.2"
+  version: "0.2"
+  kind: ecu                                # ecu | joint_rate | cab_lever
+  canonical: wheel_loader/0.1              # シミュレーション内部の正規化スキーマ
+  intent: wheel_loader_intent/0.1
+  sensor_suite: wl_full_example/0.1        # configs/machine_io/suites/ の ID
+  provisional: true                        # 実機のデータではない
+  doc: "汎用ホイールローダの ECU 構成の例（公開資料の信号形式に基づく。特定の機械ではない）"
+geometry:                                  # 意図 → 屈曲角の変換に使う
+  from_model: cad_wl                       # 実行時にモデルから読む。または
+  # rear_axle_to_hinge_m: 1.55             # 数値で与える（実機ではこちら。値は仮）
+  # hinge_to_front_axle_m: 1.55
+  # articulation_limit_deg: 40             # 屈曲の目標の上限（省略時 40 度）
+timing:
+  command_hz: 20                           # 100 を割り切ること
+  ttl_periods: 3                           # 期限 = 3 周期 = 150 ms（1〜5）
+intent:
+  ttl_s: 0.3                               # 便宜の入口（Twist 等）の期限
+  max_age_s: 0.2                           # stamp の許容窓（古さ）
+  clock_skew_s: 0.01                       # stamp の許容窓（未来）
+  accept_unstamped: false                  # stamp=0 を受信時刻で受けるか
+  v_eps: 0.05                              # これより遅いと屈曲の目標を保持
+  implement_position_kp: 2.0               # JointState の position を角速度にするゲイン
+raw:
+  inputs:                                  # この順が RAW の値の順
+    # 弁: Danfoss PVE Series 4 の PWM 制御の例（デューティ比 %。中立 50、A 側 25、B 側 75）
+    - {name: steer_valve,     unit: percent, lo: 0,  hi: 100, neutral: 50, doc: "ステア弁 PWM デューティ比"}
+    - {name: boom_valve,      unit: percent, lo: 0,  hi: 100, neutral: 50}
+    - {name: bucket_valve,    unit: percent, lo: 0,  hi: 100, neutral: 50}
+    # アクセル: SAE J1939 SPN 91 Accelerator Pedal Position 1（0〜100 %、0.4 %/bit）
+    - {name: accel_pedal_pct, unit: percent, lo: 0,  hi: 100, neutral: 0, doc: "アクセル開度（J1939 SPN 91）"}
+    - {name: brake_pct,       unit: percent, lo: 0,  hi: 100, neutral: 0}
+    - {name: fnr,             unit: enum,    lo: -1, hi: 1,   neutral: 0, discrete: [-1, 0, 1]}
+    - {name: parking,         unit: bool,    lo: 0,  hi: 1,   neutral: 0, discrete: [0, 1]}
+  outputs:                                 # ECU から読める量だけ（正規化スキーマの出力から選ぶ）
+    # noise_std / quantum / latency_s: ECU が報告するときの雑音・分解能・遅れ（仮の値）。
+    # 省略すると理想化した値（シミュレーションの状態そのもの）になる
+    - {name: engine_speed,  from: engine_speed,  noise_std: 5.0,  quantum: 1.0,  latency_s: 0.02}
+    - {name: vehicle_speed, from: vehicle_speed, noise_std: 0.02, quantum: 0.01, latency_s: 0.02}
+    - {name: pump_pressure, from: pump_pressure, noise_std: 2.0,  quantum: 1.0,  latency_s: 0.02}
+    - {name: fnr_state,     from: direction_state,     latency_s: 0.02}
+    - {name: parking_state, from: parking_brake_state, latency_s: 0.02}
+  fallback: {brake_pct: 100, fnr: 0}       # 期限切れ時（シミュレーションの約束）
+calibration:                               # RAW ↔ 正規化（シミュレーションでは順、低レベル制御器では逆）
+  # 弁は資料の 25 / 50 / 75 % をそのまま使う（不感帯なし）。A 側を負、B 側を正とした（例の約束）
+  steer_valve:     {maps_to: steering,      curve: [[25, -1.0], [50, 0.0], [75, 1.0]]}
+  boom_valve:      {maps_to: boom_lever,    curve: [[25, -1.0], [50, 0.0], [75, 1.0]]}
+  bucket_valve:    {maps_to: bucket_lever,  curve: [[25, -1.0], [50, 0.0], [75, 1.0]]}
+  accel_pedal_pct: {maps_to: accelerator,   curve: [[0, 0.0], [100, 1.0]]}
+  brake_pct:       {maps_to: service_brake, curve: [[0, 0.0], [100, 1.0]]}
+  fnr:             {maps_to: direction,     table: {-1: -1.0, 0: 0.0, 1: 1.0}}
+  parking:         {maps_to: parking_brake, table: {0: 0.0, 1: 1.0}}
+constants: {}                              # RAW にない正規化入力の固定値
+controller:
+  type: tracker_calibrated                 # 意図 → TargetTracker → 正規化 → 逆較正 → 飽和・量子化
+  tracker: {}                              # TrackerParams の上書き
+  feedback:                                # TargetTracker が使う量の出どころ（真値は選べない）
+    vehicle_speed:      output:vehicle_speed
+    articulation_angle: sensor:articulation_encoder
+    boom_angle:         sensor:boom_encoder
+    bucket_angle:       sensor:bucket_encoder
+  saturation:                              # 低レベル制御器が出す範囲（受信側は範囲外を拒否）
+    steer_valve: [25, 75]                  # 資料の A 側・B 側の端
+    boom_valve: [25, 75]
+    bucket_valve: [25, 75]
+  resolution: {steer_valve: 0.1, boom_valve: 0.1, bucket_valve: 0.1, brake_pct: 0.4, accel_pedal_pct: 0.4}
+actuators:                                 # シミュレーション側の応答（正規化した値に掛ける）
+  default:    {type: deadtime_lag, deadtime_s: 0.04, tau_s: 0.05, rate_limit_per_s: null}
+  steer_valve: {type: deadtime_lag, deadtime_s: 0.06, tau_s: 0.08}
+  fnr:        {type: deadtime, deadtime_s: 0.2}  # 離散チャネルはむだ時間だけ
+  signal_loss: null                        # ECU 自身の信号断の振る舞い（実機の資料で埋める）
+identified:                                # 同定値（任意）。リポジトリの外からだけ読む
+  path: null                               # 例 ${COARIA_PRIVATE_PARAMS}/wl_identified.yaml
+can:                                       # 任意。RAW ↔ CAN フレームの例（契約ではない）
+  bitrate: 250000                          # J1939 の 250 kbit/s
+  frames:
+    # SAE J1939 EEC2（PGN 61443 = 0xF003、優先度 3、送信元アドレス 0x00 は例）。
+    # SPN 91 Accelerator Pedal Position 1 = 2 バイト目、0.4 %/bit、オフセット 0。
+    # ほかのバイトは使わない（このコーデックは 0 で埋める）
+    - id: 0x0CF00300
+      extended: true
+      period_ms: 50
+      byte_order: little
+      signals:
+        - {channel: accel_pedal_pct, start_bit: 8, length: 8, factor: 0.4, offset: 0, signed: false}
+    # 以下の 2 つは例として作ったフレーム（J1939 の Proprietary B の範囲の PGN。標準のメッセージではない）
+    - id: 0x18FF1000
+      extended: true
+      period_ms: 50
+      byte_order: little
+      signals:
+        - {channel: steer_valve,  start_bit: 0,  length: 16, factor: 0.01, offset: 0, signed: false}
+        - {channel: boom_valve,   start_bit: 16, length: 16, factor: 0.01, offset: 0, signed: false}
+        - {channel: bucket_valve, start_bit: 32, length: 16, factor: 0.01, offset: 0, signed: false}
+      alive_counter: {start_bit: 48, length: 4}
+      checksum: {type: xor8, byte: 7}
+    - id: 0x18FF1001
+      extended: true
+      period_ms: 50
+      byte_order: little
+      signals:
+        - {channel: brake_pct, start_bit: 0,  length: 8, factor: 0.4, offset: 0,  signed: false}
+        - {channel: fnr,       start_bit: 8,  length: 2, factor: 1,   offset: -1, signed: false}
+        - {channel: parking,   start_bit: 10, length: 1, factor: 1,   offset: 0,  signed: false}
+      alive_counter: {start_bit: 48, length: 4}
+      checksum: {type: xor8, byte: 7}

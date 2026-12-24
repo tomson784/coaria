@@ -1,0 +1,45 @@
+# PROVISIONAL example (docs/machine_io.md). NOT machine data: every value is an
+# invented placeholder for a generic mid-to-large wheel loader; not taken from any product.
+format: coaria.machine_io.profile/0.2
+profile:
+  id: wl_joint_rate_example
+  version: "0.1"
+  kind: joint_rate
+  canonical: wheel_loader/0.1
+  intent: wheel_loader_intent/0.1
+  sensor_suite: cad_wl_basic/0.1
+  provisional: true
+geometry: {from_model: cad_wl}
+timing: {command_hz: 20, ttl_periods: 3}
+intent: {ttl_s: 0.3, max_age_s: 0.2, clock_skew_s: 0.01, accept_unstamped: false, v_eps: 0.05,
+         implement_position_kp: 2.0}
+raw:
+  inputs:
+    - {name: articulation_rate, unit: rad/s, lo: -0.6, hi: 0.6, neutral: 0, doc: "左が正"}
+    - {name: boom_rate,         unit: rad/s, lo: -1.0, hi: 1.0, neutral: 0}
+    - {name: bucket_rate,       unit: rad/s, lo: -1.5, hi: 1.5, neutral: 0}
+    - {name: travel_speed,      unit: m/s,   lo: -4.0, hi: 4.0, neutral: 0, doc: "前進が正"}
+    - {name: brake,             unit: "1",   lo: 0,    hi: 1,   neutral: 0}
+    - {name: parking,           unit: bool,  lo: 0,    hi: 1,   neutral: 0, discrete: [0, 1]}
+  outputs:                                  # 低レベル制御器が報告する量の例（雑音・分解能・遅れは仮）
+    - {name: articulation_angle, from: articulation_angle, noise_std: 0.002, quantum: 0.001, latency_s: 0.02}
+    - {name: boom_angle,         from: boom_angle,         noise_std: 0.002, quantum: 0.001, latency_s: 0.02}
+    - {name: bucket_angle,       from: bucket_angle,       noise_std: 0.002, quantum: 0.001, latency_s: 0.02}
+    - {name: vehicle_speed,      from: vehicle_speed,      noise_std: 0.02,  quantum: 0.01,  latency_s: 0.02}
+  fallback: {brake: 1.0}
+calibration: {}                             # 正規化入力は ActuatorModel（低レベル制御器）が作る
+controller:
+  type: rate_passthrough                    # 意図 → 屈曲の目標 → P で屈曲角速度。他はそのまま
+  articulation_kp: 2.0                      # 1/s
+  feedback:
+    articulation_angle: output:articulation_angle
+  saturation: {}
+actuators:
+  default:
+    type: servo_rate                        # 機械の低レベル制御器のモデル
+    ff: valve_inverse                       # TargetTracker の弁の逆写像を前向き補償に使う
+    kp: 0.5                                 # レバー / (rad/s)
+    ki: 0.0
+    speed_loop: tracker                     # 走行は TargetTracker の速度ループ（アクセル・ブレーキ・FNR）
+    deadtime_s: 0.03
+    tau_s: 0.05

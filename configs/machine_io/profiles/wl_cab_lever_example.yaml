@@ -1,0 +1,46 @@
+# PROVISIONAL example (docs/machine_io.md). NOT machine data: every value is an
+# invented placeholder for a generic mid-to-large wheel loader; not taken from any product.
+format: coaria.machine_io.profile/0.2
+profile:
+  id: wl_cab_lever_example
+  version: "0.1"
+  kind: cab_lever
+  canonical: wheel_loader/0.1
+  intent: wheel_loader_intent/0.1
+  sensor_suite: wl_retrofit_example/0.1     # 後付けのエンコーダと車輪速を含む
+  provisional: true
+geometry: {from_model: cad_wl}
+timing: {command_hz: 20, ttl_periods: 3}
+intent: {ttl_s: 0.3, max_age_s: 0.2, clock_skew_s: 0.01, accept_unstamped: false, v_eps: 0.05,
+         implement_position_kp: 2.0}
+raw:
+  inputs:
+    - {name: steer_lever, unit: deg, lo: -20, hi: 20, neutral: 0, doc: "左が正"}
+    - {name: joystick_y,  unit: deg, lo: -20, hi: 20, neutral: 0, doc: "ブーム。手前（上げ）が正"}
+    - {name: joystick_x,  unit: deg, lo: -20, hi: 20, neutral: 0, doc: "バケット。巻き込みが正"}
+    - {name: accel_pedal, unit: deg, lo: 0,   hi: 25, neutral: 0}
+    - {name: brake_pedal, unit: deg, lo: 0,   hi: 25, neutral: 0}
+    - {name: fnr_switch,  unit: enum, lo: -1, hi: 1,  neutral: 0, discrete: [-1, 0, 1]}
+  outputs: []                               # 後付けでは ECU を読めない
+  fallback: {brake_pedal: 25, fnr_switch: 0}
+calibration:
+  steer_lever: {maps_to: steering,      curve: [[-20, -1.0], [-2, 0.0], [2, 0.0], [20, 1.0]]}
+  joystick_y:  {maps_to: boom_lever,    curve: [[-20, -1.0], [-3, 0.0], [3, 0.0], [20, 1.0]]}
+  joystick_x:  {maps_to: bucket_lever,  curve: [[-20, -1.0], [-3, 0.0], [3, 0.0], [20, 1.0]]}
+  accel_pedal: {maps_to: accelerator,   curve: [[0, 0.0], [2, 0.0], [25, 1.0]]}
+  brake_pedal: {maps_to: service_brake, curve: [[0, 0.0], [2, 0.0], [25, 1.0]]}
+  fnr_switch:  {maps_to: direction,     table: {-1: -1.0, 0: 0.0, 1: 1.0}}
+constants: {parking_brake: 0.0}             # 駐車ブレーキは後付けで操作しない
+controller:
+  type: tracker_calibrated
+  tracker: {}
+  feedback:                                 # ECU の出力がないので、すべて後付けのセンサーから
+    vehicle_speed:      sensor:wheel_speed
+    articulation_angle: sensor:articulation_encoder
+    boom_angle:         sensor:boom_encoder
+    bucket_angle:       sensor:bucket_encoder
+  saturation: {}
+  resolution: {steer_lever: 0.1, joystick_x: 0.1, joystick_y: 0.1, accel_pedal: 0.1, brake_pedal: 0.1}
+actuators:
+  default: {type: retrofit_linkage, deadtime_s: 0.05, tau_s: 0.10, rate_limit_per_s: 60.0,
+            backlash: 0.5}                  # 単位は RAW（deg）

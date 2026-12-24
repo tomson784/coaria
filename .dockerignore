@@ -1,0 +1,4 @@
+# Build context: only pyproject.toml is needed (docker/Dockerfile). Everything else is excluded,
+# above all assets/ (local-only / non-public machine descriptions and large meshes) and outputs/.
+*
+!pyproject.toml

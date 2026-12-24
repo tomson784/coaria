@@ -1,0 +1,11 @@
+# Sample implement sequence for coaria.adapters.ros2.machine_io.samples.implement_sequence:
+# boom / bucket angle targets in rad (boom + = raise, bucket + = curl), measured by
+# the suite's boom / bucket encoders. PROVISIONAL sample values inside the cad_wl joint ranges
+# (simulator copy of the cad_wl URDF: boom 0..1.484 rad, bucket -1.745..0.698 rad).
+loops: 1
+steps:
+  - {name: carry, targets: {boom: 0.0, bucket: 0.3}}
+  - {name: raise, targets: {boom: 0.8}}
+  - {name: dump, targets: {bucket: -0.5}, dwell: 0.5}
+  - {name: level, targets: {bucket: 0.0}}
+  - {name: lower, targets: {boom: 0.0}}

@@ -1,0 +1,303 @@
+<?xml version="1.0"?>
+<!-- Exported by SolidCraft; units: m, kg, rad -->
+<robot name="dump_truck">
+  <link name="base_link">
+  </link>
+  <link name="base_link_2">
+    <inertial>
+      <origin xyz="4.4779595559999406 0.004209293996076643 1.7364201428147672" rpy="0 0 0"/>
+      <mass value="6500"/>
+      <inertia ixx="6189.89924644016" ixy="83.36077141138041" ixz="-1440.257862811887" iyy="12344.358301831806" iyz="58.83950928885175" izz="12302.41350797045"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://dump_truck_description/meshes/dump_truck-base_link.stl"/></geometry>
+      <material name="base_link_2_color"><color rgba="0.10588235408067703 0.10588235408067703 0.11372549086809158 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://dump_truck_description/meshes/dump_truck-base_link.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="bed">
+    <inertial>
+      <origin xyz="0.343045880136098 -2.749404495548836 -0.0015721079215801478" rpy="0 0 0"/>
+      <mass value="1800"/>
+      <inertia ixx="6607.34977664537" ixy="423.40500769361046" ixz="0.2928034889727722" iyy="1601.0010125817978" iyz="-4.246376543340669" izz="5497.384162002517"/>
+    </inertial>
+    <visual>
+      <origin xyz="-1.075 -1.5 0" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://dump_truck_description/meshes/dump_truck-bed.stl"/></geometry>
+      <material name="bed_color"><color rgba="0.18431372940540314 0.4901960790157318 0.22745098173618317 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-1.075 -1.5 0" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://dump_truck_description/meshes/dump_truck-bed.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="hoist_cylinder">
+    <inertial>
+      <origin xyz="0.10915520837779841 -0.3069979221973016 -1.1260364246719089e-17" rpy="0 0 0"/>
+      <mass value="80"/>
+      <inertia ixx="3.8815741734923406" ixy="1.3107009248992973" ixz="-3.1972771481759318e-15" iyy="0.6612566815673933" iyz="-1.0651595276675403e-15" izz="4.345432885507552"/>
+    </inertial>
+    <visual>
+      <origin xyz="-0.76 -0.9 0" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://dump_truck_description/meshes/dump_truck-hoist_cylinder.stl"/></geometry>
+      <material name="hoist_cylinder_color"><color rgba="0.16470588743686676 0.1725490242242813 0.1882352977991104 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-0.76 -0.9 0" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://dump_truck_description/meshes/dump_truck-hoist_cylinder.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="steer_left">
+    <inertial>
+      <origin xyz="0.1089330049506183 0 -1.017375158972554e-16" rpy="0 0 0"/>
+      <mass value="60"/>
+      <inertia ixx="1.4409955748942198" ixy="-2.9206683306568076e-13" ixz="2.0321173267925242e-13" iyy="0.9095380869348252" iyz="-9.155471778692547e-13" izz="0.8953243010152175"/>
+    </inertial>
+    <visual>
+      <origin xyz="-0.85 4.4 -0.525" rpy="0 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://dump_truck_description/meshes/dump_truck-steer_left.stl"/></geometry>
+      <material name="steer_left_color"><color rgba="0.22745098173618317 0.239215686917305 0.25882354378700256 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-0.85 4.4 -0.525" rpy="0 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://dump_truck_description/meshes/dump_truck-steer_left.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="steer_right">
+    <inertial>
+      <origin xyz="-0.10893300495061839 0 8.596384544072863e-16" rpy="0 0 0"/>
+      <mass value="60"/>
+      <inertia ixx="1.4409955748882868" ixy="1.589095889395325e-12" ixz="-6.1433587201485795e-15" iyy="0.909538086934713" iyz="6.978757827528368e-14" izz="0.8953243010085515"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.85 4.4 -0.525" rpy="0 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://dump_truck_description/meshes/dump_truck-steer_right.stl"/></geometry>
+      <material name="steer_right_color"><color rgba="0.22745098173618317 0.239215686917305 0.25882354378700256 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0.85 4.4 -0.525" rpy="0 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://dump_truck_description/meshes/dump_truck-steer_right.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="wheel_rear1_left">
+    <inertial>
+      <origin xyz="-3.6051532879314814e-17 0 -0.016345924702988776" rpy="0 0 0"/>
+      <mass value="190"/>
+      <inertia ixx="19.472643945402282" ixy="4.0111610485587567e-13" ixz="-2.3647490864075085e-13" iyy="19.47264394540177" iyz="2.817592681922415e-13" izz="28.449821273213743"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.525 0.65 -0.93" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://dump_truck_description/meshes/dump_truck-wheel_rear1_left.stl"/></geometry>
+      <material name="wheel_rear1_left_color"><color rgba="0.07058823853731155 0.07058823853731155 0.07058823853731155 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0.525 0.65 -0.93" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://dump_truck_description/meshes/dump_truck-wheel_rear1_left.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="wheel_rear1_right">
+    <inertial>
+      <origin xyz="5.532239083671639e-18 2.646069421870058e-15 0.016345924702988672" rpy="0 0 0"/>
+      <mass value="190"/>
+      <inertia ixx="19.47264394540189" ixy="3.031806155730458e-13" ixz="2.708389479118521e-13" iyy="19.472643945401604" iyz="-1.6544330653292478e-14" izz="28.44982127321357"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.525 0.65 0.93" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://dump_truck_description/meshes/dump_truck-wheel_rear1_right.stl"/></geometry>
+      <material name="wheel_rear1_right_color"><color rgba="0.07058823853731155 0.07058823853731155 0.07058823853731155 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0.525 0.65 0.93" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://dump_truck_description/meshes/dump_truck-wheel_rear1_right.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="wheel_rear2_left">
+    <inertial>
+      <origin xyz="-3.6051532879314814e-17 1.8224292728813424e-16 -0.01634592470298876" rpy="0 0 0"/>
+      <mass value="190"/>
+      <inertia ixx="19.4726439454035" ixy="8.843678111728201e-13" ixz="5.508596646020181e-13" iyy="19.472643945403217" iyz="-6.404879513388389e-13" izz="28.449821273215136"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.525 -0.65 -0.93" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://dump_truck_description/meshes/dump_truck-wheel_rear2_left.stl"/></geometry>
+      <material name="wheel_rear2_left_color"><color rgba="0.07058823853731155 0.07058823853731155 0.07058823853731155 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0.525 -0.65 -0.93" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://dump_truck_description/meshes/dump_truck-wheel_rear2_left.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="wheel_rear2_right">
+    <inertial>
+      <origin xyz="-4.0028492738361965e-17 3.384550329965314e-15 0.016345924702988707" rpy="0 0 0"/>
+      <mass value="190"/>
+      <inertia ixx="19.472643945403547" ixy="1.1129233893144609e-12" ixz="-7.355173895293276e-13" iyy="19.47264394540285" iyz="9.853929813731358e-13" izz="28.449821273215587"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.525 -0.65 0.93" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://dump_truck_description/meshes/dump_truck-wheel_rear2_right.stl"/></geometry>
+      <material name="wheel_rear2_right_color"><color rgba="0.07058823853731155 0.07058823853731155 0.07058823853731155 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0.525 -0.65 0.93" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://dump_truck_description/meshes/dump_truck-wheel_rear2_right.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="tailgate">
+    <inertial>
+      <origin xyz="0.3989623465390377 0.009555615338050346 -1.5083426763038563e-4" rpy="0 0 0"/>
+      <mass value="250"/>
+      <inertia ixx="126.23535092932536" ixy="0.07026134439101206" ixz="4.162140938431197e-4" iyy="136.1777237610138" iyz="0.002354688257141606" izz="10.245561117370686"/>
+    </inertial>
+    <visual>
+      <origin xyz="1.9000000000000001 -1.8800000000000001 0" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://dump_truck_description/meshes/dump_truck-tailgate.stl"/></geometry>
+      <material name="tailgate_color"><color rgba="0.18431372940540314 0.4901960790157318 0.22745098173618317 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="1.9000000000000001 -1.8800000000000001 0" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://dump_truck_description/meshes/dump_truck-tailgate.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="hoist_rod">
+    <inertial>
+      <origin xyz="-0.1277586114316783 0.35932410222641653 -6.769369478569646e-18" rpy="0 0 0"/>
+      <mass value="50"/>
+      <inertia ixx="3.6944847502912537" ixy="1.2968742093693315" ixz="1.0406653360098094e-16" iyy="0.5081384700283026" iyz="-3.3532970944531824e-16" izz="4.154898406610795"/>
+    </inertial>
+    <visual>
+      <origin xyz="-1.08 0 0" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://dump_truck_description/meshes/dump_truck-hoist_rod.stl"/></geometry>
+      <material name="hoist_rod_color"><color rgba="0.8352941274642944 0.8470588326454163 0.8627451062202454 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-1.08 0 0" rpy="-1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://dump_truck_description/meshes/dump_truck-hoist_rod.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="wheel_front_left">
+    <inertial>
+      <origin xyz="3.349791708881594e-17 -8.201669228694191e-16 0.0031558741275114067" rpy="0 0 0"/>
+      <mass value="90"/>
+      <inertia ixx="7.960915266231141" ixy="-8.789671086296529e-13" ixz="3.638076767967395e-13" iyy="7.960915266205009" iyz="2.3142237257128434e-12" izz="14.831134755327339"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.525 4.4 -1.025" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://dump_truck_description/meshes/dump_truck-wheel_front_left.stl"/></geometry>
+      <material name="wheel_front_left_color"><color rgba="0.07058823853731155 0.07058823853731155 0.07058823853731155 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0.525 4.4 -1.025" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://dump_truck_description/meshes/dump_truck-wheel_front_left.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="wheel_front_right">
+    <inertial>
+      <origin xyz="1.11659723629387e-17 -2.4605007686082564e-15 -0.0031558741275113994" rpy="0 0 0"/>
+      <mass value="90"/>
+      <inertia ixx="7.960915266209765" ixy="1.7100284842702674e-13" ixz="1.6011849189169987e-13" iyy="7.960915266203811" iyz="1.5679352729026476e-12" izz="14.831134755307563"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.525 4.4 1.025" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://dump_truck_description/meshes/dump_truck-wheel_front_right.stl"/></geometry>
+      <material name="wheel_front_right_color"><color rgba="0.07058823853731155 0.07058823853731155 0.07058823853731155 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0.525 4.4 1.025" rpy="1.5707963267948966 0 -1.5707963267948966"/>
+      <geometry><mesh filename="package://dump_truck_description/meshes/dump_truck-wheel_front_right.stl"/></geometry>
+    </collision>
+  </link>
+  <joint name="base_link_2_fixed" type="fixed">
+    <parent link="base_link"/>
+    <child link="base_link_2"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+  <joint name="bed_joint" type="revolute">
+    <parent link="base_link_2"/>
+    <child link="bed"/>
+    <origin xyz="-1.5 0 1.075" rpy="0 -1.5707963267948966 1.5707963267948966"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="0" upper="0.8726646259971648" effort="1000" velocity="10"/>
+  </joint>
+  <joint name="hoist_pivot_joint" type="revolute">
+    <parent link="base_link_2"/>
+    <child link="hoist_cylinder"/>
+    <origin xyz="-0.9 0 0.76" rpy="0 -1.5707963267948966 1.5707963267948966"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.08726646259971647" upper="1.2217304763960306" effort="1000" velocity="10"/>
+  </joint>
+  <joint name="steer_left_joint" type="revolute">
+    <parent link="base_link_2"/>
+    <child link="steer_left"/>
+    <origin xyz="4.4 0.85 0.525" rpy="0 0 1.5707963267948966"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.6108652381980153" upper="0.6108652381980153" effort="1000" velocity="10"/>
+  </joint>
+  <joint name="steer_right_joint" type="revolute">
+    <parent link="base_link_2"/>
+    <child link="steer_right"/>
+    <origin xyz="4.4 -0.85 0.525" rpy="0 0 1.5707963267948966"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.6108652381980153" upper="0.6108652381980153" effort="1000" velocity="10"/>
+  </joint>
+  <joint name="wheel_rear1_left_joint" type="continuous">
+    <parent link="base_link_2"/>
+    <child link="wheel_rear1_left"/>
+    <origin xyz="0.65 0.93 0.525" rpy="0 1.5707963267948966 1.5707963267948966"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="1000" velocity="10"/>
+  </joint>
+  <joint name="wheel_rear1_right_joint" type="continuous">
+    <parent link="base_link_2"/>
+    <child link="wheel_rear1_right"/>
+    <origin xyz="0.65 -0.93 0.525" rpy="0 1.5707963267948966 1.5707963267948966"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="1000" velocity="10"/>
+  </joint>
+  <joint name="wheel_rear2_left_joint" type="continuous">
+    <parent link="base_link_2"/>
+    <child link="wheel_rear2_left"/>
+    <origin xyz="-0.65 0.93 0.525" rpy="0 1.5707963267948966 1.5707963267948966"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="1000" velocity="10"/>
+  </joint>
+  <joint name="wheel_rear2_right_joint" type="continuous">
+    <parent link="base_link_2"/>
+    <child link="wheel_rear2_right"/>
+    <origin xyz="-0.65 -0.93 0.525" rpy="0 1.5707963267948966 1.5707963267948966"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="1000" velocity="10"/>
+  </joint>
+  <joint name="tailgate_joint" type="revolute">
+    <parent link="bed"/>
+    <child link="tailgate"/>
+    <origin xyz="0.8250000000000001 0.38 0" rpy="3.141592653589793 0 3.141592653589793"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="0" upper="1.3962634015954636" effort="1000" velocity="10"/>
+  </joint>
+  <joint name="hoist_tip_joint" type="continuous">
+    <parent link="bed"/>
+    <child link="hoist_rod"/>
+    <origin xyz="0.005 -1.5 0" rpy="0 0 9.003769506858403e-14"/>
+    <axis xyz="0 0 -1"/>
+    <limit effort="1000" velocity="10"/>
+  </joint>
+  <joint name="wheel_front_left_joint" type="continuous">
+    <parent link="steer_left"/>
+    <child link="wheel_front_left"/>
+    <origin xyz="0.17500000000000002 0 0" rpy="0 1.5707963267948966 0"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="1000" velocity="10"/>
+  </joint>
+  <joint name="wheel_front_right_joint" type="continuous">
+    <parent link="steer_right"/>
+    <child link="wheel_front_right"/>
+    <origin xyz="-0.17500000000000002 0 0" rpy="0 1.5707963267948966 0"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="1000" velocity="10"/>
+  </joint>
+</robot>

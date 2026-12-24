@@ -1,0 +1,62 @@
+# Example of the LOCAL manifest of coaria.local_models (placeholders only).
+#
+# Copy to configs/local/local_models.toml (gitignored) or point $COARIA_LOCAL_MODELS at your
+# copy, and fill in the folders, file names and numbers of the descriptions you keep on this
+# machine. Never commit the filled-in manifest: it is the only place that names the local files
+# and holds their numbers.
+#
+# - One table per model (a wheel loader, coaria.robots.wheel_loader). The table name is the
+#   model name and must start with local_ (a-z, 0-9, _). Tables with other names are ignored
+#   with a warning; delete them.
+# - Every entry is private: the bridges host it only with COARIA_ALLOW_PRIVATE_MODELS=1
+#   (coaria.private_models). Any name that starts with local_ is private, listed or not.
+#   private = true may stay; private = false is an error.
+# - kind = "wheel_loader" (optional; the default and the only kind).
+# - dir: absolute, or relative to the repository root. For the Docker --private-models overrides
+#   keep the descriptions in one folder assets/<name> (default assets/local; name it with
+#   COARIA_LOCAL_ASSETS) and use paths relative to the repository root (assets/<name>/...): the
+#   folder is mounted at the same path in the container.
+# - xacro, bucket_mesh (required) and any other string key: files relative to dir.
+#   `package://<pkg>/<rest>` URIs in a description resolve to dir/<rest>, or dir/<pkg>/<rest>
+#   when that exists.
+# - Numbers (finite; derived from your meshes, provisional):
+#     wheel_radius_m        (required, > 0)       wheel radius, m
+#     spawn_height_m        (required, > 0)       base link height at spawn, m
+#     bucket_edge_xz_m      (required, [x, z])    cutting edge in the bucket link frame, m
+#     bucket_lip_xz_m       (required, [x, z])    top lip in the bucket link frame, m
+#     dig_boom_rad          (required, [0, pi/2)) boom angle of the dig pose, rad
+#                           (scripts/calibrate_dig_boom.py)
+#     edge_x0_m             (required, > 0)       cutting edge x at the start pose, m
+#     bucket_mesh_offset_m  (optional, [x, y, z], default [0, 0, 0]) bucket mesh offset, m
+#     bucket_x_min_m        (optional, default 0.04) envelope keeps mesh x >= this, m
+#     note                  (optional string)
+# - An entry counts only when its dir exists; a missing entry skips the tests that need it. A
+#   broken entry is dropped with a warning (the public models keep working).
+
+[local_example_a]
+dir = "assets/local/<model folder>"
+xacro = "urdf/<file>.urdf.xacro"
+bucket_mesh = "mesh/<bucket mesh>.stl"
+private = true
+# placeholders, not the values of any machine: replace with your own
+wheel_radius_m = 0.5
+spawn_height_m = 0.52
+bucket_edge_xz_m = [1.0, -0.5]
+bucket_lip_xz_m = [1.0, 1.0]
+dig_boom_rad = 0.05
+edge_x0_m = 5.0
+note = "<your note> (local only)"
+
+[local_example_b]
+dir = "assets/local/<model folder>"
+xacro = "urdf/<file>.urdf.xacro"
+bucket_mesh = "mesh/<bucket mesh>.stl"
+# placeholders, not the values of any machine: replace with your own
+wheel_radius_m = 0.5
+spawn_height_m = 0.52
+bucket_mesh_offset_m = [0.0, 0.0, 0.0]
+bucket_edge_xz_m = [1.0, -0.5]
+bucket_lip_xz_m = [1.0, 1.0]
+bucket_x_min_m = 0.04
+dig_boom_rad = 0.05
+edge_x0_m = 5.0

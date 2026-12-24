@@ -1,0 +1,18 @@
+# Implement sequence sample for the external excavator topics (front_cmd).
+# Run: python3 -m coaria.adapters.ros2.ext_topics.samples.front_controller \
+#        examples/ros2_ext_topics/excavator_cycle.yaml --machine backhoe --mode position
+# Angles in rad, external convention (inferred from the reference excavator URDF, provisional):
+# swing + = CCW, boom + = down, arm + = crowd (in), bucket + = curl.
+# Omitted joints keep their last target. Each step waits until the moved joints are
+# within the tolerance (0.1 rad default), then `dwell` seconds.
+kind: excavator
+steps:
+  - {name: swing_to_pile, targets: {swing_joint: 0.0}}
+  - {name: reach, targets: {boom_joint: -0.3, arm_joint: 0.8, bucket_joint: -0.3}}
+  - {name: lower_boom, targets: {boom_joint: 0.4}}
+  - {name: crowd_arm, targets: {arm_joint: 1.8}}
+  - {name: curl_bucket, targets: {bucket_joint: 1.4}}
+  - {name: raise_boom, targets: {boom_joint: -0.5}}
+  - {name: swing_to_dump, targets: {swing_joint: 1.5708}}
+  - {name: dump, targets: {arm_joint: 1.0, bucket_joint: -0.4}, dwell: 0.5}
+  - {name: swing_back, targets: {swing_joint: 0.0}}

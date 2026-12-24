@@ -1,0 +1,23 @@
+# Usage (from the repository root): see docs/manual.md §2.5
+#   docker compose -f docker/compose.yaml build
+#   docker compose -f docker/compose.yaml run --rm coaria                       # pytest
+#   docker compose -f docker/compose.yaml run --rm coaria python scripts/run_dig.py --field river
+services:
+  coaria:
+    image: coaria:dev
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    # Files written to outputs/ belong to the host user (export COARIA_UID / COARIA_GID if not 1000).
+    user: "${COARIA_UID:-1000}:${COARIA_GID:-1000}"
+    volumes:
+      - ..:/workspace                 # source, scripts, tests, outputs (read-write)
+      - ../assets:/workspace/assets:ro  # local-only machine descriptions, read-only, never baked in
+      - coaria-cache:/home/coaria/.cache
+    environment:
+      - COARIA_OPTIX_DIR             # passed through only if set (ray tracer, not in the image)
+    gpus: all
+    network_mode: none               # simulation needs no network; keeps assets local
+    shm_size: 2gb
+volumes:
+  coaria-cache:

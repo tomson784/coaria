@@ -1,0 +1,5 @@
+machine,terrain,rollers,reached,t_reach,stuck_at_t,x_end,lateral_drift,yaw_drift_deg,max_pitch_deg,max_pitch_rate,az_rms,az_max,az_max_at_x,h_under_base_at_az_max,plate_threshold_m,roller_fmax_over_static,max_sinkage_m,max_plate_top_jump_m,v_mean,finite,ms_per_step
+backhoe,windrow_0.8m,5c,1,14.23,-1,10.8,0.3077,5.9555,21.802,0.6774,5.1089,61.849,2.7943,0,0.03,187.86,0.0171,0.0264,0.7872,1,0.6056
+backhoe,pile_20deg,5c,1,18.93,-1,12.008,-0.4311,-0.8828,19.992,0.3259,2.6473,61.157,2.8343,0,0.03,79.422,0.0057,0.0246,0.6519,1,0.4752
+dozer,windrow_0.8m,5c,1,15.25,-1,11.602,-0.1635,-3.6353,14.945,0.4485,5.7899,70.27,2.35,0,0.03,132.59,0.0283,0.0294,0.7871,1,0.4733
+dozer,pile_20deg,5c,1,21.33,-1,12.8,-0.0945,-0.0009,20.16,0.3033,3.1662,65.481,2.39,0,0.03,67.995,0.0123,0.0263,0.6148,1,0.4807
