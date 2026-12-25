@@ -25,7 +25,7 @@ from __future__ import annotations
 import gc
 import importlib.util
 import warnings
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 from coaria.core.contracts import Observation
 from coaria.core.machine import MachineCommand, MachineSchema
@@ -281,6 +281,9 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
                  lidar_wait: bool = True, truck: str = "",
                  lidar_fields: str = "xyzi", lidar_objects: str = "off",
                  show_viewer: bool = False,
+                 scenery_field: str | None = None, scenery: bool = True,
+                 plant: str | None = None, cell: float | None = None,
+                 apply_material: bool = False,
                  rock_pool: object = _UNSET,
                  site_motion: object = _UNSET,
                  site_dynamics: object = _UNSET) -> CommandSimBackend:
@@ -303,8 +306,8 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
     (it stays "dynamic"; one UserWarning, `old_motion_ignored`).
     A site machine (`SITE_JOINT_MODELS`) is hosted as a
     `coaria.backends.site_joint.SiteJointBackend` (its site scenario: terrain, piles, material
-    crushed stone; `material` / `scenario` do not apply): control mode "joint" only; cameras with
-    `render_mode` "auto" -> the site's "deferred" with `render_wait` (lockstep, direct) and
+    crushed stone; `scenario` does not apply, `material` only with `apply_material`): control
+    mode "joint" only; cameras with `render_mode` "auto" -> the site's "deferred" with `render_wait` (lockstep, direct) and
     "split" without (realtime), "sync" -> "sync", "deferred" / "split" force that mode
     (`SITE_RENDER_MODES`; "split" only for the site machines; the bridge's
     `BridgeConfig` takes "deferred" for the site machines only).
@@ -318,6 +321,8 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
     `truck` (scenario "truck_loading" only): `BRIDGE_TRUCKS`, "" = DEFAULT_TRUCK.
     `depth_cameras`: cameras that also hand over a depth image (subset of
     `cameras`; Mock: synthetic).
+    `scenery_field`, `scenery`, `plant` (wheel loader only) and `cell` (m) go to the simulator
+    configuration; None = its own value.
     `show_viewer` (Genesis only, docs/ros2.md §19): open the Genesis interactive viewer window
     (needs a display). The viewer draws on the physics thread; Genesis' own real-time pacing
     of the viewer is turned off (viewer_realtime_factor None: the bridge paces the physics).
@@ -373,7 +378,14 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
                 "lidar_wait": lidar_wait, "lidar_fields": lidar_fields} if lidars else {})
         if lidars and lidar_objects != "off":  # the keys only when asked for (opt-in)
             lkw["lidar_objects"] = lidar_objects
+        scene: dict[str, Any] = {} if scenery else {"scenery": False}
+        scene |= {k: v for k, v in (("scenery_field", scenery_field), ("plant", plant),
+                                    ("cell", cell)) if v is not None}
         if is_site_joint_model(model):
+            if plant is not None:
+                raise ValueError(f"plant is not used for {model!r} (wheel loaders only)")
+            if apply_material:
+                scene["material"] = material
             ckw = ({"cameras": tuple(cameras), "camera_res": tuple(camera_res),
                     "camera_hz": camera_hz, "render_quality": render_quality,
                     "renderer": renderer,
@@ -382,12 +394,12 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
             if depth_cameras:
                 ckw["depth_cameras"] = tuple(depth_cameras)
             return _site_backend(model, control_mode, motion, device, seed, grain_pool,
-                                 {**ckw, **lkw, **vkw})
+                                 {**ckw, **lkw, **vkw, **scene})
         if cameras and render_mode == "split":  # ("deferred" is GenesisWLConfig's own mode)
             raise ValueError("render_mode 'split' is for the site machines "
                              f"({', '.join(SITE_JOINT_MODELS)})")
         from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfig
-        kw = {"pile_center": FLAT_PILE_CENTER} if scenario == "flat" else {}
+        kw = scene | ({"pile_center": FLAT_PILE_CENTER} if scenario == "flat" else {})
         if scenario in TRUCK_SCENARIOS:
             kw.update(_truck_loading_layout(resolve_truck(scenario, truck)))
         if cameras:
@@ -450,7 +462,8 @@ def _site_backend(model: str, control_mode: str, motion: str, device: str, seed:
                   grain_pool: int | None, sensors: dict):
     """`sensors`: SiteConfig camera / LiDAR fields (cameras, camera_res, camera_hz,
     render_quality, renderer, render_mode, lidars, lidar_hz, lidar_pattern, lidar_wait, lidar_fields,
-    lidar_objects; show_viewer, viewer_realtime_factor),
+    lidar_objects; show_viewer, viewer_realtime_factor) and scene fields (material, cell,
+    scenery, scenery_field),
     only those
     asked for."""
     if control_mode != "joint":

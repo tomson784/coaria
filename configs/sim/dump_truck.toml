@@ -1,0 +1,25 @@
+# One dump truck is loaded under a conveyor, hauls and dumps.
+# Start: python scripts/simulate.py configs/sim/dump_truck.toml   (keys: docs/manual.md)
+format = "coaria.sim/0.1"
+
+[world]
+layout   = "single_machine"  # single_machine | truck_loading | fleet
+field    = "pit"             # pit | river
+material = "crushed_stone"
+
+[[machines]]
+name  = "truck"
+model = "cad_truck"
+
+[method]
+motion = "kinematic"         # dynamic | kinematic
+cell   = 0.1                 # m, terrain grid
+# grains = 60                # rigid grains; 0 = heightfield only; omitted = automatic
+
+[render]
+cameras    = ["side", "ego"]
+resolution = [640, 360]      # px
+
+[run]
+policy = "demo"              # demo | idle
+# seconds = 90.0             # omitted = automatic (depends on machine, motion and policy)

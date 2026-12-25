@@ -149,6 +149,13 @@ a real stack (the shipped table is a generic example, e.g. /wl/gps/antenna1/navs
 tf frame names are unchanged.
 Off by default (every name as above).
 
+Configuration file (`--config configs/sim/x.toml`, coaria.sim_config): the same files as
+scripts/simulate.py, with the order default < file < typed argument. The name of the machine is
+the topic namespace, the layout truck_loading the scenario (the wheel loader receives the
+commands). The layout fleet, `particles` and `--frontend cpp` are refused; the settings of the
+built-in demo and `args` are skipped with one line. With a file the material also applies to the
+site machines. The bridge prints the settings of the scene.
+
 Simulation only. `check_sim_domain` must pass before rclpy is initialised (SIM domain, localhost
 discovery).
 """
@@ -189,6 +196,7 @@ from coaria.core.naming import (
     LEGACY_MOTION,
     MOTION_MODELS,
 )
+from coaria.sim_config import BRIDGE, is_setting_error, parse_with_config
 
 try:  # coaria_msgs built before srv/Reset.srv (images other than coaria:ros2-mio): no service
     from coaria_msgs.srv import Reset
@@ -210,10 +218,13 @@ from .camera_out import CameraOut, LidarOut
 from .config import (
     EVAL_GT_ENV,
     EVAL_PREFIX,
+    PLANTS,
+    SCENERY_FIELDS,
     BridgeConfig,
     BridgeMode,
     DomainError,
     check_sim_domain,
+    config_file_lines,
     config_from_mapping,
     ignore_old_motion_flag,
 )
@@ -316,7 +327,8 @@ class SimBridge:
             motion=cfg.motion, lidars=cfg.lidars, lidar_hz=cfg.lidar_hz,
             lidar_pattern=cfg.lidar_pattern, lidar_wait=lockstep, truck=cfg.truck,
             lidar_fields=cfg.lidar_fields, lidar_objects=cfg.lidar_objects,
-            show_viewer=cfg.viewer)
+            show_viewer=cfg.viewer, scenery_field=cfg.scenery_field, scenery=cfg.scenery,
+            plant=cfg.plant, cell=cfg.cell, apply_material=cfg.apply_material)
         check_hosted_backend(self.inner)  # an injected Genesis backend: public model, 100 Hz
         if self.inner.tick_ns != cfg.tick_ns:
             raise ValueError(f"backend tick_ns {self.inner.tick_ns} != bridge tick_ns "
@@ -1806,7 +1818,10 @@ def _cli_config(a) -> BridgeConfig:
                                 "lidar_fields": a.lidar_fields,
                                 "lidar_objects": a.lidar_objects,
                                 "tick_profile": a.tick_profile, "topic_map": a.topic_map,
-                                "viewer": a.viewer})
+                                "viewer": a.viewer,
+                                "scenery_field": a.field, "scenery": not a.no_scenery,
+                                "plant": a.plant, "cell": a.cell,
+                                "apply_material": a.apply_material})
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1820,6 +1835,9 @@ def main(argv: list[str] | None = None) -> int:
         SITE_JOINT_MODELS,
     )
     p = argparse.ArgumentParser(description="COARIA SIM bridge (ROS 2). Simulation only.")
+    p.add_argument("--config", default="", metavar="FILE",
+                   help="configuration file of the simulator (configs/sim/*.toml, as "
+                        "scripts/simulate.py); typed arguments override it")
     p.add_argument("--machine", default="wheel_loader")
     p.add_argument("--mode", default=BridgeMode.REALTIME.value,
                    choices=[m.value for m in BridgeMode])
@@ -1878,6 +1896,15 @@ def main(argv: list[str] | None = None) -> int:
     add_renamed_option(g, "--grains", "--rocks", type=int, default=None,
                    help="rigid grain pool size (default: material default); "
                         "0 = T0 height field only")
+    g.add_argument("--field", default=None, choices=list(SCENERY_FIELDS),
+                   help="background field (default pit)")
+    g.add_argument("--no-scenery", action="store_true", help="do not draw the scenery")
+    g.add_argument("--plant", default=None, choices=list(PLANTS),
+                   help="wheel loaders only: plant beside the floor, the field's own (default) "
+                        "or the assets/models conveyor")
+    g.add_argument("--cell", type=float, default=None,
+                   help="terrain grid cell [m] (default 0.1)")
+    p.set_defaults(apply_material=False)  # set with --config (coaria.sim_config)
     c = p.add_argument_group("cameras (opt-in; needs coaria_io_msgs)")
     c.add_argument("--cameras", default="",
                    help="comma-separated camera names (Genesis: e.g. ego, side; Mock: "
@@ -1957,12 +1984,20 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--frontend", default="python", choices=["python", "cpp"],
                    help="python: this rclpy node (default). cpp: EXPERIMENTAL C++ ROS front-end "
                         "+ ROS-free physics host over shared memory")
+    # "--f" stays an abbreviation of --frontend beside --field
+    p.add_argument("--f", dest="frontend", default=argparse.SUPPRESS, choices=["python", "cpp"],
+                   help=argparse.SUPPRESS)
     p.add_argument("--spin-us", type=float, default=0.0,
                    help="--frontend cpp, lockstep only: poll the shared memory for up to this "
                         "many µs before blocking")
-    a = p.parse_args(argv)
+    a = parse_with_config(p, BRIDGE, argv)
     check_renamed(p, a)
     apply_machine_files(p, a)  # before the config checks (package names, suites, converter)
+    # before the other checks of cpp: they also see the values of the file
+    if a.frontend == "cpp" and a.config:
+        print("coaria sim bridge refused to start: --frontend cpp does not take --config "
+              "(rclpy front-end only)", file=sys.stderr)
+        return 2
     if a.frontend == "cpp" and a.machine_io_profile:
         print("coaria sim bridge refused to start: --frontend cpp is not supported with "
               "--machine-io-profile", file=sys.stderr)
@@ -1991,6 +2026,10 @@ def main(argv: list[str] | None = None) -> int:
         print("coaria sim bridge refused to start: --frontend cpp has no --tick-profile "
               "(rclpy front-end only)", file=sys.stderr)
         return 2
+    if a.frontend == "cpp" and (a.field or a.no_scenery or a.plant or a.cell is not None):
+        print("coaria sim bridge refused to start: --frontend cpp has no --field, --no-scenery, "
+              "--plant or --cell (rclpy front-end only)", file=sys.stderr)
+        return 2
     if a.frontend == "cpp":
         if argv is not None:
             # called as a function (main([...])): run the host in this process instead of
@@ -2005,15 +2044,23 @@ def main(argv: list[str] | None = None) -> int:
                  [sys.executable, "-m", "coaria.adapters.ros2.shm_host", *sys.argv[1:]])
     # after the cpp branch: there the host reads the same argv and prints the one note
     ignore_old_motion_flag(a)  # --site-motion / --site-dynamics: site machines only
+    _, sim, given = p._coaria_set  # the file and what it and the typed arguments set
+    if sim and a.motion is None:  # an ignored flag does not hide the value of the file
+        a.motion = sim.get("method.motion")
+    where = f"{a.config} (with the typed arguments): " if a.config else ""
     try:
         cfg = _cli_config(a)
     except ValueError as e:  # invalid / refused options (e.g. a render quality that distorts)
-        print(f"coaria sim bridge refused to start: {e}", file=sys.stderr)
+        print(f"coaria sim bridge refused to start: {where}{e}", file=sys.stderr)
         return 2
     try:
         bridge = SimBridge(cfg, freeze_gc=True)
+        if sim:
+            for line in config_file_lines(sim, given, cfg, bridge.inner):
+                print(f"coaria sim bridge: {a.config}: {line}", flush=True)
     except (DomainError, ValueError, RuntimeError, FileNotFoundError) as e:
-        print(f"coaria sim bridge refused to start: {e}", file=sys.stderr)
+        at = where if isinstance(e, ValueError) else ""  # not the ROS domain or the installation
+        print(f"coaria sim bridge refused to start: {at}{e}", file=sys.stderr)
         return 2
     done = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -2023,8 +2070,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         bridge.start()
     except Exception as e:  # noqa: BLE001 - report any start failure, exit 1
-        print(f"coaria sim bridge failed to start: {type(e).__name__}: {e}", file=sys.stderr)
-        traceback.print_exc()
+        if a.config and is_setting_error(e):
+            print(f"coaria sim bridge failed to start: {where}{type(e).__name__}: "
+                  f"{' '.join(str(e).split())}", file=sys.stderr)
+        else:
+            print(f"coaria sim bridge failed to start: {type(e).__name__}: {e}", file=sys.stderr)
+            traceback.print_exc()
         bridge.stop()
         return 1
     print(f"coaria sim bridge: ready after {bridge.connect_s:.1f} s, domain={bridge.domain_id} "

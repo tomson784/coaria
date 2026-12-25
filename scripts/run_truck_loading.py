@@ -6,8 +6,9 @@
   PYTHONPATH=src .venv/bin/python scripts/run_truck_loading.py --motion kinematic   # no dynamics
   PYTHONPATH=src .venv/bin/python scripts/run_truck_loading.py --policy idle --viewer --realtime
 
-Outputs in outputs/truck/<machine>_<material>[_tag]/: report.json, log.csv, load_<view>.mp4,
-load_grid.mp4, frame_<phase>.png, plot_truck.png. Machines: cad_wl and cad_truck (assets/models),
+Outputs in outputs/truck/<machine>_<material>[_tag]/: config.toml (settings of the
+run, for scripts/simulate.py), report.json, log.csv, load_<view>.mp4, load_grid.mp4,
+frame_<phase>.png, plot_truck.png. Machines: cad_wl and cad_truck (assets/models),
 or a wheel-loader / dump-truck machine package for --machine / --truck (COARIA_MACHINE_PATH or
 --machine-file; docs/extending/tutorial_own_machine.md). The layout (pile, truck spot, dump
 point) is set for cad_wl and cad_truck; another size may need its own. Policy:
@@ -24,12 +25,18 @@ import numpy as np
 
 from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, dynamic_layer
 from coaria.backends.truck_scenario import make_policy, truck_loading_config
-from coaria.cli_compat import add_renamed_option, add_render_options, check_renamed
+from coaria.cli_compat import (
+    add_renamed_option,
+    add_render_options,
+    camera_resolution,
+    check_renamed,
+)
 from coaria.core.naming import LEGACY_MOTION
 from coaria.machines.package import add_machine_file_option, apply_machine_files
 from coaria.provenance import run_provenance
 from coaria.robots.dump_truck import TRUCKS
 from coaria.robots.wheel_loader import MODELS
+from coaria.sim_config import add_config_options, file_errors, parse_with_config, save_config
 from coaria.terrain.protocol import ledger_errors
 
 ap = argparse.ArgumentParser()
@@ -89,7 +96,8 @@ add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION, default="dynamic
                    help="motion model: dynamic = Genesis rigid-body wheel loader "
                         "(default); kinematic = pose set directly from the same commands, terrain "
                         "reaction not fed back (formerly --dynamics physical|kinematic)")
-args = ap.parse_args()
+add_config_options(ap)
+args = parse_with_config(ap, "run_truck_loading.py")
 check_renamed(ap, args)
 apply_machine_files(ap, args)
 if args.machine not in MODELS:
@@ -106,7 +114,7 @@ if args.seconds is None:
     args.seconds = 30.0 if args.policy == "idle" else 160.0
 
 cams = tuple(c for c in args.cameras.split(",") if c)
-w, h = (int(x) for x in args.res.split("x"))
+w, h = camera_resolution(ap, args.res)
 cfg, params = truck_loading_config(
     args.machine, args.material, args.passes, truck=args.truck, plant=args.plant, cameras=cams, camera_res=(w, h),
     show_viewer=args.viewer, scenery=not args.no_scenery, scenery_field=args.field, shadow=not args.no_shadow,
@@ -120,12 +128,14 @@ cfg, params = truck_loading_config(
 if args.no_truck_walls:
     cfg = dataclasses.replace(cfg, truck_walls=False)
 truck, truck_pose = cfg.truck, cfg.truck_pose
-be = GenesisWheelLoaderBackend(cfg)
+with file_errors(args):
+    be = GenesisWheelLoaderBackend(cfg)
 control_hz = 20
 ticks = cfg.physics_hz // control_hz
 name = f"{args.machine}_{args.material}" + (f"_{args.tag}" if args.tag else "")
 out = Path(args.out) / name
 out.mkdir(parents=True, exist_ok=True)
+run_config = save_config(ap, args, out)
 spec = be.spec
 pol = make_policy(be, params, control_hz)
 geom = pol.g  # loader geometry (rear-axle offset for the log), also with --policy idle
@@ -135,7 +145,8 @@ if idle:
     pol = IdleWheelLoaderPolicy(ticks * be.tick_ns)
 
 t_build = time.perf_counter()
-be.connect()
+with file_errors(args):
+    be.connect()
 t_build = time.perf_counter() - t_build
 obs = be.reset()
 pol.reset()
@@ -271,6 +282,7 @@ print(json.dumps({kk: report[kk] for kk in (
     "ledger_errors", "phase_timeouts", "machine_contacts")},
     indent=1))
 report["provenance"] = run_provenance()  # commit and time, for GALLERY.md
+report["config"] = run_config  # input file and settings (coaria.sim_config.save_config)
 (out / "report.json").write_text(json.dumps(report, indent=1, default=float))
 with open(out / "log.csv", "w") as f:
     f.write(",".join(cols) + "\n")

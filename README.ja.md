@@ -127,6 +127,8 @@ source .venv/bin/activate   # 以下のコマンドは venv を有効にした�
 export PYTHONPATH=src            # 文書の例は、リポジトリのルートでこの形で実行します
 python -m pytest -q    # 全体のテスト（数分かかる）
 
+# 設定ファイルから起動（配置・機械・フィールド・材料・手法。docs/manual.ja.md 4章）
+python scripts/simulate.py configs/sim/wheel_loader.toml
 # ホイールローダーの掘削1回（接近 → 押し込み → 巻き込み → 後退 → 放土）
 python scripts/run_dig.py --machine cad_wl --material soil
 # 4視点の動画（粗い岩）
@@ -143,7 +145,7 @@ python scripts/run_fleet.py --models cad --cameras overview,excavator,loader,fol
 ```
 
 - `[sim]` は numba（0.68.1）も入れます。LiDAR が機械とトラックのメッシュに当てる光線計算（`lidar_objects` が `scene` / `all` のとき）に使います。numba がないときは NumPy で計算します。1 回のスキャンが遅くなり、警告が 1 回出ます。地形、車輪の支持、運動学、カメラ画像の後処理、積荷の山の表示の CPU カーネルにも使います（NumPy の代わりの実装があり、`COARIA_*_KERNEL=numpy` でそちらを使います）。
-- 結果は `outputs/<デモ>/...`（`outputs/dig`、`outputs/truck`、`outputs/site`、`outputs/fleet`）に出ます。`report.json`、`log.csv`、動画、グラフ。`outputs/` は git の管理外で、デモの動画はリポジトリに入っていません。
+- 結果は `outputs/<デモ>/...`（`outputs/dig`、`outputs/truck`、`outputs/site`、`outputs/fleet`）に出ます。`config.toml`、`report.json`、`log.csv`、動画、グラフ。`outputs/` は git の管理外で、デモの動画はリポジトリに入っていません。
 - 手元の機械モデル（配布しないモデル。URDF などの description パッケージ）は、git の対象外のマニフェストで登録できます（[assets/README.ja.md](assets/README.ja.md)）。
 
 ### 3. Docker

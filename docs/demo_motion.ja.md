@@ -46,7 +46,8 @@
 
 - [scripts/run_matrix.sh](../scripts/run_matrix.sh)、[scripts/run_cad_matrix.sh](../scripts/run_cad_matrix.sh): 上の `run_*.py` を、機種・材料・カメラ・品質を変えて順に呼ぶだけです。動きのコードは持っていません。
 - `coaria run`（[src/coaria/cli.py](../src/coaria/cli.py)、`configs/mock.toml`）: `mock` の Backend に [`ScriptedPolicy`](../src/coaria/policies/scripted.py)（いつも同じ一定の Action を出す玩具）をつなぐ、契約の往復の確認です。デモの動きではありません。
-- `configs/` の TOML は `coaria run` 用です。デモの動きのパラメータは入っていません。
+- `scripts/simulate.py`: `configs/sim/` の TOML ファイルを読み、上の `run_*.py` のどれかを起動します（[manual.ja.md](manual.ja.md) 4章）。動きのコードはありません。ファイルで決めるのは機械・場面・手法です。動きのパラメータで書けるのは、サイクル数か積込みの回数だけです。
+- `configs/mock.toml` は `coaria run` 用です。デモの動きのパラメータは入っていません。
 
 ## 2. 制御の流れ
 

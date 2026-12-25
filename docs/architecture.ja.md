@@ -444,6 +444,7 @@ flowchart LR
 | 入口 | Backend | 内容 |
 |---|---|---|
 | `coaria run` / `coaria benchmark`（`cli.py`） | `mock` | 契約の往復の確認。物理モデルではない |
+| `scripts/simulate.py FILE` | 起動するスクリプトによる | 設定ファイル（`configs/sim/`）を読み、下の `run_*.py` のどれかを起動する |
 | `scripts/run_dig.py` | `genesis_wl` | ホイールローダーの掘削1回 |
 | `scripts/run_truck_loading.py` | `genesis_wl` | ダンプトラックへの積込み（V 字） |
 | `scripts/run_site.py` | `genesis_site` | バックホウ・ブルドーザー・ダンプ（コンベヤで積む） |
@@ -466,10 +467,10 @@ flowchart LR
 
 | パス | 中身 | 作るもの |
 |---|---|---|
-| `outputs/dig/<機種>_<材料>[_tag]/` | `report.json`、`log.csv`、`dig_<視点>.mp4`、`dig_grid.mp4`、`frame_*.png`、プロット | `run_dig.py` |
-| `outputs/truck/<機種>_<材料>[_tag]/` | `report.json`、`log.csv`、`load_<視点>.mp4`、`load_grid.mp4`、`frame_<段階>.png`、`plot_truck.png` | `run_truck_loading.py` |
-| `outputs/site/<機種>[_tag]/` | `report.json`、`log.csv`、`site_<視点>.mp4`、`site_grid.mp4`、`frame_<段階>.png`、`plot_site.png` | `run_site.py` |
-| `outputs/fleet[/<tag>]/` | `report.json`、`log.csv`、`fleet_<視点>.mp4`、`fleet_grid.mp4`、`frame_<t>s.png`、`--telemetry` で `telemetry.csv`・`telemetry_meta.json` | `run_fleet.py` |
+| `outputs/dig/<機種>_<材料>[_tag]/` | `config.toml`、`report.json`、`log.csv`、`dig_<視点>.mp4`、`dig_grid.mp4`、`frame_*.png`、プロット | `run_dig.py` |
+| `outputs/truck/<機種>_<材料>[_tag]/` | `config.toml`、`report.json`、`log.csv`、`load_<視点>.mp4`、`load_grid.mp4`、`frame_<段階>.png`、`plot_truck.png` | `run_truck_loading.py` |
+| `outputs/site/<機種>[_tag]/` | `config.toml`、`report.json`、`log.csv`、`site_<視点>.mp4`、`site_grid.mp4`、`frame_<段階>.png`、`plot_site.png` | `run_site.py` |
+| `outputs/fleet[/<tag>]/` | `config.toml`、`report.json`、`log.csv`、`fleet_<視点>.mp4`、`fleet_grid.mp4`、`frame_<t>s.png`、`--telemetry` で `telemetry.csv`・`telemetry_meta.json` | `run_fleet.py` |
 | `outputs/machine_check/<名前>/` | `check.png`（側面図と道具の断面） | `python -m coaria.machines.check` |
 | `outputs/urdf/` | 生成・展開した URDF（サスペンション入り `*_susp.urdf` など） | `WheelLoaderSpec.urdf_path` など |
 | `outputs/rocks/` | 岩のメッシュ（OBJ） | `GrainPool` |

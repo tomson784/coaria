@@ -7,8 +7,9 @@
   PYTHONPATH=src .venv/bin/python scripts/run_dig.py --motion kinematic   # pose set directly, no machine dynamics
   PYTHONPATH=src .venv/bin/python scripts/run_dig.py --policy idle --viewer --realtime  # stand still
 
-Outputs in outputs/dig/<machine>_<material>/: report.json, log.csv, dig_<view>.mp4,
-dig_grid.mp4, frame_*.png and plots (scripts/plot_dig.py is called at the end).
+Outputs in outputs/dig/<machine>_<material>/: config.toml (settings of the run, for
+scripts/simulate.py), report.json, log.csv, dig_<view>.mp4, dig_grid.mp4, frame_*.png and plots
+(scripts/plot_dig.py is called at the end).
 """
 import argparse
 import dataclasses
@@ -21,12 +22,18 @@ from pathlib import Path
 import numpy as np
 
 from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfig, dynamic_layer
-from coaria.cli_compat import add_renamed_option, add_render_options, check_renamed
+from coaria.cli_compat import (
+    add_renamed_option,
+    add_render_options,
+    camera_resolution,
+    check_renamed,
+)
 from coaria.core.naming import LEGACY_MOTION
 from coaria.machines.package import add_machine_file_option, apply_machine_files
 from coaria.policies.wheel_loader_dig import DigParams, WheelLoaderDigPolicy
 from coaria.provenance import run_provenance
 from coaria.robots.wheel_loader import MODELS
+from coaria.sim_config import add_config_options, file_errors, parse_with_config, save_config
 from coaria.terrain.protocol import ledger_errors
 
 # Per model (WheelLoaderSpec.dig_boom / edge_x0, from scripts/calibrate_dig_boom.py): lowest boom
@@ -122,7 +129,8 @@ add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION, default="dynamic
                    help="motion model: dynamic = Genesis rigid-body machine (default); "
                         "kinematic = pose set directly from the same commands, terrain reaction "
                         "not fed back (formerly --dynamics physical|kinematic)")
-args = ap.parse_args()
+add_config_options(ap)
+args = parse_with_config(ap, "run_dig.py")
 check_renamed(ap, args)
 apply_machine_files(ap, args)
 if args.machine not in MODELS:
@@ -136,7 +144,10 @@ if args.seconds is None:
     args.seconds = 30.0 if args.policy == "idle" else 40.0
 
 cams = tuple(c for c in args.cameras.split(",") if c)
-w, h = (int(x) for x in args.res.split("x"))
+w, h = camera_resolution(ap, args.res)
+with file_errors(args, "--granular-region: "):
+    region = (tuple(float(v) for v in args.granular_region.split(","))
+              if args.granular_region else None)
 cfg = GenesisWLConfig(model=args.machine, material=args.material, cameras=cams,
                       camera_res=(w, h), show_viewer=args.viewer, scenery=not args.no_scenery, scenery_field=args.field, plant=args.plant,
                       wheel_support=not args.no_wheel_support, grain_pool=args.grains,
@@ -150,8 +161,7 @@ cfg = GenesisWLConfig(model=args.machine, material=args.material, cameras=cams,
                       render_wait=args.render != "async-drop", device=args.device,
                       log_contacts=args.log_contacts, substeps=args.substeps,
                       granular=args.granular, granular_scene=args.granular_scene,
-                      granular_region=(tuple(float(v) for v in args.granular_region.split(","))
-                                       if args.granular_region else None),
+                      granular_region=region,
                       particle_budget=args.particle_budget, granular_psize=args.granular_psize,
                       granular_grid_density=args.granular_grid_density,
                       granular_vis=args.granular_vis, granular_scheme=args.granular_scheme,
@@ -161,11 +171,13 @@ if args.granular_config:
     from coaria.backends.genesis_wl import apply_granular_profile
     from coaria.terrain.granular_profile import load_profile
     try:
-        cfg = apply_granular_profile(cfg, load_profile(args.granular_config))
+        with file_errors(args):
+            cfg = apply_granular_profile(cfg, load_profile(args.granular_config))
     except (ValueError, TypeError, ImportError) as e:
         ap.error(f"--granular-config: {e}")
 try:
-    be = GenesisWheelLoaderBackend(cfg)
+    with file_errors(args):
+        be = GenesisWheelLoaderBackend(cfg)
 except ValueError as e:  # e.g. kinematic with particles: a CLI error, not a traceback
     if args.motion == "dynamic":
         raise
@@ -186,9 +198,11 @@ experimental = cfg.granular != "t0"
 name = f"{args.machine}_{args.material}" + (f"_{args.tag}" if args.tag else "")
 out = Path(args.out) / name
 out.mkdir(parents=True, exist_ok=True)
+run_config = save_config(ap, args, out)
 
 t_build = time.perf_counter()
-be.connect()
+with file_errors(args):
+    be.connect()
 t_build = time.perf_counter() - t_build
 obs = be.reset()
 pol.reset()
@@ -339,6 +353,7 @@ print(json.dumps({kk: report[kk] for kk in ("machine", "material", "policy", "mo
                                              "build_s", "first_step_s", "phase_timeouts")},
                  indent=1))
 report["provenance"] = run_provenance()  # commit and time, for GALLERY.md
+report["config"] = run_config  # input file and settings (coaria.sim_config.save_config)
 (out / "report.json").write_text(json.dumps(report, indent=1))
 with open(out / "log.csv", "w") as f:
     f.write(",".join(cols) + "\n")

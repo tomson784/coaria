@@ -11,12 +11,14 @@ from __future__ import annotations
 import argparse
 import functools
 import inspect
+import math
 import os
 import sys
 import warnings
 from collections.abc import Mapping, MutableMapping
 from dataclasses import dataclass
 from enum import Enum
+from typing import Any
 
 from coaria.adapters.ros2.backend import (
     LIDAR_FIELDS,
@@ -43,6 +45,7 @@ from coaria.core.naming import (
     take_renamed,
     warn_renamed,
 )
+from coaria.sim_config import DIG, SITE, TRUCK, SimFile, not_in_bridge
 
 DEFAULT_SIM_DOMAIN_IDS = "42"
 # Evaluation-only namespace: privileged topics (ground truth) live under it, outside
@@ -112,6 +115,8 @@ def check_sim_domain(env: MutableMapping[str, str] | None = None) -> int:
     return domain
 
 
+SCENERY_FIELDS = ("pit", "river")
+PLANTS = ("field", "cad")
 TRUCK_LOADING_DEFAULT_MODEL = "cad_wl"  # --scenario truck_loading without --model (as the nodes)
 
 
@@ -226,6 +231,14 @@ class BridgeConfig:
     # no cameras; needs a display: DISPLAY / WSLg). The viewer draws on the physics thread
     # (as scripts/run_site.py --viewer), so the RTF may drop. Off = no window (default)
     viewer: bool = False
+    # scene of the Genesis backend; None = the value of the simulator configuration
+    scenery_field: str | None = None  # background field: "pit" | "river"
+    scenery: bool = True
+    plant: str | None = None  # wheel loaders only: "field" (the field's own) | "cad"
+    cell: float | None = None  # m, terrain grid
+    # site machines: True = `material` is used, False = the material of their scene (crushed
+    # stone). The command line sets it with --config. The wheel loader always uses `material`
+    apply_material: bool = False
 
     def __post_init__(self) -> None:
         if self.render_mode in BRIDGE_RENDER_MODE_LEGACY:  # async -> auto
@@ -245,6 +258,15 @@ class BridgeConfig:
             raise ValueError("grain_pool must be None (material default) or an integer >= 0")
         if not self.status_period_s > 0:
             raise ValueError("status_period_s must be positive")
+        if self.scenery_field not in (None, *SCENERY_FIELDS):
+            raise ValueError(f"scenery_field must be one of {SCENERY_FIELDS}")
+        if self.plant not in (None, *PLANTS):
+            raise ValueError(f"plant must be one of {PLANTS}")
+        if self.plant is not None and self.backend == "genesis" \
+                and is_site_joint_model(self.model):
+            raise ValueError(f"plant is not used for {self.model!r} (wheel loaders only)")
+        if self.cell is not None and not (math.isfinite(self.cell) and self.cell > 0):
+            raise ValueError("cell must be a positive number (m)")
         if self.joint_converter and self.backend != "genesis":
             raise ValueError("joint_converter needs the Genesis backend (control mode 'joint')")
         if self.motion is not None and self.motion not in SITE_MOTIONS:
@@ -479,19 +501,73 @@ def config_from_mapping(values: Mapping[str, object]) -> BridgeConfig:
         elif k in ("tick_ns", "lockstep_queue", "seed", "camera_hz", "lidar_hz",
                    "camera_bitrate_kbps"):
             kw[k] = int(v)  # type: ignore[arg-type]
-        elif k in ("real_time_factor", "status_period_s", "camera_gop_s"):
+        elif k in ("real_time_factor", "status_period_s", "camera_gop_s", "cell"):
             kw[k] = float(v)  # type: ignore[arg-type]
         elif k in ("publish_clock", "publish_joint_states", "publish_tf_static",
-                   "publish_eval_gt", "lockstep_prepare", "tick_profile", "viewer"):
+                   "publish_eval_gt", "lockstep_prepare", "tick_profile", "viewer",
+                   "scenery", "apply_material"):
             kw[k] = v if isinstance(v, bool) else str(v).lower() in ("1", "true", "yes")
         elif k in ("machine", "executor", "backend", "model", "material", "scenario", "device",
                    "machine_io_profile", "sensor_suite", "render_mode", "render_quality", "renderer",
                    "joint_converter", "motion", "lidar_pattern", "lidar_fields",
                    "lidar_objects", "truck", "topic_map", "camera_transport",
-                   "camera_encoder", "camera_preset", "camera_timing_log"):
+                   "camera_encoder", "camera_preset", "camera_timing_log",
+                   "scenery_field", "plant"):
             kw[k] = str(v)
         else:
             raise ValueError(f"unknown bridge option {k!r}")
     if "model" not in kw and kw.get("scenario") == "truck_loading":
         kw["model"] = TRUCK_LOADING_DEFAULT_MODEL  # the planner/tracker default (cad_wl)
     return BridgeConfig(**kw)  # type: ignore[arg-type]
+
+
+def config_file_lines(sim: SimFile, given: Mapping[str, object], cfg: BridgeConfig,
+                      inner: object) -> list[str]:
+    """What the bridge prints for `--config`: the keys it skips, the settings of the built
+    backend `inner`, and the omitted settings for which the run scripts have another default.
+    `given`: dest -> value of what the file and the typed arguments set. ValueError for a camera
+    that the scene of a site machine does not have."""
+    lines = []
+    skipped = not_in_bridge(sim)
+    if skipped:
+        lines.append(f"not used by the ROS bridge: {', '.join(skipped)}")
+    cameras = (f"{','.join(cfg.cameras)} {cfg.camera_res[0]}x{cfg.camera_res[1]} "
+               f"{cfg.camera_hz} Hz" if cfg.cameras else "none")
+    if cfg.backend != "genesis":
+        lines.append(f"the {cfg.backend} backend has no scene and uses only the namespace "
+                     f"/{cfg.machine} and the cameras ({cameras}); --backend genesis uses the "
+                     "whole file")
+        return lines
+    site = is_site_joint_model(cfg.model)
+    c: Any = inner.sim.cfg if site else inner.cfg  # type: ignore[attr-defined]
+    if site:
+        names = [*c.camera_fixed, "chase", "closeup", "cab", "orbit", "ego"]
+        for name in cfg.cameras:
+            if name not in names:
+                raise ValueError(f"unknown camera {name!r} (choose from {', '.join(names)})")
+    plant = "" if site else f" plant={c.plant}"
+    truck = f" truck={cfg.resolved_truck}" if cfg.resolved_truck else ""
+    scenario = "" if site else f" scenario={cfg.scenario}"
+    lines.append(f"model={cfg.model} namespace=/{cfg.machine}{scenario}{truck} "
+                 f"motion={c.motion} material={c.material} field={c.scenery_field} "
+                 f"scenery={'on' if c.scenery else 'off'}{plant} cell={c.cell:g} "
+                 f"grains={c.grain_pool} device={c.device} cameras={cameras}")
+
+    def differs(key: str, value: object, script: str, other: object) -> None:
+        lines.append(f"{key} is not set: {value} in the ROS bridge, {other} in "
+                     f"scripts/{script}")
+
+    if site:
+        from coaria.backends.parts.grain_pool import resolve_pool_size
+        from coaria.terrain.heightfield import MATERIALS
+        automatic = resolve_pool_size(None, MATERIALS[c.material], False)
+        if given.get("grains") is None and automatic != c.grain_pool:
+            differs("method.grains", c.grain_pool, SITE, automatic)
+        return lines
+    loading = sim.layout == "truck_loading"
+    script = TRUCK if loading else DIG
+    if "plant" not in given:
+        differs("world.plant", c.plant, script, "cad")
+    if loading and "material" not in given:
+        differs("world.material", c.material, script, "crushed_stone")
+    return lines

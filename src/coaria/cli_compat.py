@@ -44,6 +44,7 @@ __all__ = [
     "SCRIPT_RENAMED_FLAGS",
     "add_renamed_option",
     "add_render_options",
+    "camera_resolution",
     "canonical_argv",
     "check_renamed",
     "old_spelling_used",
@@ -338,3 +339,12 @@ def canonical_argv(argv: list[str], table: Mapping[str, tuple[str, Mapping | Non
             out.append(tok)
         i += 1
     return out
+
+
+def camera_resolution(ap: argparse.ArgumentParser, value: str) -> tuple[int, int]:
+    """(width, height) in pixels of a `--res` value; a usage error if it is not WIDTHxHEIGHT."""
+    try:
+        w, h = (int(x) for x in value.split("x"))
+    except ValueError:
+        ap.error(f"--res {value!r}: use WIDTHxHEIGHT in pixels, for example 640x360")
+    return w, h

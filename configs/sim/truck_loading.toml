@@ -1,0 +1,27 @@
+# One wheel loader loads a parked dump truck.
+# Start: python scripts/simulate.py configs/sim/truck_loading.toml   (keys: docs/manual.md)
+format = "coaria.sim/0.1"
+
+[world]
+layout   = "truck_loading"   # one wheel loader and one parked dump truck
+field    = "pit"             # pit | river
+material = "crushed_stone"
+
+[[machines]]
+name  = "wheel_loader"
+model = "cad_wl"
+demo  = { passes = 2 }       # bucket loads of the built-in demo
+
+[[machines]]
+name  = "truck"
+model = "cad_truck"
+
+[method]
+motion = "dynamic"           # dynamic | kinematic
+cell   = 0.1                 # m, terrain grid
+
+[render]
+cameras = ["truck_side", "bed", "chase"]
+
+[run]
+policy = "demo"              # demo | idle

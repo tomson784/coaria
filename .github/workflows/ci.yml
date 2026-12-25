@@ -79,6 +79,7 @@ jobs:
           tests/test_ros2_config.py
           tests/test_ros2_convert.py
           tests/test_sensor_suite.py
+          tests/test_sim_config.py
           tests/test_target_tracking.py
           tests/test_tick_profile.py
           tests/test_video_coverage.py

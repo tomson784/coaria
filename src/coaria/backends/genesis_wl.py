@@ -538,7 +538,8 @@ class GenesisWheelLoaderBackend:
             self.cfg = replace(self.cfg, wheel_support=False)
         bad = set(self.cfg.cameras) - set(CAMERA_PRESETS) - set(self.cfg.camera_fixed)
         if bad:
-            raise ValueError(f"unknown cameras {bad}; choose from {CAMERA_PRESETS}")
+            names = dict.fromkeys([*self.cfg.camera_fixed, *CAMERA_PRESETS])
+            raise ValueError(f"unknown cameras {sorted(bad)}; choose from {', '.join(names)}")
         if EGO_CAMERA in self.cfg.cameras and EGO_CAMERA not in self.cfg.camera_fixed:
             m = ego_mount(self.cfg.model, self.cfg.ego_mount)  # raises for models without one
             if m.parent != "base":

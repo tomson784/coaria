@@ -103,7 +103,8 @@ RMW_IMPLEMENTATION=rmw_cyclonedds_cpp python3 -m coaria.adapters.ros2.bridge
 | `--status-period` | 1.0 | `bridge_status` の周期（秒、単調増加の時計 steady。システムの時計の飛びで止まらない） |
 | `--tick-profile` | | 計測だけ（opt-in）: バックエンドのタイマーの 1 刻みあたりの時間を `bridge_status` に足し、止めるときに `tick_profile` の行を出す。realtime では刻みごとの締め切りからの遅れと内訳も（§16.7.2）。`--frontend cpp` では拒否 |
 | `--no-lockstep-prepare` | | lockstep: 応答の後に次の刻みの地形の分を先に回すのをやめる（既定は回す。Genesis だけ効く。§12.10） |
-| `--model`、`--motion`、`--material`、`--scenario`、`--truck`、`--device`、`--seed`、`--grains` | | Genesis だけ（§12、§15.1） |
+| `--config` | | シミュレータの設定ファイル（§12.1） |
+| `--model`、`--motion`、`--material`、`--scenario`、`--truck`、`--device`、`--seed`、`--grains`、`--field`、`--no-scenery`、`--plant`、`--cell` | | Genesis だけ（§12、§15.1） |
 
 ## 3. トピックとサービス
 
@@ -411,10 +412,46 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_wl --scenar
 | `--device` | `cpu` | `cpu`。`gpu` も選べますが、このイメージに CUDA の torch はありません（未確認） |
 | `--seed` | 0 | Genesis の乱数の種 |
 | `--motion` | 機械ごとの既定 | 運動モデル: `kinematic` か `dynamic`。省くと、ホイールローダーは `dynamic`、cad_backhoe・cad_backhoe20・cad_dozer・cad_truck は `kinematic`（16.6節）。ホイールローダーは `dynamic` だけです。`--motion kinematic` は拒否します（運動学的な型のホイールローダーは 4 値の `Action` だけを受けます） |
+| `--field`、`--no-scenery` | `pit`、背景あり | 背景のフィールド（`pit`、`river`）。背景を描かない |
+| `--plant` | `field` | ホイールローダーだけ: `field`（フィールドのプラント）か `cad`（`assets/models` のコンベヤ） |
+| `--cell` | 0.1 | 地形の格子（m） |
 | `--tick-ns` | 10000000 | Genesis では 10 ms だけ。ほかの値は拒否します（確かめていないため） |
 
 - 拒否されたときは、終了コード 2 で止まります（domain の拒否と同じ）。
 - `cad_wl`・cad_backhoe・cad_backhoe20・cad_dozer・cad_truck（§16.6）は `assets/models` が要ります。`ros2-genesis` のコンテナは、公開の `assets/models` だけを読み取り専用でマウントします。
+
+#### 設定ファイルから起動する（`--config`）
+
+ブリッジは `scripts/simulate.py` と同じファイル（`configs/sim/`。キーは [manual.ja.md](manual.ja.md) 4章）を読みます。
+
+```bash
+python3 -m coaria.adapters.ros2.bridge --backend genesis --config configs/sim/wheel_loader.toml
+# ホイールローダー以外の機械は、関節の指令への変換が要る（§16）
+python3 -m coaria.adapters.ros2.bridge --backend genesis --config configs/sim/backhoe.toml \
+    --joint-converter sample_skid_drive
+```
+
+- 用意したファイルには `cameras` があります。ブリッジでカメラを使うには `coaria:ros2-mio` が要ります（§15.1）。`coaria:ros2-genesis` では `--cameras=` を付けて、カメラなしで起動します。
+- 優先の順は、ブリッジの既定値 < ファイル < 打った引数です。`--backend genesis` がなければ Mock が動きます。Mock がファイルから使うのは、名前空間とカメラだけです。
+- ファイルのキーは、次のようにブリッジのオプションになります。ほかのキーは、同じ意味のオプションになります（`field` → `--field`、`cell` → `--cell` など）。
+
+| ファイル | ブリッジ |
+|---|---|
+| `model` | `--model` |
+| `name` | `--machine`（トピックの名前空間）。先頭に数字は使えない |
+| `layout = "truck_loading"` | `--scenario truck_loading`。指令を受けるのはホイールローダー。ダンプトラックは `--truck` |
+| `resolution`、`quality` | `--camera-res`、`--render-quality` |
+| `policy`、`seconds`、`demo`、`args` | 使わない。使わなかったものを 1 行で表示する |
+| `layout = "fleet"`、`particles` | 拒否する（終了コード 2） |
+
+- 打った `--model` で変わるのはモデルだけです。名前空間は変わりません。
+- ファイルの `material` と、ファイルと一緒に打った `--material` は、ホイールローダー以外の機械にも効きます。ファイルがなければ、これらの機械の材料はいつも `crushed_stone` です。
+- ブリッジは、場面の設定を表示します。書かなかったキーのうち、スクリプトと既定値が違うものも 1 行ずつ表示します。
+  - ホイールローダー以外の機械の `grains`: ブリッジでは 0、`run_site.py` では 60。
+  - ホイールローダーの `plant`: ブリッジでは `field`、スクリプトでは `cad`。
+  - `truck_loading` の `material`: ブリッジでは `soil`、`run_truck_loading.py` では `crushed_stone`。
+- `--frontend cpp` では `--config` を使えません。
+- `scripts/ros2_simple_teleop.sh up <model> --config <ファイル>`（§19）では、スクリプトが渡すモデルと名前空間がファイルより優先されます。このスクリプトは `coaria:ros2-genesis` を使うので、`cameras` のあるファイルには `--cameras=` を付けます。
 
 ### 12.2 イメージ `coaria:ros2-genesis`
 
@@ -1150,7 +1187,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_truck --mac
 - 関節の指令だけ（`--joint-converter` が要る）。
 - 制限:
   - カメラ・LiDAR・`joint_states` は §17。
-  - 現場のシナリオのまま（`--material`・`--scenario` は効かない）。粒は既定で 0。
+  - 現場のシナリオのまま（`--scenario` は効かない。`--material` は `--config` と一緒のときだけ効く。§12.1）。粒は既定で 0。
 - 変換を書くときは `src/coaria/joint_io/samples/skid_steer_drive.py` を写す。`MachineInfo.wheel_sides` と `track` で、左右と間隔が分かる。
 
 **未確認・未実装**:

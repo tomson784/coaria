@@ -4,13 +4,14 @@
   PYTHONPATH=src .venv/bin/python scripts/run_fleet.py --cameras overview,excavator,loader,follow_b
   PYTHONPATH=src .venv/bin/python scripts/run_fleet.py --policy idle --cameras overview  # stand still
 
-Outputs in outputs/fleet[/<tag>]: report.json, log.csv, fleet_<view>.mp4, fleet_grid.mp4,
-frame_<t>.png; with --telemetry also telemetry.csv / telemetry_meta.json (joint angles, bucket
-forces of the T0 terrain model, truck states, step time split; coaria.backends.fleet_telemetry),
-the input of scripts/make_fleet_telemetry_video.py. The excavator and the wheel loader are
-kinematic by default (`--motion dynamic`, CAD models: Genesis rigid bodies in the same
-scene); the dump trucks are Genesis rigid bodies with wheel suspension driven by wheel speed
-(coaria.backends.genesis_fleet). Trucks are cad_truck (not a product model).
+Outputs in outputs/fleet[/<tag>]: config.toml (settings of the run, for scripts/simulate.py),
+report.json, log.csv, fleet_<view>.mp4, fleet_grid.mp4, frame_<t>.png; with --telemetry also
+telemetry.csv / telemetry_meta.json (joint angles, bucket forces of the T0 terrain model, truck
+states, step time split; coaria.backends.fleet_telemetry), the input of
+scripts/make_fleet_telemetry_video.py. The excavator and the wheel loader are kinematic by default
+(`--motion dynamic`, CAD models: Genesis rigid bodies in the same scene); the dump trucks are
+Genesis rigid bodies with wheel suspension driven by wheel speed (coaria.backends.genesis_fleet).
+Trucks are cad_truck (not a product model).
 Rigid grain pool: 60 grains shared by both tools by default for materials with a
 GrainSpec (`--grains 0`: T0 heightfield only, the layer before 2026-12-09).
 """
@@ -22,9 +23,15 @@ from pathlib import Path
 import numpy as np
 
 from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
-from coaria.cli_compat import add_renamed_option, add_render_options, check_renamed
+from coaria.cli_compat import (
+    add_renamed_option,
+    add_render_options,
+    camera_resolution,
+    check_renamed,
+)
 from coaria.core.naming import LEGACY_MOTION
 from coaria.provenance import run_provenance
+from coaria.sim_config import add_config_options, file_errors, parse_with_config, save_config
 from coaria.terrain.protocol import ledger_errors
 
 ap = argparse.ArgumentParser()
@@ -86,7 +93,8 @@ add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION, default="kinemat
                         "dynamic = roller-crawler backhoe and genesis_wl's dynamic wheel "
                         "loader in the same scene (CAD models only; also with --granular-config). "
                         "Formerly --dynamics physical|kinematic")
-args = ap.parse_args()
+add_config_options(ap)
+args = parse_with_config(ap, "run_fleet.py")
 check_renamed(ap, args)
 if args.render is None:  # default: deferred (RTF first, frames one render late)
     args.render = "deferred"
@@ -94,7 +102,7 @@ if args.seconds is None:
     args.seconds = 30.0 if args.policy == "idle" else 150.0
 
 cams = tuple(c for c in args.cameras.split(",") if c)
-w, h = (int(x) for x in args.res.split("x"))
+w, h = camera_resolution(ap, args.res)
 out = Path(args.out) / args.tag if args.tag else Path(args.out)
 out.mkdir(parents=True, exist_ok=True)
 cfg = FleetConfig(cameras=cams, camera_res=(w, h), excavator_cycles=args.cycles,
@@ -114,18 +122,22 @@ if args.granular_config:
 
     from coaria.terrain.granular_profile import load_profile
     try:
-        cfg = _replace(cfg, granular=load_profile(args.granular_config))
+        with file_errors(args):
+            cfg = _replace(cfg, granular=load_profile(args.granular_config))
     except (ValueError, TypeError, ImportError) as e:
         ap.error(f"--granular-config: {e}")
+run_config = save_config(ap, args, out)
 t_build = time.perf_counter()
 try:
-    sim = FleetSimulator(cfg)
+    with file_errors(args):
+        sim = FleetSimulator(cfg)
 except ValueError as e:  # invalid particle / pool options: a CLI error, not a traceback
     if not args.granular_config and args.grains is None:
         raise
     ap.error(str(e))
 if cams:
-    sim._render()  # build the scene and warm up (not timed)
+    with file_errors(args):
+        sim._render()  # build the scene and warm up (not timed)
 t_build = time.perf_counter() - t_build
 rho = sim.material.density
 np.save(out / "height_initial.npy", sim.terrain.height.copy())
@@ -254,6 +266,7 @@ report = {
                "layout, not site data"),
 }
 report["provenance"] = run_provenance()  # commit and time, for GALLERY.md
+report["config"] = run_config  # input file and settings (coaria.sim_config.save_config)
 (out / "report.json").write_text(json.dumps(report, indent=1, default=float))
 with open(out / "log.csv", "w") as f:
     f.write(",".join(cols) + "\n")

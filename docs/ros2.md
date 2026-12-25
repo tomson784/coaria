@@ -103,7 +103,8 @@ RMW_IMPLEMENTATION=rmw_cyclonedds_cpp python3 -m coaria.adapters.ros2.bridge
 | `--status-period` | 1.0 | Period of `bridge_status` (seconds, on the monotonic steady clock; it does not stop when the system clock jumps) |
 | `--tick-profile` | | Measurement only (opt-in): adds the time per tick of the backend timer to `bridge_status` and prints a `tick_profile` line on stop. In realtime, also the delay from each tick's deadline and its breakdown (§16.7.2). Rejected with `--frontend cpp` |
 | `--no-lockstep-prepare` | | lockstep: do not run the terrain work of the next tick ahead after the response (by default it runs; only effective for Genesis; §12.10) |
-| `--model`, `--motion`, `--material`, `--scenario`, `--truck`, `--device`, `--seed`, `--grains` | | Genesis only (§12, §15.1) |
+| `--config` | | Configuration file of the simulator (§12.1) |
+| `--model`, `--motion`, `--material`, `--scenario`, `--truck`, `--device`, `--seed`, `--grains`, `--field`, `--no-scenery`, `--plant`, `--cell` | | Genesis only (§12, §15.1) |
 
 ## 3. Topics and services
 
@@ -411,10 +412,46 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_wl --scenar
 | `--device` | `cpu` | `cpu`. `gpu` can also be chosen, but this image has no CUDA torch (not verified) |
 | `--seed` | 0 | Genesis random seed |
 | `--motion` | machine default | Motion model: `kinematic` or `dynamic`. Unset: `dynamic` for the wheel loader, `kinematic` for cad_backhoe, cad_backhoe20, cad_dozer and cad_truck (§16.6). The wheel loader takes `dynamic` only: `--motion kinematic` is rejected (the kinematic wheel loader takes the 4-value `Action` only) |
+| `--field`, `--no-scenery` | `pit`, scenery drawn | Background field (`pit`, `river`); do not draw the scenery |
+| `--plant` | `field` | Wheel loaders only: `field` (the plant of the field) or `cad` (the conveyor of `assets/models`) |
+| `--cell` | 0.1 | Terrain grid (m) |
 | `--tick-ns` | 10000000 | Only 10 ms for Genesis. Other values are rejected (because they are not checked) |
 
 - When rejected, it stops with exit code 2 (same as a domain rejection).
 - `cad_wl`, cad_backhoe, cad_backhoe20, cad_dozer and cad_truck (§16.6) need `assets/models`. The `ros2-genesis` container mounts only the public `assets/models`, read-only.
+
+#### Starting from a configuration file (`--config`)
+
+The bridge takes the files of `scripts/simulate.py` (`configs/sim/`, keys in [manual.md](manual.md) §4):
+
+```bash
+python3 -m coaria.adapters.ros2.bridge --backend genesis --config configs/sim/wheel_loader.toml
+# every machine except a wheel loader needs a joint converter (§16)
+python3 -m coaria.adapters.ros2.bridge --backend genesis --config configs/sim/backhoe.toml \
+    --joint-converter sample_skid_drive
+```
+
+- The shipped files set `cameras`. The bridge needs `coaria:ros2-mio` for cameras (§15.1). In `coaria:ros2-genesis`, add `--cameras=` to start without cameras.
+- The order is: default of the bridge < file < typed argument. Without `--backend genesis` the Mock runs. It uses only the namespace and the cameras of the file.
+- A file sets the options of the bridge as follows. All other keys have the option of the same meaning (`field` → `--field`, `cell` → `--cell`, ...):
+
+| File | Bridge |
+|---|---|
+| `model` | `--model` |
+| `name` | `--machine` (topic namespace). It must not start with a digit |
+| `layout = "truck_loading"` | `--scenario truck_loading`. The wheel loader receives the commands; the dump truck is `--truck` |
+| `resolution`, `quality` | `--camera-res`, `--render-quality` |
+| `policy`, `seconds`, `demo`, `args` | Not used. One line lists them |
+| `layout = "fleet"`, `particles` | Refused (exit code 2) |
+
+- A typed `--model` changes the model, not the namespace.
+- `material` of the file, or a typed `--material` together with a file, also applies to the machines other than a wheel loader. Without a file their material is always `crushed_stone`.
+- The bridge prints the settings of the scene. It also prints one line for each omitted key that has another default in the run scripts:
+  - `grains` for the machines other than a wheel loader: 0 in the bridge, 60 in `run_site.py`.
+  - `plant` for a wheel loader: `field` in the bridge, `cad` in the scripts.
+  - `material` in `truck_loading`: `soil` in the bridge, `crushed_stone` in `run_truck_loading.py`.
+- `--frontend cpp` does not take `--config`.
+- With `scripts/ros2_simple_teleop.sh up <model> --config <file>` (§19), the model and the namespace of the script win over the file. This script uses `coaria:ros2-genesis`, so a file with `cameras` needs `--cameras=` here.
 
 ### 12.2 Image `coaria:ros2-genesis`
 
@@ -1150,7 +1187,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_truck --mac
 - Joint commands only (`--joint-converter` is required).
 - Limitations:
   - Cameras, LiDAR and `joint_states` are in §17.
-  - The site scenario stays as it is (`--material` and `--scenario` have no effect). Grains are 0 by default.
+  - The site scenario stays as it is (`--scenario` has no effect, `--material` only together with `--config`, §12.1). Grains are 0 by default.
 - When writing a conversion, copy `src/coaria/joint_io/samples/skid_steer_drive.py`. `MachineInfo.wheel_sides` and `track` give the left/right sides and the spacing.
 
 **Not verified / not implemented**:

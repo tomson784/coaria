@@ -254,6 +254,84 @@ $C run --rm coaria python scripts/run_dig.py --field river --quality fast --came
 
 動きを決めるコード（上位の制御と段階）の場所と、段階が進む条件は [demo_motion.ja.md](demo_motion.ja.md) にあります。
 
+### 設定ファイルから起動する（`scripts/simulate.py`）
+
+場面の配置・機械・フィールド・材料・手法を 1 つの TOML ファイルに書きます。`scripts/simulate.py` がそれを読み、合うスクリプトを起動します。
+
+```bash
+# 起動
+PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml
+# 一部の値だけを、いつもの引数で変える
+PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --material coarse_rock --cameras side,ego
+PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --no-scenery --motion kinematic
+# そのファイルで起動するスクリプトの引数の一覧
+PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
+```
+
+- `configs/sim/` に 6 つのファイルがあります: `wheel_loader.toml`、`backhoe.toml`、`dozer.toml`、`dump_truck.toml`、`truck_loading.toml`、`fleet.toml`。自分用のファイルは、どれかをコピーして書き換えて作ります。
+- ファイルを最初に書きます。その後ろの引数は、すべて起動するスクリプトの引数です。
+- 優先の順は、スクリプトの既定値 < ファイル < 打った引数です。打った引数は、既定値と同じ値でも優先されます。
+- 書かなかったキーは、起動するスクリプトの既定値になります。`material`・`motion`・`cell` の既定値はスクリプトごとに違うので、同梱のファイルはこの 3 つを書いています。
+- 知らないキー、型の違い、使えない値があると、起動せずに止まります。メッセージにファイル名とキーが出ます。
+
+`layout` で場面（初期姿勢、山、地形の範囲、固定カメラ）を選びます。
+
+| `layout` | ファイルに書く機械 | 起動するスクリプト |
+|---|---|---|
+| `single_machine` | 1 台。機種は問わない（機械パッケージも可） | ホイールローダーは `run_dig.py`、ほかの機械は `run_site.py` |
+| `truck_loading` | ホイールローダー 1 台と、停まったままのダンプトラック 1 台 | `run_truck_loading.py` |
+| `fleet` | `excavator` = `cad_backhoe`、`loader` = `cad_wl`、`truck_a` と `truck_b` = `cad_truck` の 4 台だけ | `run_fleet.py` |
+
+ファイルのキー:
+
+| 節 | キー | 意味 | 引数 |
+|---|---|---|---|
+| 最上位 | `format` | 必須。`"coaria.sim/0.1"` | – |
+| | `machine_files` | 機械パッケージ（マニフェストかフォルダ）のリスト。`fleet` では使えない | `--machine-file` |
+| | `args` | 起動するスクリプトのほかのオプションのリスト。例: `["--substeps", "4"]` | – |
+| `[world]` | `layout` | 必須。上の表 | – |
+| | `field` | `pit`、`river` | `--field` |
+| | `scenery` | `true`、`false` | `--scenery`、`--no-scenery` |
+| | `plant` | `field`、`cad`。`run_dig.py` と `run_truck_loading.py` だけ | `--plant` |
+| | `material` | `soil`、`crushed_stone`、`coarse_rock` | `--material` |
+| `[[machines]]` | `name` | 必須。英字・数字・`_`。同じ名前は使えない | – |
+| | `model` | 必須。組み込みのモデルか機械パッケージ | `--machine`、`--truck` |
+| | `demo` | バックホウは `{ cycles = 3 }`、トラックに積むホイールローダーは `{ passes = 2 }` | `--cycles`、`--passes` |
+| `[method]` | `motion` | `dynamic`（動力学的な型）、`kinematic`（運動学的な型） | `--motion` |
+| | `cell` | 地形の格子（m） | `--cell` |
+| | `grains` | 剛体粒の数。0 は高さ場だけ。書かなければ自動 | `--grains` |
+| | `particles` | 粒子のプロファイルのパス（実験、6.4節）。`truck_loading` では使えない | `--granular-config` |
+| `[render]` | `cameras`、`resolution` | カメラ名のリスト、`[幅, 高さ]`（px） | `--cameras`、`--res` |
+| | `camera_hz` | 描画の周期（Hz）。`fleet` では使えない | `--camera-hz` |
+| | `renderer`、`quality` | 5.4節 | `--renderer`、`--quality` |
+| `[run]` | `policy`、`seconds` | `demo` か `idle`、長さ（s） | `--policy`、`--seconds` |
+| | `device` | `cpu`、`gpu`。`truck_loading` では使えない | `--device` |
+
+- ROS のブリッジも `--config` で同じファイルを読みます（[ros2.ja.md](ros2.ja.md) §12.1）。
+- 出力先・カメラ名・ほかのオプションは、起動するスクリプトと同じです（4.1〜4.4節）。`cameras` を書かなければ動画は出ません。
+- ファイルの中のパスは、そのファイルからの相対パスです。打った引数のパスは、今いるフォルダからの相対パスです。
+- `args` には、専用のキーがないオプションを書きます。`--out` と `--tag` は引数でだけ指定できます。
+- ファイルに書けるのは今の名前だけです。オプションと値の古い名前は、打った引数でだけ使えます。
+- `--machine` と `--truck` は、その機械のモデルを変えます。`name` は変わりません。スクリプトは、変えたあとの機械で選びます。変えたあとの機械が使わないキー（`demo` など）がファイルにあると、起動せずに止まります。そのキーを消してください。
+- 打った `--renderer` とファイルの `quality`（またはその逆）が組み合わせられないときは、ファイルの値を使わず、そのことを 1 行で表示します。
+- `particles` があるときに `--granular` や `--granular-psize` などを打つとエラーになります。その値はプロファイルが決めるためです。`--particle-budget` は、プロファイルに `budget` がなければ使えます。`--granular-config ""` でプロファイルを外せます。
+- `grains` と `seconds` は、引数で自動に戻せません。`args` に書いたオン・オフのオプションも、引数では切れません。ファイルを書き換えてください。
+
+#### 実行をもう一度行う（`config.toml`）
+
+4 つのスクリプトは、どの実行でも出力フォルダに `config.toml` を書きます。ファイルなしで起動したときも書きます。そこから同じ実行を起動できます。
+
+```bash
+PYTHONPATH=src python scripts/simulate.py outputs/dig/cad_wl_soil/config.toml --tag repeat
+```
+
+- 中身は、入力のファイルと打った引数で決めた値です。配置・機械・`material`・`motion` はいつも書きます。書かれていないキーは、決めなかったものです。自動の値は、起動のたびに選び直します。引数で一部を変えたときも同じです。
+- 専用のキーがないオプションは `args` に入ります。`--out` と `--tag` は書きません。打たなければ、既定の出力先に出て、そこにある前の結果を上書きします。
+- オプションと値の古い名前は、今の名前で書きます。パスは絶対パスです。使った機械パッケージのマニフェストは `machine_files` に入ります。`COARIA_MACHINE_PATH` で渡したものも入ります。
+- 入力のファイルが出力フォルダの中にあると、何も書かずに止まります。`--tag` か `--out` で別のフォルダにしてください。それ以外の実行では、ほかの結果と同じように `config.toml` を上書きします。
+- ファイルに書けない値（例: `--seconds inf`）は書かず、そのことを 1 行で表示します。
+- もう一度行うときは、同じコミットを使ってください。機械パッケージと粒子のプロファイルは、パスだけを書きます。中身はコピーしません。`motion = "dynamic"` の実行は、毎回まったく同じ数値にはなりません。
+
 ### 何もしないモード（`--policy idle`）
 
 4 つのスクリプトとも、`--policy idle` で機械がフィールドに出てきて何もしない場面になります（既定は `--policy demo` で、デモの動き）。場面の配置（山・機械の初期姿勢・カメラ）はデモと同じで（`run_fleet.py` のダンプの位置だけは違う、下記）、上位の制御だけが `coaria.policies.idle` に替わります。
@@ -369,7 +447,7 @@ approach（山へ前進）→ crowd → curl（巻き込み）→ reverse_turn�
 |---|---|
 | ![](images/truck_to_truck_cad_wl.jpg) | ![](images/truck_dump_cad_wl.jpg) |
 
-- 出力は `outputs/truck/<machine>_<material>[_<tag>]/` に出ます。中身は `load_grid.mp4`、`load_<視点>.mp4`、`frame_<工程>.png`、`plot_truck.png`、`report.json`、`log.csv`、`truck_bed_final.npy`（荷台の積荷の高さ）です。
+- 出力は `outputs/truck/<machine>_<material>[_<tag>]/` に出ます。中身は `load_grid.mp4`、`load_<視点>.mp4`、`frame_<工程>.png`、`plot_truck.png`、`config.toml`、`report.json`、`log.csv`、`truck_bed_final.npy`（荷台の積荷の高さ）です。
 - `report.json` のトラック用の主な項目（ほかの項目は 9.2節）:
   - `truck_load_m3` / `truck_load_kg`: 荷台の積載量。
   - `truck_load_fraction_of_nominal`: 公称積載量に対する割合。
@@ -389,7 +467,7 @@ PYTHONPATH=src python scripts/run_site.py --machine cad_dozer --cameras side,cha
 PYTHONPATH=src python scripts/run_site.py --machine cad_truck --cameras side,front,chase,overview
 ```
 
-出力は `outputs/site/<machine>[_<tag>]/` に出ます。中身は `site_grid.mp4`、`site_<視点>.mp4`、`frame_<工程>.png`、`plot_site.png`、`report.json`、`log.csv` です。
+出力は `outputs/site/<machine>[_<tag>]/` に出ます。中身は `site_grid.mp4`、`site_<視点>.mp4`、`frame_<工程>.png`、`plot_site.png`、`config.toml`、`report.json`、`log.csv` です。
 
 | オプション | 既定 | 説明 |
 |---|---|---|
@@ -463,7 +541,7 @@ PYTHONPATH=src python scripts/run_fleet.py --cameras overview,excavator,loader,f
 
 バックホウとホイールローダーは、既定では運動学的な型で、衝突しません。`--motion dynamic`（`--models cad` だけ）では剛体として動きます（4章の表の下）。
 
-出力は `outputs/fleet/`（`--tag` があればその下のフォルダ）に出ます。中身は `fleet_grid.mp4`、`fleet_<視点>.mp4`、`frame_<時刻>s.png`、`report.json`（ダンプごとの積載量、出発時刻、体積の収支）、`log.csv` です。
+出力は `outputs/fleet/`（`--tag` があればその下のフォルダ）に出ます。中身は `fleet_grid.mp4`、`fleet_<視点>.mp4`、`frame_<時刻>s.png`、`config.toml`、`report.json`（ダンプごとの積載量、出発時刻、体積の収支）、`log.csv` です。
 
 ---
 
@@ -949,6 +1027,7 @@ ta, tb = sim.trucks                            # DumpTruck: phase, load.volume, 
 
 | ファイル | 内容 |
 |---|---|
+| `config.toml` | この実行で決めた設定。`scripts/simulate.py` で、そこから同じ実行を起動できる（4章） |
 | `report.json` | 設定、RTF、時間の内訳、積載量、体積の収支、バージョン、品質プリセット、画像の後処理の値 |
 | `log.csv` | 制御周期ごとの状態・指令・目標・積載・力・時間の内訳（列名は1行目） |
 | `dig_<視点>.mp4`, `dig_grid.mp4` | カメラごとの動画と、並べた動画 |
@@ -981,6 +1060,7 @@ ta, tb = sim.trucks                            # DumpTruck: phase, load.volume, 
 | `timing_s.clash` | 接触の監視にかかった時間（`timing_s` の内訳の 1 つ） |
 | `dynamic_summary.excavator.base_drift_max_m` など | 複数台・現場の動力学的なショベル: 開始の姿勢からの車体のずれの最大（m、`base_yaw_drift_max_deg`）と作業具の物理の接触（`work_contacts`） |
 | `max_load_kg`（`run_dig.py`）、`max_payload_m3` / `max_vessel_m3`（`run_site.py`）、`truck_load_m3` など（`run_truck_loading.py`、4.2節） | 積載量（未校正） |
+| `config` | `file` と `sha256`: 入力のファイル（なければ null）。`particles_sha256`: 粒子のプロファイル（なければ null）。`settings`: `config.toml` の中身 |
 | `versions` | パッケージのバージョン |
 
 ### 9.3 動画の整理

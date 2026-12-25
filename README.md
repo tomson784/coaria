@@ -151,6 +151,8 @@ source .venv/bin/activate   # the commands below assume the venv is active
 export PYTHONPATH=src            # the docs run scripts from the repository root this way
 python -m pytest -q    # full test suite (several minutes)
 
+# start from a configuration file (layout, machines, field, material and method; docs/manual.md §4)
+python scripts/simulate.py configs/sim/wheel_loader.toml
 # one wheel-loader dig cycle (approach, crowd, curl, reverse, dump)
 python scripts/run_dig.py --machine cad_wl --material soil
 # four camera views (coarse rock)
@@ -172,8 +174,8 @@ python scripts/run_fleet.py --models cad --cameras overview,excavator,loader,fol
   and by CPU kernels of the terrain, wheel support, kinematics, camera image post-processing and payload
   heap display (NumPy fallbacks; `COARIA_*_KERNEL=numpy` forces them).
 - Results go to `outputs/<demo>/...` (`outputs/dig`, `outputs/truck`, `outputs/site`,
-  `outputs/fleet`): `report.json`, `log.csv`, videos and plots. `outputs/` is not tracked and demo
-  videos are not part of the repository.
+  `outputs/fleet`): `config.toml`, `report.json`, `log.csv`, videos and plots. `outputs/` is not
+  tracked and demo videos are not part of the repository.
 - Local-only machine descriptions that are not shipped can be registered through a gitignored
   manifest ([assets/README.md](assets/README.md)).
 
