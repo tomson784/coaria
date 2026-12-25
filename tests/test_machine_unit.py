@@ -951,3 +951,42 @@ def test_fleet_reset_keeps_the_last_body_pose_of_the_excavator(monkeypatch, tmp_
     fleet.reset()  # no scene: the body is not put back
     assert fleet.exc.unit is u and len(prev) == 1 and prev[0] is edge
     np.testing.assert_array_equal(fleet.exc.base_T(), T)
+
+
+@pytest.mark.parametrize("motion", ["kinematic", "dynamic"])
+def test_fleet_relaxes_between_the_excavator_tick_and_its_slot_out(monkeypatch, tmp_path, motion):
+    _needs_cad_wl()
+    for m in ("cad_backhoe", "cad_truck"):
+        if not CAD_MODELS[m].available():
+            pytest.skip(f"assets/models ({m}) not present")
+    from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
+    from coaria.backends.parts.tool import _ToolSlot
+    monkeypatch.setattr(FleetSimulator, "_build", lambda self: None)
+    fleet = FleetSimulator(FleetConfig(motion=motion, grain_pool=0, out_dir=str(tmp_path)))
+    t, u, calls = fleet.terrain, fleet.exc.unit, []
+    shove = np.zeros(t.height.shape, bool)
+
+    def note(name):  # the call, the payload on the terrain, the loader's cells kept out
+        return lambda *a, **k: calls.append((name, t.payload_volume, t.other_blocked is shove))
+    for name in ("tick", "support"):
+        monkeypatch.setattr(u, name, note(name), raising=False)
+    monkeypatch.setattr(t, "relax", note("relax"))
+    slot = _ToolSlot()
+    slot.shove_blocked = shove
+    fleet.loader = SimpleNamespace(slot=slot, tick=note("loader tick"),
+                                   support=note("loader support"))
+    fleet.exc_slot.payload_volume = 0.1
+    ground = t.total_volume()
+    dynamic = motion == "dynamic"
+    for tick in range(6):
+        fleet._tick = tick
+        fleet._tools_tick(record_total=tick == 0)
+        want = [("tick", 0.1, True)]
+        want += [("relax", 0.1, True)] * (tick % 5 == 0)
+        want += [("support", 0.1, True)] * dynamic
+        want += [("loader tick", 0.0, False)]
+        want += [("loader support", 0.0, False)] * dynamic
+        assert calls == want
+        calls.clear()
+    assert u.gt.total_volume == pytest.approx(ground + 0.1, rel=1e-12)
+    assert fleet.exc_slot.payload_volume == 0.1 and t.payload_volume == 0.0

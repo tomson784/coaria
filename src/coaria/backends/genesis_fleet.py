@@ -8,8 +8,8 @@ Demo of a coordinated loading operation (demo data, not site data):
   reports the last pass.
 
 Machines:
-- excavator: `SiteSimulator` (kinematic) with the terrain replaced by the shared
-  one; drawn as a Genesis Kinematic entity (no physics, no collision),
+- excavator: the unit (`site_unit.SiteUnit`) of a `SiteSimulator`, ticked by the fleet on the
+  shared terrain; drawn as a Genesis Kinematic entity (no physics, no collision),
 - wheel loader: `KinematicLoader` below (articulated-frame kinematics, same contract
   Observation / Action as the Genesis wheel-loader backend, so the same `TruckLoadingPolicy`
   drives it; the dynamic loader of `genesis_wl` is NOT used here); Kinematic entity as well,
@@ -37,7 +37,7 @@ Coordination ("truck in place", "last pass done") is a dispatch signal between t
 not ground truth in the policy input.
 
 Dynamic variant (`FleetConfig.motion="dynamic"`, CAD models): the excavator is
-`site_physical.PhysicalSiteCrawler` (cad_backhoe roller crawler) and the loader
+`site_unit.CrawlerUnit` (cad_backhoe roller crawler) and the loader
 `fleet_physical.PhysicalLoader` (genesis_wl's physical wheel loader), both in this scene; their
 commands, terrain interaction (pose of the last step) and resisting tool reactions are set before
 the shared scene step and their state is read after it. The grains hit the loader's hollow
@@ -366,9 +366,9 @@ class FleetSimulator:
             DumpTruck("truck_b", spec, TruckRoute(TRUCK_B_PARK[:2], TRUCK_B_PARK[2],
                                                   approach=0.0 if idle else 22.0),
                       self.material)]
-        # excavator: SiteSimulator on the shared terrain. Its planner knows truck A of the site
-        # plan (park pose + spec, like the dump point) and keeps the work links clear of it
-        # (docs/contacts.md)
+        # excavator: a SiteSimulator, its unit on the shared terrain. Its planner knows truck A
+        # of the site plan (park pose + spec, like the dump point) and keeps the work links clear
+        # of it (docs/contacts.md)
         sc = ExcavatorScenario(**grp["sc"], truck=(TruckSite(spec, tuple(park_a))
                                                    if grp.get("clearance") else None))
         self.exc_cfg = SiteConfig(machine=cfg.excavator, material=cfg.material,
@@ -484,16 +484,13 @@ class FleetSimulator:
         self.terrain = t
         self.exc.reset()
         self.exc.terrain = t  # share (SiteSimulator.reset made its own)
-        self.exc._drawn_rev = -1
         self.exc_slot = _ToolSlot()
         self.loader.reset()
         # the loader's payload and per-tool terrain state (sweep_dir, shove_hold, masks) of the
         # previous episode must not reach the new terrain
         self.loader.slot = _ToolSlot()
         if self.physical and self._built:  # the simulated excavator back at its start
-            self.exc._phys.reset()
-            self.exc._phys_sync()
-            self.exc._update_tool()
+            self.exc.unit.restart()
         for tr in self.trucks:
             tr.reset()
         self.exc_policy.reset() if hasattr(self.exc_policy, "reset") else None
@@ -539,11 +536,14 @@ class FleetSimulator:
         self.loader.action = self.loader_policy.act(self.loader.observe(self.stamp()))
         self.exc.send(exc_cmd)
         for k in range(ticks):
+            # gt.total_volume of the excavator is read after the last tick of the step, or after
+            # every tick by an on_tick hook
+            record_total = k == ticks - 1 or self.on_tick is not None
             t1 = time.perf_counter()
             for tr in self.trucks:
                 tr.tick(self.dt, self.t)
             if self.physical:  # commands / terrain / reactions before the step
-                marks = self._physical_pre()
+                self._tools_tick(record_total=False)
             if self.proxies and self.physical and self.particles:
                 # at the simulated tool pose with the twist of the last tick (the
                 # next pose is the step's), as the physical site machines
@@ -564,11 +564,15 @@ class FleetSimulator:
             for tr in self.trucks:
                 tr.sync()
             self.timing["trucks"] += time.perf_counter() - t1
+            exc = self.exc.unit
             if self.physical:  # read the simulated excavator and loader back
-                self.exc.crawler_post(k == ticks - 1 or self.on_tick is not None, marks)
+                exc.sync()
+                if record_total:  # both tool slots are out: without the bucket loads
+                    exc.gt.total_volume = self.terrain.total_volume()
                 self.loader.sync()
             else:
-                self._kinematic_tick(k == ticks - 1 or self.on_tick is not None)
+                self._tools_tick(record_total)
+            exc.t += self.dt
             if "loader" in self._gtools:
                 self.loader.slot.swap_in(self.terrain)
                 self._tool_life("loader", self.loader.edge)
@@ -597,51 +601,43 @@ class FleetSimulator:
         if c.cameras:
             self._render()
 
-    def _kinematic_tick(self, record_total: bool) -> None:
-        """Kinematic excavator and loader, after the scene step: move, then the tools' terrain
-        interaction at the new poses."""
-        # excavator (SiteSimulator relaxes the whole grid every 5 ticks itself; the cells the
-        # loader's bucket occupies while its shell shoves are kept out of it, as the
-        # excavator's own)
-        self.exc_slot.swap_in(self.terrain)
-        self.terrain.other_blocked = self.loader.slot.shove_blocked
+    def _tools_tick(self, record_total: bool) -> None:
+        """Excavator and loader: command -> motion or actuator targets, and each tool on the
+        shared terrain with its slot swapped in (the loader swaps its own). Kinematic: after the
+        scene step, at the new poses. Dynamic: before it, at the poses of the last step; the
+        reactions are applied and the support plates / boxes moved. record_total: refresh the
+        excavator's gt.total_volume (a whole-grid sum) while its payload is on the terrain."""
+        t, exc = self.terrain, self.exc.unit
+        self.exc_slot.swap_in(t)
+        t.other_blocked = self.loader.slot.shove_blocked
         self._hook("excavator")
-        # exc.gt.total_volume (a whole-grid sum) is refreshed on the last tick of the step,
-        # or on every tick when an on_tick hook can read it in between
-        self.exc._tick_once(record_total=record_total)
-        self._tool_life("excavator", self.exc.gt.tool_edge)
-        self.terrain.other_blocked = None
-        self.exc_slot.swap_out(self.terrain)
+        exc.tick(self.dt, self.t_ns, t)
+        t0 = time.perf_counter()
+        # the whole grid at 20 Hz, here: it keeps out the cells the excavator's tool occupies
+        # (its slot is in) and those the loader's bucket occupies while its shell shoves
+        if self._tick % max(1, self.cfg.physics_hz // 20) == 0:
+            t.relax(iterations=2)
+        if self.physical:
+            exc.support(t)
+        exc.timing["terrain"] += time.perf_counter() - t0  # the unit added its own part
+        if record_total:
+            exc.gt.total_volume = t.total_volume()
+        if self.particles:  # its cut / region patch
+            self._tool_life("excavator", exc.edge)
+        t.other_blocked = None
+        self.exc_slot.swap_out(t)
         self._hook("loader")
-        self.loader.tick(self.dt, self.t_ns, self.terrain)
+        self.loader.tick(self.dt, self.t_ns, t)
+        if self.physical:
+            self.loader.support(t)
         self._hook(None)
-
-    def _physical_pre(self) -> tuple[float, float]:
-        """Physical excavator and loader, before the scene step: each tool meets
-        the shared terrain at its pose of the last step with its slot swapped in (the
-        excavator's tick relaxes the whole grid every 5 ticks, as the kinematic one), the
-        reactions are applied (resisting only), the joint / roller / wheel targets set and the
-        support plates / boxes moved. Returns the excavator's timing marks."""
-        self.exc_slot.swap_in(self.terrain)
-        self.terrain.other_blocked = self.loader.slot.shove_blocked  # as `_kinematic_tick`
-        self._hook("excavator")
-        marks = self.exc.crawler_pre()
-        if self.particles:  # its cut / region patch, slot in (as `_kinematic_tick`)
-            self._tool_life("excavator", self.exc.gt.tool_edge)
-        self.terrain.other_blocked = None
-        self.exc_slot.swap_out(self.terrain)
-        self._hook("loader")
-        self.loader.tick(self.dt, self.t_ns, self.terrain)
-        self.loader.support(self.terrain)
-        self._hook(None)
-        return marks
 
     def dynamic_summary(self) -> dict | None:
         """Actuator / reaction statistics of the dynamic excavator and loader (None when
         kinematic); report key `dynamic_summary` (was `physical`)."""
         if not self.physical:
             return None
-        return {"excavator": self.exc.dynamic_summary(), "loader": self.loader.summary()}
+        return {"excavator": self.exc.unit.summary(), "loader": self.loader.summary()}
 
     def physical_summary(self) -> dict | None:
         """Deprecated alias of `dynamic_summary`."""
@@ -824,9 +820,9 @@ class FleetSimulator:
                     self.patch, geom, m.spawn,
                     lambda p: in_domain(p, sp, go) & (p[:, 2] < sp.z_hi))
         if "excavator" in self._rspecs:  # T0 bucket off inside its active patch (as the site)
-            life = self._lives["excavator"]
-            self.exc.t0_tool_off = lambda: (self._region_active["excavator"]
-                                            and life.trigger.inside(self.exc.gt.tool_edge))
+            life, exc = self._lives["excavator"], self.exc.unit
+            exc.tool_off = lambda: (self._region_active["excavator"]
+                                    and life.trigger.inside(exc.edge))
 
     def _granular_post_build(self) -> None:
         """Proxies / patch after scene.build(); the particle kernels compile now (the trucks
@@ -1227,8 +1223,6 @@ class FleetSimulator:
         self.exc_robot = self.scene.add_entity(gs.morphs.URDF(file=str(exc_urdf), fixed=True),
                                                material=gs.materials.Kinematic())
         if self.physical:
-            from coaria.backends.site_physical import PhysicalSiteCrawler
-            self.exc.scene = self.scene  # the crawler lives in (and is stepped with) this scene
             pp = self.exc.cfg.physical_params
             if pp is None and c.scenery:
                 # the quarry ground is a collision heightfield: sphere-pair rollers (a cylinder
@@ -1237,9 +1231,7 @@ class FleetSimulator:
 
                 from coaria.backends.site_physical import crawler_params
                 pp = replace(crawler_params(self.exc.spec.name), roller_shape="sphere_pair")
-            self.exc._phys = PhysicalSiteCrawler(self.exc, pp)
-            self.exc._phys.add_entities(self.scene, gs, self.out / "exc",
-                                        particles=self.particles)
+            self.exc.unit.add_entities(self.scene, gs, self.out / "exc", pp, self.particles)
             lp = "loader" in self._gtools  # its bucket couples with the particles
             self.loader.add_entities(self.scene, gs, hollow_bucket=bool(self.n_grains) or lp,
                                      particles=self.particles, couple=lp)
@@ -1298,9 +1290,7 @@ class FleetSimulator:
         for tr, ent in zip(self.trucks, truck_ents, strict=True):
             tr.attach(ent)
         if self.physical:  # after the pool warm-up's scene reset, as the trucks
-            self.exc._phys.post_build()
-            self.exc._phys_sync()
-            self.exc._update_tool()
+            self.exc.unit.post_build()
             self.loader.post_build()
             if self.pool is not None or self.particles:  # the proxy starts at the simulated
                 self._T_prev = self._proxy_targets()     # excavator's tool
@@ -1394,9 +1384,8 @@ class FleetSimulator:
             self._build()
         t0 = time.perf_counter()
         t = self.terrain
-        q = dict(self.exc.q)
-        q.update(self.exc._linkage(q))
-        poses = [self._pose_robot("exc", self.exc_robot, q, self.exc.base_T())]
+        poses = [self._pose_robot("exc", self.exc_robot, self.exc.unit.display_q(),
+                                  self.exc.base_T())]
         if self.wl_robot is not None:  # (physical: the simulated loader is drawn itself)
             poses.append(self._pose_robot("wl", self.wl_robot, self.loader.display_q(),
                                           self.loader.base_T()))

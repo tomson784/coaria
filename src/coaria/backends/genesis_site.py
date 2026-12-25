@@ -581,8 +581,7 @@ class SiteSimulator:
 
     def _tick_dynamic(self, record_total: bool = True) -> None:
         """One physics tick of a dynamic machine: the unit's tick, bed load, relaxing, support,
-        one scene step, the state is read back. The fleet steps its shared scene itself between
-        `crawler_pre` and `crawler_post`."""
+        one scene step, the state is read back."""
         marks = self.crawler_pre()
         if self.particles:  # lifecycle and proxies at the simulated tool / bed pose
             tg = time.perf_counter()
@@ -625,10 +624,6 @@ class SiteSimulator:
         self._tick += 1
         self.t += self.dt
         self.timing["terrain"] += t2 - t1
-
-    def _phys_sync(self) -> None:
-        """Machine state from the simulated machine (`sync` of the unit)."""
-        self.unit.sync()
 
     def dynamic_summary(self) -> dict | None:
         """Actuator / reaction statistics of the dynamic machine (None when kinematic); report
@@ -854,9 +849,6 @@ class SiteSimulator:
 
     def _replace(self, key: str, mesh, T=None) -> None:
         draw_mesh(self.scene, self.mirror, self._dbg, self._dbg_T, key, mesh, T)
-
-    def _linkage(self, q: dict) -> dict:
-        return self.unit.linkage(q)
 
     def _render(self) -> None:
         if not self._built:
@@ -1153,8 +1145,7 @@ class SiteSimulator:
             raise ValueError(f"granular_scheme 'cut' is available for the excavator (cad_backhoe) "
                              f"and the dozer (cad_dozer) only, not {c.machine!r}")
         self._feeder = None  # CutFeeder / BladeFeeder ("cut" scheme)
-        # tool T0 interaction switched off from outside (genesis_fleet: an excavator whose
-        # region patch is active, as `_t0_tool_suppressed` does for the site's own patch)
+        # tool T0 interaction switched off from outside: a callable, or None
         self.t0_tool_off = None
         if c.device not in ("cpu", "gpu"):
             raise ValueError("device must be 'cpu' or 'gpu'")
@@ -1380,7 +1371,7 @@ class SiteSimulator:
     def _t0_tool_suppressed(self) -> bool:
         """T0 tool interaction is off while the tool point is inside an active patch region
         (the backhoe drive would otherwise put the remaining columns into the T0 payload).
-        `t0_tool_off` (set by genesis_fleet for a shared terrain) is checked first."""
+        `t0_tool_off` is checked first."""
         if self.t0_tool_off is not None and self.t0_tool_off():
             return True
         if not self._patch_active() or self.spec.kind == "dump_truck" or self._feeder is not None:

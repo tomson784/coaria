@@ -15,8 +15,7 @@ Two differences from genesis_wl:
   the edge motion only, at most what stops the machine in one step, never pushes; the payload
   weight at the profile centroid; all clamped to 1.25 W), as the physical crawlers.
 
-The excavator of the physical fleet is `site_physical.PhysicalSiteCrawler` on the fleet's
-`SiteSimulator` (cad_backhoe), stepped by the fleet (`SiteSimulator.crawler_pre` / `crawler_post`).
+The excavator of the physical fleet is `site_unit.CrawlerUnit` (cad_backhoe), stepped by the fleet.
 The dump trucks are the fleet's rigid `DumpTruck`s in both variants.
 
 Imports Genesis only through the entities / scene handed in (no module-level import).

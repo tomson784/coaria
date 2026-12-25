@@ -213,10 +213,8 @@ def test_site_vessel_load(drawn, calls):
 
 class _Entity:
     def __init__(self, T, link_T):
-        self.q, self.T, self._link_T = {}, T, link_T
-
-    def _linkage(self, q):
-        return {}
+        self.T, self._link_T = T, link_T
+        self.unit = SimpleNamespace(display_q=dict)
 
     def base_T(self):
         return self.T

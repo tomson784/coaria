@@ -1022,7 +1022,7 @@ class HeightfieldTerrain:
         self.shove_hold = False
         # the footprint of a bucket whose shell shoves (whole-grid relax; per-tool state, set
         # by interact) and that of the other tools of a shared terrain (set by the backend
-        # around the tick of the tool that relaxes the whole grid; genesis_fleet)
+        # while the excavator's slot is in, which includes the whole-grid relax; genesis_fleet)
         self.shove_blocked: np.ndarray | None = None
         self.other_blocked: np.ndarray | None = None
         # a blade's edge velocity low-passed (world frame, time constant BLADE_V_TAU; per-tool

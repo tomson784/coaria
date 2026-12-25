@@ -442,10 +442,10 @@ def _bank_vertices(g):
 @needs_cad
 @pytest.mark.parametrize("machine", ["cad_backhoe20", "cad_dozer", "cad_truck"])
 def test_site_mesh_poses_match_the_display_mesh(machine, tmp_path):
-    """The site's LiDAR snapshot (`SiteSimulator.lidar_objects`: q + `_linkage`, URDF
-    forward kinematics) at random joint values puts every vertex where the independent display
-    path puts it (`cad_models.merged_mesh`: URDFKinematics + display_q, in the base frame),
-    including the solved hydraulic cylinders. Locks the posing in (not only a re-cast against
+    """The site's LiDAR snapshot (`SiteSimulator.lidar_objects`: `display_q` of the unit,
+    URDF forward kinematics) at random joint values puts every vertex where the independent
+    display path puts it (`cad_models.merged_mesh`: URDFKinematics + display_q, in the base
+    frame), including the solved hydraulic cylinders. Locks the posing in (not only a re-cast against
     the LiDAR's own snapshot)."""
     pytest.importorskip("trimesh")
     pytest.importorskip("scipy")
