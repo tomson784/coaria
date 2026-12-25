@@ -610,16 +610,17 @@ class GenesisWheelLoaderBackend:
         self.schema = self.joint_schema if self.control_mode == "joint" else WHEEL_LOADER_SCHEMA
         self.drive = WheelLoaderDrive(self.cfg.drive_params)
         self._reset_machine()
-        self._kin = None  # KinematicLoader (motion "kinematic")
+        self.unit: KinematicLoader | None = None  # the machine (motion "kinematic")
         self.proxy = None  # bucket proxy for the grains (kinematic with a pool)
         if self.kinematic:
             c = self.cfg
-            self._kin = KinematicLoader(KinematicLoaderConfig(
+            self.unit = KinematicLoader(KinematicLoaderConfig(
                 model=c.model, max_speed=c.max_speed, steer_rate=c.steer_rate,
                 boom_rate=c.boom_rate, bucket_rate=c.bucket_rate), self.material,
                 Path(c.out_dir))
             self.timing["machine"] = 0.0  # kinematic integration and axle placement
             self.proxy_log = {"tool_jumps": 0, "carried": 0}
+        self._kin = self.unit  # the same object
 
     def _init_granular(self) -> None:
         """Validate the experimental entity-version options before any build."""
@@ -833,7 +834,7 @@ class GenesisWheelLoaderBackend:
 
     def _kinematic_post_build(self) -> None:
         """Display dofs of the Kinematic entity (URDF joints of the KinematicLoader)."""
-        names = set(self._kin.q)
+        names = set(self.unit.q)
         dofs = [(j.name, j.dofs_idx_local[0]) for j in self.robot.joints
                 if j.n_dofs and j.name in names]
         self._display_dofs = ([n for n, _ in dofs], [i for _, i in dofs])
@@ -970,8 +971,8 @@ class GenesisWheelLoaderBackend:
             self.gt.truck_rim_overflow = 0.0
         self.terrain = t
         if self.kinematic:
-            self._kin.reset()
-            self._kin._place(t)  # axles on the ground of the new episode
+            self.unit.reset(t)
+            self.unit.place(t)  # axles on the ground of the new episode
             self._T_prev = self._bucket_T()
             self.proxy_log = {"tool_jumps": 0, "carried": 0}
             if self.proxy is not None:
@@ -1081,7 +1082,7 @@ class GenesisWheelLoaderBackend:
     def observe(self) -> Observation:
         self._require()
         if self.kinematic:
-            k, sp = self._kin, self.spec
+            k, sp = self.unit, self.spec
             state = RobotState(k.v, k.q[sp.steer_joint], k.q[sp.boom_joint], k.q[sp.bucket_joint])
             q = None
         else:
@@ -1454,14 +1455,14 @@ class GenesisWheelLoaderBackend:
     # ------------------------------------------------------------------ kinematic
     def _bucket_T(self) -> np.ndarray:
         """Kinematic variant: 4x4 world pose of the bucket link (URDF forward kinematics)."""
-        return self._kin.link_T(self.spec.bucket_link)
+        return self.unit.tool_T()
 
     def _apply_kinematic(self, a: Action | None, dt: float) -> None:
         """Kinematic variant: the KinematicLoader integrates the Action over the tick (rates
         and limits as the action mode; no Action: stop, hold the implement) and puts the
         axles on the terrain."""
         t0 = time.perf_counter()
-        k = self._kin
+        k = self.unit
         k.action = a
         k.advance(dt, self._stamp().ns, self.terrain)
         sp = self.spec
@@ -1497,7 +1498,7 @@ class GenesisWheelLoaderBackend:
 
     def _pose_display(self) -> None:
         """Kinematic variant: put the drawn URDF (Kinematic entity) at the machine pose."""
-        k = self._kin
+        k = self.unit
         T = k.base_T()
         q = k.display_q()
         names, idx = self._display_dofs
@@ -1529,7 +1530,7 @@ class GenesisWheelLoaderBackend:
         self.clash = ClashMonitor()
         self.timing.setdefault("clash", 0.0)
         if self.kinematic:
-            link_T = self._kin.link_T
+            link_T = self.unit.link_T
         else:
             def has(n: str) -> bool:
                 try:
@@ -1655,7 +1656,7 @@ class GenesisWheelLoaderBackend:
     def base_pose(self) -> tuple[np.ndarray, np.ndarray]:
         """PRIVILEGED world position and rotation matrix of the base link (ground truth)."""
         if self.kinematic:
-            T = self._kin.base_T()
+            T = self.unit.base_T()
             return T[:3, 3].copy(), T[:3, :3].copy()
         return _np(self.robot.get_pos()), _quat_to_R(_np(self.robot.get_quat()))
 
@@ -1884,7 +1885,7 @@ class GenesisWheelLoaderBackend:
         lb = self._lidar_links
         if lb is not None:
             if self.kinematic:
-                parts.append(LidarObjects(meshes=(lb.world(self._kin.q, self._kin.base_T()),)))
+                parts.append(LidarObjects(meshes=(lb.world(self.unit.q, self.unit.base_T()),)))
             else:
                 p, R = self.base_pose()
                 T = np.eye(4)
@@ -1943,8 +1944,8 @@ class GenesisWheelLoaderBackend:
                                  "(the mount is not static in rear_body)")
             return np.asarray(t["rear_offset"], dtype=float)
         if self._lidar_rear_off is None:
-            if self._kin is not None:
-                kin = self._kin.kin
+            if self.unit is not None:
+                kin = self.unit.kin
             else:
                 from coaria.robots.kinematics import URDFKinematics
                 kin = URDFKinematics(self.spec.urdf_path(Path(self.cfg.out_dir) / "urdf"))

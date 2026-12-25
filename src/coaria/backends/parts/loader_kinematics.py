@@ -35,11 +35,13 @@ class KinematicLoader:
     """Articulated wheel loader moved kinematically (no tyre slip, no traction limit, no
     stalling in the pile): rear axle speed / articulation rate -> rear-body yaw rate
     w = (v sin g - Lf dg/dt) / (Lr cos g + Lf) (the model of TruckLoadingPolicy's odometry).
-    Contract Observation / Action as the Genesis wheel-loader backend (provisional)."""
+    Contract Observation / Action as the Genesis wheel-loader backend (provisional).
+    A `parts.unit.ToolUnit`."""
 
     def __init__(self, cfg: KinematicLoaderConfig, material, out_dir: Path) -> None:
         self.cfg = cfg
         self.spec = MODELS[cfg.model]
+        self.tool_geometry = self.spec.bucket
         self.urdf = self.spec.urdf_path(out_dir / "urdf")
         self.kin = URDFKinematics(self.urdf)
         self.material = material
@@ -50,7 +52,9 @@ class KinematicLoader:
         self.slot = _ToolSlot()
         self.reset()
 
-    def reset(self) -> None:
+    def reset(self, terrain: HeightfieldTerrain | None = None) -> None:
+        """Start pose, joints at 0, no Action. `terrain` is not used: the axles stay at the height
+        of flat ground until `place` or the first `advance`."""
         self.x, self.y, self.yaw = self.cfg.start
         self.v = 0.0
         self.q = {j.name: 0.0 for j in self.kin.joints.values() if j.type != "fixed"}
@@ -84,11 +88,15 @@ class KinematicLoader:
     def link_T(self, link: str) -> np.ndarray:
         return self.kin.link_transform(link, self.q, self.base_T())
 
+    def tool_T(self) -> np.ndarray:
+        """4x4 world pose of the bucket link."""
+        return self.link_T(self.spec.bucket_link)
+
     def tick(self, dt: float, t_ns: int, terrain: HeightfieldTerrain) -> None:
         """`advance` the machine, then the bucket's terrain interaction at the new pose."""
         self.advance(dt, t_ns, terrain)
-        g = self.spec.bucket
-        T = self.link_T(self.spec.bucket_link)
+        g = self.tool_geometry
+        T = self.tool_T()
         pose, edge = tool_pose(g, T[:3, 3], T[:3, :3], self._prev_edge, dt)
         self._prev_edge = self.edge = edge
         self.last = tool_step(terrain, g, pose, edge, dt, slot=self.slot)
@@ -121,9 +129,9 @@ class KinematicLoader:
             self.q[j] = float(np.clip(self.q[j] + rate * dt, *self.lim[j]))
         for j in s.wheel_joints:
             self.q[j] += self.v * dt / s.wheel_radius
-        self._place(terrain)
+        self.place(terrain)
 
-    def _place(self, terrain: HeightfieldTerrain) -> None:
+    def place(self, terrain: HeightfieldTerrain) -> None:
         """Rear and front axle on the highest ground under their tyres (pitch only)."""
         s = self.spec
         c, sn = math.cos(self.yaw), math.sin(self.yaw)
@@ -140,6 +148,8 @@ class KinematicLoader:
         hf = axle_h(front, self.yaw + gam)
         self.base_z = hr + s.wheel_radius
         self.pitch = math.atan2(hf - hr, self.Lr + self.Lf)
+
+    _place = place
 
 
 # tool pose jumps: the kinematic loader's pitch follows the nearest-cell height under its front
