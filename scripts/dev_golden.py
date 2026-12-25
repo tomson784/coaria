@@ -20,7 +20,10 @@ skipped with the reason (never faked).
 
 The *_long scenarios run until loads have been dumped (truck beds, vessel tipping, trucks
 leaving, blade raise). The draw_* scenarios add small cameras (render_mode sync, Mesa software
-rendering) and record, per step, a sha256 of every display mesh drawn and of every frame.
+rendering) and record, per step, a sha256 of every display mesh drawn and of every frame; the
+newer ones also the order of the drawing calls and the transforms of moved meshes. The draw_*
+scenarios of the other render modes (deferred, split, async) also record the frame stamps and
+the frames read back by the last flush.
 The site_*_joint scenarios drive the site machines with joint-level commands (SiteJointBackend),
 including a gap in which the command expires.
 `summary <label>` prints the phases, bed volumes and grain counts that a capture reached.
@@ -148,24 +151,44 @@ def mesh_sha(mesh) -> str:
 
 class DrawLog:
     """Records the display meshes given to `marker_inplace.replace` (key -> [mesh sha256,
-    transform sha256], or None for a removed one), in the scenario's own process."""
+    transform sha256], or None for a removed one), in the scenario's own process. trace: also
+    the calls in drawing order, each with what it did ("rewritten", "drawn", "removed"), and
+    the transforms given to `Scene.update_debug_objects` (meshes moved, not replaced)."""
 
-    def __init__(self) -> None:
+    def __init__(self, trace: bool = False) -> None:
         from coaria.backends import marker_inplace
         self.calls: dict[str, list] = {}
+        self.order: list[str] | None = [] if trace else None
         orig = marker_inplace.replace
 
         def replace(scene, dbg, poses, key, mesh, T=None):
             self.calls.setdefault(key, []).append(
                 None if mesh is None else
                 [mesh_sha(mesh), None if T is None else sha_array(np_float(T))])
-            return orig(scene, dbg, poses, key, mesh, T)
+            done = orig(scene, dbg, poses, key, mesh, T)
+            if self.order is not None:
+                self.order.append(f"{key} {done}")
+            return done
         marker_inplace.replace = replace
+        if trace:
+            import genesis as gs
+            move = gs.Scene.update_debug_objects
 
-    def take(self, frames: dict) -> dict:
-        """The meshes drawn since the last call and the sha256 of `frames` (name -> image)."""
+            def update_debug_objects(scene, objs, poses):
+                self.order.append(f"move {sha_array(np_float(poses))}")
+                return move(scene, objs, poses)
+            gs.Scene.update_debug_objects = update_debug_objects
+
+    def take(self, frames: dict, stamps: dict | None = None) -> dict:
+        """The meshes drawn since the last call and the sha256 of `frames` (name -> image);
+        `stamps`: their acquisition times [ns], recorded when given."""
         calls, self.calls = self.calls, {}
-        return {"meshes": calls, "frames": {k: sha_array(_np(v)) for k, v in frames.items()}}
+        rec = {"meshes": calls, "frames": {k: sha_array(_np(v)) for k, v in frames.items()}}
+        if self.order is not None:
+            rec["order"], self.order = self.order, []
+        if stamps is not None:
+            rec["stamps"] = {k: int(v) for k, v in stamps.items()}
+        return rec
 
 
 def np_float(x):
@@ -191,13 +214,14 @@ def gl_info(cams) -> dict:
 
 # ---------------------------------------------------------------------------- wheel loader
 def _wl_backend(motion: str, control_mode: str = "action", grains: int | None = 0,
-                material: str = "soil", truck: bool = False, cameras: tuple = ()):
+                material: str = "soil", truck: bool = False, cameras: tuple = (),
+                render: str = "sync"):
     from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfig
     common = {"scenery": True, "scenery_field": "pit", "plant": "cad",
               "render_mode": "deferred", "device": "cpu", "motion": motion,
               "grain_pool": grains, "seed": 0, "out_dir": str(GOLDEN / "_work" / "outputs")}
     if cameras:
-        common.update(cameras=cameras, camera_res=CAMERA_RES, render_mode="sync", camera_hz=5)
+        common.update(cameras=cameras, camera_res=CAMERA_RES, render_mode=render, camera_hz=5)
     params = None
     if truck:
         from coaria.backends.truck_scenario import truck_loading_config
@@ -266,9 +290,10 @@ def wl_record(be, obs) -> dict:
 
 
 def run_wl(ticks: int, motion: str, mode: str = "action", grains: int | None = 0,
-           material: str = "soil", truck: bool = False, cameras: tuple = ()) -> dict:
-    log = DrawLog() if cameras else None
-    be, params = _wl_backend(motion, mode, grains, material, truck, cameras)
+           material: str = "soil", truck: bool = False, cameras: tuple = (),
+           render: str = "sync", trace: bool = False) -> dict:
+    log = DrawLog(trace) if cameras else None
+    be, params = _wl_backend(motion, mode, grains, material, truck, cameras, render)
     steps = be.cfg.physics_hz // CONTROL_HZ
     if truck:
         from coaria.backends.truck_scenario import make_policy
@@ -286,11 +311,15 @@ def run_wl(ticks: int, motion: str, mode: str = "action", grains: int | None = 0
     out = {"config": ser(be.cfg), "grain_pool": be.cfg.grain_pool, "steps_per_control": steps,
            "init": wl_record(be, obs), "ticks": []}
 
-    def frames():
-        return {f"{i}_{f.name}": f.payload for i, (f, _) in enumerate(be.drain_frames())}
+    def drawn():
+        got = {f"{i}_{f.name}": f for i, (f, _) in enumerate(be.drain_frames())}
+        return log.take({n: f.payload for n, f in got.items()},
+                        None if render == "sync" else {n: f.stamp.ns for n, f in got.items()})
     if log:
-        out["gl"] = gl_info(be.vis.cams.values())
-        out["init"]["draw"] = log.take(frames())
+        # async: the render worker process draws (its meshes are not seen here, its images are)
+        out["gl"] = ({"error": "drawn by the render worker process"} if be.vis is None
+                     else gl_info(be.vis.cams.values()))
+        out["init"]["draw"] = drawn()
     S = be.schema
     for k in range(ticks):
         st = obs.stamp
@@ -307,14 +336,19 @@ def run_wl(ticks: int, motion: str, mode: str = "action", grains: int | None = 0
             be.send_command(cmd)
             sent = ser(cmd)
         obs = be.step(steps)
+        if render == "async":  # when a frame comes back is wall-clock dependent: wait for it
+            be.flush_render()
+            obs = be.observe()
         rec = {"k": k, "sent": sent, **wl_record(be, obs)}
         if pol is not None:
             rec["phase"] = getattr(pol, "phase", None)
         if log:
-            rec["draw"] = log.take(frames())
+            rec["draw"] = drawn()
         out["ticks"].append(rec)
     out["final"] = {"motion_summary": ser(be.motion_summary()),
                     "grain_stats": ser(be.grains.stats) if be.grains else None}
+    if log and render != "sync":
+        out["final"].update(flushed=be.flush_render(), draw=drawn())
     be.disconnect()
     return out
 
@@ -336,25 +370,29 @@ def site_record(sim, st, cmd=None) -> dict:
 
 
 def _site_scenario(machine: str | None, motion: str, grains: int | None = 0,
-                   package: str | None = None, cameras: tuple = ()):
+                   package: str | None = None, cameras: tuple = (), render: str = "sync",
+                   camera_hz: int = 5):
     """(SiteConfig, policy) of a site machine or machine package, as run_site.py builds it."""
     from coaria.backends.site_scenarios import build_scenario
     if package:
         from coaria.machines.package import add_machine_file
         machine = add_machine_file(ROOT / package).name
     return build_scenario(machine, cycles=3, scenery=True, scenery_field="pit",
-                          render_mode="sync" if cameras else "deferred", device="cpu",
+                          render_mode=render if cameras else "deferred", device="cpu",
                           material="crushed_stone", grain_pool=grains, motion=motion,
                           out_dir=str(GOLDEN / "_work" / "outputs"),
                           **({"cameras": cameras, "camera_res": CAMERA_RES,
-                              "camera_hz": 5} if cameras else {}))
+                              "camera_hz": camera_hz} if cameras else {}))
 
 
 def run_site(ticks: int, machine: str | None, motion: str, grains: int | None = 0,
-             package: str | None = None, cameras: tuple = ()) -> dict:
+             package: str | None = None, cameras: tuple = (), render: str = "sync",
+             camera_hz: int = 5, trace: bool = False) -> dict:
+    """render "split" spreads the camera work over the step() calls, so the control period is
+    then stepped tick by tick, as the realtime bridge does."""
     from coaria.backends.genesis_site import SiteSimulator
-    cfg, policy = _site_scenario(machine, motion, grains, package, cameras)
-    log = DrawLog() if cameras else None
+    cfg, policy = _site_scenario(machine, motion, grains, package, cameras, render, camera_hz)
+    log = DrawLog(trace) if cameras else None
     sim = SiteSimulator(cfg)
     steps = cfg.physics_hz // CONTROL_HZ
     st = sim.state()
@@ -363,20 +401,30 @@ def run_site(ticks: int, machine: str | None, motion: str, grains: int | None = 
     out = {"config": ser(cfg), "machine": cfg.machine, "n_grains": sim.n_grains,
            "needs_scene": sim.needs_scene, "steps_per_control": steps,
            "init": site_record(sim, st), "ticks": []}
+
+    def drawn():
+        return log.take(sim.frames, None if render == "sync" else sim.frame_stamps)
     if log:
         out["gl"] = gl_info(sim.cams.values())
-        out["init"]["draw"] = log.take(sim.frames)
+        out["init"]["draw"] = drawn()
     for k in range(ticks):
         cmd = policy.act(st)
         sim.send(cmd)
-        st = sim.step(steps)
+        if render == "split":
+            for _ in range(steps):
+                st = sim.step(1)
+        else:
+            st = sim.step(steps)
         rec = {"k": k, "phase": getattr(policy, "phase", None), **site_record(sim, st, cmd)}
         if log:
-            rec["draw"] = log.take(sim.frames)
+            rec["draw"] = drawn()
         out["ticks"].append(rec)
     out["built"] = sim._built
     out["final"] = {"pool": ser(sim.pool_summary()) if sim.pool else None,
                     "dynamic": ser(sim.dynamic_summary()) if sim.physical else None}
+    if log and render != "sync":
+        out["final"].update(flushed=sim.flush_render(), draw=drawn(),
+                            discarded=sim.render_discarded)
     return out
 
 
@@ -454,12 +502,13 @@ def fleet_record(sim) -> dict:
     return rec
 
 
-def run_fleet(ticks: int, motion: str, cameras: tuple = ()) -> dict:
+def run_fleet(ticks: int, motion: str, cameras: tuple = (), render: str = "sync",
+              trace: bool = False) -> dict:
     from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
     work = GOLDEN / "_work" / "fleet"
-    log = DrawLog() if cameras else None
+    log = DrawLog(trace) if cameras else None
     cfg = FleetConfig(cameras=cameras, scenery=True, scenery_field="pit", shadow=True,
-                      out_dir=str(work), render_mode="sync" if cameras else "deferred",
+                      out_dir=str(work), render_mode=render if cameras else "deferred",
                       device="cpu", **({"camera_res": CAMERA_RES} if cameras else {}),
                       grain_pool=None, material="crushed_stone", motion=motion, policy="demo",
                       cell=0.2, excavator="cad_backhoe", loader="cad_wl", truck="cad_truck",
@@ -468,15 +517,20 @@ def run_fleet(ticks: int, motion: str, cameras: tuple = ()) -> dict:
     out = {"config": ser(cfg), "on_tick": sim.on_tick is not None,
            "pool_n": sim.pool.n if sim.pool is not None else 0,
            "init": fleet_record(sim), "ticks": []}
+
+    def drawn():
+        return log.take(sim.frames, None if render == "sync" else sim.frame_stamps)
     for k in range(ticks):
         sim.step()
         rec = {"k": k, **fleet_record(sim)}
         if log:
             if "gl" not in out:
                 out["gl"] = gl_info(sim.cams.values())
-            rec["draw"] = log.take(sim.frames)
+            rec["draw"] = drawn()
         out["ticks"].append(rec)
     out["final"] = {"events": ser(sim.events)}
+    if log and render != "sync":
+        out["final"].update(flushed=sim.flush_render(), draw=drawn())
     return out
 
 
@@ -557,6 +611,40 @@ SCENARIOS = {
     "draw_site_cad_truck": (run_site, {"machine": "cad_truck", "motion": "kinematic",
                                        "cameras": ("side",)}, 1200, True),
     "draw_fleet": (run_fleet, {"motion": "kinematic", "cameras": ("overview",)}, 520, True),
+    # drawing, with the drawing order and the moved meshes (trace)
+    "draw_site_cad_dozer": (run_site, {"machine": "cad_dozer", "motion": "kinematic",
+                                       "cameras": ("side", "ego"), "trace": True}, 500, True),
+    "draw_site_cad_backhoe20": (run_site, {"machine": "cad_backhoe20", "motion": "kinematic",
+                                           "grains": None, "cameras": ("side", "ego"),
+                                           "trace": True}, 420, True),
+    "draw_site_cad_backhoe_dynamic": (run_site, {"machine": "cad_backhoe", "motion": "dynamic",
+                                                 "grains": None, "cameras": ("side", "ego"),
+                                                 "trace": True}, 300, True),
+    "draw_site_cad_truck_dynamic": (run_site, {"machine": "cad_truck", "motion": "dynamic",
+                                               "cameras": ("side", "ego"), "trace": True},
+                                    1360, True),
+    **{f"draw_wl_dig_{motion}": (run_wl, {"motion": motion, "grains": None,
+                                          "material": "crushed_stone", "trace": True,
+                                          "cameras": ("side", "ego")}, 360, True)
+       for motion in ("kinematic", "dynamic")},
+    "draw_fleet_dynamic": (run_fleet, {"motion": "dynamic", "trace": True,
+                                       "cameras": ("overview", "ego_loader")}, 520, True),
+    # drawing in the other render modes: images one render late, with their stamps
+    "draw_site_cad_backhoe_deferred": (
+        run_site, {"machine": "cad_backhoe", "motion": "kinematic", "grains": None,
+                   "cameras": ("side", "ego"), "render": "deferred", "trace": True}, 300, True),
+    "draw_site_cad_backhoe_split": (
+        run_site, {"machine": "cad_backhoe", "motion": "kinematic", "grains": None,
+                   "cameras": ("side", "ego"), "render": "split", "camera_hz": 20,
+                   "trace": True}, 300, True),
+    "draw_wl_dig_dynamic_deferred": (
+        run_wl, {"motion": "dynamic", "grains": None, "material": "crushed_stone",
+                 "cameras": ("side", "ego"), "render": "deferred", "trace": True}, 360, True),
+    "draw_wl_truck_loading_async": (
+        run_wl, {"motion": "dynamic", "grains": None, "material": "crushed_stone",
+                 "truck": True, "cameras": ("truck_side",), "render": "async"}, 400, True),
+    "draw_fleet_deferred": (run_fleet, {"motion": "kinematic", "cameras": ("overview",),
+                                        "render": "deferred", "trace": True}, 200, True),
 }
 
 

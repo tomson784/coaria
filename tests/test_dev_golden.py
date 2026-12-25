@@ -142,3 +142,55 @@ def test_capture_refuses_an_existing_label(tmp_path):
     dg.write_json(tmp_path / "old" / "x.json", {"status": "captured"})
     with pytest.raises(SystemExit):
         dg.capture("old", ["site_cad_backhoe_kinematic"], 1, root=tmp_path)
+
+
+@pytest.fixture
+def fake_replace(monkeypatch):
+    """`marker_inplace.replace` without a scene (DrawLog wraps it; restored after the test)."""
+    pytest.importorskip("numpy")
+    from coaria.backends import marker_inplace
+    monkeypatch.setattr(marker_inplace, "replace", lambda scene, dbg, poses, key, mesh, T=None:
+                        "removed" if mesh is None else "drawn")
+    return marker_inplace
+
+
+def test_draw_log_without_trace_keeps_the_record_format(fake_replace):
+    import numpy as np
+    log = dg.DrawLog()
+    assert fake_replace.replace(None, {}, {}, "payload", None) == "removed"
+    img = np.zeros((2, 2, 3), np.uint8)
+    assert log.take({"side": img}) == {"meshes": {"payload": [None]},
+                                       "frames": {"side": dg.sha_array(img)}}
+    assert log.take({}) == {"meshes": {}, "frames": {}}
+
+
+def test_draw_log_trace_records_order_moves_and_stamps(fake_replace, monkeypatch):
+    gs = pytest.importorskip("genesis")
+    trimesh = pytest.importorskip("trimesh")
+    import numpy as np
+    moved = []
+    monkeypatch.setattr(gs.Scene, "update_debug_objects",
+                        lambda scene, objs, poses: moved.append(objs))
+    log = dg.DrawLog(trace=True)
+    box, T = trimesh.creation.box(), np.eye(4)
+    fake_replace.replace(None, {}, {}, "b", box, T)
+    gs.Scene.update_debug_objects(None, ["m"], [T])
+    fake_replace.replace(None, {}, {}, "a", None)
+    r = log.take({}, {"side": np.int64(5)})
+    assert r["order"] == ["b drawn", f"move {dg.sha_array(T[None])}", "a removed"]
+    assert r["meshes"] == {"b": [[dg.mesh_sha(box), dg.sha_array(T)]], "a": [None]}
+    assert r["stamps"] == {"side": 5} and moved == [["m"]]
+    assert log.take({})["order"] == []
+
+
+def test_drawing_scenarios_cover_machines_motions_and_render_modes():
+    draws = {n: kw for n, (_, kw, _, _) in dg.SCENARIOS.items() if n.startswith("draw_")}
+    assert all(kw["cameras"] for kw in draws.values())
+    seen = {(kw.get("machine", fn), kw["motion"]) for n, kw in draws.items()
+            for fn in [dg.SCENARIOS[n][0].__name__]}
+    assert {("cad_dozer", "kinematic"), ("cad_backhoe20", "kinematic"),
+            ("cad_backhoe", "dynamic"), ("cad_truck", "dynamic"), ("run_wl", "kinematic"),
+            ("run_wl", "dynamic"), ("run_fleet", "dynamic")} <= seen
+    modes = {(dg.SCENARIOS[n][0].__name__, kw.get("render", "sync")) for n, kw in draws.items()}
+    assert {("run_site", "deferred"), ("run_site", "split"), ("run_wl", "deferred"),
+            ("run_wl", "async"), ("run_fleet", "deferred")} <= modes
