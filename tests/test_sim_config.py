@@ -585,7 +585,7 @@ def test_input_file_in_the_output_folder_is_refused(tmp_path, monkeypatch, capsy
     assert (out / S.CONFIG_NAME).read_bytes() == before
     save(out / "sub", S.CONFIG_NAME)  # a folder below is another folder
     _, entry = save(tmp_path / "p", S.CONFIG_NAME)
-    assert entry["file"] == str(out / S.CONFIG_NAME)  # absolute
+    assert entry["file"] == S.CONFIG_NAME  # as typed, without the folders above it
     source = write(tmp_path, text())  # config.toml of the output folder is a link to the input
     (tmp_path / "q").mkdir()
     (tmp_path / "q" / S.CONFIG_NAME).symlink_to(source)

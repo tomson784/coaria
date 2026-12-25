@@ -741,7 +741,7 @@ def _settings(ap: argparse.ArgumentParser, args: argparse.Namespace) -> dict[str
 def save_config(ap: argparse.ArgumentParser, args: argparse.Namespace, out: Path
                 ) -> dict[str, Any]:
     """Write `config.toml` into the output folder `out` of a run and return the entry `config` of
-    its report.json: the input file and its sha256, the sha256 of the particle profile (each None
+    its report.json: the input file as it was typed and its sha256, the sha256 of the particle profile (each None
     without one) and the settings that were written. Call it after `parse_with_config` and
     `check_renamed`, before the scene is built. It ends the script if the input file lies in
     `out`: the run would overwrite the results that belong to that file."""
@@ -760,7 +760,7 @@ def save_config(ap: argparse.ArgumentParser, args: argparse.Namespace, out: Path
     if path.is_symlink():  # do not write into the file that it points to
         path.unlink()
     path.write_bytes((head + _toml(settings)).encode("utf-8"))
-    return {"file": str(Path(sim.path).absolute()) if sim else None,
+    return {"file": sim.path if sim else None,
             "sha256": sim.sha256 if sim else None,
             "particles_sha256": (hashlib.sha256(Path(profile).read_bytes()).hexdigest()
                                  if profile else None),
