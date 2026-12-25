@@ -49,7 +49,7 @@ class TerrainModel(Protocol):
     `revision` increases whenever `height` changes; display / collision / sensor consumers
     redraw or resend only on a new revision. `blocked`, `depth_filtered`, `surcharge_filtered`
     and `payload_volume` are per-tool state that the fleet backend swaps in and out when several
-    tools share one terrain (genesis_fleet._ToolSlot); so are HeightfieldTerrain.sweep_dir,
+    tools share one terrain (backends.parts.tool._ToolSlot); so are HeightfieldTerrain.sweep_dir,
     shove_hold, shove_blocked and blade_v (not part of this protocol).
     """
 

@@ -41,7 +41,23 @@ from pathlib import Path
 import numpy as np
 
 from coaria.backends import gl_context, marker_inplace
-from coaria.backends.genesis_wl import _disable_marker_xray, _R_to_quat
+from coaria.backends.parts.grain_pool import (
+    GrainPool,
+    _inside_profile,
+    pool_spheres,
+    resolve_pool_size,
+)
+from coaria.backends.parts.loader_kinematics import POOL_JUMP_SPEED, _calm_pose
+from coaria.backends.parts.truck_body import cad_truck_wheel_q
+from coaria.backends.parts.util import (
+    _disable_marker_xray,
+    _np,
+    _R_to_quat,
+    _rot_x,
+    _rot_y,
+    _rot_z,
+    _write_atomic,
+)
 from coaria.backends.render_setup import (
     RENDER_MODES,
     CameraFrames,
@@ -279,22 +295,6 @@ class SiteGroundTruth:
     ledger_rel_err: float = 0.0
 
 
-# ---------------------------------------------------------------------------- helpers
-def _rot_z(a: float) -> np.ndarray:
-    c, s = np.cos(a), np.sin(a)
-    return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1.0]])
-
-
-def _rot_y(a: float) -> np.ndarray:
-    c, s = np.cos(a), np.sin(a)
-    return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
-
-
-def _rot_x(a: float) -> np.ndarray:
-    c, s = np.cos(a), np.sin(a)
-    return np.array([[1, 0, 0], [0, c, -s], [0, s, c]])
-
-
 # ---------------------------------------------------------------------------- simulator
 class SiteSimulator:
     """Kinematic machine + T0 terrain (+ conveyor / vessel load), rendered with Genesis."""
@@ -498,7 +498,6 @@ class SiteSimulator:
                 from coaria.backends.site_physical import truck_wheel_joints
                 from coaria.robots.wheel_suspension import SUFFIX
 
-                from .genesis_fleet import cad_truck_wheel_q
                 wj = truck_wheel_joints(self.cfg.machine)
                 wq, wn = cad_truck_wheel_q(self._phys.truck, wj, [f"{w}{SUFFIX}" for w in wj])
                 q.update(zip(wn, (float(v) for v in wq), strict=True))
@@ -507,7 +506,6 @@ class SiteSimulator:
                 parts.append(vessel_field(self.vessel, self.vessel_T()))
         pool = self.pool
         if pool is not None and getattr(pool, "links", None) is not None:
-            from coaria.backends.genesis_wl import pool_spheres
             parts.append(pool_spheres(pool))
         return concat(*parts)
 
@@ -1015,7 +1013,6 @@ class SiteSimulator:
             self._phys = PhysicalSiteCrawler(self, c.physical_params)
             self._phys.add_entities(self.scene, gs, Path(c.out_dir), particles=self.particles)
         elif phys:  # drawn only (Kinematic: no display joint is dynamic), posed from the truck
-            from coaria.backends.genesis_wl import _write_atomic
             from coaria.backends.site_physical import PhysicalSiteTruck, truck_wheel_joints
             from coaria.robots.wheel_suspension import add_wheel_suspension
             urdf = Path(c.out_dir) / "urdf" / f"{c.machine}_susp.urdf"
@@ -1272,7 +1269,6 @@ class SiteSimulator:
             self.robot.set_pos(T[:3, 3])
             self.robot.set_quat(_R_to_quat(T[:3, :3]))
         elif self.physical:  # Kinematic display entity: wheels and suspension from the truck
-            from .genesis_fleet import cad_truck_wheel_q
             if not hasattr(self, "_disp_wheels"):
                 from coaria.backends.site_physical import truck_wheel_joints
                 from coaria.robots.wheel_suspension import SUFFIX
@@ -1912,7 +1908,6 @@ class SiteSimulator:
     def _init_pool(self) -> None:
         """Resolve the pool size (no Genesis import): the genesis_wl / fleet rule, for the
         machines of SITE_POOL_MACHINES; no pool together with particles."""
-        from coaria.backends.genesis_wl import resolve_pool_size
         c = self.cfg
         self.pool = None
         n = c.grain_pool
@@ -1942,7 +1937,6 @@ class SiteSimulator:
 
     def _add_pool_entities(self) -> None:
         from coaria.backends.genesis_tool_proxy import PROXY_MASK, ToolProxy
-        from coaria.backends.genesis_wl import GrainPool
         c = self.cfg
         # tool proxies (MeshSet, invisible): the backhoe bucket and the dozer blade, the plates
         # of the particle mode. The truck has none: its grains start outside the bed.
@@ -1980,7 +1974,6 @@ class SiteSimulator:
         pool = self.pool
         if pool is None or not hasattr(pool, "links"):  # before the build: attached after it
             return
-        from coaria.backends.genesis_fleet import POOL_JUMP_SPEED, _calm_pose
         self._calm, self._jump_speed = _calm_pose, POOL_JUMP_SPEED
         pool.reset()
         t = self.terrain
@@ -2073,7 +2066,6 @@ class SiteSimulator:
         """A tool pose jump (faster than POOL_JUMP_SPEED, e.g. the base plane fit stepping onto
         a heap): move the grains inside the tool envelope at T_a rigidly to T_b and drive the
         proxy from T_b (the fleet rule, `FleetSimulator._carry_grains`)."""
-        from coaria.backends.genesis_wl import _inside_profile, _np
         pool, lg = self.pool, self.pool_log
         lg["tool_jumps"] += 1
         idx = np.flatnonzero(pool.active)

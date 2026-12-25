@@ -5,11 +5,11 @@ cad_backhoe20 as a crawler like cad_backhoe.
 
 Truck: the truck is the fleet's rigid dump truck (box chassis and
 cab, six rigid wheels on spring-damper suspension, wheel-velocity skid steering,
-`genesis_fleet.DumpTruck`) with its bed on a physical rear hinge (`dump_truck.TippingBed`, joint
+`parts.truck_body.DumpTruck`) with its bed on a physical rear hinge (`dump_truck.TippingBed`, joint
 `bed_tip`) driven by a PD with a provisional torque limit (`BED_TORQUE_LIMIT`). The bed load
 (`VesselLoad` of the site) is put on the `payload` link of the bed (mass, centre of mass).
 On the T0 terrain the wheels stand on the ground plane (z = 0 = terrain base) and on one support
-box per wheel that follows the heightfield under it (`genesis_wl.wheel_support_poses`).
+box per wheel that follows the heightfield under it (`parts.wheel_support.wheel_support_poses`).
 
 The CAD model is drawn by a Kinematic URDF entity (no physics, no collision) posed from the
 simulated truck: chassis pose, wheel angles and suspension travel, bed angle; the hoist
@@ -41,6 +41,10 @@ import math
 from dataclasses import dataclass, field
 
 import numpy as np
+
+from coaria.backends.parts.truck_body import CAD_TRUCK_WHEELS, DumpTruck, TruckRoute
+from coaria.backends.parts.util import _np, _write_atomic
+from coaria.backends.parts.wheel_support import warm_up_wheel_support, wheel_support_poses
 
 # machines with a dynamic variant in the site scene (others: ValueError)
 PHYSICAL_SITE_MACHINES = ("cad_truck", "cad_backhoe", "cad_backhoe20", "cad_dozer")
@@ -108,7 +112,6 @@ def truck_wheel_joints(machine: str) -> list[str]:
     """Wheel joints of a site truck's display URDF in the simulated truck's wheel order (axle by
     axle as `axles_x`, left then right): cad_truck's, or a package's [joints] wheels."""
     if machine == "cad_truck":
-        from coaria.backends.genesis_fleet import CAD_TRUCK_WHEELS
         return [f"{w}_joint" for w in CAD_TRUCK_WHEELS]
     from coaria.machines.package import find_kind
     pkg = find_kind(machine, ("dump_truck",))
@@ -164,11 +167,10 @@ def _quat_wxyz_to_R(q: np.ndarray) -> np.ndarray:
 
 
 class PhysicalSiteTruck:
-    """The physical cad_truck of the site scene: a `genesis_fleet.DumpTruck` (route unused, the
+    """The physical cad_truck of the site scene: a `parts.truck_body.DumpTruck` (route unused, the
     site policy drives it) with the tipping bed. Built inside `SiteSimulator._build`."""
 
     def __init__(self, sim, params: PhysicalTruckParams | None = None) -> None:
-        from coaria.backends.genesis_fleet import DumpTruck, TruckRoute
         from coaria.robots.dump_truck import tipping_bed, truck_spec
         self.sim = sim
         self.p = params or truck_params(sim.cfg.machine)
@@ -191,7 +193,6 @@ class PhysicalSiteTruck:
         the simulated bed. The truck's own bed colliders are a floor plate and walls (hollow
         since 2026-12-16, `bed_collision_boxes`); the bed load is the VesselLoad heightfield,
         not a collider."""
-        from coaria.backends.genesis_wl import _write_atomic
         from coaria.robots.dump_truck import truck_urdf
         tr = self.truck
         path = out_dir / "urdf" / "site_truck_physical.urdf"
@@ -222,7 +223,6 @@ class PhysicalSiteTruck:
                             for k in range(len(tr.spec.axles_x)) for s in ("left", "right")]
         self.support_links = [b.base_link.idx for b in self.supports]
         self._support_on = False
-        from coaria.backends.genesis_wl import _np, warm_up_wheel_support
         self.mass = float(np.sum(_np(e.get_mass())))
         # wheel-support kernel (numba): compile / load now, not in the first tick
         warm_up_wheel_support(_np(self.sim.scene.sim.rigid_solver.get_links_quat(
@@ -265,11 +265,9 @@ class PhysicalSiteTruck:
         self._bed_target(bed_rate, dt)
 
     def wheel_velocity(self) -> np.ndarray:
-        from coaria.backends.genesis_wl import _np
         return _np(self.truck.entity.get_dofs_velocity(self.truck.wheel_dofs))
 
     def bed_velocity(self) -> float:
-        from coaria.backends.genesis_wl import _np
         return float(_np(self.entity.get_dofs_velocity(self.bed_dof))[0])
 
     def update_payload(self, vessel, density: float, min_change: float = 50.0) -> None:
@@ -290,7 +288,6 @@ class PhysicalSiteTruck:
         tr._payload_mass = m
 
     def update_support(self, terrain) -> None:
-        from coaria.backends.genesis_wl import _np, wheel_support_poses
         solver = self.sim.scene.sim.rigid_solver
         pos = _np(solver.get_links_pos(self.wheel_links))
         quat = _np(solver.get_links_quat(self.wheel_links))
@@ -307,12 +304,10 @@ class PhysicalSiteTruck:
         solver.set_base_links_quat(q, self.support_links)
 
     def bed_q(self) -> float:
-        from coaria.backends.genesis_wl import _np
         return float(_np(self.entity.get_dofs_position(self.bed_dof))[0])
 
     def read(self) -> dict:
         """State after a step: chassis pose T, forward speed, yaw rate, bed angle, bed torque."""
-        from coaria.backends.genesis_wl import _np
         e = self.entity
         p = _np(e.get_pos())
         R = _quat_wxyz_to_R(_np(e.get_quat()))
@@ -989,7 +984,6 @@ class PhysicalSiteCrawler:
         particles (`needs_coup=False`): the particles touch the tool proxy driven from the
         simulated tool link. The work links carry their CAD collision meshes (convex hulls),
         masked to meet only the trucks and other machines (`set_tool_masks`, docs/contacts.md)."""
-        from coaria.backends.genesis_wl import _write_atomic
         spec, p = self.sim.spec, self.p
         nc = {"needs_coup": False} if particles else {}
         path = out_dir / "urdf" / f"{spec.name}_physical.urdf"
@@ -1018,7 +1012,6 @@ class PhysicalSiteCrawler:
         return (-150.0 - 6 * k, 40.0, -2.0)
 
     def post_build(self) -> None:
-        from coaria.backends.genesis_wl import _np
         e, p, spec = self.entity, self.p, self.sim.spec
         self.jdof = [e.get_joint(j).dofs_idx_local[0] for j in self.driven]
         rollers = roller_positions(spec.track_length, spec.track_gauge, p.roller_radius,
@@ -1212,14 +1205,12 @@ class PhysicalSiteCrawler:
 
     def track_velocity(self) -> tuple[float, float]:
         """Mean roller speed (rad/s) of the left and right track."""
-        from coaria.backends.genesis_wl import _np
         dq = _np(self.entity.get_dofs_velocity(self.rdof))
         n = len(self.left)
         return float(np.mean(dq[:n])), float(np.mean(dq[n:]))
 
     def joint_velocity(self) -> np.ndarray:
         """Work-joint velocities (rad/s) in `roles` order."""
-        from coaria.backends.genesis_wl import _np
         return _np(self.entity.get_dofs_velocity(self.jdof))
 
     def _joint_targets(self, rates: np.ndarray, dt: float) -> None:
@@ -1262,7 +1253,6 @@ class PhysicalSiteCrawler:
     def read(self, t: float) -> dict:
         """State after a step: base pose T, forward speed, yaw rate, joint values and torques,
         and the per-tick statistics (vertical acceleration, roller saturation, contacts)."""
-        from coaria.backends.genesis_wl import _np
         e, dt = self.entity, self.sim.dt
         pos = _np(e.get_pos()).astype(float)
         qw = _np(e.get_quat()).astype(float)

@@ -856,7 +856,8 @@ class SensorCounter:
 def code_version() -> str:
     """Which bridge code ran: git HEAD (+ "-dirty" when src/ or scripts/ differ from it, or
     "nogit") and a hash of the ROS 2 adapter sources (src/coaria/adapters/ros2/*.py,
-    src/coaria/backends/genesis_wl.py, src/coaria/machine_io/backend.py and
+    src/coaria/backends/genesis_wl.py, src/coaria/backends/parts/*.py,
+    src/coaria/backends/wl_render_worker.py, src/coaria/machine_io/backend.py and
     ros2/coaria_bridge_cpp/src/*.cpp), which tells uncommitted variants apart. The image id does not: compose mounts the working tree."""
     root = Path(__file__).resolve().parents[1]
     h = hashlib.sha256()
@@ -868,6 +869,8 @@ def code_version() -> str:
         f = root / rel
         if f.is_file():
             h.update(rel.encode() + b"\0" + f.read_bytes())
+    for f in sorted((root / "src/coaria/backends/parts").glob("*.py")):
+        h.update(b"parts/" + f.name.encode() + b"\0" + f.read_bytes())
     # C++ front-end source (the binary in the image is built from it at image build)
     for f in sorted((root / "ros2/coaria_bridge_cpp/src").glob("*.cpp")):
         h.update(f.name.encode() + b"\0" + f.read_bytes())

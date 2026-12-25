@@ -68,6 +68,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from coaria.backends.parts.util import _np
 from coaria.core.contracts import (
     Capabilities,
     ClockDomain,
@@ -441,7 +442,6 @@ class SiteJointBackend:
         ph = self.sim._phys
         if ph is None:
             return self._base_v, self._base_w
-        from coaria.backends.genesis_wl import _np
         e = ph.entity  # the simulated chassis: velocity of the base link origin, world frame
         return (_np(e.get_vel()).astype(float).reshape(3),
                 _np(e.get_ang()).astype(float).reshape(3))

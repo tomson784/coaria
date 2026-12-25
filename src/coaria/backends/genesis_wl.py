@@ -33,7 +33,7 @@ Coupling (see docs/algorithms.md §1-§3):
   fleet). The terrain reaction is computed (`gt.last.force`) but not applied. The particle
   patch (`granular`) touches the same proxy; a pose jump carries the held
   particles with the bucket (`GenesisParticlePatch.carry`) and the cut spawns them with the
-  calm velocity (`genesis_fleet._calm_pose`).
+  calm velocity (`parts.loader_kinematics._calm_pose`).
 - Control: `control_mode` "action" (default) takes the 4-value `Action` (stiff velocity / position
   targets). "machine" takes machine-level `MachineCommand`s: every physics tick
   the drive model (`coaria.machines.wheel_loader`) turns the inputs into wheel torques (tractive
@@ -60,7 +60,6 @@ Genesis is imported lazily so that `import coaria` never requires it.
 """
 from __future__ import annotations
 
-import os
 import time
 from collections import deque
 from dataclasses import dataclass, field, replace
@@ -68,6 +67,53 @@ from pathlib import Path
 
 import numpy as np
 
+from coaria.backends.parts.grain_pool import (  # noqa: F401 - re-exported
+    DEFAULT_GRAIN_POOL,
+    GRAIN_SHAPES_IN_POOL,
+    EntityVisibility,
+    GrainPool,
+    _inside_profile,
+    grain_pool_draws,
+    grain_settle_mask,
+    grain_unit_solids,
+    new_pool_stats,
+    opening_inward,
+    pool_spheres,
+    resolve_grain_pool,
+    resolve_pool_size,
+)
+from coaria.backends.parts.loader_dynamics import (  # noqa: F401 - re-exported
+    ACTION_ARM_FORCE,
+    ACTION_ARM_KP,
+    ACTION_ARM_KV,
+    ACTION_WHEEL_KV,
+    LoaderDofs,
+    apply_action_targets,
+    bind_loader,
+    configure_action_actuators,
+)
+from coaria.backends.parts.loader_kinematics import (
+    POOL_JUMP_SPEED,
+    KinematicLoader,
+    KinematicLoaderConfig,
+    _calm_pose,
+    carry_grains,
+)
+from coaria.backends.parts.util import (  # noqa: F401 - re-exported
+    _disable_marker_xray,
+    _np,
+    _quat_to_R,
+    _R_to_quat,
+    _write_atomic,
+)
+from coaria.backends.parts.wheel_support import (  # noqa: F401 - re-exported
+    _WS_NB,
+    _WS_S_DEFAULT,
+    _wheel_support_nb,
+    warm_up_wheel_support,
+    wheel_support_kernel_name,
+    wheel_support_poses,
+)
 from coaria.core.contracts import (
     Action,
     Capabilities,
@@ -97,16 +143,12 @@ from coaria.core.naming import (
     warn_renamed,
 )
 from coaria.machines.wheel_loader import (
-    ARTICULATION_LIMIT_RAD,
     WheelLoaderDrive,
     WheelLoaderDriveParams,
 )
 from coaria.robots.camera_mounts import EGO_CAMERA, ego_mount
 from coaria.robots.dump_truck import DumpTruckSpec, pose_matrix
 from coaria.robots.wheel_loader import MODELS, WheelLoaderSpec
-from coaria.robots.wheel_suspension import SUFFIX as SUSP_SUFFIX
-from coaria.robots.wheel_suspension import spring as susp_spring
-from coaria.terrain.grain_cohesion import cohesion_wrench, equivalent_radius
 from coaria.terrain.heightfield import (
     MATERIALS,
     BucketGeometry,
@@ -124,11 +166,6 @@ CONTROL_MODES = ("action", "machine", "joint")  # "joint": joint-level commands
 MOTIONS = MOTION_MODELS  # ("kinematic", "dynamic")
 WHEEL_HOLD_KV = 1e6  # N m s/rad, machine mode: brake hold at standstill (implicit in Genesis)
 WHEEL_HOLD_OMEGA = 0.2  # rad/s below which a wheel the brake can stop is held
-# action mode: stiff position PD of articulation, boom, bucket; wheel velocity gain
-ACTION_ARM_KP = (2e6, 2e7, 5e6)
-ACTION_ARM_KV = (2e5, 2e6, 5e5)
-ACTION_WHEEL_KV = 4e4
-ACTION_ARM_FORCE = 1e7  # N m, both directions (no actuator limit in practice)
 
 
 @render_fields()  # renderer + render_quality, old presets photo / raytrace
@@ -230,7 +267,8 @@ class GenesisWLConfig:
     drive_params: WheelLoaderDriveParams | None = None
     # "dynamic" = Genesis rigid-body machine (wheels on the ground, joint PD, terrain
     # wrench on the bucket); "kinematic" = pose set directly from the same Action
-    # (genesis_fleet.KinematicLoader), terrain reaction computed but not fed back. Kinematic:
+    # (parts.loader_kinematics.KinematicLoader), terrain reaction computed but not fed back.
+    # Kinematic:
     # control_mode "action" only, no particle patch, no wheel support boxes (no wheel contact).
     motion: str = "dynamic"  # was dynamics="physical"
     out_dir: str = "outputs"
@@ -387,35 +425,6 @@ class GroundTruth:
     activation_ms: float = 0.0  # last activation wall time
 
 
-def _quat_to_R(q) -> np.ndarray:
-    w, x, y, z = (float(v) for v in q)  # Genesis quaternion order: wxyz
-    return np.array([
-        [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-        [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-        [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
-
-
-def _R_to_quat(R: np.ndarray) -> np.ndarray:
-    tr = np.trace(R)
-    if tr > 0:
-        s = np.sqrt(tr + 1.0) * 2
-        q = [0.25 * s, (R[2, 1] - R[1, 2]) / s, (R[0, 2] - R[2, 0]) / s, (R[1, 0] - R[0, 1]) / s]
-    else:
-        i = int(np.argmax(np.diag(R)))
-        j, k = (i + 1) % 3, (i + 2) % 3
-        s = np.sqrt(1.0 + R[i, i] - R[j, j] - R[k, k]) * 2
-        q = [0.0] * 4
-        q[0] = (R[k, j] - R[j, k]) / s
-        q[1 + i] = 0.25 * s
-        q[1 + j] = (R[j, i] + R[i, j]) / s
-        q[1 + k] = (R[k, i] + R[i, k]) / s
-    return np.asarray(q)
-
-
-def _np(t) -> np.ndarray:
-    return t.detach().cpu().numpy() if hasattr(t, "detach") else np.asarray(t)
-
-
 def lidar_truck_mesh(spec, T: np.ndarray):
     """The parked truck as the LiDAR sees it: the triangles the renderer draws (`scene_assets.truck_mesh`): the cad_truck URDF
     visual meshes per link ("truck:<link>", bed down, the hoist cylinder by the display
@@ -434,344 +443,6 @@ def lidar_truck_mesh(spec, T: np.ndarray):
     q = display_q(m, kin, text, {}, LinkageSolver(m, kin) if m.linkages else None)
     g = LinkMeshes(text, prefix="truck:").world(q, T)
     return LidarObjects(meshes=(g,))
-
-
-def pool_spheres(pool):
-    """LiDAR objects of a GrainPool: its active grains as spheres of the
-    volume-equivalent radius at their link positions (one read of the active positions)."""
-    from coaria.rendering.lidar_objects import LidarObjects, spheres
-    idx = np.flatnonzero(pool.active)
-    if len(idx) == 0:
-        return LidarObjects()
-    pos = _np(pool.be.scene.sim.rigid_solver.get_links_pos(pool.links[idx]))
-    return spheres(pos.reshape(-1, 3), np.asarray(pool.r_eq)[idx], names=("rock",) * len(idx))
-
-
-def grain_settle_mask(in_bucket: np.ndarray, rel_v: np.ndarray, age: np.ndarray,
-                     t_in: np.ndarray, n_free: int, settle_time: float) -> np.ndarray:
-    """Which rigid rocks merge into the bucket payload (GrainPool.update).
-
-    A rock that has stayed inside the bucket for ``settle_time`` merges whatever its motion
-    (rocks in a moving, crowding bucket keep tumbling against each other and rarely calm
-    down). The earlier rule stays as an extra path: calm relative to the bucket and old
-    (> 4 s) or the pool nearly empty (< 10 free).
-    """
-    calm = (rel_v < 0.5) & ((age > 4.0) | (n_free < 10)) & (age > 1.0)
-    return in_bucket & (calm | (t_in >= settle_time))
-
-
-def _inside_profile(pb: np.ndarray, geom: BucketGeometry, margin: float = 0.0) -> np.ndarray:
-    """Points (N,3) in bucket frame inside the extruded profile."""
-    prof = np.asarray(geom.profile_xz)
-    ok = np.abs(pb[:, 1]) <= geom.width / 2 - margin
-    for k in range(len(prof)):
-        a, b = prof[k], prof[(k + 1) % len(prof)]
-        nx_, nz_ = -(b[1] - a[1]), b[0] - a[0]
-        ok &= (pb[:, 0] - a[0]) * nx_ + (pb[:, 2] - a[1]) * nz_ >= -margin * np.hypot(nx_, nz_)
-    return ok
-
-
-def _disable_marker_xray() -> None:
-    """Display workaround (verified on genesis-world 1.5.0): debug cameras draw debug meshes that
-    are hidden behind real geometry as translucent "x-ray" ghosts, which made the terrain appear
-    on top of the vehicle. Terrain/payload/scenery are debug meshes here, so the ghost pass is
-    disabled. Rendering only; physics unaffected."""
-    try:
-        from genesis.ext.pyrender import renderer as _r
-        _r.Renderer._marker_xray_pass = lambda *a, **k: None
-    except (ImportError, AttributeError):  # other Genesis versions: keep default behaviour
-        pass
-
-
-class EntityVisibility:
-    """Show / hide rigid entities in the rasterizer camera images (display only, physics unchanged).
-
-    Genesis 1.5.0 has no public API for this. It relies on internals checked against 1.5.0:
-    the visual geoms of the rigid solver are drawn as one StaticMeshBatch with one pyrender node
-    per visual geom, in visual-geom order. With the rasterizer set up by `render_setup`
-    (`prim_cull` installed) a hidden geom keeps its place in the renderer's table with a draw
-    count of zero; otherwise pyrender skips a mesh whose `is_visible` is False once the scene's
-    mesh list is rebuilt (`_meshes_updated`). If the internals are not found, `apply` returns
-    False and everything stays drawn.
-    """
-
-    def __init__(self, scene, entities) -> None:
-        self.scene = scene
-        self.vgeoms = [[g.idx for g in e.vgeoms] for e in entities]
-        self.shown: np.ndarray | None = None  # last applied mask, None = all drawn (Genesis default)
-        self.disabled = False
-
-    def _nodes(self):
-        solver = self.scene.sim.rigid_solver
-        n = len(solver.vgeoms)
-        for shape, sn in self.scene.visualizer.context._shapes_nodes.items():
-            if (type(shape).__name__ == "StaticMeshBatch" and solver in shape.invalidated_by
-                    and len(sn.nodes) == n and any(x is not None for x in sn.nodes)):
-                return sn.nodes
-        return None
-
-    def apply(self, mask) -> bool:
-        mask = np.asarray(mask, bool)
-        if self.disabled:
-            return False
-        if self.shown is not None and np.array_equal(mask, self.shown):
-            return True
-        try:
-            nodes = self._nodes()
-            if nodes is None:  # nodes are made at the first render
-                return False
-            ctx = self.scene.visualizer.context
-            from coaria.backends import prim_cull
-            if prim_cull.installed():
-                # draw count zero for the hidden rocks: no rebuild of the renderer's table
-                prim_cull.set_hidden(ctx.jit, [
-                    prim for i, show in enumerate(mask) if not show for g in self.vgeoms[i]
-                    if nodes[g] is not None for prim in nodes[g].mesh.primitives])
-            else:
-                for i, show in enumerate(mask):
-                    if self.shown is None or show != self.shown[i]:
-                        for g in self.vgeoms[i]:
-                            if nodes[g] is not None:
-                                nodes[g].mesh.is_visible = bool(show)
-                ctx._scene._meshes_updated = True  # rebuild the drawn mesh list
-                ctx._scene.bump_revision()
-        except (AttributeError, IndexError, TypeError):  # other Genesis versions
-            self.disabled = True
-            return False
-        self.shown = mask.copy()
-        return True
-
-
-def _write_atomic(path: Path, text: str) -> None:
-    """Write `text` to `path` unless it already holds it; via a temporary file and rename, so
-    concurrent readers see either the old or the new file, never a partial one."""
-    if path.exists() and path.read_text(encoding="utf-8") == text:
-        return
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
-
-
-def opening_inward(geom: BucketGeometry) -> tuple[np.ndarray, float]:
-    """Unit normal (x, z) of a bucket opening (edge -> lip chord) pointing into the bucket (to
-    the mean of the profile vertices), and the bucket depth along it (farthest vertex)."""
-    p = np.asarray(geom.profile_xz, float)
-    e, lip = np.asarray(geom.edge_xz, float), np.asarray(geom.lip_xz, float)
-    d = lip - e
-    n = np.array([d[1], -d[0]]) / max(float(np.hypot(*d)), 1e-9)
-    mid = (e + lip) / 2
-    if np.dot(p.mean(0) - mid, n) < 0:
-        n = -n
-    return n, float(np.max((p - mid) @ n))
-
-
-GRAIN_SHAPES_IN_POOL = 6  # distinct meshes per pool (grain i uses shape i % 6)
-DEFAULT_GRAIN_POOL = 60  # pool size when GenesisWLConfig.grain_pool is None
-
-
-def grain_pool_draws(grain, n: int, seed: int) -> tuple[np.ndarray, np.ndarray]:
-    """Radii and colour shades of a pool of `n` grains (GrainPool), without a scene.
-
-    The draws are those of the earlier coarse-rock pool: rng(seed + 11), radius first,
-    then the shade, so coarse_rock keeps the same rocks bit for bit."""
-    rng = np.random.default_rng(seed + 11)
-    d0, d1 = grain.diameter
-    radius = rng.uniform(d0 / 2, d1 / 2, n)
-    shade = rng.uniform(0.75, 1.1, n)
-    return radius, shade
-
-
-def grain_unit_solids(shape: str, n_shapes: int = GRAIN_SHAPES_IN_POOL) -> np.ndarray:
-    """Solid (hull) volume of each pool mesh at unit radius (needs trimesh, not Genesis)."""
-    from coaria.backends.scene_assets import grain_mesh
-    return np.array([float(grain_mesh(shape, 100 + k).volume) for k in range(n_shapes)])
-
-
-def resolve_grain_pool(cfg: GenesisWLConfig, material) -> int:
-    """Pool size of the rigid grain layer: None = DEFAULT_GRAIN_POOL when the material
-    has a GrainSpec and no particle patch is configured, else 0; 0 = T0 only; N = N grains."""
-    return resolve_pool_size(cfg.grain_pool, material, cfg.granular != "t0")
-
-
-_WS_NB: dict = {}
-_WS_S_DEFAULT = np.linspace(-0.9, 0.9, 9)
-_WS_S_DEFAULT.flags.writeable = False
-
-
-def wheel_support_kernel_name() -> str:
-    """"numba" or "numpy": the kernel `wheel_support_poses` uses for a `HeightfieldTerrain`.
-
-    numba (njit, cache=True; numba==0.68.1 in the `sim` extra, imported lazily, only here) when
-    it can be imported, else NumPy. `COARIA_WHEEL_SUPPORT_KERNEL=numpy` forces NumPy. Other
-    terrains (another `heights_at`) always take the NumPy path."""
-    if os.environ.get("COARIA_WHEEL_SUPPORT_KERNEL", "").lower() == "numpy":
-        return "numpy"
-    return "numba" if _wheel_support_nb() is not None else "numpy"
-
-
-def _wheel_support_nb():
-    if "k" in _WS_NB:
-        return _WS_NB["k"]
-    try:
-        from numba import njit
-    except ImportError:  # optional: NumPy path
-        _WS_NB["k"] = None
-        return None
-
-    # error_model="numpy": a zero division gives inf / nan as in NumPy (one sample along s ->
-    # slope nan), not ZeroDivisionError; the maxima below propagate NaN like ndarray.max
-    from coaria.numba_cache import cache_ok
-    cache = cache_ok(wheel_support_kernel_name, __name__)  # False: no writable cache dir
-
-    @njit(cache=cache, nogil=True, error_model="numpy")
-    def kernel(height, x0, y0, cell, base_mean, pos, quat, s_, lat,
-               active, a_out, center, q_out):  # pragma: no cover - compiled
-        n = pos.shape[0]
-        m = s_.shape[0]
-        nl = lat.shape[0]
-        nx, ny = height.shape
-        smean = s_.sum() / m
-        sm = np.empty(m)
-        smm = 0.0
-        for k in range(m):
-            sm[k] = s_[k] - smean
-            smm += sm[k] * sm[k]
-        hs = np.empty(m)
-        for w in range(n):
-            # axle (link z) x / y in the quaternion's dtype, as NumPy (2 t == t + t exactly)
-            qw, qx, qy, qz = quat[w, 0], quat[w, 1], quat[w, 2], quat[w, 3]
-            t0 = qx * qz + qy * qw
-            t1 = qy * qz - qx * qw
-            f0 = float(t1 + t1)
-            f1 = -float(t0 + t0)
-            nrm = max(np.sqrt(f0 * f0 + f1 * f1 + 0.0), 1e-9)
-            f0 /= nrm
-            f1 /= nrm
-            l0, l1 = -f1, f0
-            p0, p1 = float(pos[w, 0]), float(pos[w, 1])
-            hmax = -np.inf
-            for k in range(m):
-                bx = p0 + s_[k] * f0
-                by = p1 + s_[k] * f1
-                hk = -np.inf
-                for j in range(nl):
-                    # range check on the floats before int(): NaN / inf / huge -> outside the
-                    # grid (base), no undefined float->int conversion (NumPy: INT_MIN -> base)
-                    fi = np.floor((bx + lat[j] * l0 - x0) / cell)
-                    fj = np.floor((by + lat[j] * l1 - y0) / cell)
-                    if 0.0 <= fi < nx and 0.0 <= fj < ny:
-                        h = height[int(fi), int(fj)]
-                    else:
-                        h = base_mean
-                    if h > hk or h != h:  # noqa: PLR0124 - NaN-propagating max (sticks once NaN)
-                        hk = h
-                hs[k] = hk
-                if hk > hmax or hk != hk:  # noqa: PLR0124
-                    hmax = hk
-            hm = hs.sum() / m
-            num = 0.0
-            for k in range(m):
-                num += (hs[k] - hm) * sm[k]
-            slope = num / smm
-            r = -np.inf
-            for k in range(m):
-                d = hs[k] - (hm + slope * sm[k])
-                if d > r or d != d:  # noqa: PLR0124
-                    r = d
-            a = hm + r
-            a_out[w] = a
-            act = hmax > base_mean + 0.03
-            active[w] = act
-            if not act:
-                continue  # centre: the parking spot (set by the caller); q stays (1, 0, 0, 0)
-            th = np.arctan(min(max(slope, -0.9), 0.9))
-            yaw = np.arctan2(f1, f0)
-            cy, sy, ct, st = np.cos(yaw), np.sin(yaw), np.cos(th), np.sin(th)
-            center[w, 0] = p0 - 0.5 * (-cy * st)
-            center[w, 1] = p1 - 0.5 * (-sy * st)
-            center[w, 2] = a - 0.5 * ct
-            hy, ht = yaw / 2, -th / 2
-            q_out[w, 0] = np.cos(hy) * np.cos(ht)
-            q_out[w, 1] = -np.sin(hy) * np.sin(ht)
-            q_out[w, 2] = np.cos(hy) * np.sin(ht)
-            q_out[w, 3] = np.sin(hy) * np.cos(ht)
-
-    _WS_NB["k"] = kernel
-    return kernel
-
-
-def warm_up_wheel_support(dtype=np.float32) -> None:
-    """Compile / load the wheel-support kernel for wheel poses of `dtype` (the solver's) now, so
-    the first physics tick does not pay for it (a no-op with the NumPy path)."""
-    if wheel_support_kernel_name() == "numba":
-        t = HeightfieldTerrain(1.0, 1.0, 0.5)
-        wheel_support_poses(t, np.zeros((1, 3), dtype), np.array([[1.0, 0, 0, 0]], dtype))
-
-
-def wheel_support_poses(t: HeightfieldTerrain, pos: np.ndarray, quat: np.ndarray,
-                        s_: np.ndarray | None = None, lat=(-0.25, 0.0, 0.25),
-                        park=lambda k: (-120.0 - 3 * k, 30.0, -2.0), kernel: str | None = None):
-    """Wheel support boxes: for wheels at `pos` with link quaternions `quat` (wxyz,
-    wheel axle = link z axis), the heightfield line under each wheel (samples `s_` along the
-    travel direction, `lat` across), raised to its highest column. Returns (active, top height,
-    box centre, box quaternion) of boxes 1 m thick whose top face is that line; inactive wheels
-    (ground within 3 cm of the base) get their parking spot `park(k)`.
-
-    `kernel`: "numba" / "numpy" / None (`wheel_support_kernel_name()`). The numba kernel is used
-    only for a `HeightfieldTerrain` whose `heights_at` is not overridden; same `active` and
-    sampled heights, the floats agree to rounding (tests/test_numba_wheel_support.py)."""
-    n = len(pos)
-    if s_ is None:
-        s_ = _WS_S_DEFAULT
-    kern = wheel_support_kernel_name() if kernel is None else kernel
-    if kern == "numba" and type(t).heights_at is HeightfieldTerrain.heights_at:
-        nb = _wheel_support_nb()
-        if nb is None:
-            raise RuntimeError("numba kernel requested but numba cannot be imported")
-        if len(s_) == 0 or len(lat) == 0:  # as the NumPy path (max of an empty sample set)
-            raise ValueError("wheel_support_poses: s_ and lat must not be empty")
-        active = np.empty(n, dtype=np.bool_)
-        a = np.empty(n)
-        center = np.empty((n, 3))
-        q = np.zeros((n, 4))
-        q[:, 0] = 1.0
-        nb(t.height, t.x0, t.y0, t.cell, t.base_mean, np.ascontiguousarray(pos),
-           np.ascontiguousarray(quat), np.asarray(s_, dtype=np.float64),
-           np.asarray(lat, dtype=np.float64), active, a, center, q)
-        for k in np.flatnonzero(~active):
-            center[k] = park(int(k))
-        return active, a, center, q
-    # wheel axle = link z axis; forward = axle x up
-    w, x, y, z = quat.T
-    axle = np.stack([2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)], 1)
-    fwd = np.stack([axle[:, 1], -axle[:, 0], np.zeros(n)], 1)
-    fwd /= np.maximum(np.linalg.norm(fwd, axis=1, keepdims=True), 1e-9)
-    lat_ = np.stack([-fwd[:, 1], fwd[:, 0]], 1)
-    X = pos[:, None, None, 0] + s_[None, :, None] * fwd[:, None, None, 0] \
-        + np.array(lat)[None, None, :] * lat_[:, None, None, 0]
-    Y = pos[:, None, None, 1] + s_[None, :, None] * fwd[:, None, None, 1] \
-        + np.array(lat)[None, None, :] * lat_[:, None, None, 1]
-    hs = t.heights_at(X, Y).max(axis=2)  # (n, len(s_))
-    # least-squares line along s, raised to cover the highest column
-    sm = s_ - s_.mean()
-    slope = (hs - hs.mean(1, keepdims=True)) @ sm / (sm @ sm)
-    a = hs.mean(1) + np.max(hs - (hs.mean(1, keepdims=True) + slope[:, None] * sm), axis=1)
-    active = hs.max(1) > t.base_mean + 0.03
-    th = np.arctan(np.clip(slope, -0.9, 0.9))
-    yaw = np.arctan2(fwd[:, 1], fwd[:, 0])
-    cy, sy, ct, st = np.cos(yaw), np.sin(yaw), np.cos(th), np.sin(th)
-    # R = Rz(yaw) @ Ry(-th): columns ex=(cy ct, sy ct, st), ez=(-cy st, -sy st, ct)
-    ez = np.stack([-cy * st, -sy * st, ct], 1)
-    top = np.column_stack([pos[:, 0], pos[:, 1], a])
-    center = top - 0.5 * ez
-    parked = np.array([park(k) for k in range(n)])
-    center = np.where(active[:, None], center, parked)
-    # quaternion of Rz(yaw) Ry(-th): q = qz(yaw) * qy(-th)
-    hy, ht = yaw / 2, -th / 2
-    q = np.stack([np.cos(hy) * np.cos(ht), -np.sin(hy) * np.sin(ht),
-                  np.cos(hy) * np.sin(ht), np.sin(hy) * np.cos(ht)], 1)
-    q = np.where(active[:, None], q, np.array([1.0, 0, 0, 0]))
-    return active, a, center, q
 
 
 def model_config(cfg: GenesisWLConfig) -> GenesisWLConfig:
@@ -802,558 +473,11 @@ def joint_schema(spec: WheelLoaderSpec, cfg: GenesisWLConfig) -> MachineSchema:
         tuple((n, w) for n in spec.wheel_joints))
 
 
-@dataclass
-class LoaderDofs:
-    """Dof / link indices of a physical wheel-loader URDF entity (`bind_loader`)."""
-    wheel_dofs: list
-    steer_dof: int
-    boom_dof: int
-    bucket_dof: int
-    arm_dofs: list
-    bucket_link_idx: int  # global solver index
-    wheel_links: list  # global solver indices
-    arm_lo: np.ndarray
-    arm_hi: np.ndarray
-    susp_dofs: list
-
-
-def bind_loader(r, spec: WheelLoaderSpec, urdf: Path) -> LoaderDofs:
-    """Indices of the driven dofs of the physical wheel loader `r` and its suspension springs
-    (coaria.robots.wheel_suspension; damping is in the URDF). Shared by the backend and the
-    fleet's physical loader."""
-    idx = lambda n: r.get_joint(n).dofs_idx_local[0]
-    wheel_dofs = [idx(n) for n in spec.wheel_joints]
-    steer, boom, bucket = idx(spec.steer_joint), idx(spec.boom_joint), idx(spec.bucket_joint)
-    arm_dofs = [steer, boom, bucket]
-    bucket_link_idx = r.get_link(spec.bucket_link).idx
-    wheel_links = [r.get_joint(n).link.idx for n in spec.wheel_joints]
-    lim = _np(r.get_dofs_limit(arm_dofs)[0]), _np(r.get_dofs_limit(arm_dofs)[1])
-    susp_dofs = [j.dofs_idx_local[0] for j in r.joints if j.name.endswith(SUSP_SUFFIX)]
-    if susp_dofs and spec.suspension is not None:
-        k, _ = susp_spring(urdf.read_text(encoding="utf-8"), len(spec.wheel_joints),
-                           spec.suspension)
-        r.set_dofs_stiffness(np.full(len(susp_dofs), k), susp_dofs)
-    return LoaderDofs(wheel_dofs, steer, boom, bucket, arm_dofs, bucket_link_idx, wheel_links,
-                      lim[0], lim[1], susp_dofs)
-
-
-def configure_action_actuators(r, d: LoaderDofs, wheel_torque: float,
-                               arm_force=(ACTION_ARM_FORCE,) * 3) -> None:
-    """Action mode: wheel velocity gain and torque range, articulation / boom / bucket force
-    range `arm_force` (N m). The arm PD gains are set by the caller (ACTION_ARM_KP / KV)."""
-    n = len(d.wheel_dofs)
-    r.set_dofs_kv(np.full(n, ACTION_WHEEL_KV), d.wheel_dofs)
-    r.set_dofs_force_range(np.full(n, -wheel_torque), np.full(n, wheel_torque), d.wheel_dofs)
-    f = np.asarray(arm_force, float)
-    r.set_dofs_force_range(-f, f, d.arm_dofs)
-
-
-def apply_action_targets(r, a: Action | None, dt: float, lim, d: LoaderDofs,
-                         targets: np.ndarray, wheel_target: float,
-                         wheel_radius: float) -> tuple[float, np.ndarray]:
-    """Action mode, one physics tick: articulation / boom / bucket position targets (`targets`,
-    updated in place; rate- and joint-limited, at most 0.1 rad ahead of the boom / bucket) and
-    the wheel-speed target ramp (1.5 m/s^2). `lim`: max_speed, steer_rate, boom_rate,
-    bucket_rate (GenesisWLConfig or the fleet's loader config). No Action: stop the wheels,
-    hold the implement (Mock timeout behaviour). Returns the new wheel
-    target and the logged targets."""
-    q = _np(r.get_dofs_position())
-    if a is None:
-        v_cmd, steer_cmd, boom_rate, bucket_rate = 0.0, targets[0], 0.0, 0.0
-    else:
-        v_cmd = float(np.clip(a.target_vehicle_velocity, -lim.max_speed, lim.max_speed))
-        # COARIA angle limit; the URDF stop (arm_lo/arm_hi below) still applies if narrower
-        steer_cmd = float(np.clip(a.target_articulation_angle,
-                                  -ARTICULATION_LIMIT_RAD, ARTICULATION_LIMIT_RAD))
-        boom_rate = float(np.clip(a.target_boom_velocity, -lim.boom_rate, lim.boom_rate))
-        bucket_rate = float(np.clip(a.target_bucket_velocity, -lim.bucket_rate,
-                                    lim.bucket_rate))
-    tg = targets
-    tg[0] += float(np.clip(steer_cmd - tg[0], -lim.steer_rate * dt, lim.steer_rate * dt))
-    tg[1] += boom_rate * dt
-    tg[2] += bucket_rate * dt
-    tg[:] = np.clip(tg, d.arm_lo, d.arm_hi)
-    # anti wind-up: target never runs more than 0.1 rad ahead of the joint
-    actual = q[d.arm_dofs]
-    tg[1:] = np.clip(tg[1:], actual[1:] - 0.1, actual[1:] + 0.1)
-    r.control_dofs_position(tg.copy(), d.arm_dofs)
-    # longitudinal: first-order ramp of wheel speed target (no slip / driveline model)
-    acc = 1.5 * dt
-    wheel_target += float(np.clip(v_cmd - wheel_target, -acc, acc))
-    r.control_dofs_velocity(np.full(len(d.wheel_dofs), wheel_target / wheel_radius),
-                            d.wheel_dofs)
-    return wheel_target, np.array([wheel_target, tg[0], tg[1], tg[2]])
-
-
-def resolve_pool_size(n: int | None, material, particles: bool,
-                      rocky_with_particles_ok: bool = True) -> int:
-    """`resolve_grain_pool` for any host (genesis_wl, genesis_fleet): `n` the configured pool size
-    (None = auto), `particles` whether a particle layer is configured. genesis_wl rejects a
-    coarse_rock material with particles elsewhere (`_init_granular`, `rocky_with_particles_ok`);
-    the fleet passes False (no pool together with particles, whatever the material)."""
-    if n is None:
-        return DEFAULT_GRAIN_POOL if material.grain is not None and not particles else 0
-    n = int(n)
-    if n < 0:
-        raise ValueError("grain_pool must be >= 0 (None = material default)")
-    if n and material.grain is None:
-        raise ValueError(f"material {material.name!r} has no GrainSpec: grain_pool must be 0 or "
-                         "None (docs/extending/materials.md)")
-    if n and particles and (material.display_stone_diameter is None or not rocky_with_particles_ok):
-        raise ValueError("a rigid grain pool cannot be combined with a particle patch: "
-                         "set grain_pool=0 or None")
-    return n
-
-
-def new_pool_stats() -> dict[str, int]:
-    """GrainPool.stats counters: spawned grains and where they went (to_ground: deposited on the
-    terrain, incl. the lost ones; to_vessel: truck bed; to_payload: settled in the bucket)."""
-    return {"spawned": 0, "to_ground": 0, "to_payload": 0, "to_vessel": 0,
-            "lost_fell": 0, "lost_age": 0}
-
-
 def dynamic_layer(cfg: GenesisWLConfig) -> str:
     """Name of the dynamic layer of a resolved config: "rigid_pool", "t0" or the particle kind."""
     if cfg.granular != "t0":
         return cfg.granular
     return "rigid_pool" if cfg.grain_pool else "t0"
-
-
-class GrainPool:
-    """Bounded pool of rigid grains (T1): rocks, crushed-stone grains or soil
-    clods after the material's `GrainSpec`. Parked grains wait far outside the site, out of view.
-    References: docs/references.md [1] [2] [6] (AGX Terrain dynamic mass, OperaSim-PhysX grains;
-    thresholds are COARIA's).
-
-    Host (`backend`): `cfg` (out_dir, seed, physics_hz, grain_* parameters, hide_parked_grains,
-    grain_cohesion), `material`, `scene`, `terrain` and `_tick` (GenesisWheelLoaderBackend,
-    FleetSimulator, or the render worker's _RockShim for display only). `vessel_sink`: optional
-    callable(world pos (3,), bulk volume) -> bool, offered before the terrain every grain that
-    came to rest or landed outside the bucket (a truck bed takes the grains that came to rest
-    in it).
-
-    Several tools (genesis_fleet): every grain has an owner tool (`owner`: the
-    pool's `current_owner` when it spawned; the host calls `set_owner` before each tool's
-    terrain tick; always 0 in genesis_wl). The spawn-rate remainder (`_rate_acc`) and the
-    in-bucket count (`in_bucket_count`) are those of the current owner (the others wait in
-    `_saved`), `update_tools` tests each grain against its owner's bucket, and
-    `payload_sink(owner, volume)` (None: the terrain's `payload_volume`, genesis_wl) takes the
-    grains that settled in a bucket.
-    `generic_opening`: place spawned grains along the inward normal of the bucket opening
-    (`opening_inward`, any tool frame: a backhoe bucket opens along other axes) instead of the
-    wheel-loader rule (-x / +x of the bucket frame, kept bit for bit for genesis_wl).
-    `conaffinity`: contact mask of the grain geoms (None = Genesis default 0xFFFF; the fleet adds
-    the bit of the MeshSet tool proxies, genesis_tool_proxy.PROXY_MASK)."""
-
-    def __init__(self, backend: GenesisWheelLoaderBackend, n: int,
-                 conaffinity: int | None = None) -> None:
-        import genesis as gs
-
-        from coaria.backends.scene_assets import grain_mesh
-        self.be = backend
-        mat = backend.material
-        grain = mat.grain
-        if grain is None:
-            raise ValueError(f"material {mat.name!r} has no GrainSpec (no rigid pool)")
-        self.grain = grain
-        self.radius, shade = grain_pool_draws(grain, n, backend.cfg.seed)
-        self.n = n
-        out = Path(backend.cfg.out_dir) / "rocks"
-        out.mkdir(parents=True, exist_ok=True)
-        n_shapes = GRAIN_SHAPES_IN_POOL
-        prefix = "rock" if grain.shape == "angular" else grain.shape
-        files, unit = [], np.zeros(n_shapes)
-        for k in range(n_shapes):
-            p = out / f"{prefix}_{k}.obj"
-            mesh = grain_mesh(grain.shape, 100 + k)
-            unit[k] = float(mesh.volume)
-            # parallel jobs share out_dir: write atomically and only when the content differs,
-            # so no process reads a half-written mesh
-            _write_atomic(p, mesh.export(file_type="obj"))
-            files.append(p)
-        self.park = np.stack([np.full(n, -130.0) + (np.arange(n) % 20) * 0.7,
-                              -8.0 + (np.arange(n) // 20) * 0.7, self.radius + 0.02], 1)
-        self.entities = []
-        rho = grain.rigid_density(mat.density)
-        mask = {} if conaffinity is None else {"conaffinity": int(conaffinity)}
-        for i in range(n):
-            col = tuple(float(c) for c in np.clip(np.asarray(mat.color) * shade[i], 0, 1))
-            self.entities.append(backend.scene.add_entity(
-                gs.morphs.Mesh(file=str(files[i % n_shapes]), scale=float(self.radius[i]),
-                               pos=tuple(self.park[i]), convexify=True, **mask),
-                material=gs.materials.Rigid(rho=rho, friction=grain.friction),
-                surface=gs.surfaces.Rough(color=col)))
-        # bulk volume represented by each grain (GrainSpec.bulk_volume; coarse_rock: the
-        # legacy approximation 0.55 x sphere / (1 - porosity))
-        self.vol = grain.bulk_volume(self.radius, unit[np.arange(n) % n_shapes])
-        # rigid mass of each grain (hull volume x rho) for the stats: equals the ledger mass
-        # rho_bulk x vol unless GrainSpec.rho overrides the density (coarse_rock)
-        self.rigid_mass = rho * unit[np.arange(n) % n_shapes] * self.radius ** 3
-        # cohesion / viscous damping between grains (GrainSpec, scaled by cfg.grain_cohesion)
-        k = float(backend.cfg.grain_cohesion)
-        if k < 0:
-            raise ValueError("grain_cohesion must be >= 0")
-        self.cohesion = k * grain.cohesion
-        self.viscous_damping = k * grain.viscous_damping
-        self.cohesive = self.cohesion > 0 or self.viscous_damping > 0
-        self.r_eq = equivalent_radius(self.radius, unit[np.arange(n) % n_shapes])
-        self.cohesion_wall_s = 0.0  # wall time of apply_cohesion (readback + forces) [s]
-        self.active = np.zeros(n, bool)
-        self.t_spawn = np.zeros(n)
-        self.t_rest = np.zeros(n)
-        self.t_in = np.zeros(n)  # time continuously inside the bucket profile [s]
-        self.in_bucket_count = 0
-        self._rate_acc = 0.0
-        self.owner = np.zeros(n, int)  # tool that spawned the grain (current_owner)
-        self.current_owner = 0
-        self._saved: dict[int, tuple[float, int]] = {}  # other owners: (_rate_acc, count)
-        self.vessel_sink = None
-        self.payload_sink = None
-        self.generic_opening = False
-        self.stats = new_pool_stats()
-        self.owner_stats: dict[int, dict[str, int]] = {}
-        self.defer = False  # True while the backend prepares the next tick (see _set)
-        self._pending: list[tuple] = []
-
-    def post_build(self) -> None:
-        self.links = np.array([e.base_link.idx for e in self.entities])
-        self.visibility = EntityVisibility(self.be.scene, self.entities) \
-            if self.be.cfg.hide_parked_grains else None
-        self.dofs = np.concatenate([np.arange(e.dof_start, e.dof_start + 6)
-                                    for e in self.entities])
-        self.reset()
-
-    def reset(self) -> None:
-        """Back to the state right after the build: every grain parked, and all per-episode
-        state cleared, so that a reset / reconnect reproduces the first run bit for bit. The
-        spawn-rate accumulator was not cleared before: its remainder (0.2 grain after a dig
-        on the pile with the removed generated loader) shifted the first spawn of the next episode (curl phase 4.80 ->
-        4.82 s). The stats count one episode (run_dig / run_truck_loading run
-        one). cohesion_wall_s is wall-time profiling (like the backend's timing) and is kept."""
-        self.active[:] = False
-        self.t_spawn[:] = 0.0
-        self.t_rest[:] = 0.0
-        self.t_in[:] = 0.0
-        self.owner[:] = 0
-        self.current_owner = 0
-        self._saved = {}
-        self.in_bucket_count = 0
-        self.in_bucket_volume = 0.0
-        self._rate_acc = 0.0
-        self.stats = new_pool_stats()
-        self.owner_stats = {}
-        self.defer = False
-        self._pending = []  # placements of a dropped prepared tick
-        self._set(np.arange(self.n), self.park, np.zeros((self.n, 3)))
-
-    # single-tool defaults (also for pools assembled without __init__ in the tests)
-    current_owner = 0
-    owner = None
-    owner_stats = None
-    payload_sink = None
-    generic_opening = False
-
-    def set_owner(self, owner: int) -> None:
-        """Make `owner` the tool that spawns the next grains: its spawn-rate remainder and
-        in-bucket count become `_rate_acc` / `in_bucket_count` (several tools: genesis_fleet)."""
-        owner = int(owner)
-        if owner == self.current_owner:
-            return
-        saved = self.__dict__.setdefault("_saved", {})
-        saved[self.current_owner] = (self._rate_acc, self.in_bucket_count)
-        self.current_owner = owner
-        self._rate_acc, self.in_bucket_count = saved.pop(owner, (0.0, 0))
-
-    def _set_count(self, owner: int, count: int) -> None:
-        if owner == self.current_owner:
-            self.in_bucket_count = count
-        else:
-            saved = self.__dict__.setdefault("_saved", {})
-            saved[owner] = (saved.get(owner, (0.0, 0))[0], count)
-
-    def _owner_count(self, owner: int, key: str, k: int) -> None:
-        if self.owner_stats is not None:
-            st = self.owner_stats.setdefault(owner, {"spawned": 0, "to_payload": 0})
-            st[key] += k
-
-    def show_active(self) -> None:
-        """Before a camera render: draw only the active (flying / in-bucket) rocks."""
-        if self.visibility is not None:
-            self.visibility.apply(self.active)
-
-    def _set(self, idx, pos, vel) -> None:
-        """Place grains `idx` at `pos` with linear velocity `vel` (random orientation and spin,
-        drawn from the current tick). While `defer` is set (`prepare_next_tick`), the values
-        are drawn now but written to the solver only by `flush`: `step` calls it after the
-        command part, so the solver sees the writes in the same order as without a prepared
-        tick (writing them before the command changed the dig)."""
-        if len(idx) == 0:
-            return
-        idx = np.asarray(idx)
-        rng = np.random.default_rng(int(self.be._tick) + len(idx))
-        q = rng.normal(size=(len(idx), 4))
-        q /= np.linalg.norm(q, axis=1, keepdims=True)
-        v = np.zeros((len(idx), 6))
-        v[:, :3] = vel
-        v[:, 3:] = rng.normal(0, 2.0, (len(idx), 3))
-        dofs = np.concatenate([np.arange(i * 6, i * 6 + 6) for i in idx])
-        w = (self.links[idx], np.array(pos, float), q, self.dofs[dofs], v.reshape(-1))
-        if self.defer:
-            self._pending.append(w)
-        else:
-            self._write(*w)
-
-    def _write(self, links, pos, q, dofs, v) -> None:
-        solver = self.be.scene.sim.rigid_solver
-        solver.set_base_links_pos(pos, links)
-        solver.set_base_links_quat(q, links)
-        solver.set_dofs_velocity(v, dofs)
-
-    def flush(self) -> None:
-        """Write the grain placements deferred by `defer` (in their order)."""
-        pending, self._pending = self._pending, []
-        for w in pending:
-            self._write(*w)
-
-    def apply_cohesion(self, dt: float) -> None:
-        """Bond forces between the active grains for the coming physics tick (cohesion and
-        viscous damping, terrain/grain_cohesion.py), as external forces held over the tick."""
-        idx = np.flatnonzero(self.active)
-        if not self.cohesive or len(idx) < 2:
-            return
-        t0 = time.perf_counter()
-        solver = self.be.scene.sim.rigid_solver
-        links = self.links[idx]
-        pos = _np(solver.get_links_pos(links))
-        vel = _np(solver.get_links_vel(links))
-        omega = _np(solver.get_links_ang(links)) if self.viscous_damping > 0 else None
-        f, tau = cohesion_wrench(pos, vel, self.r_eq[idx], self.rigid_mass[idx], self.cohesion,
-                                 self.grain.cohesion_range, self.viscous_damping, dt, omega)
-        bonded = np.flatnonzero(np.abs(f).sum(1) + np.abs(tau).sum(1) > 0)
-        if len(bonded):
-            solver.apply_links_external_wrench(force=f[bonded], torque=tau[bonded],
-                                               links_idx=links[bonded])
-        self.cohesion_wall_s += time.perf_counter() - t0
-
-    @property
-    def active_volume(self) -> float:
-        return float(self.vol[self.active].sum())
-
-    def _spawn(self, max_volume: float, max_count: int, positions_fn,
-               count_in: bool = False) -> float:
-        """Activate free grains (at most `max_volume`, `max_count`); `count_in`: they spawn inside
-        the bucket opening (cut_sink) and count towards the owner's in-bucket cap now."""
-        free = np.flatnonzero(~self.active)
-        if len(free) == 0 or max_count <= 0:
-            return 0.0
-        cum = np.cumsum(self.vol[free])
-        k = int(min(np.searchsorted(cum, max_volume, side="right"), max_count, len(free)))
-        if k == 0:
-            return 0.0
-        idx = free[:k]
-        pos, vel = positions_fn(idx)
-        self._set(idx, pos, vel)
-        self.active[idx] = True
-        if self.owner is not None:
-            self.owner[idx] = self.current_owner
-        self._owner_count(self.current_owner, "spawned", k)
-        now = self.be._tick / self.be.cfg.physics_hz
-        self.t_spawn[idx] = now
-        self.t_rest[idx] = 0.0
-        self.t_in[idx] = 0.0
-        taken = float(self.vol[idx].sum())
-        self.be.terrain.dynamic_volume += taken
-        self.stats["spawned"] += k
-        if count_in:
-            self.in_bucket_count += k
-        return taken
-
-    def cut_sink(self, dv: float, geom: BucketGeometry, pose: BucketPose) -> float:
-        """Rocks tumble in over the cutting edge (taken from the cut volume)."""
-        self._rate_acc += self.be.cfg.grain_spawn_rate / self.be.cfg.physics_hz
-        n = int(self._rate_acc)
-        if n == 0:
-            return 0.0
-        self._rate_acc -= n
-        # bound the rigid rocks riding in the bucket; the rest of the cut stays heightfield
-        # payload (the caller takes only the returned volume)
-        n = min(n, self.be.cfg.grain_bucket_max - self.in_bucket_count)
-        if n <= 0:
-            return 0.0
-        rng = np.random.default_rng(self.be._tick)
-        e = np.asarray(geom.edge_xz)
-        lip = np.asarray(geom.lip_xz)
-        if self.generic_opening:
-            return self._spawn(dv * self.be.cfg.grain_cut_fraction, n,
-                               self._cut_positions_generic(rng, geom, pose), count_in=True)
-
-        def positions(idx):
-            m = len(idx)
-            a = rng.uniform(0.05, 0.35, m)  # along the opening from the edge
-            pxz = e + a[:, None] * (lip - e) + np.array([-0.25, 0.0])
-            pb = np.column_stack([pxz[:, 0], rng.uniform(-1, 1, m) * (geom.width / 2 - 0.25),
-                                  pxz[:, 1] + self.radius[idx]])
-            pw = pb @ pose.rotation.T + pose.origin
-            vin = pose.rotation @ np.array([-0.8, 0.0, 0.0])
-            return pw, pose.velocity[None] * 0.8 + vin[None]
-        before = self.stats["spawned"]
-        taken = self._spawn(dv * self.be.cfg.grain_cut_fraction, n, positions)
-        # cut_sink runs every physics tick, update() only at terrain_hz: count the new rocks
-        # (spawned inside the opening) now so the ticks in between cannot exceed the cap
-        self.in_bucket_count += self.stats["spawned"] - before
-        return taken
-
-    def _cut_positions_generic(self, rng, geom: BucketGeometry, pose: BucketPose):
-        """cut_sink placement for any tool frame: along the opening (5-35 % from the edge),
-        moved inward along the opening's normal by min(0.25 m, 0.3 x bucket depth) + radius
-        (then towards the profile's mean vertex while the grain is not inside the profile),
-        inward velocity 0.8 m/s (the wheel-loader rule with the bucket's own inward axis)."""
-        e = np.asarray(geom.edge_xz, float)
-        lip = np.asarray(geom.lip_xz, float)
-        n_in, depth = opening_inward(geom)
-        off = min(0.25, 0.3 * depth)
-        spread = max(geom.width / 2 - 0.25, 0.15 * geom.width)
-
-        centre = np.asarray(geom.profile_xz, float).mean(0)
-
-        def positions(idx):
-            m = len(idx)
-            r = self.radius[idx]
-            a = rng.uniform(0.05, 0.35, m)
-            pxz = e + a[:, None] * (lip - e) + (off + r)[:, None] * n_in
-            # a narrow bucket corner (backhoe teeth wedge): halve the way to the profile's
-            # mean vertex until the grain (radius) is inside the profile
-            for _ in range(6):
-                q = np.column_stack([pxz[:, 0], np.zeros(m), pxz[:, 1]])
-                # (_inside_profile: a negative margin shrinks the x-z profile; y is 0 here)
-                out = ~_inside_profile(q, geom, margin=-r)
-                if not out.any():
-                    break
-                pxz[out] = 0.5 * (pxz[out] + centre)
-            pb = np.column_stack([pxz[:, 0], rng.uniform(-1, 1, m) * spread, pxz[:, 1]])
-            pw = pb @ pose.rotation.T + pose.origin
-            vin = pose.rotation @ np.array([0.8 * n_in[0], 0.0, 0.8 * n_in[1]])
-            return pw, pose.velocity[None] * 0.8 + vin[None]
-        return positions
-
-    def spill_sink(self, out: float, geom: BucketGeometry, pose: BucketPose) -> float:
-        """Rocks pour out of the opening while dumping / spilling."""
-        rng = np.random.default_rng(self.be._tick + 7)
-        e = np.asarray(geom.edge_xz)
-        lip = np.asarray(geom.lip_xz)
-        up = pose.rotation[2, :]  # world up in bucket frame
-        low, high = (e, lip) if np.dot(e, [up[0], up[2]]) < np.dot(lip, [up[0], up[2]]) else (lip, e)
-        if self.generic_opening:  # 0.2 m outside the opening, outward 0.8 m/s
-            n_in, _ = opening_inward(geom)
-            spread = max(geom.width / 2 - 0.25, 0.15 * geom.width)
-
-            def positions_g(idx):
-                m = len(idx)
-                a = rng.uniform(0.0, 0.4, m)
-                pxz = low + a[:, None] * (high - low) - 0.2 * n_in
-                pb = np.column_stack([pxz[:, 0], rng.uniform(-1, 1, m) * spread, pxz[:, 1]])
-                pw = pb @ pose.rotation.T + pose.origin
-                vout = pose.rotation @ np.array([-0.8 * n_in[0], 0.0, -0.8 * n_in[1]])
-                return pw, pose.velocity[None] + vout[None]
-            return self._spawn(out, 4, positions_g)
-
-        def positions(idx):
-            m = len(idx)
-            a = rng.uniform(0.0, 0.4, m)
-            pxz = low + a[:, None] * (high - low)
-            pb = np.column_stack([pxz[:, 0] + 0.2, rng.uniform(-1, 1, m) * (geom.width / 2 - 0.25),
-                                  pxz[:, 1]])
-            pw = pb @ pose.rotation.T + pose.origin
-            vout = pose.rotation @ np.array([0.8, 0.0, 0.0])
-            return pw, pose.velocity[None] + vout[None]
-        return self._spawn(out, 4, positions)
-
-    def update(self, geom: BucketGeometry, pose: BucketPose, dt: float) -> None:
-        """Merge rocks back into the heightfield (landed on the pile / at rest) or the payload
-        (one tool, owner 0: genesis_wl)."""
-        self.update_tools({0: (geom, pose)}, dt)
-
-    def update_tools(self, tools: dict, dt: float) -> None:
-        """`update` with several tools: `tools` owner -> (geometry, pose); each grain is tested
-        against its owner's bucket (a grain whose owner is missing is outside any bucket)."""
-        idx = np.flatnonzero(self.active)
-        if len(idx) == 0:
-            return
-        solver = self.be.scene.sim.rigid_solver
-        pos = _np(solver.get_links_pos(self.links[idx]))
-        vel = _np(solver.get_links_vel(self.links[idx]))
-        t = self.be.terrain
-        now = self.be._tick / self.be.cfg.physics_hz
-        r = self.radius[idx]
-        h = t.heights_at(pos[:, 0], pos[:, 1])
-        own = self.owner[idx] if self.owner is not None else np.zeros(len(idx), int)
-        in_bucket = np.zeros(len(idx), bool)
-        rel_v = None
-        for o, (geom, pose) in tools.items():
-            m = own == o
-            if m.all():  # every grain has this owner (genesis_wl): the arrays as they are
-                pb = (pos - pose.origin) @ pose.rotation
-                in_bucket = _inside_profile(pb, geom, margin=-0.05)
-                rel_v = np.linalg.norm(vel - pose.velocity[None], axis=1)
-                break
-            if m.any():
-                if rel_v is None:
-                    rel_v = np.linalg.norm(vel, axis=1)
-                pb = (pos[m] - pose.origin) @ pose.rotation
-                in_bucket[m] = _inside_profile(pb, geom, margin=-0.05)
-                rel_v[m] = np.linalg.norm(vel[m] - pose.velocity[None], axis=1)
-        speed = np.linalg.norm(vel, axis=1)
-        if rel_v is None:
-            rel_v = speed.copy()
-        self.t_rest[idx] = np.where(speed < 0.2, self.t_rest[idx] + dt, 0.0)
-        age = now - self.t_spawn[idx]
-        landed = (pos[:, 2] - 0.3 * r < h) & (h > t.base_mean + 0.03) & ~in_bucket & (vel[:, 2] < 0.5)
-        self.t_in[idx] = np.where(in_bucket, self.t_in[idx] + dt, 0.0)
-        rest = (self.t_rest[idx] > 0.6) & ~in_bucket
-        fell = pos[:, 2] < -1.0
-        lost = fell | (age > 12.0)
-        # rocks that stayed in the bucket become payload (grain_settle_mask)
-        n_free = int((~self.active).sum())
-        settle = grain_settle_mask(in_bucket, rel_v, age, self.t_in[idx], n_free,
-                                  self.be.cfg.grain_settle_time)
-        merge_ground = (landed | rest | lost) & ~settle
-        to_vessel = np.zeros(len(idx), bool)
-        # the truck bed only takes grains that came to rest / landed in it: a grain that fell
-        # through or timed out (still airborne, jittering) goes to the terrain where it is
-        bed_ok = (rest | landed) & ~fell
-        for k in np.flatnonzero(merge_ground):
-            v = float(self.vol[idx[k]])
-            if self.vessel_sink is not None and bed_ok[k] and self.vessel_sink(pos[k], v):
-                to_vessel[k] = True
-                continue
-            t.deposit(pos[k, 0], pos[k, 1], v, radius=0.25)
-        if settle.any():
-            if self.payload_sink is None:
-                t.payload_volume += float(self.vol[idx[settle]].sum())
-            for o in np.unique(own[settle]):
-                m = settle & (own == o)
-                if self.payload_sink is not None:
-                    self.payload_sink(int(o), float(self.vol[idx[m]].sum()))
-                self._owner_count(int(o), "to_payload", int(m.sum()))
-        done = merge_ground | settle
-        if done.any():
-            gone = idx[done]
-            t.dynamic_volume -= float(self.vol[gone].sum())
-            self.active[gone] = False
-            self._set(gone, self.park[gone], np.zeros((len(gone), 3)))
-            st = self.stats
-            st["to_ground"] += int((merge_ground & ~to_vessel).sum())
-            st["to_vessel"] += int(to_vessel.sum())
-            st["to_payload"] += int(settle.sum())
-            # tunnelling / stuck grains (merged where they are, ledger exact): fell below the
-            # ground, or still flying / jittering after 12 s
-            st["lost_fell"] += int((fell & merge_ground).sum())
-            st["lost_age"] += int((lost & ~fell & ~landed & ~rest & merge_ground).sum())
-        self.in_bucket_volume = float(self.vol[idx[in_bucket & ~done]].sum())
-        for o in set(tools) | {int(x) for x in np.unique(own)}:
-            self._set_count(o, int((in_bucket & ~done & (own == o)).sum()))
-
-    in_bucket_volume = 0.0
 
 
 class GenesisWheelLoaderBackend:
@@ -1478,7 +602,6 @@ class GenesisWheelLoaderBackend:
         self._kin = None  # KinematicLoader (motion "kinematic")
         self.proxy = None  # bucket proxy for the grains (kinematic with a pool)
         if self.kinematic:
-            from coaria.backends.genesis_fleet import KinematicLoader, KinematicLoaderConfig
             c = self.cfg
             self._kin = KinematicLoader(KinematicLoaderConfig(
                 model=c.model, max_speed=c.max_speed, steer_rate=c.steer_rate,
@@ -1674,7 +797,6 @@ class GenesisWheelLoaderBackend:
                     self.patch, self.spec.bucket, c.granular_spawn,
                     lambda p: in_domain(p, sp, go) & (p[:, 2] < sp.z_hi))
                 if self.kinematic:  # a kinematic pose jump gives no particle velocity
-                    from coaria.backends.genesis_fleet import _calm_pose
                     self._feeder.calm = _calm_pose
         if (c.cameras and not self._async) or c.show_viewer:
             self.vis = WLVisuals(self.scene, c, self.spec, self.material, self.truck_T)
@@ -2347,7 +1469,6 @@ class GenesisWheelLoaderBackend:
     def _drive_proxy(self, dt: float) -> None:
         """Bucket proxy from the last tick's pose to this one over the coming step; a pose jump
         (faster than POOL_JUMP_SPEED) carries the grains in the bucket instead (fleet)."""
-        from coaria.backends.genesis_fleet import POOL_JUMP_SPEED, carry_grains
         T_now = self._bucket_T()
         T_a = self._T_prev
         if np.linalg.norm(T_now[:3, 3] - T_a[:3, 3]) > POOL_JUMP_SPEED * dt:
@@ -2365,11 +1486,9 @@ class GenesisWheelLoaderBackend:
         self._T_prev = T_now
 
     def _calm_cut_sink(self, dv: float, geom: BucketGeometry, pose: BucketPose) -> float:
-        from coaria.backends.genesis_fleet import _calm_pose
         return self.grains.cut_sink(dv, geom, _calm_pose(pose))
 
     def _calm_spill_sink(self, out: float, geom: BucketGeometry, pose: BucketPose) -> float:
-        from coaria.backends.genesis_fleet import _calm_pose
         return self.grains.spill_sink(out, geom, _calm_pose(pose))
 
     def _pose_display(self) -> None:

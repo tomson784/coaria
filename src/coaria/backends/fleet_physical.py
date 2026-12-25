@@ -3,10 +3,11 @@
 The loader is the physical wheel loader of `genesis_wl` (action mode, the machine of
 `run_dig.py` / `run_truck_loading.py`) placed in the fleet's Genesis scene: the same URDF entity
 (hollow bucket with the grain pool, wheel suspension springs, URDF mimic joints), the same dof
-binding (`genesis_wl.bind_loader`), wheel-velocity drive with the tractive torque limit and stiff
-articulation / boom / bucket position PDs (`genesis_wl.configure_action_actuators`,
-`apply_action_targets`), and one support box per wheel that follows the T0 heightfield under it
-(`genesis_wl.wheel_support_poses`). Two differences from genesis_wl:
+binding (`parts.loader_dynamics.bind_loader`), wheel-velocity drive with the tractive torque limit
+and stiff articulation / boom / bucket position PDs
+(`parts.loader_dynamics.configure_action_actuators`, `apply_action_targets`), and one support box
+per wheel that follows the T0 heightfield under it (`parts.wheel_support.wheel_support_poses`).
+Two differences from genesis_wl:
 - the articulation / boom / bucket torques are limited (`PhysicalLoaderParams.joint_torque`,
   provisional; genesis_wl's action mode has 1e7 N m, i.e. no limit),
 - the T0 bucket reaction goes through `site_physical.tool_reaction` (the cutting part resists
@@ -27,18 +28,17 @@ from pathlib import Path
 
 import numpy as np
 
-from coaria.backends.genesis_fleet import KinematicLoaderConfig, _ToolSlot
-from coaria.backends.genesis_wl import (
+from coaria.backends.parts.loader_dynamics import (
     ACTION_ARM_KP,
     ACTION_ARM_KV,
-    _np,
-    _quat_to_R,
     apply_action_targets,
     bind_loader,
     configure_action_actuators,
-    warm_up_wheel_support,
-    wheel_support_poses,
 )
+from coaria.backends.parts.loader_kinematics import KinematicLoaderConfig
+from coaria.backends.parts.tool import _ToolSlot
+from coaria.backends.parts.util import _np, _quat_to_R
+from coaria.backends.parts.wheel_support import warm_up_wheel_support, wheel_support_poses
 from coaria.backends.site_physical import GRAVITY, REACTION_CLAMP_W, tool_reaction
 from coaria.core.contracts import Action, Observation, RobotState, Stamp
 from coaria.robots.kinematics import URDFKinematics
@@ -65,10 +65,10 @@ class PhysicalLoaderParams:
 
 class PhysicalLoader:
     """The fleet's wheel loader as genesis_wl's physical machine. Same interface as
-    `genesis_fleet.KinematicLoader` (`action`, `observe`, `base_T`, `link_T`, `slot`, `q`, `v`,
-    `edge`, `last`), but a tick is split around the shared scene step: `pre_step` (action ->
-    targets, terrain interaction at the bucket pose of the last step, bucket reaction, wheel
-    support) and `post_step` (read the simulated state)."""
+    `parts.loader_kinematics.KinematicLoader` (`action`, `observe`, `base_T`, `link_T`, `slot`,
+    `q`, `v`, `edge`, `last`), but a tick is split around the shared scene step: `pre_step`
+    (action -> targets, terrain interaction at the bucket pose of the last step, bucket reaction,
+    wheel support) and `post_step` (read the simulated state)."""
 
     def __init__(self, cfg: KinematicLoaderConfig, material, out_dir: Path,
                  params: PhysicalLoaderParams | None = None) -> None:
