@@ -13,6 +13,7 @@ np = pytest.importorskip("numpy")
 pytest.importorskip("trimesh")
 
 import coaria.backends
+from coaria.backends.fleet_physical import PhysicalLoader
 from coaria.backends.parts import unit as U
 from coaria.backends.parts.loader_dynamics import (
     ACTION_ARM_KP,
@@ -23,6 +24,7 @@ from coaria.backends.parts.loader_dynamics import (
     LoaderDofs,
 )
 from coaria.backends.parts.loader_kinematics import KinematicLoader, KinematicLoaderConfig
+from coaria.core.contracts import Action, ClockDomain, Stamp
 from coaria.core.machine import WHEEL_LOADER_SCHEMA
 from coaria.machines.wheel_loader import WheelLoaderDrive
 from coaria.robots.cad_models import CAD_MODELS
@@ -34,6 +36,7 @@ PROTOCOLS = (U.MachineUnit, U.ToolUnit, U.BodyUnit, U.SyncedUnit)
 UNITS = {
     KinematicLoader: {U.MachineUnit, U.ToolUnit},
     DynamicLoader: {U.MachineUnit, U.BodyUnit},  # its host runs the tool
+    PhysicalLoader: set(PROTOCOLS),
 }
 
 
@@ -54,8 +57,14 @@ def _dynamic_loader(out_dir):
                          WheelLoaderDrive())
 
 
+def _physical_loader(out_dir):
+    _needs_cad_wl()
+    return PhysicalLoader(KinematicLoaderConfig(model="cad_wl"), MATERIALS["soil"], out_dir)
+
+
 # unit class -> an instance without a scene
-MAKE = {KinematicLoader: _loader, DynamicLoader: _dynamic_loader}
+MAKE = {KinematicLoader: _loader, DynamicLoader: _dynamic_loader,
+        PhysicalLoader: _physical_loader}
 
 
 def _methods(proto) -> dict:
@@ -174,13 +183,16 @@ class _Sim:
         raise AttributeError(name)
 
 
-def _dynamic_with_sim(out_dir, x: float):
-    u, sim = _dynamic_loader(out_dir), _Sim(x)
+def _with_sim(u, sim):
     u.scene = SimpleNamespace(sim=SimpleNamespace(rigid_solver=sim))
     u.entity, u.supports, u.support_links = sim, [object()] * 4, np.arange(4)
     u.d = LoaderDofs([3, 4, 5, 6], 0, 1, 2, [0, 1, 2], 9, [1, 2, 3, 4], np.full(3, -1.0),
                      np.full(3, 1.0), [])
     return u, sim
+
+
+def _dynamic_with_sim(out_dir, x: float):
+    return _with_sim(_dynamic_loader(out_dir), _Sim(x))
 
 
 def test_dynamic_loader_support_boxes(tmp_path):
@@ -268,6 +280,109 @@ def test_dynamic_loader_tool_wrench_acts_on_the_bucket_link(tmp_path):
     (c,) = calls
     assert c["force"].tolist() == [[1, 2, 3]] and c["torque"].tolist() == [[4, 5, 6]]
     assert c["links_idx"] == [u.d.bucket_link_idx]
+
+
+class _Body(_Sim):
+    """`_Sim` with a base and links that have a pose; `reads`: names of the pose reads."""
+
+    def __init__(self, x: float):
+        super().__init__(x)
+        self.reads, self.qpos, self.wrenches = [], None, []
+
+    def _link(self, name, dx):
+        def pos():
+            self.reads.append(name)
+            return np.array([self.x + dx, 0.0, 1.0], np.float32)
+        return SimpleNamespace(get_pos=pos, get_quat=lambda: np.array([1, 0, 0, 0], np.float32))
+
+    def get_link(self, name):
+        return self._link(name, 1.0)
+
+    def get_pos(self):
+        return self._link("base", 0.0).get_pos()
+
+    def get_quat(self):
+        return np.array([1, 0, 0, 0], np.float32)
+
+    def get_vel(self):
+        return np.array([0.5, 0, 0], np.float32)
+
+    def set_qpos(self, q):
+        self.qpos, self.x = q, 0.0
+
+    def apply_links_external_wrench(self, force, torque, links_idx):
+        self.wrenches.append((np.linalg.norm(force), links_idx))
+
+    def zero_all_dofs_velocity(self):
+        self.dq = np.zeros(7)
+
+
+def _physical_with_body(out_dir, x: float):
+    u, body = _with_sim(_physical_loader(out_dir), _Body(x))
+    u._qpos0, u.mass, u.wheel_tau = np.arange(3.0), 1e4, 1e4
+    return u, body
+
+
+def test_physical_loader_keeps_the_poses_of_the_last_sync(tmp_path):
+    u, body = _physical_with_body(tmp_path, 3.0)
+    bucket = u.spec.bucket_link
+    u.sync()
+    assert body.reads == ["base", bucket]
+    assert u.v == 0.5 and [u.q[j] for j in (u.spec.steer_joint, u.spec.boom_joint,
+                                            u.spec.bucket_joint)] == [0.1, -0.2, 0.3]
+    body.x = 5.0
+    assert (u.base_T()[0, 3], u.link_T(bucket)[0, 3], u.tool_T()[0, 3]) == (3.0, 4.0, 4.0)
+    assert len(body.reads) == 2  # no read of the simulation
+    u.base_T()[0, 3] = u.tool_T()[0, 3] = 9.0  # copies
+    assert (u.base_T()[0, 3], u.tool_T()[0, 3]) == (3.0, 4.0)
+    boom = u.kin.joints[u.spec.boom_joint].child
+    assert u.link_T(boom)[0, 3] == 6.0  # other links: now
+    u.sync()
+    assert (u.base_T()[0, 3], u.tool_T()[0, 3]) == (5.0, 6.0)
+
+
+def test_physical_loader_reset_goes_to_the_start_pose(tmp_path):
+    u, body = _physical_with_body(tmp_path, 10.0)
+    t = HeightfieldTerrain(24.0, 20.0, 0.1, (-4.0, -10.0), MATERIALS["soil"])
+    t.add_pile((13.0, 0.0), 4.5, 2.2, 0.8, 3.0)
+    u.sync()
+    u.targets, u.wheel_target, slot = np.ones(3), 2.0, u.slot
+    u.tick(0.01, 0, t)  # no Action: the wheels ramp down, the targets stay near the joints
+    assert u.last is not None and u.edge.any() and 0 < u.wheel_target < 2.0
+    ((force, links),) = body.wrenches  # the bucket stands in the pile
+    assert force == pytest.approx(u.reaction_max) and links == [u.d.bucket_link_idx]
+    u.support(t)
+    assert u.support_active_ticks == 1 and u.support_on
+    u.reset(t)
+    assert body.qpos is u._qpos0 and (u.base_T()[0, 3], u.tool_T()[0, 3]) == (0.0, 1.0)
+    assert u.targets.tolist() == [0, 0, 0] and u.wheel_target == 0.0
+    assert u.last is None and u.action is None and u.support_active_ticks == 0
+    assert u.support_on and u.slot is slot  # the boxes are still there; the host owns the slot
+    body.x = 100.0
+    u.support(t)  # off the pile: parked, not counted
+    assert u.support_active_ticks == 0 and not u.support_on
+
+
+def test_physical_loader_follows_an_action_only_while_it_is_valid(tmp_path):
+    t = HeightfieldTerrain(24.0, 20.0, 0.1, (-4.0, -10.0), MATERIALS["soil"])
+    a = Action(Stamp(100, ClockDomain.SIM, 0), 200, 0,
+               target_vehicle_velocity=3.0, target_articulation_angle=0.5,
+               target_boom_velocity=0.2, target_bucket_velocity=0.2)
+
+    def targets(action, t_ns):
+        """Wheel and joint targets after one tick from the same moving state."""
+        u, body = _physical_with_body(tmp_path, 10.0)
+        u.sync()
+        u.targets, u.wheel_target, u.action = body.q[:3].copy(), 1.0, action
+        u.tick(0.01, t_ns, t)
+        assert u.targets_log.tolist() == [u.wheel_target, *u.targets]
+        return u.targets_log.tolist()
+    stop = targets(None, 150)
+    assert stop[0] < 1.0 and stop[1:] == [0.1, -0.2, 0.3]  # ramp down, hold the joints
+    for t_ns in (100, 199):  # from the stamp on
+        assert all(np.array(targets(a, t_ns)) > [1.0, 0.1, -0.2, 0.3]), t_ns
+    for t_ns in (99, 200):  # the end is exclusive
+        assert targets(a, t_ns) == stop, t_ns
 
 
 def test_wheel_loader_scene_makes_the_unit_of_the_dynamic_motion(tmp_path):

@@ -135,8 +135,8 @@ def _pose_of(x) -> np.ndarray:
 
 
 class LoaderBody(ABC):
-    """A wheel loader simulated in a scene: its URDF entity and one support box per wheel. Link
-    poses are read from the simulation at every call.
+    """A wheel loader simulated in a scene: its URDF entity and one support box per wheel. The
+    poses are read from the simulation at every call; a subclass may keep some of them.
 
     `cfg`: model limits of the Action (max_speed, steer_rate, boom_rate, bucket_rate).
     `d`: dof / link indices (`bind_loader`), set by `post_build`.

@@ -5,8 +5,9 @@ The loader is the physical wheel loader of `genesis_wl` (action mode, the machin
 (hollow bucket with the grain pool, wheel suspension springs, URDF mimic joints), the same dof
 binding (`parts.loader_dynamics.bind_loader`), wheel-velocity drive with the tractive torque limit
 and stiff articulation / boom / bucket position PDs
-(`parts.loader_dynamics.configure_action_actuators`, `apply_action_targets`), and one support box
-per wheel that follows the T0 heightfield under it (`parts.wheel_support.wheel_support_poses`).
+(`parts.loader_dynamics.configure_action_actuators`), and the same Action targets, link poses and
+support boxes, one per wheel, that follow the T0 heightfield under it
+(`parts.loader_dynamics.LoaderBody`).
 Two differences from genesis_wl:
 - the articulation / boom / bucket torques are limited (`PhysicalLoaderParams.joint_torque`,
   provisional; genesis_wl's action mode has 1e7 N m, i.e. no limit),
@@ -31,17 +32,17 @@ import numpy as np
 from coaria.backends.parts.loader_dynamics import (
     ACTION_ARM_KP,
     ACTION_ARM_KV,
-    apply_action_targets,
+    LoaderBody,
+    _pose_of,
     bind_loader,
     configure_action_actuators,
 )
 from coaria.backends.parts.loader_kinematics import KinematicLoaderConfig
 from coaria.backends.parts.tool import _ToolSlot, tool_pose, tool_step
-from coaria.backends.parts.util import _np, _quat_to_R
-from coaria.backends.parts.wheel_support import warm_up_wheel_support, wheel_support_poses
+from coaria.backends.parts.util import _np
+from coaria.backends.parts.wheel_support import warm_up_wheel_support
 from coaria.backends.site_physical import GRAVITY, REACTION_CLAMP_W, tool_reaction
 from coaria.core.contracts import Action, Observation, RobotState, Stamp
-from coaria.robots.kinematics import URDFKinematics
 from coaria.robots.wheel_loader import MODELS
 from coaria.terrain.heightfield import BucketPose, HeightfieldTerrain
 
@@ -63,25 +64,23 @@ class PhysicalLoaderParams:
     reaction_tau: float = 0.1  # s, low-pass of the edge velocity the reaction opposes
 
 
-class PhysicalLoader:
-    """The fleet's wheel loader as genesis_wl's physical machine. Same interface as
-    `parts.loader_kinematics.KinematicLoader` (`action`, `observe`, `base_T`, `link_T`, `slot`,
-    `q`, `v`, `edge`, `last`), but a tick is split around the shared scene step: `pre_step`
-    (action -> targets, terrain interaction at the bucket pose of the last step, bucket reaction,
-    wheel support) and `post_step` (read the simulated state)."""
+class PhysicalLoader(LoaderBody):
+    """The fleet's wheel loader as genesis_wl's physical machine. The command and the state are
+    those of `parts.loader_kinematics.KinematicLoader` (`action`, `observe`, `base_T`, `link_T`,
+    `slot`, `q`, `v`, `edge`, `last`), but a tick is split around the shared scene step: `tick`
+    (action -> targets, terrain interaction at the bucket pose of the last step, bucket
+    reaction) and `support` (wheel support boxes) before it, `sync` (read the simulated state)
+    after it. A `parts.unit.SyncedUnit`.
+
+    The base and bucket poses are those of the last `sync`; other links are read live."""
 
     def __init__(self, cfg: KinematicLoaderConfig, material, out_dir: Path,
                  params: PhysicalLoaderParams | None = None) -> None:
-        self.cfg = cfg
+        super().__init__(MODELS[cfg.model], cfg, out_dir)
         self.p = params or PhysicalLoaderParams()
-        self.spec = MODELS[cfg.model]
-        self.out_dir = Path(out_dir)
-        self.urdf = self.spec.urdf_path(self.out_dir / "urdf")  # policy geometry (as kinematic)
-        self.kin = URDFKinematics(self.urdf)
         self.material = material
         self.slot = _ToolSlot()
         self.tau_lim = np.array([float(self.p.joint_torque[r]) for r in ROLES])
-        self.entity = None
         self.reset()
 
     # -- build
@@ -111,25 +110,26 @@ class PhysicalLoader:
         self.scene = scene
 
     def post_build(self) -> None:
+        """Bind the entities, set the gains and torque limits, go to the start pose."""
         e = self.entity
         d = self.d = bind_loader(e, self.spec, self._urdf_sim)
         e.set_dofs_kp(np.array(ACTION_ARM_KP), d.arm_dofs)
         e.set_dofs_kv(np.array(ACTION_ARM_KV), d.arm_dofs)
         self.wheel_tau = self.p.tractive_force / len(d.wheel_dofs) * self.spec.wheel_radius
         configure_action_actuators(e, d, self.wheel_tau, arm_force=self.tau_lim)
-        self.support_links = [b.base_link.idx for b in self.supports]
+        self.support_links = np.array([b.base_link.idx for b in self.supports], dtype=int)
         self.mass = float(np.sum(_np(e.get_mass())))
         self._qpos0 = _np(e.get_qpos()).copy()
-        self._support_on = False
         # wheel-support kernel (numba): compile / load now, not in the first tick
         warm_up_wheel_support(_np(self.scene.sim.rigid_solver.get_links_quat(d.wheel_links)).dtype)
         self.reset()
 
     # -- state
-    def reset(self) -> None:
+    def reset(self, terrain: HeightfieldTerrain | None = None) -> None:
+        """No command, targets to 0, statistics cleared; once built also the start pose at
+        standstill. `terrain` is not used."""
+        super().reset(terrain)
         self.action: Action | None = None
-        self.targets = np.zeros(3)  # articulation, boom, bucket position targets (genesis_wl)
-        self.wheel_target = 0.0
         self.targets_log = np.zeros(4)
         self.q = {j.name: 0.0 for j in self.kin.joints.values() if j.type != "fixed"}
         self.v = 0.0
@@ -140,11 +140,11 @@ class PhysicalLoader:
         self._T = None
         self._T_bucket = None
         self._reset_stats()
-        if self.entity is not None and hasattr(self, "d"):
+        if self.d is not None:  # built
             e = self.entity
             e.set_qpos(self._qpos0)
             e.zero_all_dofs_velocity()
-            self.post_step()
+            self.sync()
             self._reset_stats()
 
     def _reset_stats(self) -> None:
@@ -163,50 +163,31 @@ class PhysicalLoader:
                                              self.q[s.bucket_joint]))
 
     def base_T(self) -> np.ndarray:
+        """4x4 world pose of the base link at the last `sync`."""
         return self._T.copy()
 
     def link_T(self, link: str) -> np.ndarray:
-        """World pose of a URDF link: the simulated link, or for one Genesis merged into its
-        parent (a fixed joint: the rear frame) that parent's pose and the fixed offset
-        (`merged_link_poses`)."""
+        """4x4 world pose of a URDF link: the bucket link at the last `sync`, any other link
+        now (`LoaderBody.link_T`)."""
         if link == self.spec.bucket_link:
             return self._T_bucket.copy()
-        anchors = self.__dict__.setdefault("_anchors", {})
-        if link not in anchors:
-            from coaria.robots.clearance import merged_link_poses
-
-            def has(n: str) -> bool:
-                try:
-                    self.entity.get_link(n)
-                except Exception:  # noqa: BLE001 - Genesis raises its own exception type
-                    return False
-                return True
-            cur, off = merged_link_poses(self.kin, (link,), has)[link]
-            anchors[link] = (self.entity.get_link(cur), off)
-        lk, off = anchors[link]
-        T = np.eye(4)
-        T[:3, :3], T[:3, 3] = _quat_to_R(_np(lk.get_quat())), _np(lk.get_pos())
-        return T @ off
+        return super().link_T(link)
 
     # -- every tick
-    def pre_step(self, dt: float, t_ns: int, terrain: HeightfieldTerrain) -> None:
+    def tick(self, dt: float, t_ns: int, terrain: HeightfieldTerrain) -> None:
         """Before the scene step: the Action valid at `t_ns` (else stop / hold) -> wheel and
         joint targets; the bucket (pose of the last step) meets the terrain with this tool's
-        slot swapped in; its reaction goes to the bucket link (resisting only); the wheel
-        support boxes follow the heightfield."""
+        slot swapped in; its reaction goes to the bucket link (resisting only)."""
         a = self.action
         if a is not None and not (a.stamp.ns <= t_ns < a.valid_until_ns):
             a = None
-        self.wheel_target, self.targets_log = apply_action_targets(
-            self.entity, a, dt, self.cfg, self.d, self.targets, self.wheel_target,
-            self.spec.wheel_radius)
-        g = self.spec.bucket
+        self.targets_log = self.apply_action(a, dt)
+        g = self.tool_geometry
         T = self._T_bucket
         pose, edge = tool_pose(g, T[:3, 3], T[:3, :3], self._prev_edge, dt)
         self._prev_edge = self.edge = edge
         self.last = rep = tool_step(terrain, g, pose, edge, dt, slot=self.slot)
         self._reaction(rep, pose, edge, dt)
-        self._update_support(terrain)
 
     def _reaction(self, rep, pose: BucketPose, edge: np.ndarray, dt: float) -> None:
         cxz = np.asarray(self.spec.bucket.profile_xz).mean(0)
@@ -223,31 +204,18 @@ class PhysicalLoader:
             self.scene.sim.rigid_solver.apply_links_external_wrench(
                 force=f[None], torque=torque[None], links_idx=[self.d.bucket_link_idx])
 
-    def _update_support(self, terrain: HeightfieldTerrain) -> None:
-        """genesis_wl._update_support: each wheel's box top face = the heightfield under it."""
-        solver = self.scene.sim.rigid_solver
-        pos = _np(solver.get_links_pos(self.d.wheel_links))
-        quat = _np(solver.get_links_quat(self.d.wheel_links))
-        active, _, center, q = wheel_support_poses(terrain, pos, quat)
-        if active.any():
+    def support(self, terrain: HeightfieldTerrain) -> None:
+        """`LoaderBody.support`, and count the ticks with a wheel on its box."""
+        super().support(terrain)
+        if self.support_active.any():
             self.support_active_ticks += 1
-        if not active.any() and not self._support_on:
-            return
-        self._support_on = bool(active.any())
-        solver.set_base_links_pos(center, self.support_links)
-        solver.set_base_links_quat(q, self.support_links)
 
-    def post_step(self) -> None:
+    def sync(self) -> None:
         """After the scene step: base and bucket poses, forward speed, joint values, torques."""
         e, d, s = self.entity, self.d, self.spec
-        R = _quat_to_R(_np(e.get_quat()))
-        T = np.eye(4)
-        T[:3, :3], T[:3, 3] = R, _np(e.get_pos())
-        self._T = T
-        lk = e.get_link(s.bucket_link)
-        Tb = np.eye(4)
-        Tb[:3, :3], Tb[:3, 3] = _quat_to_R(_np(lk.get_quat())), _np(lk.get_pos())
-        self._T_bucket = Tb
+        self._T = _pose_of(e)
+        R = self._T[:3, :3]
+        self._T_bucket = _pose_of(e.get_link(s.bucket_link))
         self.v = float(_np(e.get_vel()) @ R[:, 0])  # rear-body forward speed (genesis_wl)
         qa = _np(e.get_dofs_position())
         self.q[s.steer_joint] = float(qa[d.steer_dof])

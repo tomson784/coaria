@@ -566,7 +566,7 @@ class FleetSimulator:
             self.timing["trucks"] += time.perf_counter() - t1
             if self.physical:  # read the simulated excavator and loader back
                 self.exc.crawler_post(k == ticks - 1 or self.on_tick is not None, marks)
-                self.loader.post_step()
+                self.loader.sync()
             else:
                 self._kinematic_tick(k == ticks - 1 or self.on_tick is not None)
             if "loader" in self._gtools:
@@ -631,7 +631,8 @@ class FleetSimulator:
         self.terrain.other_blocked = None
         self.exc_slot.swap_out(self.terrain)
         self._hook("loader")
-        self.loader.pre_step(self.dt, self.t_ns, self.terrain)
+        self.loader.tick(self.dt, self.t_ns, self.terrain)
+        self.loader.support(self.terrain)
         self._hook(None)
         return marks
 
