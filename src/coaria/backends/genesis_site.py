@@ -419,6 +419,7 @@ class SiteSimulator:
             if self._built:
                 self._phys.reset()
                 self._phys_sync()
+                self._update_tool()  # the next edge velocity counts from the reset pose
                 if self.particles:  # the proxies start at the simulated tool
                     self._T_prev = self._proxy_targets()
         self.v0 = self.total_volume()
