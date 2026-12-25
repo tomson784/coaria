@@ -24,6 +24,7 @@ from coaria.backends.parts.loader_dynamics import (
     LoaderDofs,
 )
 from coaria.backends.parts.loader_kinematics import KinematicLoader, KinematicLoaderConfig
+from coaria.backends.site_unit import SiteUnit
 from coaria.core.contracts import Action, ClockDomain, Stamp
 from coaria.core.machine import WHEEL_LOADER_SCHEMA
 from coaria.machines.wheel_loader import WheelLoaderDrive
@@ -37,7 +38,10 @@ UNITS = {
     KinematicLoader: {U.MachineUnit, U.ToolUnit},
     DynamicLoader: {U.MachineUnit, U.BodyUnit},  # its host runs the tool
     PhysicalLoader: set(PROTOCOLS),
+    SiteUnit: {U.MachineUnit},  # its host runs the tick, for both motion models
 }
+# unit class -> attributes of other protocols it has all the same
+MORE_ATTRIBUTES = {SiteUnit: {"q", "v"}}  # joints and speed, which the tick of its host moves
 
 
 def _needs_cad_wl():
@@ -62,9 +66,21 @@ def _physical_loader(out_dir):
     return PhysicalLoader(KinematicLoaderConfig(model="cad_wl"), MATERIALS["soil"], out_dir)
 
 
+def _site(out_dir, machine="cad_backhoe", **kw):
+    if not CAD_MODELS[machine].available():
+        pytest.skip(f"assets/models ({machine}) not present")
+    from coaria.backends.genesis_site import SiteSimulator
+    from coaria.backends.site_scenarios import build_scenario
+    return SiteSimulator(build_scenario(machine, grain_pool=0, out_dir=str(out_dir), **kw)[0])
+
+
+def _site_unit(out_dir):
+    return _site(out_dir).unit
+
+
 # unit class -> an instance without a scene
 MAKE = {KinematicLoader: _loader, DynamicLoader: _dynamic_loader,
-        PhysicalLoader: _physical_loader}
+        PhysicalLoader: _physical_loader, SiteUnit: _site_unit}
 
 
 def _methods(proto) -> dict:
@@ -111,7 +127,7 @@ def test_unit_has_the_attributes_of_its_row(cls, tmp_path):
     u = MAKE[cls](tmp_path)
     # the class and the instance dict, not getattr on the instance: no live read
     assert {n for n in _attributes(U.SyncedUnit) if hasattr(cls, n) or n in vars(u)} == \
-        set().union(*map(_attributes, UNITS[cls]))
+        set().union(*map(_attributes, UNITS[cls])) | MORE_ATTRIBUTES.get(cls, set())
 
 
 def test_every_unit_class_has_a_row():
@@ -473,3 +489,108 @@ def test_dynamic_wheel_loader_scene_shares_its_state_with_the_unit(tmp_path):
         assert (be._wheel_speed, be._wheel_omega) == (0.0, None)
     finally:
         be.disconnect()
+
+
+@pytest.mark.parametrize("motion", ["kinematic", "dynamic"])
+@pytest.mark.parametrize("machine", ["cad_backhoe", "cad_dozer", "cad_truck"])
+def test_site_scene_shares_its_state_with_the_unit(machine, motion, tmp_path):
+    sim = _site(tmp_path, machine, motion=motion)
+    u = sim.unit
+
+    def shared():
+        return (sim.unit is u and sim.gt is u.gt and sim.vessel is u.vessel and sim.q is u.q
+                and sim.cmd is u.cmd and sim.spec is u.spec and sim.kin is u.kin
+                and sim.cfg is u.cfg and sim.material is u.material and sim.dt == u.dt)
+    assert type(u) is SiteUnit and shared()
+    assert u.physical is sim.physical is (motion == "dynamic")
+    assert u.crawler is sim._crawler is (motion == "dynamic" and machine != "cad_truck")
+    assert (sim.vessel is None) == (machine != "cad_truck")
+    gt = sim.gt
+    sim.x, sim.y, sim.yaw, sim.v, sim.w, sim.t = 1.0, 2.0, 0.5, 0.25, 0.125, 3.0
+    assert (u.x, u.y, u.yaw, u.v, u.w, u.t) == (1.0, 2.0, 0.5, 0.25, 0.125, 3.0)
+    assert vars(sim).keys().isdisjoint({"x", "y", "yaw", "v", "w", "q", "t", "cmd", "_phys"})
+    sim._phys = body = object()
+    assert u.phys is body
+    sim.conveyor_on = True
+    assert sim.state().conveyor_on and not u.state().conveyor_on
+    sim._phys = None
+    sim.reset()
+    assert shared() and sim.gt is not gt and (sim.x, sim.y, sim.yaw) == tuple(sim.cfg.start)
+    if machine == "cad_truck":
+        assert u.tool_geometry is None and u.tool_T() is None and u.track_tool() is None
+    else:
+        assert u.tool_geometry is sim.spec.tool.geometry
+        np.testing.assert_array_equal(u.tool_T(), sim.link_T(sim.spec.tool.link))
+
+
+class _SiteBody:
+    """The simulated body of a dynamic excavator, 2 m further along x at every read."""
+
+    def __init__(self, q):
+        self.q, self.x = q, 0.0
+
+    def read(self, t):
+        self.x += 2.0
+        T = np.eye(4)
+        T[0, 3] = self.x
+        return {"T": T, "v": 0.5, "w": 0.0, "q": self.q}
+
+    def euler(self, T):
+        return 0.0, 0.0, 0.0
+
+
+def _edges_of_site_unit(monkeypatch):
+    """The previous edge every tracked tool pose of a site unit is given."""
+    from coaria.backends import site_unit
+    prev, tool_pose = [], site_unit.tool_pose
+    monkeypatch.setattr(site_unit, "tool_pose",
+                        lambda g, o, R, e, dt: (prev.append(e), tool_pose(g, o, R, e, dt))[1])
+    return prev
+
+
+def test_site_unit_reset_keeps_the_last_edge_and_the_last_body_pose(monkeypatch, tmp_path):
+    prev = _edges_of_site_unit(monkeypatch)
+    sim = _site(tmp_path, motion="dynamic")
+    u = sim.unit
+    assert prev == [None] and u._T_phys is None
+    u.phys = _SiteBody(dict(u.q))
+    u.read_body()
+    u.track_tool()
+    T, edge = u.base_T(), u._prev_edge
+    assert T[0, 3] == u.x == 2.0
+    prev.clear()
+    u.reset(sim.terrain)
+    assert len(prev) == 1 and prev[0] is edge
+    np.testing.assert_array_equal(u.base_T(), T)  # until the body is read again
+    np.testing.assert_array_equal(u._prev_edge, edge)  # the tool is where the body is
+    assert u.x == sim.cfg.start[0] == 0.0
+    u.read_body()
+    assert u.base_T()[0, 3] == u.x == 4.0
+
+
+def test_site_unit_drawing_does_not_track_the_edge(tmp_path):
+    u = _site(tmp_path).unit
+    edge = u._prev_edge
+    u.x += 0.01
+    assert np.all(u.track_tool(track_velocity=False).velocity == 0) and u._prev_edge is edge
+    np.testing.assert_allclose(u.track_tool().velocity, [0.01 / u.dt, 0, 0], atol=1e-9)
+    assert u._prev_edge is not edge
+
+
+def test_fleet_reset_keeps_the_last_body_pose_of_the_excavator(monkeypatch, tmp_path):
+    _needs_cad_wl()
+    for m in ("cad_backhoe", "cad_truck"):
+        if not CAD_MODELS[m].available():
+            pytest.skip(f"assets/models ({m}) not present")
+    from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
+    monkeypatch.setattr(FleetSimulator, "_build", lambda self: None)
+    fleet = FleetSimulator(FleetConfig(motion="dynamic", grain_pool=0, out_dir=str(tmp_path)))
+    u = fleet.exc.unit
+    u.phys = _SiteBody(dict(u.q))
+    u.read_body()
+    u.track_tool()
+    T, edge = u.base_T(), u._prev_edge
+    prev = _edges_of_site_unit(monkeypatch)
+    fleet.reset()  # no scene: the body is not put back
+    assert fleet.exc.unit is u and len(prev) == 1 and prev[0] is edge
+    np.testing.assert_array_equal(fleet.exc.base_T(), T)

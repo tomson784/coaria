@@ -5,8 +5,8 @@ machine. The host owns the rest: terrain, relax schedule, grain pool, particle p
 sensors, `scene.step` and the clock. A unit gets the terrain as an argument and never keeps it.
 
 `MachineUnit` is the shape of every unit class; `ToolUnit`, `BodyUnit` and `SyncedUnit` add to it.
-A class has the members of the protocols it meets and no others of this module; which class meets
-which is the table of tests/test_machine_unit.py.
+A class has the methods of the protocols it meets and no other method of this module. It may have
+attributes of a protocol it does not meet. Both are listed per class in tests/test_machine_unit.py.
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ class MachineUnit(Protocol):
     kin: Any  # URDFKinematics
     tool_geometry: Any  # None: no tool (dump truck)
 
-    def reset(self, terrain: HeightfieldTerrain | None = None) -> None:
+    def reset(self, terrain: HeightfieldTerrain) -> None:
         """Commands, targets and pose of a new episode."""
 
     def base_T(self) -> np.ndarray:

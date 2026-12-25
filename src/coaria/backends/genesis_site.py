@@ -59,7 +59,7 @@ from coaria.backends.parts.scene_draw import (
 )
 from coaria.backends.parts.tool import lift_tool, tool_pose, tool_step
 from coaria.backends.parts.truck_body import cad_truck_wheel_q
-from coaria.backends.parts.util import (
+from coaria.backends.parts.util import (  # noqa: F401 - _rot_* re-exported
     _disable_marker_xray,
     _R_to_quat,
     _rot_x,
@@ -78,6 +78,7 @@ from coaria.backends.render_setup import (
     scene_kwargs,
     vis_options,
 )
+from coaria.backends.site_unit import SiteGroundTruth, SiteUnit
 from coaria.core.naming import (
     GRAIN_POOL_FIELDS,
     LEGACY_MOTION,
@@ -280,32 +281,28 @@ class SiteConfig:
     lidar_objects: str = "off"
 
 
-@dataclass
-class SiteGroundTruth:
-    payload_volume: float = 0.0
-    vessel_volume: float = 0.0
-    fed_volume: float = 0.0
-    spilled_feed: float = 0.0
-    total_volume: float = 0.0
-    tool_pos: np.ndarray = field(default_factory=lambda: np.zeros(3))
-    tool_edge: np.ndarray = field(default_factory=lambda: np.zeros(3))
-    last: StepReport = field(default_factory=StepReport)
-    base_z: float = 0.0
-    pitch: float = 0.0
-    roll: float = 0.0
-    # particle mode (privileged ground truth); volumes are T0 bulk m3 (count * psize^3)
-    patch_state: str = "none"  # "none" (t0) | "idle" | "active"
-    particles_active: int = 0
-    particle_volume: float = 0.0
-    particle_held_volume: float = 0.0  # in the bucket / bed (classifier), 0 for the blade
-    particles_lost: int = 0  # non-finite + released outside the grid
-    proxy_err_m: float = 0.0  # last measured proxy tracking error (max over proxies)
-    ledger_rel_err: float = 0.0
-
-
 # ---------------------------------------------------------------------------- simulator
+def _of_unit(name: str) -> property:
+    """Attribute `name` of the simulator's `unit`, to read and to set."""
+    return property(lambda self: getattr(self.unit, name),
+                    lambda self, value: setattr(self.unit, name, value))
+
+
 class SiteSimulator:
-    """Kinematic machine + T0 terrain (+ conveyor / vessel load), rendered with Genesis."""
+    """One machine (`unit`, a SiteUnit) + T0 terrain (+ conveyor / vessel load), rendered with
+    Genesis."""
+
+    # state of the machine: owned by the unit, read and written here under the same names
+    x = _of_unit("x")
+    y = _of_unit("y")
+    yaw = _of_unit("yaw")
+    v = _of_unit("v")
+    w = _of_unit("w")
+    q = _of_unit("q")
+    t = _of_unit("t")
+    cmd = _of_unit("cmd")
+    _phys = _of_unit("phys")  # PhysicalSiteCrawler / PhysicalSiteTruck, None before the build
+    _prev_edge = property(lambda self: self.unit._prev_edge)
 
     def __init__(self, cfg: SiteConfig) -> None:
         self.cfg = cfg
@@ -369,6 +366,8 @@ class SiteSimulator:
         self._init_physical()
         self._init_granular()
         self._init_pool()
+        self.unit = SiteUnit(self.cfg, self.spec, self.kin, self.material,
+                             physical=self.physical, crawler=self._crawler)
         self.reset()
         if self.particles:
             self._validate_granular()
@@ -382,18 +381,12 @@ class SiteSimulator:
             t.add_pile(p.center, p.radius, p.height, p.top_radius, p.length)
         self.terrain = t
         self._drawn_rev = -1  # redraw (changed tiles) after a reset
-        self.t = 0.0
-        self.x, self.y, self.yaw = c.start
-        self.v = 0.0
-        self.w = 0.0
-        self.q = {j.name: 0.0 for j in self.kin.joints.values() if j.type != "fixed"}
-        for role, val in c.init_joints.items():
-            self.q[self.spec.joints[role]] = float(val)
-        self.cmd = SiteDriveCommand()
-        self.gt = SiteGroundTruth()
+        self.unit.reset(t)
+        self.gt = self.unit.gt
         self.vessel = None
         if self.spec.kind == "dump_truck":
             self.vessel = VesselLoad(self.spec.extra["vessel_box"], self.material)
+        self.unit.vessel = self.vessel
         self.conveyor_on = False
         self._tick = 0
         self._last_render_tick = -(10 ** 9)
@@ -408,20 +401,16 @@ class SiteSimulator:
         self.frames.clear()
         self.frame_stamps.clear()
         self.depths.clear()
-        self._place_base()
-        self._update_tool()
         if self.particles and self._built:
             self._granular_reset()
         if self.pool is not None:  # hooks on the new terrain (after the build)
             self._pool_attach()
-        if self.physical:
-            self._v_ref = self._w_ref = 0.0
-            if self._built:
-                self._phys.reset()
-                self._phys_sync()
-                self._update_tool()  # the next edge velocity counts from the reset pose
-                if self.particles:  # the proxies start at the simulated tool
-                    self._T_prev = self._proxy_targets()
+        if self.physical and self._built:
+            self._phys.reset()
+            self._phys_sync()
+            self._update_tool()  # the next edge velocity counts from the reset pose
+            if self.particles:  # the proxies start at the simulated tool
+                self._T_prev = self._proxy_targets()
         self.v0 = self.total_volume()
         return self.state()
 
@@ -458,30 +447,24 @@ class SiteSimulator:
         return v
 
     def state(self) -> SiteState:
-        roles = {r: self.q[j] for r, j in self.spec.joints.items()}
-        return SiteState(self.t, self.x, self.y, self.yaw, self.v, roles, self.conveyor_on)
+        return self.unit.state(self.conveyor_on)
 
     def base_T(self) -> np.ndarray:
-        if self.physical and self._T_phys is not None:  # the simulated chassis
-            return self._T_phys.copy()
-        T = np.eye(4)
-        T[:3, :3] = _rot_z(self.yaw) @ _rot_y(-self.gt.pitch) @ _rot_x(self.gt.roll)
-        T[:3, 3] = (self.x, self.y, self.gt.base_z)
-        return T
+        return self.unit.base_T()
 
     def link_T(self, link: str) -> np.ndarray:
-        return self.kin.link_transform(link, self.q, self.base_T())
+        return self.unit.link_T(link)
 
     def frame_T(self, frame: str) -> np.ndarray:
         """World pose of a mount parent frame: "base" (`base_T`) or a URDF link (`link_T`)."""
-        return self.base_T() if frame == "base" else self.link_T(frame)
+        return self.unit.frame_T(frame)
 
     def lidar_objects(self):
         """LiDAR objects by `cfg.lidar_objects`, snapshot now (physics
         thread, at the LiDAR tick; rendering input only, never an observation): "scene" = the
         active rigid grains (spheres), "all" = + the visual meshes of this machine's URDF
         links and the vessel load. The meshes are posed from `q` with
-        the display linkage (`_linkage`, as `_pose_scene` draws
+        the display linkage (`SiteUnit.display_q`, as `_pose_scene` draws
         them; the physical cad_truck from its suspension URDF with the simulated wheel spin and
         suspension travel). None for "off"."""
         from coaria.rendering.lidar_objects import LidarObjects, concat, vessel_field
@@ -501,8 +484,7 @@ class SiteSimulator:
                     from coaria.robots.wheel_suspension import add_wheel_suspension
                     text = add_wheel_suspension(text, truck_wheel_joints(self.cfg.machine))
                 lm = self._lidar_meshes = LinkMeshes(text)
-            q = dict(self.q)
-            q.update(self._linkage(q))
+            q = self.unit.display_q()
             if truck and self._phys is not None:  # wheel spin + suspension, as _pose_scene
                 from coaria.backends.site_physical import truck_wheel_joints
                 from coaria.robots.wheel_suspension import SUFFIX
@@ -528,47 +510,16 @@ class SiteSimulator:
 
     # ------------------------------------------------------------------ stepping
     def send(self, cmd: SiteDriveCommand | SiteJointCommand) -> None:
-        if isinstance(cmd, SiteJointCommand):
-            from coaria.backends.site_joint import drive_layout
-            drive_layout(self.cfg.machine)  # raises for machines without joint commands
-            self.check_joint_modes()
-        self.cmd = cmd
+        self.unit.send(cmd)
 
     def joint_modes(self) -> dict:
-        """Drive mode by role: a custom machine's [joints.<role>] mode, "velocity"
-        for every other machine."""
-        drive = self.spec.extra.get("drive", {}) if self.spec.kind == "custom" else {}
-        return {r: drive.get(r, {}).get("mode", "velocity") for r in self.spec.joints}
+        """Drive mode by role (`SiteUnit.joint_modes`)."""
+        return self.unit.joint_modes()
 
     def check_joint_modes(self) -> None:
-        """ValueError when the kinematic model would get torque-mode joints (it has
-        no forces; position and velocity joints are fine)."""
-        if self.physical:
-            return
-        tq = [self.spec.joints[r] for r, m in self.joint_modes().items() if m == "torque"]
-        if tq:
-            raise ValueError(f"{self.cfg.machine}: joints {tq} take torque commands, which the "
-                             "kinematic model cannot apply (it moves joints by rates, no "
-                             "forces): use the dynamic model (--motion dynamic; bridge: "
-                             "--site-motion dynamic), or set their mode to position / "
-                             "velocity")
-
-    def _travel_and_rates(self) -> tuple[float, float, dict]:
-        """Travel speed / yaw-rate demand and work-joint rates by role of the current command
-        (a SiteJointCommand: the wheel / track speeds as skid steering, `site_joint.drive_layout`)."""
-        c = self.cmd
-        if not isinstance(c, SiteJointCommand):
-            return c.v, c.yaw_rate, c.joint_rates
-        from coaria.backends.site_joint import drive_layout, drive_travel
-        v, w = drive_travel(drive_layout(self.cfg.machine), c.rates, self.q)
-        rates = {role: float(c.rates.get(j, 0.0)) for role, j in self.spec.joints.items()}
-        if self.spec.kind == "custom":  # position targets -> rates, hold -> 0
-            modes = self.joint_modes()
-            for role, val in rates.items():
-                if modes[role] == "position":
-                    q = self.q[self.spec.joints[role]]
-                    rates[role] = 0.0 if c.hold else (val - q) / self.dt
-        return v, w, rates
+        """ValueError for torque-mode joints in the kinematic model
+        (`SiteUnit.check_joint_modes`)."""
+        self.unit.check_joint_modes()
 
     def step(self, ticks: int) -> SiteState:
         if (self.particles or self.n_grains or self.physical) and not self._built:
@@ -598,7 +549,7 @@ class SiteSimulator:
             return
         t0 = time.perf_counter()
         dt, s, c = self.dt, self.spec, self.cmd
-        v_c, w_c, joint_rates = self._travel_and_rates()
+        v_c, w_c, joint_rates = self.unit.travel_and_rates()
         # travel: speed / yaw-rate limits and a 0.8 m/s^2, 0.6 rad/s^2 ramp
         v_t = float(np.clip(v_c, -s.max_speed, s.max_speed))
         w_t = float(np.clip(w_c, -s.max_yaw_rate, s.max_yaw_rate))
@@ -658,8 +609,6 @@ class SiteSimulator:
             self.cfg = c = replace(c, motion=motion)
         self.physical = motion == "dynamic"
         self._crawler = self.physical and is_physical_crawler(c.machine)
-        self._phys = None
-        self._T_phys = None
         if not self.physical:
             return
         if not is_physical_site_machine(c.machine):
@@ -674,6 +623,7 @@ class SiteSimulator:
         """One physics tick of the physical dump truck: commands -> terrain / bed load (pose of
         the last step) -> one scene step -> read the simulated state."""
         t0 = time.perf_counter()
+        u = self.unit
         dt, s, c = self.dt, self.spec, self.cmd
         ph = self._phys
         lim = s.joint_speed["vessel"]
@@ -687,10 +637,10 @@ class SiteSimulator:
             # the same command limits and ramps as the kinematic machine, as wheel / bed targets
             v_t = float(np.clip(c.v, -s.max_speed, s.max_speed))
             w_t = float(np.clip(c.yaw_rate, -s.max_yaw_rate, s.max_yaw_rate))
-            self._v_ref += float(np.clip(v_t - self._v_ref, -0.8 * dt, 0.8 * dt))
-            self._w_ref += float(np.clip(w_t - self._w_ref, -0.6 * dt, 0.6 * dt))
+            u.v_ref += float(np.clip(v_t - u.v_ref, -0.8 * dt, 0.8 * dt))
+            u.w_ref += float(np.clip(w_t - u.w_ref, -0.6 * dt, 0.6 * dt))
             rate = float(np.clip(c.joint_rates.get("vessel", 0.0), -lim, lim))
-            ph.command(self._v_ref, self._w_ref, rate, dt)
+            ph.command(u.v_ref, u.w_ref, rate, dt)
         self.conveyor_on = bool(c.conveyor_on)
         t1 = time.perf_counter()
         t = self.terrain
@@ -746,6 +696,7 @@ class SiteSimulator:
         """The part of a crawler tick before the scene step (commands, terrain interaction at the
         tool pose of the last step, tool reaction, support plates); returns the timing marks."""
         t0 = time.perf_counter()
+        u = self.unit
         dt, s, c = self.dt, self.spec, self.cmd
         ph = self._phys
         joint = isinstance(c, SiteJointCommand)
@@ -760,8 +711,8 @@ class SiteSimulator:
         else:
             v_t = float(np.clip(c.v, -s.max_speed, s.max_speed))
             w_t = float(np.clip(c.yaw_rate, -s.max_yaw_rate, s.max_yaw_rate))
-            self._v_ref += float(np.clip(v_t - self._v_ref, -0.8 * dt, 0.8 * dt))
-            self._w_ref += float(np.clip(w_t - self._w_ref, -0.6 * dt, 0.6 * dt))
+            u.v_ref += float(np.clip(v_t - u.v_ref, -0.8 * dt, 0.8 * dt))
+            u.w_ref += float(np.clip(w_t - u.w_ref, -0.6 * dt, 0.6 * dt))
             req = c.joint_rates
         rates = np.array([float(np.clip(req.get(r, 0.0), -s.joint_speed[r],
                                         s.joint_speed[r])) for r in ph.roles])
@@ -786,7 +737,7 @@ class SiteSimulator:
         elif joint:
             ph.command_tracks(*tracks, rates, dt)
         else:
-            ph.command(self._v_ref, self._w_ref, self.w, rates, dt)
+            ph.command(u.v_ref, u.w_ref, self.w, rates, dt)
         if self._tick % max(1, self.cfg.physics_hz // 20) == 0:
             t.relax(iterations=2)
         ph.update_support(t, self.base_T())
@@ -810,18 +761,8 @@ class SiteSimulator:
         self.timing["terrain"] += t2 - t1
 
     def _phys_sync(self) -> None:
-        """Machine state from the simulated machine (base pose, speed, bed / joint angles)."""
-        st = self._phys.read(self.t) if self._crawler else self._phys.read()
-        T = st["T"]
-        self._T_phys = T
-        self.x, self.y = float(T[0, 3]), float(T[1, 3])
-        self.yaw, pitch, roll = self._phys.euler(T)
-        self.v, self.w = st["v"], st["w"]
-        if self._crawler:
-            self.q.update(st["q"])
-        else:
-            self.q[self.spec.joints["vessel"]] = st["q_bed"]
-        self.gt.base_z, self.gt.pitch, self.gt.roll = float(T[2, 3]), pitch, roll
+        """Machine state from the simulated machine (`SiteUnit.read_body`)."""
+        self.unit.read_body()
 
     def dynamic_summary(self) -> dict | None:
         """Actuator / reaction statistics of the dynamic machine (None when kinematic); report
@@ -840,40 +781,11 @@ class SiteSimulator:
         return f() if f is not None else None
 
     def _place_base(self) -> None:
-        """Plane fit of the heightfield under both tracks, raised to the highest sample."""
-        s = self.spec
-        fwd = np.array([np.cos(self.yaw), np.sin(self.yaw)])
-        left = np.array([-fwd[1], fwd[0]])
-        sa = np.linspace(-s.track_length / 2, s.track_length / 2, 7)
-        la = np.array([-s.track_gauge / 2, s.track_gauge / 2])
-        S, L = np.meshgrid(sa, la, indexing="ij")
-        X = self.x + S * fwd[0] + L * left[0]
-        Y = self.y + S * fwd[1] + L * left[1]
-        h = self.terrain.heights_at(X, Y)
-        A = np.column_stack([np.ones(S.size), S.ravel(), L.ravel()])
-        coef, *_ = np.linalg.lstsq(A, h.ravel(), rcond=None)
-        resid = h.ravel() - A @ coef
-        self.gt.base_z = float(coef[0] + max(resid.max(), 0.0))
-        self.gt.pitch = float(np.arctan(np.clip(coef[1], -0.6, 0.6)))
-        self.gt.roll = float(np.arctan(np.clip(coef[2], -0.6, 0.6)))
+        self.unit.place_base(self.terrain)
 
     def _update_tool(self, track_velocity: bool = True) -> BucketPose | None:
-        """Tool pose now. The edge velocity is the change since the last tracked call over one
-        tick; track_velocity=False (drawing) returns velocity 0 and leaves that state alone.
-        Before 2026-12-15 drawing also tracked: on the physical crawlers, whose tick reads the
-        pose of the last step, the tick after each drawn frame then saw velocity 0, so a bucket
-        driven into the pile was not `driving` and spilled to its attitude capacity
-        (cad_backhoe20)."""
-        s = self.spec
-        if s.tool is None:
-            return None
-        T = self.link_T(s.tool.link)
-        prev = getattr(self, "_prev_edge", None) if track_velocity else None
-        pose, edge = tool_pose(s.tool.geometry, T[:3, 3], T[:3, :3], prev, self.dt)
-        if track_velocity:
-            self._prev_edge = edge
-        self.gt.tool_pos, self.gt.tool_edge = pose.origin, edge
-        return pose
+        """Tool pose now (`SiteUnit.track_tool`; drawing: track_velocity=False)."""
+        return self.unit.track_tool(track_velocity)
 
     # ------------------------------------------------------------------ dump truck / conveyor
     def vessel_T(self) -> np.ndarray:
@@ -1086,19 +998,7 @@ class SiteSimulator:
         draw_mesh(self.scene, self.mirror, self._dbg, self._dbg_T, key, mesh, T)
 
     def _linkage(self, q: dict) -> dict:
-        """Display joints of the assets/models linkage: URDF mimic joints + solved hydraulic
-        cylinders following the driven link."""
-        from coaria.robots.cad_models import LinkageSolver, cad_model, mimic_q
-        out = {}
-        spec = self.spec
-        if not hasattr(self, "_cad_solver"):
-            m = cad_model(spec.cad)
-            self._cad_text = spec.urdf_text()
-            self._cad_solver = LinkageSolver(m, self.kin) if m.linkages else None
-        out.update(mimic_q(self.kin, self._cad_text, q))
-        if self._cad_solver is not None:
-            out.update(self._cad_solver({**q, **out}))
-        return out
+        return self.unit.linkage(q)
 
     def _render(self) -> None:
         if not self._built:
@@ -1241,8 +1141,7 @@ class SiteSimulator:
     def _pose_scene(self) -> None:
         """The machine's pose, the terrain / payload meshes and the grain visibility into the
         Genesis scene (the "vis" part of a camera tick)."""
-        q = dict(self.q)
-        q.update(self._linkage(q))
+        q = self.unit.display_q()
         T = self.base_T()
         if self._crawler:  # Kinematic display entity posed from the physical crawler
             vals = np.array([q.get(n, 0.0) for n in self._dof_names])

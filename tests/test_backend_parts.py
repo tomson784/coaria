@@ -23,7 +23,8 @@ HOST_IMPORTS = {
     "wl_visuals": set(),
     "truck_scenario": {"genesis_wl"},
     "site_physical": {"site_joint"}, "site_joint": {"site_physical"},  # both ways, in functions
-    "genesis_site": {"site_physical", "site_joint"}, "site_scenarios": {"genesis_site"},
+    "site_unit": {"site_joint"},
+    "genesis_site": {"site_physical", "site_joint", "site_unit"}, "site_scenarios": {"genesis_site"},
     "fleet_physical": {"site_physical"},
     "genesis_fleet": {"genesis_site", "site_physical", "fleet_physical"},
 }
@@ -156,6 +157,14 @@ def test_old_import_paths_give_the_same_object(old, part):
     b = importlib.import_module(f"coaria.backends.parts.{part}")
     for name in RE_EXPORTS[old][part]:
         assert getattr(a, name) is getattr(b, name), name
+
+
+def test_site_ground_truth_has_its_old_import_path():
+    pytest.importorskip("numpy")
+    from coaria.backends import genesis_site, site_unit
+    assert genesis_site.SiteGroundTruth is site_unit.SiteGroundTruth
+    old = b"ccoaria.backends.genesis_site\nSiteGroundTruth\n."
+    assert pickle.loads(old) is site_unit.SiteGroundTruth
 
 
 def test_pickles_load_under_the_old_and_the_new_path():

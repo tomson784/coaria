@@ -7,6 +7,7 @@ import subprocess
 import sys
 import warnings
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -462,7 +463,7 @@ def test_s4_old_summary_method_names():
     pytest.importorskip("trimesh")
     from coaria.backends.genesis_site import SiteSimulator
     sim = SiteSimulator.__new__(SiteSimulator)
-    sim._phys = None
+    sim.unit = SimpleNamespace(phys=None)  # no simulated body
     assert sim.dynamic_summary() is None
     with pytest.warns(DeprecationWarning, match="'physical_summary' is deprecated"):
         assert sim.physical_summary() is None
