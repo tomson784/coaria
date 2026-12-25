@@ -115,6 +115,9 @@ class SiteUnit(ABC):
         roles = {r: self.q[j] for r, j in self.spec.joints.items()}
         return SiteState(self.t, self.x, self.y, self.yaw, self.v, roles, conveyor_on)
 
+    def ground_truth(self) -> SiteGroundTruth:
+        return self.gt
+
     @property
     def edge(self) -> np.ndarray:
         """Cutting edge (world) of the last tool pose."""

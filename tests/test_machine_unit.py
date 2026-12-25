@@ -942,14 +942,14 @@ def test_fleet_reset_keeps_the_last_body_pose_of_the_excavator(monkeypatch, tmp_
     from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
     monkeypatch.setattr(FleetSimulator, "_build", lambda self: None)
     fleet = FleetSimulator(FleetConfig(motion="dynamic", grain_pool=0, out_dir=str(tmp_path)))
-    u = fleet.exc.unit
+    u = fleet.exc
     u.phys = _SiteBody(dict(u.q))
     u.sync()
     u.track_tool()
     T, edge = u.base_T(), u._prev_edge
     prev = _edges_of_site_unit(monkeypatch)
     fleet.reset()  # no scene: the body is not put back
-    assert fleet.exc.unit is u and len(prev) == 1 and prev[0] is edge
+    assert fleet.exc is u and len(prev) == 1 and prev[0] is edge
     np.testing.assert_array_equal(fleet.exc.base_T(), T)
 
 
@@ -963,7 +963,7 @@ def test_fleet_relaxes_between_the_excavator_tick_and_its_slot_out(monkeypatch, 
     from coaria.backends.parts.tool import _ToolSlot
     monkeypatch.setattr(FleetSimulator, "_build", lambda self: None)
     fleet = FleetSimulator(FleetConfig(motion=motion, grain_pool=0, out_dir=str(tmp_path)))
-    t, u, calls = fleet.terrain, fleet.exc.unit, []
+    t, u, calls = fleet.terrain, fleet.exc, []
     shove = np.zeros(t.height.shape, bool)
 
     def note(name):  # the call, the payload on the terrain, the loader's cells kept out
@@ -990,3 +990,43 @@ def test_fleet_relaxes_between_the_excavator_tick_and_its_slot_out(monkeypatch, 
         calls.clear()
     assert u.gt.total_volume == pytest.approx(ground + 0.1, rel=1e-12)
     assert fleet.exc_slot.payload_volume == 0.1 and t.payload_volume == 0.0
+
+
+@pytest.mark.parametrize(("motion", "cls"), [("kinematic", KinematicSiteUnit),
+                                             ("dynamic", CrawlerUnit)])
+def test_fleet_excavator_is_a_unit_with_the_members_in_use(monkeypatch, tmp_path, motion, cls):
+    """What the fleet, its telemetry and the scripts read, call or set on `FleetSimulator.exc`."""
+    _needs_cad_wl()
+    for m in ("cad_backhoe", "cad_truck"):
+        if not CAD_MODELS[m].available():
+            pytest.skip(f"assets/models ({m}) not present")
+    from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
+    monkeypatch.setattr(FleetSimulator, "_build", lambda self: None)
+    fleet = FleetSimulator(FleetConfig(motion=motion, grain_pool=0, out_dir=str(tmp_path)))
+    u = fleet.exc
+    assert type(u) is cls
+    # outside the fleet
+    assert u.spec.name == "cad_backhoe" and set(u.q) >= set(u.spec.joints.values())
+    assert (u.x, u.y, u.yaw) == fleet.exc_cfg.start and u.v == 0.0
+    assert set(u.timing) == {"machine", "terrain"}
+    s = u.state()
+    assert (s.t, s.x, s.y, s.yaw, s.conveyor_on) == (0.0, u.x, u.y, u.yaw, False)
+    assert u.ground_truth() is u.gt and u.last is u.gt.last
+    np.testing.assert_array_equal(u.link_T(u.spec.tool.link), u.tool_T())
+    assert u.base_T().shape == (4, 4)
+    # in the fleet
+    assert u.edge is u.gt.tool_edge and u.edge.any() and u.gt.total_volume == 0.0
+    assert u.tool_geometry is u.spec.tool.geometry and u.tool_off is None
+    assert set(u.display_q()) >= set(u.q) and u.cfg.physical_params is None
+    assert u.work_contact_summary() is None and u.cfg is fleet.exc_cfg
+    for name in ("reset", "send", "tick"):
+        assert callable(getattr(u, name)), name
+    for name in ("add_entities", "post_build", "restart", "support", "sync", "summary"):
+        assert hasattr(u, name) == (motion == "dynamic"), name
+    # on the shared terrain, which a reset renews
+    fleet.terrain.height[:] += 0.25
+    z = u.gt.base_z
+    u.reset(fleet.terrain)
+    assert u.gt.base_z == pytest.approx(z + 0.25)
+    fleet.reset()
+    assert fleet.exc is u and u.gt.base_z == z

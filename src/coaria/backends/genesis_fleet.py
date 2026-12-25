@@ -8,8 +8,8 @@ Demo of a coordinated loading operation (demo data, not site data):
   reports the last pass.
 
 Machines:
-- excavator: the unit (`site_unit.SiteUnit`) of a `SiteSimulator`, ticked by the fleet on the
-  shared terrain; drawn as a Genesis Kinematic entity (no physics, no collision),
+- excavator: `site_unit.KinematicSiteUnit` (the unit of the site machine scene), ticked by the
+  fleet on the shared terrain; drawn as a Genesis Kinematic entity (no physics, no collision),
 - wheel loader: `KinematicLoader` below (articulated-frame kinematics, same contract
   Observation / Action as the Genesis wheel-loader backend, so the same `TruckLoadingPolicy`
   drives it; the dynamic loader of `genesis_wl` is NOT used here); Kinematic entity as well,
@@ -58,7 +58,7 @@ from pathlib import Path
 import numpy as np
 
 from coaria.backends import gl_context
-from coaria.backends.genesis_site import Pile, SiteConfig, SiteSimulator
+from coaria.backends.genesis_site import Pile, SiteConfig
 from coaria.backends.parts.grain_pool import (  # noqa: F401 - GrainPool re-exported
     GrainPool,
     resolve_pool_size,
@@ -112,6 +112,7 @@ from coaria.backends.render_setup import (
     scene_kwargs,
     vis_options,
 )
+from coaria.backends.site_unit import make_site_unit
 from coaria.core.contracts import ClockDomain, Stamp
 from coaria.core.naming import (
     GRAIN_POOL_FIELDS,
@@ -366,9 +367,9 @@ class FleetSimulator:
             DumpTruck("truck_b", spec, TruckRoute(TRUCK_B_PARK[:2], TRUCK_B_PARK[2],
                                                   approach=0.0 if idle else 22.0),
                       self.material)]
-        # excavator: a SiteSimulator, its unit on the shared terrain. Its planner knows truck A
-        # of the site plan (park pose + spec, like the dump point) and keeps the work links clear
-        # of it (docs/contacts.md)
+        # excavator: a SiteUnit on the shared terrain. Its planner knows truck A of the site plan
+        # (park pose + spec, like the dump point) and keeps the work links clear of it
+        # (docs/contacts.md)
         sc = ExcavatorScenario(**grp["sc"], truck=(TruckSite(spec, tuple(park_a))
                                                    if grp.get("clearance") else None))
         self.exc_cfg = SiteConfig(machine=cfg.excavator, material=cfg.material,
@@ -378,7 +379,9 @@ class FleetSimulator:
                                   physics_hz=cfg.physics_hz, out_dir=str(self.out / "exc"),
                                   motion=cfg.motion,
                                   physical_params=cfg.physical_params.get("excavator"))
-        self.exc = SiteSimulator(self.exc_cfg)
+        exc_spec = site_machine(cfg.excavator)
+        self.exc = make_site_unit(self.exc_cfg, exc_spec, exc_spec.kinematics(), self.material,
+                                  {"machine": 0.0, "terrain": 0.0})
         self.exc_policy = ExcavatorDigPolicy(site_machine(cfg.excavator), sc,
                                              cycles=cfg.excavator_cycles)
         self.exc_slot = _ToolSlot()
@@ -482,15 +485,14 @@ class FleetSimulator:
             t.add_pile(p.center, p.radius, p.height, p.top_radius, p.length)
         t.spill_sink = truck_spill_sink(self.trucks, self.material, self.stats)
         self.terrain = t
-        self.exc.reset()
-        self.exc.terrain = t  # share (SiteSimulator.reset made its own)
+        self.exc.reset(t)
         self.exc_slot = _ToolSlot()
         self.loader.reset()
         # the loader's payload and per-tool terrain state (sweep_dir, shove_hold, masks) of the
         # previous episode must not reach the new terrain
         self.loader.slot = _ToolSlot()
         if self.physical and self._built:  # the simulated excavator back at its start
-            self.exc.unit.restart()
+            self.exc.restart()
         for tr in self.trucks:
             tr.reset()
         self.exc_policy.reset() if hasattr(self.exc_policy, "reset") else None
@@ -564,7 +566,7 @@ class FleetSimulator:
             for tr in self.trucks:
                 tr.sync()
             self.timing["trucks"] += time.perf_counter() - t1
-            exc = self.exc.unit
+            exc = self.exc
             if self.physical:  # read the simulated excavator and loader back
                 exc.sync()
                 if record_total:  # both tool slots are out: without the bucket loads
@@ -607,7 +609,7 @@ class FleetSimulator:
         scene step, at the new poses. Dynamic: before it, at the poses of the last step; the
         reactions are applied and the support plates / boxes moved. record_total: refresh the
         excavator's gt.total_volume (a whole-grid sum) while its payload is on the terrain."""
-        t, exc = self.terrain, self.exc.unit
+        t, exc = self.terrain, self.exc
         self.exc_slot.swap_in(t)
         t.other_blocked = self.loader.slot.shove_blocked
         self._hook("excavator")
@@ -637,7 +639,7 @@ class FleetSimulator:
         kinematic); report key `dynamic_summary` (was `physical`)."""
         if not self.physical:
             return None
-        return {"excavator": self.exc.unit.summary(), "loader": self.loader.summary()}
+        return {"excavator": self.exc.summary(), "loader": self.loader.summary()}
 
     def physical_summary(self) -> dict | None:
         """Deprecated alias of `dynamic_summary`."""
@@ -762,7 +764,7 @@ class FleetSimulator:
                                margin=0.0, rigid_collision=True)
 
     def _tool_geom(self, name: str):
-        return self.exc.spec.tool.geometry if name == "excavator" else self.loader.spec.bucket
+        return (self.exc if name == "excavator" else self.loader).tool_geometry
 
     def _tool_width(self, name: str) -> float:
         """Bucket width of a fleet tool from the config's models (the same specs as
@@ -794,9 +796,7 @@ class FleetSimulator:
 
     def _tool_T(self, name: str) -> np.ndarray:
         """World pose of a tool's link (the excavator's bucket, the loader's bucket)."""
-        if name == "excavator":
-            return self.exc.link_T(self.exc.spec.tool.link)
-        return self.loader.link_T(self.loader.spec.bucket_link)
+        return (self.exc if name == "excavator" else self.loader).tool_T()
 
     def _add_granular_entities(self) -> None:
         from coaria.backends.genesis_granular import GenesisParticlePatch, in_domain
@@ -820,7 +820,7 @@ class FleetSimulator:
                     self.patch, geom, m.spawn,
                     lambda p: in_domain(p, sp, go) & (p[:, 2] < sp.z_hi))
         if "excavator" in self._rspecs:  # T0 bucket off inside its active patch (as the site)
-            life, exc = self._lives["excavator"], self.exc.unit
+            life, exc = self._lives["excavator"], self.exc
             exc.tool_off = lambda: (self._region_active["excavator"]
                                     and life.trigger.inside(exc.edge))
 
@@ -1231,7 +1231,7 @@ class FleetSimulator:
 
                 from coaria.backends.site_physical import crawler_params
                 pp = replace(crawler_params(self.exc.spec.name), roller_shape="sphere_pair")
-            self.exc.unit.add_entities(self.scene, gs, self.out / "exc", pp, self.particles)
+            self.exc.add_entities(self.scene, gs, self.out / "exc", pp, self.particles)
             lp = "loader" in self._gtools  # its bucket couples with the particles
             self.loader.add_entities(self.scene, gs, hollow_bucket=bool(self.n_grains) or lp,
                                      particles=self.particles, couple=lp)
@@ -1290,7 +1290,7 @@ class FleetSimulator:
         for tr, ent in zip(self.trucks, truck_ents, strict=True):
             tr.attach(ent)
         if self.physical:  # after the pool warm-up's scene reset, as the trucks
-            self.exc.unit.post_build()
+            self.exc.post_build()
             self.loader.post_build()
             if self.pool is not None or self.particles:  # the proxy starts at the simulated
                 self._T_prev = self._proxy_targets()     # excavator's tool
@@ -1384,7 +1384,7 @@ class FleetSimulator:
             self._build()
         t0 = time.perf_counter()
         t = self.terrain
-        poses = [self._pose_robot("exc", self.exc_robot, self.exc.unit.display_q(),
+        poses = [self._pose_robot("exc", self.exc_robot, self.exc.display_q(),
                                   self.exc.base_T())]
         if self.wl_robot is not None:  # (physical: the simulated loader is drawn itself)
             poses.append(self._pose_robot("wl", self.wl_robot, self.loader.display_q(),
@@ -1398,10 +1398,8 @@ class FleetSimulator:
             self._drawn_rev = t.revision
         # bucket contents (the material inside the bucket; drawn in the bucket frame)
         for key, slot, geom, T in (
-                ("pay_exc", self.exc_slot, self.exc.spec.tool.geometry,
-                 self.exc.link_T(self.exc.spec.tool.link)),
-                ("pay_wl", self.loader.slot, self.loader.spec.bucket,
-                 self.loader.link_T(self.loader.spec.bucket_link))):
+                ("pay_exc", self.exc_slot, self.exc.tool_geometry, self.exc.tool_T()),
+                ("pay_wl", self.loader.slot, self.loader.tool_geometry, self.loader.tool_T())):
             if slot.payload_volume > 0.005:
                 # heap (rough top, repose across the width), not an extruded prism; its shape
                 # depends on the volume and on the world up in the bucket frame alone, so it is

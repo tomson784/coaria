@@ -248,9 +248,9 @@ class SiteConfig:
     # genesis_wl semantics for the CAD site machines (SITE_POOL_MACHINES): None = 60 when the
     # material has a GrainSpec and the particle mode is off, else 0; 0 = T0 only; N = N grains
     # (ValueError without a GrainSpec, with particles or for another machine). The library
-    # default is 0: SiteSimulator is also embedded headless (the fleet's excavator, the ext_topics
-    # adapter, geometry probes) where it must not build a Genesis scene; `run_site.py --grains`
-    # defaults to None (auto). Resolved in SiteSimulator (sim.n_grains).
+    # default is 0: SiteSimulator is also embedded headless (the ext_topics adapter,
+    # geometry probes) where it must not build a Genesis scene; `run_site.py --grains` defaults
+    # to None (auto). Resolved in SiteSimulator (sim.n_grains).
     grain_pool: int | None = 0
     grain_cohesion: float = 1.0  # scale of GrainSpec cohesion / viscous damping (0 = dry)
     hide_parked_grains: bool = True  # draw only the active grains (EntityVisibility)
