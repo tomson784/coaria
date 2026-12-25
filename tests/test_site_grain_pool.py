@@ -40,7 +40,7 @@ def test_auto_pool_is_60_for_every_material_and_0_opts_out(machine, material):
 
 
 def test_library_default_stays_t0():
-    """SiteSimulator is embedded headless (fleet excavator, ext_topics adapter, geometry probes):
+    """SiteSimulator is embedded headless (ext_topics adapter, geometry probes):
     without an explicit grain_pool it must not build a scene."""
     for m in SITE_POOL_MACHINES:
         sim, _ = _sim(m)

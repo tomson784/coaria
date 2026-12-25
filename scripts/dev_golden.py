@@ -13,7 +13,7 @@ step and compare two captures field by field.
 Outputs: outputs/golden/<label>/<scenario>.json (one record per control step) and meta.json
 (git HEAD, versions, kernel, thread counts, platform, wall time per scenario). Each scenario
 runs in its own Python process (no Genesis state shared between scenarios), CPU only, fixed seed,
-no LiDAR, at the production step size (step() with the control period, as the
+no LiDAR scans recorded, at the production step size (step() with the control period, as the
 run_* scripts). Floats are stored exactly (JSON writes repr); large arrays as sha256. No
 wall-clock values in the scenario files. A scenario that cannot be built is recorded as
 skipped with the reason (never faked).
@@ -26,6 +26,12 @@ scenarios of the other render modes (deferred, split, async) also record the fra
 the frames read back by the last flush.
 The site_*_joint scenarios drive the site machines with joint-level commands (SiteJointBackend),
 including a gap in which the command expires.
+The *_reset scenarios run their steps, reset while a load is in the tool / vessel (or the blade
+pushes) and run them again: --ticks counts per episode, "resets" holds the last record before
+and the first after each reset. Other scenarios record more than the older ones: sensor taps
+and extrinsics (*_taps), the bodies a LiDAR sees (*_lidar_objects), the contact, actuator and
+grain summaries at the end, the fleet telemetry (*_telemetry, without its wall-clock columns).
+*_taps and wl_*_lidar_objects configure a LiDAR; its scans are not recorded.
 `summary <label>` prints the phases, bed volumes and grain counts that a capture reached.
 
 diff exit codes: 0 same; 1 a difference or a scenario missing in one label (--allow-missing);
@@ -37,6 +43,7 @@ PATHGLOB leaves fields out (paths: config.*, init.*, per-step fields as state.*,
 from __future__ import annotations
 
 import argparse
+import contextlib
 import dataclasses
 import enum
 import fnmatch
@@ -47,6 +54,7 @@ import os
 import platform
 import subprocess
 import sys
+import tempfile
 import time
 import traceback
 from pathlib import Path
@@ -56,7 +64,8 @@ GOLDEN = ROOT / "outputs" / "golden"
 CONTROL_HZ = 20
 SMALL_ARRAY = 64  # arrays up to this many elements are stored as values, larger as sha256
 # wall-clock measurements inside the simulator's summaries / ground truth: not recorded
-WALL_KEYS = {"activation_ms", "cohesion_wall_s", "drive_ms", "drive_ms_mean"}
+WALL_KEYS = {"activation_ms", "cohesion_wall_s", "drive_ms", "drive_ms_mean",
+             "ms_per_tick"}
 
 
 def _wall_key(k) -> bool:
@@ -137,6 +146,32 @@ def pool_rec(pool, solver) -> dict | None:
             "stats": ser(dict(pool.stats)), "in_bucket_count": int(pool.in_bucket_count)}
 
 
+def proxies_rec(proxies: dict) -> dict:
+    """World pose of every tool proxy body (what the grains collide with)."""
+    return {n: ser(px.pose()) for n, px in proxies.items()}
+
+
+def lidar_objects_rec(o) -> dict:
+    """A `LidarObjects` snapshot: the pose of every mesh instance, the spheres (grains), the
+    vessel height fields and the boxes."""
+    return {"meshes": [{"names": list(g.object_names()), "mesh": ser(g.mesh),
+                        "T_sha256": sha_array(g.T)} for g in o.meshes],
+            "n_spheres": o.n_spheres, "spheres_sha256": [sha_array(o.sph_c), sha_array(o.sph_r)],
+            "fields": [{"T": ser(f.T), "height_sha256": sha_array(f.height),
+                        "grid": [f.x0, f.y0, f.cell, f.thickness]} for f in o.fields],
+            "boxes_sha256": [sha_array(a) for a in (o.box_c, o.box_R, o.box_h)]}
+
+
+# what a scenario records on top of the older ones (kwarg `record`)
+RECORDS = ("proxies", "lidar_objects", "taps", "summaries")
+
+
+def _check_record(record: tuple, known: tuple) -> None:
+    bad = set(record) - set(known)
+    if bad:
+        raise ValueError(f"unknown record {sorted(bad)} (choose from {known})")
+
+
 # ---------------------------------------------------------------------------- drawing
 CAMERA_RES = (160, 96)
 SOFTWARE_GL = {"LIBGL_ALWAYS_SOFTWARE": "1", "GALLIUM_DRIVER": "llvmpipe"}
@@ -215,11 +250,12 @@ def gl_info(cams) -> dict:
 # ---------------------------------------------------------------------------- wheel loader
 def _wl_backend(motion: str, control_mode: str = "action", grains: int | None = 0,
                 material: str = "soil", truck: bool = False, cameras: tuple = (),
-                render: str = "sync"):
+                render: str = "sync", lidar: dict | None = None):
     from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfig
     common = {"scenery": True, "scenery_field": "pit", "plant": "cad",
               "render_mode": "deferred", "device": "cpu", "motion": motion,
-              "grain_pool": grains, "seed": 0, "out_dir": str(GOLDEN / "_work" / "outputs")}
+              "grain_pool": grains, "seed": 0, "out_dir": str(GOLDEN / "_work" / "outputs"),
+              **(lidar or {})}
     if cameras:
         common.update(cameras=cameras, camera_res=CAMERA_RES, render_mode=render, camera_hz=5)
     params = None
@@ -230,6 +266,11 @@ def _wl_backend(motion: str, control_mode: str = "action", grains: int | None = 
         cfg = GenesisWLConfig(model="cad_wl", material=material, control_mode=control_mode,
                               **common)
     return GenesisWheelLoaderBackend(cfg), params
+
+
+def _episode_steps(episodes: int, ticks: int):
+    """(episode, control step in it) of `episodes` runs of `ticks` steps."""
+    return ((ep, k) for ep in range(episodes) for k in range(ticks))
 
 
 def _wl_dig_policy(be):
@@ -266,6 +307,71 @@ def _joint_inputs(k: int, sp) -> dict:
     return {}
 
 
+def _mode_switch_inputs(k: int, segment: int) -> tuple[int, str, dict | None]:
+    """(segment, control mode, inputs) of control step k: machine -> joint -> action ->
+    machine, `segment` steps each. No command in the first 3 steps after a switch (the targets
+    are held, the brakes act); the commands stay in force up to the next switch."""
+    seg = min(k // segment, 3)
+    j = k - seg * segment
+    mode = ("machine", "joint", "action", "machine")[seg]
+    if seg > 0 and j < 3:
+        return seg, mode, None
+    if mode == "machine":
+        return seg, mode, _machine_inputs(j if seg == 0 else 40 + min(j, 39))
+    if mode == "joint":
+        return seg, mode, {"steer": 0.2, "boom": 0.2, "bucket": 0.3, "wheel": 2.0}
+    return seg, mode, {"target_vehicle_velocity": 1.0, "target_articulation_angle": -0.2,
+                       "target_boom_velocity": 0.15, "target_bucket_velocity": -0.2}
+
+
+def run_wl_mode_switch(ticks: int) -> dict:
+    """The dynamic wheel loader through every control mode while it moves (`set_control_mode`:
+    dropped commands, held targets, actuator gains)."""
+    from coaria.core.contracts import Action
+    be, _ = _wl_backend("dynamic", "machine")
+    steps = be.cfg.physics_hz // CONTROL_HZ
+    be.connect()
+    obs = be.reset(seed=0)
+    out = {"config": ser(be.cfg), "steps_per_control": steps, "init": wl_record(be, obs),
+           "ticks": []}
+    sp, last = be.spec, 0
+    for k in range(ticks):
+        seg, mode, u = _mode_switch_inputs(k, max(ticks // 4, 1))
+        if seg != last:
+            be.set_control_mode(mode)
+            last = seg
+        st, sent = obs.stamp, None
+        if u is not None and mode == "action":
+            sent = Action(st, st.ns + 100_000_000, k + 1, **u)
+            be.send_action(sent)
+        elif u is not None:
+            if mode == "joint":
+                u = {sp.steer_joint: u["steer"], sp.boom_joint: u["boom"],
+                     sp.bucket_joint: u["bucket"], **{n: u["wheel"] for n in sp.wheel_joints}}
+            sent = be.schema.command(st, st.ns + 100_000_000, k + 1, **u)
+            be.send_command(sent)
+        obs = be.step(steps)
+        out["ticks"].append({"k": k, "control_mode": be.control_mode, "schema_id": be.schema.id,
+                             "sent": ser(sent), **wl_record(be, obs)})
+    out["final"] = {"motion_summary": ser(be.motion_summary())}
+    be.disconnect()
+    return out
+
+
+def wl_extra(be, record: tuple) -> dict:
+    """The additional record fields of `record` (RECORDS) for the wheel loader."""
+    rec = {}
+    if "proxies" in record:
+        rec["proxies"] = proxies_rec({} if be.proxy is None else {"bucket": be.proxy})
+    if "lidar_objects" in record:
+        rec["lidar_objects"] = lidar_objects_rec(be._lidar_objects())
+    if "taps" in record:
+        rec.update(taps=ser(be.sensor_taps()), eval_pose=ser(be.eval_pose()),
+                   camera_extrinsics=ser(be.camera_extrinsics()),
+                   lidar_extrinsics=ser(be.lidar_extrinsics()))
+    return rec
+
+
 def wl_record(be, obs) -> dict:
     from coaria.backends.genesis_wl import _np as wnp
     rec = {"obs": ser(obs), "gt": ser(be.ground_truth()),
@@ -291,9 +397,17 @@ def wl_record(be, obs) -> dict:
 
 def run_wl(ticks: int, motion: str, mode: str = "action", grains: int | None = 0,
            material: str = "soil", truck: bool = False, cameras: tuple = (),
-           render: str = "sync", trace: bool = False) -> dict:
+           render: str = "sync", trace: bool = False, episodes: int = 1,
+           prepare: bool = False, record: tuple = ()) -> dict:
+    """episodes: runs of `ticks` steps with a reset in between. prepare: `prepare_next_tick`
+    after every step, as the lockstep bridge does. record: additional fields (RECORDS)."""
+    _check_record(record, RECORDS)
     log = DrawLog(trace) if cameras else None
-    be, params = _wl_backend(motion, mode, grains, material, truck, cameras, render)
+    lidar = None
+    if "taps" in record or "lidar_objects" in record:  # 1 Hz: the scans are not looked at
+        lidar = {"lidars": ("roof",), "lidar_hz": 1, "lidar_wait": True,
+                 "lidar_objects": "all" if "lidar_objects" in record else "off"}
+    be, params = _wl_backend(motion, mode, grains, material, truck, cameras, render, lidar)
     steps = be.cfg.physics_hz // CONTROL_HZ
     if truck:
         from coaria.backends.truck_scenario import make_policy
@@ -309,7 +423,7 @@ def run_wl(ticks: int, motion: str, mode: str = "action", grains: int | None = 0
     if pol is not None:
         pol.reset()
     out = {"config": ser(be.cfg), "grain_pool": be.cfg.grain_pool, "steps_per_control": steps,
-           "init": wl_record(be, obs), "ticks": []}
+           "init": {**wl_record(be, obs), **wl_extra(be, record)}, "ticks": []}
 
     def drawn():
         got = {f"{i}_{f.name}": f for i, (f, _) in enumerate(be.drain_frames())}
@@ -321,7 +435,14 @@ def run_wl(ticks: int, motion: str, mode: str = "action", grains: int | None = 0
                      else gl_info(be.vis.cams.values()))
         out["init"]["draw"] = drawn()
     S = be.schema
-    for k in range(ticks):
+    for ep, k in _episode_steps(episodes, ticks):
+        if ep > 0 and k == 0:
+            before = {**wl_record(be, obs), **wl_extra(be, record)}
+            obs = be.reset(seed=0)
+            if pol is not None:
+                pol.reset()
+            out.setdefault("resets", []).append(
+                {"before": before, "after": {**wl_record(be, obs), **wl_extra(be, record)}})
         st = obs.stamp
         if pol is not None:
             act = pol.act(obs)
@@ -339,14 +460,22 @@ def run_wl(ticks: int, motion: str, mode: str = "action", grains: int | None = 0
         if render == "async":  # when a frame comes back is wall-clock dependent: wait for it
             be.flush_render()
             obs = be.observe()
-        rec = {"k": k, "sent": sent, **wl_record(be, obs)}
+        rec = {"k": k, "sent": sent, **wl_record(be, obs), **wl_extra(be, record)}
+        if episodes > 1:
+            rec["episode"] = ep
         if pol is not None:
             rec["phase"] = getattr(pol, "phase", None)
         if log:
             rec["draw"] = drawn()
+        if prepare:  # the terrain already shows the interaction of the next tick
+            done = be.prepare_next_tick()
+            rec["prepared"] = {"done": done, "gt": ser(be.ground_truth()),
+                               "terrain": terrain_rec(be.terrain)}
         out["ticks"].append(rec)
     out["final"] = {"motion_summary": ser(be.motion_summary()),
                     "grain_stats": ser(be.grains.stats) if be.grains else None}
+    if "summaries" in record:
+        out["final"]["machine_contacts"] = ser(be.machine_contacts())
     if log and render != "sync":
         out["final"].update(flushed=be.flush_render(), draw=drawn())
     be.disconnect()
@@ -371,7 +500,7 @@ def site_record(sim, st, cmd=None) -> dict:
 
 def _site_scenario(machine: str | None, motion: str, grains: int | None = 0,
                    package: str | None = None, cameras: tuple = (), render: str = "sync",
-                   camera_hz: int = 5):
+                   camera_hz: int = 5, lidar_objects: str = "off"):
     """(SiteConfig, policy) of a site machine or machine package, as run_site.py builds it."""
     from coaria.backends.site_scenarios import build_scenario
     if package:
@@ -382,16 +511,35 @@ def _site_scenario(machine: str | None, motion: str, grains: int | None = 0,
                           material="crushed_stone", grain_pool=grains, motion=motion,
                           out_dir=str(GOLDEN / "_work" / "outputs"),
                           **({"cameras": cameras, "camera_res": CAMERA_RES,
-                              "camera_hz": camera_hz} if cameras else {}))
+                              "camera_hz": camera_hz} if cameras else {}),
+                          **({} if lidar_objects == "off" else
+                             {"lidar_objects": lidar_objects}))
+
+
+def site_extra(sim, record: tuple) -> dict:
+    """The additional record fields of `record` (RECORDS without "taps") for a site machine."""
+    rec = {}
+    if "proxies" in record:
+        rec["proxies"] = proxies_rec(sim.proxies)
+    if "lidar_objects" in record:
+        rec["lidar_objects"] = lidar_objects_rec(sim.lidar_objects())
+    return rec
 
 
 def run_site(ticks: int, machine: str | None, motion: str, grains: int | None = 0,
              package: str | None = None, cameras: tuple = (), render: str = "sync",
-             camera_hz: int = 5, trace: bool = False) -> dict:
+             camera_hz: int = 5, trace: bool = False, episodes: int = 1,
+             record: tuple = ()) -> dict:
     """render "split" spreads the camera work over the step() calls, so the control period is
-    then stepped tick by tick, as the realtime bridge does."""
+    then stepped tick by tick, as the realtime bridge does. episodes: runs of `ticks` steps
+    with a reset (and a new policy) in between. record: additional fields (`site_extra`)."""
     from coaria.backends.genesis_site import SiteSimulator
-    cfg, policy = _site_scenario(machine, motion, grains, package, cameras, render, camera_hz)
+    _check_record(record, ("proxies", "lidar_objects", "summaries"))
+
+    def scenario():
+        return _site_scenario(machine, motion, grains, package, cameras, render, camera_hz,
+                              "all" if "lidar_objects" in record else "off")
+    cfg, policy = scenario()
     log = DrawLog(trace) if cameras else None
     sim = SiteSimulator(cfg)
     steps = cfg.physics_hz // CONTROL_HZ
@@ -400,14 +548,20 @@ def run_site(ticks: int, machine: str | None, motion: str, grains: int | None = 
         sim._build()  # as run_site.py: build before the loop
     out = {"config": ser(cfg), "machine": cfg.machine, "n_grains": sim.n_grains,
            "needs_scene": sim.needs_scene, "steps_per_control": steps,
-           "init": site_record(sim, st), "ticks": []}
+           "init": {**site_record(sim, st), **site_extra(sim, record)}, "ticks": []}
 
     def drawn():
         return log.take(sim.frames, None if render == "sync" else sim.frame_stamps)
     if log:
         out["gl"] = gl_info(sim.cams.values())
         out["init"]["draw"] = drawn()
-    for k in range(ticks):
+    for ep, k in _episode_steps(episodes, ticks):
+        if ep > 0 and k == 0:
+            before = {**site_record(sim, st), **site_extra(sim, record)}
+            st = sim.reset()
+            _, policy = scenario()  # the site policies have no reset
+            out.setdefault("resets", []).append(
+                {"before": before, "after": {**site_record(sim, st), **site_extra(sim, record)}})
         cmd = policy.act(st)
         sim.send(cmd)
         if render == "split":
@@ -415,13 +569,18 @@ def run_site(ticks: int, machine: str | None, motion: str, grains: int | None = 
                 st = sim.step(1)
         else:
             st = sim.step(steps)
-        rec = {"k": k, "phase": getattr(policy, "phase", None), **site_record(sim, st, cmd)}
+        rec = {"k": k, "phase": getattr(policy, "phase", None), **site_record(sim, st, cmd),
+               **site_extra(sim, record)}
+        if episodes > 1:
+            rec["episode"] = ep
         if log:
             rec["draw"] = drawn()
         out["ticks"].append(rec)
     out["built"] = sim._built
     out["final"] = {"pool": ser(sim.pool_summary()) if sim.pool else None,
                     "dynamic": ser(sim.dynamic_summary()) if sim.physical else None}
+    if "summaries" in record:
+        out["final"]["work_contacts"] = ser(sim.work_contact_summary())
     if log and render != "sync":
         out["final"].update(flushed=sim.flush_render(), draw=drawn(),
                             discarded=sim.render_discarded)
@@ -448,10 +607,42 @@ def _site_joint_inputs(k: int, schema, drives: dict) -> dict | None:
     return out
 
 
+@contextlib.contextmanager
+def _package_without_torque(package: str):
+    """A temporary copy of a machine package whose torque-mode joint takes positions (the
+    kinematic model applies no torques); the machine path is restored at the end."""
+    import re
+    import shutil
+
+    from coaria.machines.package import ENV_VAR, MANIFEST
+    old = os.environ.get(ENV_VAR)
+    with tempfile.TemporaryDirectory(prefix="coaria_golden_") as tmp:
+        d = Path(tmp) / "package"
+        shutil.copytree(ROOT / package, d, ignore=shutil.ignore_patterns("__pycache__"))
+        m = d / MANIFEST
+        text, n = re.subn(r'(?m)^mode = "torque"', 'mode = "position"', m.read_text())
+        if n != 1:
+            raise ValueError(f"{package}: {n} torque-mode joints in the manifest, expected 1")
+        m.write_text(text)
+        try:
+            yield str(d)
+        finally:
+            if old is None:
+                os.environ.pop(ENV_VAR, None)
+            else:
+                os.environ[ENV_VAR] = old
+
+
 def run_site_joint(ticks: int, machine: str | None, motion: str,
-                   package: str | None = None) -> dict:
+                   package: str | None = None, torque_as_position: bool = False,
+                   record: tuple = ()) -> dict:
     """A site machine behind `SiteJointBackend`: joint-level commands, with a gap in which the
-    command expires (`_site_joint_inputs`)."""
+    command expires (`_site_joint_inputs`). torque_as_position: run a copy of `package` whose
+    torque joint takes positions. record: ("taps",) adds `sensor_taps()`."""
+    _check_record(record, ("taps",))
+    if torque_as_position:
+        with _package_without_torque(package) as copy:
+            return run_site_joint(ticks, machine, motion, copy, record=record)
     from coaria.backends.genesis_site import SiteSimulator
     from coaria.backends.site_joint import SiteJointBackend
     cfg, _ = _site_scenario(machine, motion, 0, package)
@@ -459,11 +650,15 @@ def run_site_joint(ticks: int, machine: str | None, motion: str,
     be = SiteJointBackend(sim)
     drives = dict(zip(be.layout.names, be.layout.sides, strict=True))
     steps = cfg.physics_hz // CONTROL_HZ
+
+    def extra():
+        return {"taps": ser(be.sensor_taps())} if "taps" in record else {}
     be.connect()
     obs = be.reset(seed=0)
     out = {"config": ser(cfg), "machine": cfg.machine, "schema_id": be.schema.id,
            "needs_scene": sim.needs_scene, "steps_per_control": steps,
-           "init": {"obs": ser(obs), **site_record(sim, sim.state())}, "ticks": []}
+           "init": {"obs": ser(obs), **site_record(sim, sim.state()), **extra()},
+           "ticks": []}
     for k in range(ticks):
         inputs = _site_joint_inputs(k, be.schema, drives)
         sent = None
@@ -473,7 +668,7 @@ def run_site_joint(ticks: int, machine: str | None, motion: str,
             be.send_command(sent)
         obs = be.step(steps)
         out["ticks"].append({"k": k, "sent": ser(sent), "obs": ser(obs),
-                             **site_record(sim, sim.state(), sim.cmd)})
+                             **site_record(sim, sim.state(), sim.cmd), **extra()})
     out["final"] = {"dynamic": ser(sim.dynamic_summary()) if sim.physical else None}
     be.disconnect()
     return out
@@ -502,33 +697,73 @@ def fleet_record(sim) -> dict:
     return rec
 
 
+def _wall_column(c: str) -> bool:
+    """A `FleetTelemetry` column that is a wall-clock measurement."""
+    return c.startswith(("dt_", "rtf_", "telemetry_")) or c in ("wall_step_s", "encode_s")
+
+
 def run_fleet(ticks: int, motion: str, cameras: tuple = (), render: str = "sync",
-              trace: bool = False) -> dict:
+              trace: bool = False, episodes: int = 1, grains: int | None = None,
+              telemetry: bool = False, record: tuple = ()) -> dict:
+    """episodes: runs of `ticks` steps with a reset in between. telemetry: a `FleetTelemetry`
+    is attached (`on_tick`), its row and the excavator's total volume at every physics tick are
+    recorded. record: additional fields ("proxies", "summaries")."""
     from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
+    _check_record(record, ("proxies", "summaries"))
     work = GOLDEN / "_work" / "fleet"
     log = DrawLog(trace) if cameras else None
     cfg = FleetConfig(cameras=cameras, scenery=True, scenery_field="pit", shadow=True,
                       out_dir=str(work), render_mode=render if cameras else "deferred",
                       device="cpu", **({"camera_res": CAMERA_RES} if cameras else {}),
-                      grain_pool=None, material="crushed_stone", motion=motion, policy="demo",
+                      grain_pool=grains, material="crushed_stone", motion=motion,
+                      policy="demo",
                       cell=0.2, excavator="cad_backhoe", loader="cad_wl", truck="cad_truck",
                       plant="cad", seed=0)
     sim = FleetSimulator(cfg)
+    tel, totals = None, []
+    if telemetry:
+        from coaria.backends.fleet_telemetry import FleetTelemetry
+        tel = FleetTelemetry(sim)
+
+        def on_tick(sim):
+            tel.on_tick(sim)
+            totals.append(sim.exc.gt.total_volume)
+        sim.on_tick = on_tick
+
+    def state():
+        extra = {"proxies": proxies_rec(sim.proxies)} if "proxies" in record else {}
+        return {**fleet_record(sim), **extra}
     out = {"config": ser(cfg), "on_tick": sim.on_tick is not None,
            "pool_n": sim.pool.n if sim.pool is not None else 0,
-           "init": fleet_record(sim), "ticks": []}
+           "init": state(), "ticks": []}
 
     def drawn():
         return log.take(sim.frames, None if render == "sync" else sim.frame_stamps)
-    for k in range(ticks):
+    for ep, k in _episode_steps(episodes, ticks):
+        if ep > 0 and k == 0:
+            before, pol = state(), sim.exc_policy
+            # the excavator's policy has no reset: a new one
+            sim.exc_policy = type(pol)(pol.spec, pol.sc, cycles=pol.cycles)
+            sim.reset()
+            out.setdefault("resets", []).append({"before": before, "after": state()})
         sim.step()
-        rec = {"k": k, **fleet_record(sim)}
+        rec = {"k": k, **state()}
+        if episodes > 1:
+            rec["episode"] = ep
+        if tel is not None:
+            row = tel.sample(sim, 1.0 / CONTROL_HZ)
+            rec["telemetry"] = {c: ser(v) for c, v in row.items() if not _wall_column(c)}
+            rec["exc_total_volume_ticks"] = list(totals)
+            totals.clear()
         if log:
             if "gl" not in out:
                 out["gl"] = gl_info(sim.cams.values())
             rec["draw"] = drawn()
         out["ticks"].append(rec)
     out["final"] = {"events": ser(sim.events)}
+    if "summaries" in record:
+        out["final"].update(dynamic=ser(sim.dynamic_summary()), pool=ser(sim.pool_summary()),
+                            machine_contacts=ser(sim.machine_contacts()))
     if log and render != "sync":
         out["final"].update(flushed=sim.flush_render(), draw=drawn())
     return out
@@ -645,6 +880,71 @@ SCENARIOS = {
                  "truck": True, "cameras": ("truck_side",), "render": "async"}, 400, True),
     "draw_fleet_deferred": (run_fleet, {"motion": "kinematic", "cameras": ("overview",),
                                         "render": "deferred", "trace": True}, 200, True),
+    # two episodes: the steps count per episode, the reset comes with a loaded tool / vessel
+    "wl_kinematic_grains_reset": (
+        run_wl, {"motion": "kinematic", "grains": None, "material": "crushed_stone",
+                 "episodes": 2, "record": ("proxies",)}, 125, True),
+    "wl_dynamic_machine_reset": (run_wl, {"motion": "dynamic", "mode": "machine",
+                                          "episodes": 2}, 100, True),
+    "site_cad_backhoe_dynamic_grains_reset": (
+        run_site, {"machine": "cad_backhoe", "motion": "dynamic", "grains": None,
+                   "episodes": 2, "record": ("proxies", "summaries")}, 130, True),
+    "site_cad_dozer_kinematic_reset": (run_site, {"machine": "cad_dozer", "motion": "kinematic",
+                                                  "episodes": 2}, 120, False),
+    "site_cad_truck_dynamic_reset": (run_site, {"machine": "cad_truck", "motion": "dynamic",
+                                                "episodes": 2}, 380, True),
+    **{f"fleet_{motion}_reset": (run_fleet, {"motion": motion, "episodes": 2,
+                                             "record": ("proxies", "summaries")}, 135, True)
+       for motion in ("kinematic", "dynamic")},
+    # the terrain part of the next tick runs ahead of its command (lockstep bridge)
+    "wl_dynamic_machine_prepared": (
+        run_wl, {"motion": "dynamic", "mode": "machine", "grains": None,
+                 "material": "crushed_stone", "prepare": True}, 140, True),
+    "wl_dynamic_mode_switch": (run_wl_mode_switch, {}, 140, True),
+    # machine I/O taps and the static mounts
+    "wl_dynamic_machine_taps": (run_wl, {"motion": "dynamic", "mode": "machine",
+                                         "cameras": ("ego",), "record": ("taps",)}, 140, True),
+    **{f"site_{m}_{motion}_joint_taps": (
+        run_site_joint, {"machine": m, "motion": motion, "record": ("taps",)}, 120,
+        motion == "dynamic")
+       for m in ("cad_backhoe", "cad_dozer", "cad_truck")
+       for motion in ("kinematic", "dynamic")},
+    # contact reports: the loader's bucket over the truck bed
+    "wl_truck_loading_contacts": (
+        run_wl, {"motion": "dynamic", "material": "crushed_stone", "truck": True,
+                 "record": ("summaries",)}, 545, True),
+    "wl_truck_loading_kinematic_contacts": (
+        run_wl, {"motion": "kinematic", "material": "crushed_stone", "truck": True,
+                 "record": ("summaries",)}, 480, True),
+    **{f"fleet_{motion}_telemetry": (run_fleet, {"motion": motion, "telemetry": True,
+                                                 "record": ("summaries",)}, 200, True)
+       for motion in ("kinematic", "dynamic")},
+    # grains from the dozer blade and from the tipping bed
+    **{f"site_cad_dozer_{motion}_grains": (
+        run_site, {"machine": "cad_dozer", "motion": motion, "grains": None,
+                   "record": ("proxies", "summaries")}, 160, True)
+       for motion in ("kinematic", "dynamic")},
+    **{f"site_cad_truck_{motion}_grains_long": (
+        run_site, {"machine": "cad_truck", "motion": motion, "grains": None,
+                   "record": ("summaries",)}, 1130, True)
+       for motion in ("kinematic", "dynamic")},
+    "fleet_dynamic_no_pool": (run_fleet, {"motion": "dynamic", "grains": 0,
+                                          "record": ("summaries",)}, 200, True),
+    # the bodies a LiDAR sees: link meshes, grains, vessel load
+    "wl_dynamic_lidar_objects": (
+        run_wl, {"motion": "dynamic", "grains": None, "material": "crushed_stone",
+                 "record": ("lidar_objects",)}, 160, True),
+    "site_cad_backhoe_dynamic_lidar_objects": (
+        run_site, {"machine": "cad_backhoe", "motion": "dynamic", "grains": None,
+                   "record": ("lidar_objects",)}, 130, True),
+    "site_cad_truck_dynamic_lidar_objects": (
+        run_site, {"machine": "cad_truck", "motion": "dynamic",
+                   "record": ("lidar_objects",)}, 380, True),
+    # a custom machine on the kinematic path: position targets as rates, articulated travel
+    "site_pkg_sample_mucking_loader_kinematic_joint": (
+        run_site_joint, {"machine": None, "motion": "kinematic", "torque_as_position": True,
+                         "package": "examples/machine_package/sample_mucking_loader"}, 150,
+        False),
 }
 
 
@@ -796,6 +1096,10 @@ def summary(label: str, only: list[str] | None = None, root: Path = GOLDEN,
             print(f"  phases: {', '.join(phases)}")
         print("  max/end: " + ", ".join(
             f"{k} {v:.4g}/{out[n]['end'].get(k, 0):.4g}" for k, v in peak.items()))
+        if d.get("resets"):
+            out[n]["resets"] = [_progress(r["before"])[1] for r in d["resets"]]
+            for i, vol in enumerate(out[n]["resets"]):
+                print(f"  reset {i + 1} at: " + ", ".join(f"{k} {v:.4g}" for k, v in vol.items()))
         if "gl" in d:
             draws = [t["draw"] for t in d["ticks"]]
             # a key with only removals (mesh None) was not drawn
@@ -991,7 +1295,8 @@ def main(argv=None) -> int:
     c.add_argument("--label", required=True)
     c.add_argument("--only", default="", help="comma list of scenario names")
     c.add_argument("--ticks", type=int, default=None,
-                   help="control steps per scenario (default: per scenario)")
+                   help="control steps per scenario, per episode in the *_reset ones "
+                        "(default: per scenario)")
     c.add_argument("--force", action="store_true",
                    help="replace an existing label (its scenario files are removed first)")
     d = sub.add_parser("diff", help="compare two labels (exit 1 on any difference, 2 on a "

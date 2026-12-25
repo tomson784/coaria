@@ -102,7 +102,7 @@ cad_dozer（運動学的な型、`--camera closeup`、t = 4.6 s）。下向き�
 
 ### 5.1 当てる形と計算
 
-- 当てる形: 自機は URDF の各リンクの `<visual>` を 1 リンク 1 メッシュにまとめたもの（`coaria.rendering.lidar_mesh.LinkMeshes`）。collision のないリンク（シリンダー・ロッド・手すり・ライト）も含む。姿勢は描画と同じ: cad_backhoe・cad_backhoe20・cad_dozer・cad_truck は `q` に表示用のリンク機構（`SiteSimulator._linkage`: mimic と `LinkageSolver`）を足した値（動力学的な cad_truck は描画と同じサスペンション付きの URDF（`add_wheel_suspension`）に、シミュレーションの車輪の回転とサスペンションの縮み（`cad_truck_wheel_q`）を足す。LiDAR の刻みごとに Genesis から車輪の dof を 1 回読む）。ホイールローダーは運動学的な型で `KinematicLoader.q`（mimic は URDF の式）、動力学的な型で Genesis の dof（continuous の車輪も回す）。積込みの止めたトラックは描画の `scene_assets.truck_mesh` と同じ三角形（cad_truck は URDF の visual をリンクごとに、ホイストのシリンダーは表示のリンク機構で。汎用のトラックは表示のメッシュ 1 つ）。荷台の積荷は高さ場、岩は球。
+- 当てる形: 自機は URDF の各リンクの `<visual>` を 1 リンク 1 メッシュにまとめたもの（`coaria.rendering.lidar_mesh.LinkMeshes`）。collision のないリンク（シリンダー・ロッド・手すり・ライト）も含む。姿勢は描画と同じ: cad_backhoe・cad_backhoe20・cad_dozer・cad_truck は `q` に表示用のリンク機構（`SiteUnit.linkage`: mimic と `LinkageSolver`）を足した値（動力学的な cad_truck は描画と同じサスペンション付きの URDF（`add_wheel_suspension`）に、シミュレーションの車輪の回転とサスペンションの縮み（`cad_truck_wheel_q`）を足す。LiDAR の刻みごとに Genesis から車輪の dof を 1 回読む）。ホイールローダーは運動学的な型で `KinematicLoader.q`（mimic は URDF の式）、動力学的な型で Genesis の dof（continuous の車輪も回す）。積込みの止めたトラックは描画の `scene_assets.truck_mesh` と同じ三角形（cad_truck は URDF の visual をリンクごとに、ホイストのシリンダーは表示のリンク機構で。汎用のトラックは表示のメッシュ 1 つ）。荷台の積荷は高さ場、岩は球。
 - 効く条件: `lidar_objects` が `"all"`（自機のリンク）か、積込みの `"scene"` / `"all"`（止めたトラック）のとき。`"off"`（既定）では地形だけで、メッシュは作らない。
 - 計算: リンクごとに静的な BVH（三角形の重心の Morton 順に 4 枚ずつを葉にした完全二分木）を接続のときに 1 回作る。スキャンでは光線を各リンクの枠に移し、木をたどって葉の三角形を Moller-Trumbore（両面）で調べ、いちばん近い当たりを取る。法線は光線の向きに向ける（強度は入射角と距離の式）。三角形の判定は重心座標に 1e-9 の余裕を持たせ、2 枚の三角形が共有する辺にちょうど当たる光線が丸めですり抜けない（余裕なしでは、立方体の上面の対角線をねらった 401 本のうち最大 14 本が裏の面まで抜け、距離が 0.24〜2.62 m 長くなった。余裕を入れて 0 本）。
 - カーネル: numba（`@njit(parallel=True)`、既定のスレッド数は min(8, このプロセスが使える CPU の数（`os.sched_getaffinity`、コンテナの cpuset も効く）)、`COARIA_LIDAR_MESH_THREADS` で変える）。numba は `pyproject.toml` の `sim` に `numba==0.68.1` として書いてある（Genesis 1.5.0 の依存としても入る。llvmlite 0.50.0 は numba の依存）。
@@ -197,7 +197,7 @@ NumPy の実装は 85〜485 ms で、10 Hz に収まらない。numba がない�
 
 ### 5.4 試験で確かめていること
 
-- 姿勢が描画と同じ: cad_backhoe20・cad_dozer・cad_truck（ランダムな関節値）の LiDAR のメッシュの頂点が、別の経路で作る表示のメッシュ（`cad_models.merged_mesh`: `URDFKinematics` と `display_q`）の頂点と 1e-6 m 以内で一致する（`tests/test_lidar_mesh.py`。`_linkage` を外すと 3 機械とも落ちる）。cad_wl の積込み（運動学的な型・動力学的な型）と動力学的な cad_truck では、LiDAR のメッシュの頂点と、描画する Genesis の entity のリンクの位置・向きで置いた同じ頂点の差が 2 mm 以内（`tests/test_lidar_backends.py`）。
+- 姿勢が描画と同じ: cad_backhoe20・cad_dozer・cad_truck（ランダムな関節値）の LiDAR のメッシュの頂点が、別の経路で作る表示のメッシュ（`cad_models.merged_mesh`: `URDFKinematics` と `display_q`）の頂点と 1e-6 m 以内で一致する（`tests/test_lidar_mesh.py`。`SiteUnit.linkage` を外すと 3 機械とも落ちる）。cad_wl の積込み（運動学的な型・動力学的な型）と動力学的な cad_truck では、LiDAR のメッシュの頂点と、描画する Genesis の entity のリンクの位置・向きで置いた同じ頂点の差が 2 mm 以内（`tests/test_lidar_backends.py`）。
 - 点群と、それを撃ったときのスナップショットの整合: 点ごとに同じスナップショットに当て直して距離が 2 mm 以内（自分自身との整合で、描画との比較ではない）。
 - 自機の点: cad_backhoe が自分のブーム・アーム・バケットを地面より上に見る。cad_backhoe20 でシリンダーのリンクに点が乗る。cad_truck が自分のリンクと荷台の積荷を見る。積込みで、上げたバケットがローダーの前の高い位置に、トラックの点がローダーの横に出る。
 - numba がないときの NumPy への切り替え: 警告が 1 回だけ出て、文に `sim` の extra と `numba==0.68.1` があること、NumPy でも壁の面に点が乗ること（`tests/test_lidar_mesh.py`）。

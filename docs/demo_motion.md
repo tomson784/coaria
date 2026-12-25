@@ -39,7 +39,7 @@ Every motion is a rule-based procedure that steps through phases in order. None 
 | Excavator (backhoe; `cad_backhoe`, 20 t class `cad_backhoe20`) | [scripts/run_site.py](../scripts/run_site.py) `--machine` | [`site_scenarios.py`](../src/coaria/backends/site_scenarios.py) (`build_scenario`) | [`ExcavatorDigPolicy`](../src/coaria/policies/site_scripts.py) (`ExcavatorScenario`) | [`SiteSimulator`](../src/coaria/backends/genesis_site.py) (`_tick_once`) | Kinematic motion model by default. With `--motion dynamic` (dynamic motion model, CAD machine types only), a Genesis rigid-body crawler ([`site_physical.py`](../src/coaria/backends/site_physical.py)) |
 | Bulldozer (`cad_dozer`) | Same as above | Same as above | `DozerPushPolicy` (`DozerScenario`) | Same as above | Kinematic motion model by default. With `--motion dynamic` (dynamic motion model), a rigid-body crawler (`cad_dozer` only) |
 | Dump truck + conveyor (`cad_truck`) | Same as above | Same as above | `DumpTruckLoadPolicy` (`DumpTruckScenario`) | Same as above | Kinematic motion model by default. With `--motion dynamic` (dynamic motion model), a rigid-body dump truck (`cad_truck` only) |
-| Multi-machine demo (excavator + wheel loader + two dump trucks) | [scripts/run_fleet.py](../scripts/run_fleet.py) | [`genesis_fleet.py`](../src/coaria/backends/genesis_fleet.py) (`FleetConfig`, `EXCAVATOR_GROUPS`, `FleetSimulator.__init__`) | `ExcavatorDigPolicy`, `TruckLoadingPolicy`, `DumpTruck.tick` for the dump trucks. Dispatch signals in `FleetSimulator.step` | `SiteSimulator` (`genesis_site.py`), `KinematicLoader` (`parts/loader_kinematics.py`), `DumpTruck` (`parts/truck_body.py`) | Only the dump trucks are Genesis rigid bodies. The others are in the kinematic motion model by default. With `--motion dynamic` (dynamic motion model), the excavator and wheel loader are rigid bodies as well ([`fleet_physical.py`](../src/coaria/backends/fleet_physical.py)) |
+| Multi-machine demo (excavator + wheel loader + two dump trucks) | [scripts/run_fleet.py](../scripts/run_fleet.py) | [`genesis_fleet.py`](../src/coaria/backends/genesis_fleet.py) (`FleetConfig`, `EXCAVATOR_GROUPS`, `FleetSimulator.__init__`) | `ExcavatorDigPolicy`, `TruckLoadingPolicy`, `DumpTruck.tick` for the dump trucks. Dispatch signals in `FleetSimulator.step` | `KinematicSiteUnit` (`site_unit.py`), `KinematicLoader` (`parts/loader_kinematics.py`), `DumpTruck` (`parts/truck_body.py`) | Only the dump trucks are Genesis rigid bodies. The others are in the kinematic motion model by default. With `--motion dynamic` (dynamic motion model), the excavator and wheel loader are rigid bodies as well ([`fleet_physical.py`](../src/coaria/backends/fleet_physical.py)) |
 | ROS 2 digging and `raise_lower` | `python3 -m coaria.adapters.ros2.planner` / `tracker` / `bridge` ([ros2.md](ros2.md) §7) | The bridge's `--backend`, `--scenario` | `WheelLoaderDigPolicy`, [`RaiseLowerPolicy`](../src/coaria/control/rule_sequence.py). Tracking of the setpoints is [`TargetTracker`](../src/coaria/control/target_tracking.py) | The bridge's backend (`mock` = `MockMachineBackend`, `genesis` = `_apply_machine` of `GenesisWheelLoaderBackend`) | Rigid body with Genesis. The wheels are turned by the drive model's torque |
 
 Other scripts:
@@ -60,7 +60,7 @@ flowchart LR
   B -->|SiteDriveCommand| C2["SiteSimulator<br/>send → step"]
   C1 --> D1["_apply_action<br/>joints: position control (PD)<br/>wheels: velocity control"]
   D1 --> E1["scene.step<br/>Genesis rigid bodies"]
-  C2 --> D2["_tick_once<br/>integrate speed and angular velocity<br/>place on the terrain"]
+  C2 --> D2["KinematicSiteUnit.tick<br/>integrate speed and angular velocity<br/>place on the terrain"]
   E1 --> F["observe()<br/>Observation / SiteState"]
   D2 --> F
   F --> A
@@ -167,7 +167,7 @@ PYTHONPATH=src python scripts/run_site.py --machine cad_backhoe20 --motion dynam
 
 - The combination of machine type and policy is set in [`build_scenario`](../src/coaria/backends/site_scenarios.py). The positions of the pile and conveyor, the initial joint angles, and the camera positions are also set here.
 - All policies are in [`site_scripts.py`](../src/coaria/policies/site_scripts.py). The shared phase handling is `_Phased` (`_goto`, `_tick`).
-- Commands are travel speed, swing angular velocity and joint angular velocities. `SiteSimulator._tick_once` applies limits and integrates them (§8).
+- Commands are travel speed, swing angular velocity and joint angular velocities. In the kinematic motion model, `KinematicSiteUnit.tick` ([`site_unit.py`](../src/coaria/backends/site_unit.py)) applies limits and integrates them (§8).
 - End: 1.5 s after entering `done`, or `--seconds` (default 90 s; 180 s with `--motion dynamic`).
 - Phase log: `"phases"` in `report.json`. **The order is `[phase, time]`**, the reverse of the wheel loader. It is also in the `phase` column of `log.csv`.
 
@@ -181,7 +181,7 @@ PYTHONPATH=src python scripts/run_site.py --machine cad_backhoe20 --motion dynam
 ### 5.1 Excavator (`ExcavatorDigPolicy`)
 
 - The path of the bucket pin (radius r, height z) is defined and turned into target boom and arm angles with `ExcavatorIK.solve`. The bucket target angle is set directly.
-- Tracking: `_track` turns `gain × (target angle − current angle)` into the angular velocity command (gain 2.5; 4.0 in `dig`, 3.0 in `dump`). Swing is the same. The limit is the machine's `joint_speed`, applied by `SiteSimulator`.
+- Tracking: `_track` turns `gain × (target angle − current angle)` into the angular velocity command (gain 2.5; 4.0 in `dig`, 3.0 in `dump`). Swing is the same. The limit is the machine's `joint_speed`, applied by `tick` in `site_unit.py`.
 - The surface height of the pile is computed from the known shape of a truncated cone (`_surface`). Ground-truth terrain is not read.
 - The digging depth increases by `depth_step` each cycle.
 
@@ -264,11 +264,11 @@ PYTHONPATH=src python scripts/run_fleet.py --models cad --grains 0   # no rigid 
 
 Part of the cutting and spillage of the two tools becomes rigid grains (60 shared by default, material from `--material`, default crushed_stone) ([terrain_materials.md §4](terrain_materials.md#4-rigid-grain-pool-t1-default-for-all-materials)). The figures below (the top view and the phase bars) and the telemetry images in §6.1 were taken with the pool enabled. The RTF of the multi-machine demo is in [rtf_matrix.md](rtf_matrix.md) (§3, §4.1 (d), §6).
 
-The scene is in [`genesis_fleet.py`](../src/coaria/backends/genesis_fleet.py). `KinematicLoader` is in [`parts/loader_kinematics.py`](../src/coaria/backends/parts/loader_kinematics.py), and `DumpTruck` and `TruckRoute` are in [`parts/truck_body.py`](../src/coaria/backends/parts/truck_body.py).
+The scene is in [`genesis_fleet.py`](../src/coaria/backends/genesis_fleet.py). `KinematicSiteUnit` and `CrawlerUnit` are in [`site_unit.py`](../src/coaria/backends/site_unit.py), `KinematicLoader` is in [`parts/loader_kinematics.py`](../src/coaria/backends/parts/loader_kinematics.py), and `DumpTruck` and `TruckRoute` are in [`parts/truck_body.py`](../src/coaria/backends/parts/truck_body.py).
 
 | Machine | Code that decides the motion | Side that executes | Layout |
 |---|---|---|---|
-| Excavator | `ExcavatorDigPolicy` (§5.1) | `SiteSimulator` (shared terrain; kinematic motion model (default); `site_physical.PhysicalSiteCrawler` in the dynamic motion model) | `EXCAVATOR_GROUPS` (pile per machine type, parking position of truck A, `ExcavatorScenario` values) |
+| Excavator | `ExcavatorDigPolicy` (§5.1) | `KinematicSiteUnit` (kinematic motion model (default)); `CrawlerUnit` with the body `site_physical.PhysicalSiteCrawler` in the dynamic motion model. Shared terrain in both | `EXCAVATOR_GROUPS` (pile per machine type, parking position of truck A, `ExcavatorScenario` values) |
 | Wheel loader | `TruckLoadingPolicy` (§4, `yaw_rate_scale=1.0`) | `KinematicLoader` (kinematic motion model (default)); `fleet_physical.PhysicalLoader` in the dynamic motion model | `LoadingParams`, `LOADER_Y`, `LOADER_PILE` in `FleetSimulator.__init__` |
 | Dump trucks A and B | `DumpTruck.tick` (route following) | `DumpTruck` (Genesis rigid body) | `TruckRoute` (parking position `park`, heading, `approach` and `leave` distances, speed and acceleration/deceleration) |
 
@@ -279,7 +279,7 @@ Order within one control period (`FleetSimulator.step`):
    - `loader_policy.truck_ready = dump truck B is parked`. The wheel loader stops and waits 6 m before the dump stop point (`dump_goal`).
    - When the excavator reaches `home` / `done` and the wheel loader reaches `park` / `done`, the respective dump truck is told to depart (`depart`).
 2. Call the excavator and wheel loader policies (20 Hz).
-3. For each physics tick: dump truck `tick` (wheel speed command) → `scene.step` → read the dump truck poses → excavator `_tick_once` → wheel loader `tick`.
+3. For each physics tick: dump truck `tick` (wheel speed command) → `scene.step` → read the dump truck poses → excavator `tick` → wheel loader `tick`. In the dynamic motion model, the `tick` of the excavator and the wheel loader runs before `scene.step`, and their poses are read after it.
 
 Dump truck phases (`DumpTruck`):
 
@@ -356,13 +356,13 @@ This is the path that runs the layering of [interface_contract.md](interface_con
 
 | Machine / demo | Driving | Does it move by tire-ground friction? | Code | Details |
 |---|---|---|---|---|
-| Wheel loader (digging, loading) | Genesis rigid body | **Yes**. The wheel joints are turned by velocity control and the machine moves by contact and friction with the ground. There is no drivetrain model; the target vehicle speed is only ramped up and down at 1.5 m/s². The wheel torque limit is `tractive_force / 4 × r`. The friction coefficient is not set (Genesis default) | `GenesisWheelLoaderBackend._apply_action`, `_configure_actuators` | [algorithms.md §3](algorithms.md#3-wheel-support) |
-| Wheel loader (machine-level commands) | Genesis rigid body | **Yes**. The forces of the drive model (engine, torque-converter-like tractive force, brake) are applied as wheel torque | `_apply_machine`, `_apply_wheels` | [algorithms.md §11.1](algorithms.md#111-machine-level-drive-of-the-genesis-wheel-loader) |
-| Wheel loader (multi-machine, kinematic motion model (default)) | Kinematic motion model | No. The position is advanced with the articulated-vehicle formula and placed at the ground height under the front and rear axles (no slip, no traction limit) | `KinematicLoader.tick`, `_place` | [algorithms.md §9.4](algorithms.md#94-multi-machine-coordination-backendsgenesis_fleetpy) |
+| Wheel loader (digging, loading) | Genesis rigid body | **Yes**. The wheel joints are turned by velocity control and the machine moves by contact and friction with the ground. There is no drivetrain model; the target vehicle speed is only ramped up and down at 1.5 m/s². The wheel torque limit is `tractive_force / 4 × r`. The friction coefficient is not set (Genesis default) | `GenesisWheelLoaderBackend._apply_action`, `DynamicLoader.configure` (`parts/loader_dynamics.py`) | [algorithms.md §3](algorithms.md#3-wheel-support) |
+| Wheel loader (machine-level commands) | Genesis rigid body | **Yes**. The forces of the drive model (engine, torque-converter-like tractive force, brake) are applied as wheel torque | `GenesisWheelLoaderBackend._apply_machine`, `DynamicLoader.apply_machine`, `_apply_wheels` | [algorithms.md §11.1](algorithms.md#111-machine-level-drive-of-the-genesis-wheel-loader) |
+| Wheel loader (multi-machine, kinematic motion model (default)) | Kinematic motion model | No. The position is advanced with the articulated-vehicle formula and placed at the ground height under the front and rear axles (no slip, no traction limit) | `KinematicLoader.tick`, `place` | [algorithms.md §9.4](algorithms.md#94-multi-machine-coordination-backendsgenesis_fleetpy) |
 | Wheel loader (multi-machine, `--motion dynamic`) | Dynamic motion model (Genesis rigid body) | **Yes**. The same action-mode machine as digging in the dynamic motion model. The tool reaction force is returned only in the direction that opposes motion | `fleet_physical.PhysicalLoader` | [algorithms.md §9.4](algorithms.md#94-multi-machine-coordination-backendsgenesis_fleetpy), [dynamics_scope.md](dynamics_scope.md) §2.3 |
 | Dump truck (multi-machine) | Genesis rigid body | **Yes**. It turns by the speed difference between the left and right wheels. The truck's friction coefficient is 1.0. The ground is a Genesis height field (with scenery; a plane with `--no-scenery`). With suspension | `FleetSimulator._build` (friction 1.0), `DumpTruck.tick`, `attach`, `add_quarry_collision` | [algorithms.md §5](algorithms.md#5-dump-truck-physics), [§4](algorithms.md#4-wheel-suspension) |
 | Dump truck (loading demo) | Does not move | —. An invisible fixed box (for collision) + the 4 walls of the bed (`truck_walls`) | `GenesisWheelLoaderBackend._build` (`truck.collision_boxes()`) | [algorithms.md §9.2](algorithms.md#92-truck-loading-policiestruck_loadingpy) |
-| Excavator, bulldozer, `cad_truck` (`run_site.py`, excavator in the multi-machine demo; kinematic motion model (default)) | Kinematic motion model | No. Speed and swing angular velocity are integrated with limits and acceleration limits, and the machine is placed by fitting a plane to the ground under the tracks (no slip, sinkage or traction limit). The tool reaction force is computed but not returned to the machine. Genesis physics is not run | `SiteSimulator._tick_once`, `_place_base` | [algorithms.md §6](algorithms.md#6-excavator-bulldozer-and-dump-truck-kinematic-and-dynamic-motion-models) |
+| Excavator, bulldozer, `cad_truck` (`run_site.py`, excavator in the multi-machine demo; kinematic motion model (default)) | Kinematic motion model | No. Speed and swing angular velocity are integrated with limits and acceleration limits, and the machine is placed by fitting a plane to the ground under the tracks (no slip, sinkage or traction limit). The tool reaction force is computed but not returned to the machine. Genesis physics is not run | `KinematicSiteUnit.tick`, `place_base` | [algorithms.md §6](algorithms.md#6-excavator-bulldozer-and-dump-truck-kinematic-and-dynamic-motion-models) |
 | Excavator, bulldozer, `cad_truck` (`run_site.py --motion dynamic`, excavator in the multi-machine demo; cad_backhoe20 too) | Dynamic motion model (Genesis rigid body) | **Yes**. Crawlers use velocity control of the left and right rollers (with torque limits); `cad_truck` has 6 wheels. The ground is the plane plus support plates and boxes that follow T0. The tool reaction force is returned only in the direction that opposes motion | `site_physical.PhysicalSiteCrawler`, `PhysicalSiteTruck` | [algorithms.md §6](algorithms.md#6-excavator-bulldozer-and-dump-truck-kinematic-and-dynamic-motion-models), [dynamics_scope.md](dynamics_scope.md) §2.2 |
 
 Notes:

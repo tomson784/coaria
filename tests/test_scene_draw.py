@@ -212,25 +212,25 @@ def test_site_vessel_load(drawn, calls):
 
 
 class _Entity:
-    def __init__(self, T, link_T):
-        self.q, self.T, self._link_T = {}, T, link_T
+    def __init__(self, T, tool_T, tool_geometry):
+        self.T, self._tool_T, self.tool_geometry = T, tool_T, tool_geometry
 
-    def _linkage(self, q):
+    def display_q(self):
         return {}
 
     def base_T(self):
         return self.T
 
-    def link_T(self, link):
-        return self._link_T
+    def tool_T(self):
+        return self._tool_T
 
 
 def _fleet():
     _needs("cad_backhoe", "cad_wl")
     t = _terrain()
     sim = object.__new__(genesis_fleet.FleetSimulator)
-    exc, loader = _Entity(_T(), _T(1.0)), _Entity(_T(), _T(2.0))
-    exc.spec, loader.spec = site_machine("cad_backhoe"), MODELS["cad_wl"]
+    exc = _Entity(_T(), _T(1.0), site_machine("cad_backhoe").tool.geometry)
+    loader = _Entity(_T(), _T(2.0), MODELS["cad_wl"].bucket)
     slot = lambda v: SimpleNamespace(payload_volume=v)
     loader.slot = slot(0.0)
     sim.__dict__.update(
@@ -270,7 +270,7 @@ def test_fleet_payloads(drawn, calls):
     assert got["pay_exc"][0] is not None and got["pay_exc"][1][0, 3] == 1.0
     assert got["pay_wl"][0] is not None and got["pay_wl"][1][0, 3] == 2.0
     for (args, kw), geom, x, vol in zip(
-            calls["payload_mesh"], (sim.exc.spec.tool.geometry, sim.loader.spec.bucket),
+            calls["payload_mesh"], (sim.exc.tool_geometry, sim.loader.tool_geometry),
             (1.0, 2.0), (0.2, 0.5), strict=True):
         assert args[0] is t and args[1] is geom and args[2].origin[0] == x
         assert args[3:] == (vol, SOIL.color) and kw == {"side_gap": 0.08, "shrink": 0.95}

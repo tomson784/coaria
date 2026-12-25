@@ -168,7 +168,8 @@ def _quat_wxyz_to_R(q: np.ndarray) -> np.ndarray:
 
 class PhysicalSiteTruck:
     """The physical cad_truck of the site scene: a `parts.truck_body.DumpTruck` (route unused, the
-    site policy drives it) with the tipping bed. Built inside `SiteSimulator._build`."""
+    site policy drives it) with the tipping bed. `sim` is the machine it belongs to: its
+    `site_unit.TruckUnit`."""
 
     def __init__(self, sim, params: PhysicalTruckParams | None = None) -> None:
         from coaria.robots.dump_truck import tipping_bed, truck_spec
@@ -904,9 +905,9 @@ def tool_reaction(rep, edge: np.ndarray, centroid: np.ndarray, origin: np.ndarra
 
 
 class PhysicalSiteCrawler:
-    """The physical cad_backhoe / cad_dozer of the site scene. Built inside
-    `SiteSimulator._build`; the site's command limits, the terrain, the grain pool and the
-    display stay the simulator's."""
+    """The simulated body of a dynamic excavator, dozer or custom machine. `sim` is the machine
+    it belongs to: its `site_unit.CrawlerUnit`. The command limits are the unit's;
+    the terrain, the grain pool and the display are the scene host's."""
 
     def __init__(self, sim, params: CrawlerParams | None = None) -> None:
         self.sim = sim

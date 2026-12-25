@@ -282,14 +282,14 @@ def test_fleet_hold_tolerance_is_capped():
     from coaria.terrain.granular import bucket_hold_mask
     sim = _fleet_stub(granular=_prof(0.2, loader={"tool": "cut"}), device="gpu")
     sim._init_granular()
-    sim.loader = SimpleNamespace(spec=MODELS[sim.cfg.loader])
+    sim.loader = SimpleNamespace(tool_geometry=MODELS[sim.cfg.loader].bucket)
     sim.material = SimpleNamespace(repose_angle_deg=35.0)
     a = np.radians(-60.0)  # curled bucket: the heap zone uses the tolerance
     T = np.eye(4)
     T[:3, :3] = [[np.cos(a), 0.0, np.sin(a)], [0.0, 1.0, 0.0], [-np.sin(a), 0.0, np.cos(a)]]
     R = T[:3, :3]
     p = np.random.default_rng(2).uniform(-2.0, 2.0, (20000, 3))
-    g = sim.loader.spec.bucket
+    g = sim.loader.tool_geometry
     got = sim._hold_fn("loader", T)(p)
     assert np.array_equal(got, bucket_hold_mask(p @ R, g, 0.05, 35.0, R[2, :]))
     assert not np.array_equal(got, bucket_hold_mask(p @ R, g, 0.2, 35.0, R[2, :]))

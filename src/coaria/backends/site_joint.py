@@ -68,7 +68,6 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from coaria.backends.parts.util import _np
 from coaria.core.contracts import (
     Capabilities,
     ClockDomain,
@@ -291,7 +290,7 @@ class SiteJointBackend:
                                         objects=c.lidar_objects)
         self._reset_state()
 
-    # --- bridge hosting (coaria.adapters.ros2: CommandSimBackend) ---------------------------
+    # --- bridge hosting (coaria.core.interfaces: CommandSimBackend) -------------------------
     control_mode = "joint"
     is_site_machine = True  # the bridge publishes no wheel-loader joint_states for it
 
@@ -404,14 +403,7 @@ class SiteJointBackend:
     def _joint_velocity(self) -> dict[str, float]:
         """Work-joint velocities by URDF name: the simulated joint encoders (physical) or the
         finite difference of the last tick (kinematic)."""
-        sim = self.sim
-        dq = dict(self._dq)
-        ph = sim._phys
-        if ph is not None and sim._crawler:  # the simulated joint encoders
-            dq.update(zip(ph.driven, (float(x) for x in ph.joint_velocity()), strict=True))
-        elif ph is not None:
-            dq[sim.spec.joints["vessel"]] = ph.bed_velocity()
-        return dq
+        return {**self._dq, **self.sim.unit.joint_velocity()}
 
     def observe(self) -> Observation:
         st = self._stamp()
@@ -439,12 +431,8 @@ class SiteJointBackend:
     sensor_machine = property(lambda self: self.machine)  # SensorSuite.machine it serves
 
     def _base_twist(self) -> tuple[np.ndarray, np.ndarray]:
-        ph = self.sim._phys
-        if ph is None:
-            return self._base_v, self._base_w
-        e = ph.entity  # the simulated chassis: velocity of the base link origin, world frame
-        return (_np(e.get_vel()).astype(float).reshape(3),
-                _np(e.get_ang()).astype(float).reshape(3))
+        twist = self.sim.unit.base_twist()  # of the simulated body, None without one
+        return (self._base_v, self._base_w) if twist is None else twist
 
     def sensor_taps(self):
         """PRIVILEGED link, joint and drive states for the machine I/O sensor models (see
@@ -658,22 +646,7 @@ class SiteJointBackend:
         return {} if self._lidar is None else self._lidar.stats()
 
     def _drive_velocity(self) -> list[float]:
-        sim, lay = self.sim, self.layout
-        ph = sim._phys
-        if lay.steering == "none":
-            return []
-        if lay.steering == "articulated":  # the rollers / the travel speed as one wheel speed
-            if ph is not None and sim._crawler:
-                return [float(np.mean(ph.track_velocity()))]
-            return [sim.v / lay.radius]
-        if ph is not None and sim._crawler:
-            return list(ph.track_velocity())
-        if ph is not None:
-            return [float(x) for x in ph.wheel_velocity()]
-        # kinematic: the drive speeds of the travel speed / yaw rate (no slip)
-        half = sim.w * lay.track / 2
-        side = {"left": (sim.v - half) / lay.radius, "right": (sim.v + half) / lay.radius}
-        return [side[s] for s in lay.sides]
+        return self.sim.unit.drive_velocity(self.layout)
 
 
 def _twist_fd(T0: np.ndarray, T1: np.ndarray, dt: float) -> tuple[np.ndarray, np.ndarray]:

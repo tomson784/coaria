@@ -151,7 +151,7 @@ $$
 5. 残りは $\min(dV, \text{capacity} - V_\text{payload})$ を積載に入れ、それでも残る分は `_push_ahead`（§2.5）に回します。外面が押した分（`displaced`）は `_shove` で押し出します。ブレードが主に下向きに、または長さ方向に動いているとき（`_blade_off_axis`）は、残りを `_push_ahead` ではなく `_shove` で置きます（[algorithms.ja.md §1.5](algorithms.ja.md)）。
 6. 積載が容量の 98 % 以上のとき、外面が押し出している間（`displaced`）、その後バケットが 0.05 m/s 未満のまま（`shove_hold`）の間は、足跡の列を `blocked` にし、その列には緩和の流束を流しません（満杯のバケットが占めている場所に土が流れ込み、毎 tick 削られて押し出される循環を防ぐ）。押し出しによる分は、満杯でなければ `shove_blocked` にも入れ、格子全体の `relax()` でも外します。
 
-道具の速度は刃先位置の差分 ÷ dt です（`parts/tool.py:tool_pose`。`genesis_wl.py:_update_bucket_state`、`genesis_site.py:SiteSimulator._update_tool`、`parts/loader_kinematics.py:KinematicLoader.tick`、`fleet_physical.py:PhysicalLoader.pre_step` が呼ぶ）。
+道具の速度は刃先位置の差分 ÷ dt です（`parts/tool.py:tool_pose`。`genesis_wl.py:_update_bucket_state`、`site_unit.py:SiteUnit.track_tool`、`parts/loader_kinematics.py:KinematicLoader.tick`、`fleet_physical.py:PhysicalLoader.tick` が呼ぶ）。
 
 ![1 回の interact で起こること](images/terrain_materials/column_cut.png)
 
@@ -203,7 +203,7 @@ $$
 - `window` を指定すると流束はその内側だけで動き、`blocked` の列は交換しません。
 - 呼ばれ方:
   - **局所**（`relax_local`）: 切削・押し出し・こぼれがあった tick に、刃先の ±3 m で最大 12 反復、rate 0.4、段差の超過が 5 mm 未満で打ち切り（`parts/tool.py:tool_step`。道具のある機械はどれも tick ごとに呼ぶ）。
-  - **全体**（`relax`）: 格子全体を 2 反復、rate 0.25。20 Hz（genesis_wl は `terrain_hz`、site は `physics_hz // 20` tick ごと）。結果は格子の全セルを計算したときと同じですが、計算するのは動きうる範囲だけです（2048 セル以上の格子）。段差が安息角を超える隣り合う 2 セル、または `base` より低いセル（NaN も含む）を探し、そこから掃引の回数（2 反復 × 2 軸 = 4）だけ広げた互いに重ならない窓にだけ緩和をかけます。1 回の掃引で影響が広がるのは 1 セルなので、窓の外は全セルの計算でも変わりません。高さは全セルの計算とビット単位で同じで、返す移動量だけは足す順番が変わるため最後の桁が違うことがあります（相対 1e-16 程度）。
+  - **全体**（`relax`）: 格子全体を 2 反復、rate 0.25。20 Hz（genesis_wl は `terrain_hz`、site と fleet は `physics_hz // 20` tick ごと）。結果は格子の全セルを計算したときと同じですが、計算するのは動きうる範囲だけです（2048 セル以上の格子）。段差が安息角を超える隣り合う 2 セル、または `base` より低いセル（NaN も含む）を探し、そこから掃引の回数（2 反復 × 2 軸 = 4）だけ広げた互いに重ならない窓にだけ緩和をかけます。1 回の掃引で影響が広がるのは 1 セルなので、窓の外は全セルの計算でも変わりません。高さは全セルの計算とビット単位で同じで、返す移動量だけは足す順番が変わるため最後の桁が違うことがあります（相対 1e-16 程度）。
 
 ![安息角緩和の収束形](images/terrain_materials/relax_materials.png)
 
@@ -233,12 +233,12 @@ T0 高さ場は NumPy の配列で、**Genesis の衝突体ではありません
 | | genesis_wl（ホイールローダー） | site（バックホウ・ドーザ・ダンプトラック） | fleet（複数台） |
 |---|---|---|---|
 | 機体の動き | Genesis の剛体（駆動・油圧のモデル） | 運動学的な型（既定）: 機械のためには物理を進めない（`gravity 0`・`collision=False`）。動力学的な型: Genesis の剛体（`site_physical`） | 運動学的な型（既定）: 掘削機・ローダーは運動学的に動かす。動力学的な型: 掘削機・ローダーも Genesis の剛体。**ダンプはどちらの型でも Genesis の剛体** |
-| 地面 | `gs.morphs.Plane`（z = 0、**常に衝突あり**。scenery=True のときは非表示 `visualization=not c.scenery`） | なし（`_place_base` で高さ場の上に置く） | scenery=True（既定）: `add_quarry_collision` で背景と同じ場の静的な `gs.morphs.Terrain`（水平 1.5 m 格子、鉛直 0.01 m、±75 m、非表示）。scenery=False: `gs.morphs.Plane()` |
-| T0 の山との接触 | **車輪の支持の箱だけ**（下記） | なし（姿勢を高さ場に合わせるだけ） | なし（トラックにとって山は衝突体ではない。ローダーは `_place` で車軸を高さ場に合わせる） |
+| 地面 | `gs.morphs.Plane`（z = 0、**常に衝突あり**。scenery=True のときは非表示 `visualization=not c.scenery`） | なし（`SiteUnit.place_base` で高さ場の上に置く） | scenery=True（既定）: `add_quarry_collision` で背景と同じ場の静的な `gs.morphs.Terrain`（水平 1.5 m 格子、鉛直 0.01 m、±75 m、非表示）。scenery=False: `gs.morphs.Plane()` |
+| T0 の山との接触 | **車輪の支持の箱だけ**（下記） | なし（姿勢を高さ場に合わせるだけ） | なし（トラックにとって山は衝突体ではない。ローダーは `place` で車軸を高さ場に合わせる） |
 | 反力を機体に作用 | **する**（`apply_links_external_wrench`） | しない（計算して記録だけ） | しない（計算して記録だけ） |
 | 剛体粒 | 全材料で既定 最大 60 個（`grain_pool=0` でなし） | `run_site.py` では全材料で既定 最大 60 個（ライブラリの既定の `SiteConfig.grain_pool` は 0）。粒は地面の Plane と道具の代理に当たる（§4） | 全材料で既定 最大 60 個を 2 つの道具で共有（`grain_pool=0` でなし、粒子のときは 0）。道具は非表示の代理（`ToolProxy`）で粒に当たる |
 
-- **車輪の支持**（`genesis_wl.py:_update_support`、物理の毎 tick）: 非表示の固定の箱（2.0 × 0.8 × 1.0 m）が 4 個あります（`_build`）。車輪ごとに前後 ±0.9 m（9 点）× 横 ±0.25 m（3 点）の高さを取り、横方向の最大を取ってから最小二乗の直線を当て、最も高い列が下に収まるまで持ち上げます（傾きは arctan(±0.9) で制限）。その面を箱の上面にし、山がないとき（h_max ≤ base 平均 + 0.03）は箱を (−120 − 3k, 30, −2) へ退避します。接地と摩擦は Genesis が解きます。`HeightfieldTerrain.support_plane` に同じ処理がありますが、genesis_wl は 4 輪まとめた自前の版を使います。
+- **車輪の支持**（`parts/loader_dynamics.py:LoaderBody.support`。`genesis_wl.py:_update_support` が物理の毎 tick に呼ぶ）: 非表示の固定の箱（2.0 × 0.8 × 1.0 m）が 4 個あります（`_build`）。車輪ごとに前後 ±0.9 m（9 点）× 横 ±0.25 m（3 点）の高さを取り、横方向の最大を取ってから最小二乗の直線を当て、最も高い列が下に収まるまで持ち上げます（傾きは arctan(±0.9) で制限）。その面を箱の上面にし、山がないとき（h_max ≤ base 平均 + 0.03）は箱を (−120 − 3k, 30, −2) へ退避します。接地と摩擦は Genesis が解きます。`HeightfieldTerrain.support_plane` に同じ処理がありますが、genesis_wl は 4 輪まとめた自前の版を使います。
 - **反力の作用**（`genesis_wl.py:_terrain_tick`）: |F| が 250 kN を超えたら全体を同じ比率で縮め、切削の分は刃先に、重さは profile の頂点の平均（面積の重心ではない）に置いて、力とトルクをバケットのリンクに加えます。
 - **共有の地形**（fleet）: 1 つの高さ場を掘削機とローダーで共有し、`_ToolSlot` が道具ごとに payload・フィルタ・blocked と押し出しの状態（sweep_dir・shove_hold・shove_blocked・blade_v）を入れ替えます（ほかの道具の shove_blocked は `other_blocked` として全体の relax が外します）（`parts/tool.py:_ToolSlot.swap_in/swap_out`）。
 
@@ -299,7 +299,7 @@ soil・crushed_stone は剛体の密度を嵩密度 / (1 − porosity) にする
 - 退避位置の下に固定の箱（`POOL_SHELF`）を置きます（衝突用の高さ場は採石場の中心 ±75 m だけのため）。
 
 **site（`genesis_site.py`、`run_site.py`）**
-- cad_backhoe・cad_backhoe20・cad_dozer・cad_truck だけ。`run_site.py --grains` の既定は自動（60）、`--grains 0` で T0 だけ、`--granular mpm` では自動で 0。`SiteConfig.grain_pool` のライブラリの既定は 0（fleet・外部トピックブリッジなどでヘッドレスに使うため）。
+- cad_backhoe・cad_backhoe20・cad_dozer・cad_truck だけ。`run_site.py --grains` の既定は自動（60）、`--grains 0` で T0 だけ、`--granular mpm` では自動で 0。`SiteConfig.grain_pool` のライブラリの既定は 0（外部トピックブリッジなどでヘッドレスに使うため）。
 - プールのときだけ、シーンを重力あり・substeps 2 で作って毎 tick step します（既定は CPU）。粒は地面の Plane と道具の代理（バックホウのバケット、ドーザの排土板。fleet と同じ MeshSet の代理）と当たり、T0 の山とは当たりません。
 - 出どころ: バックホウは切削とこぼれ・放土（fleet と同じ）、ドーザは排土板が削った量の一部を排土板の前に（`_blade_sink`）、ダンプは荷台を傾けて後端から流し出す量の一部をリップの後ろに（`_pour_grains`）。どれも量の最大 0.5（`grain_cut_fraction`）を粒にし、残りは高さ場のまま。ドーザとダンプの粒は積載にならず、地面・山に戻るだけです。
 
@@ -403,7 +403,7 @@ soil・crushed_stone は剛体の密度を嵩密度 / (1 − porosity) にする
 | Genesis の step | 100 Hz（substeps 2） | 進めない | 100 Hz（トラック、剛体粒、道具の代理） |
 | `interact`（切削） | 100 Hz | 100 Hz | 100 Hz（道具ごと） |
 | `relax_local` | 変化のあった tick | 同じ | 同じ |
-| 全体の `relax` | 20 Hz（terrain_hz） | 20 Hz | 20 Hz（掘削機の `_tick_once` の中） |
+| 全体の `relax` | 20 Hz（terrain_hz） | 20 Hz | 20 Hz（`_tools_tick` の中、掘削機の `tick` のあと） |
 | 車輪の支持 | 100 Hz | — | — |
 | `GrainPool.update` | 20 Hz | — | 20 Hz（`update_tools`、2 つの道具） |
 | `GrainPool.apply_cohesion`（soil の粘着・粘性減衰） | 100 Hz（活性な粒が 2 個以上のとき） | — | 100 Hz（同じ） |
@@ -467,11 +467,11 @@ soil・crushed_stone は剛体の密度を嵩密度 / (1 − porosity) にする
 | 押し出し | `heightfield.py:_push_ahead` |
 | 安息角の緩和 | `heightfield.py:relax`、`relax_local` |
 | 反力 | `heightfield.py:_reaction`；作用 `backends/genesis_wl.py:_terrain_tick` |
-| 車輪の支持 | `genesis_wl.py:_update_support`（`heightfield.py:support_plane` は同等の単体版） |
+| 車輪の支持 | `parts/loader_dynamics.py:LoaderBody.support`（`heightfield.py:support_plane` は同等の単体版） |
 | 剛体粒 | `parts/grain_pool.py:GrainPool`（`cut_sink`、`spill_sink`、`update`、`_spawn`、`apply_cohesion`）、`resolve_grain_pool`、`terrain/heightfield.py:GrainSpec`、`terrain/grain_cohesion.py`、`scene_assets.py:grain_mesh` / `rock_mesh` / `clod_mesh` |
 | 荷台 | `terrain/vessel.py:VesselLoad`；フック `genesis_wl.py:_spill_sink`、`genesis_fleet.py:truck_spill_sink`、`parts/truck_bed.py:spill_into_beds`；質量 `parts/truck_body.py:DumpTruck.update_payload` |
 | コンベヤ | `backends/genesis_site.py:ConveyorConfig`、`_dump_truck_tick`、`landing_point`、`stream_points`、`_draw_conveyor_flow` |
-| 運動学的な型の機械 | `genesis_site.py:SiteSimulator._tick_once`、`_place_base`、`_update_tool`；`parts/loader_kinematics.py:KinematicLoader.tick`、`_place` |
+| 運動学的な型の機械 | `site_unit.py:KinematicSiteUnit.tick`、`SiteUnit.place_base`、`SiteUnit.track_tool`；`parts/loader_kinematics.py:KinematicLoader.tick`、`place` |
 | 共有の地形 | `parts/tool.py:_ToolSlot`、`genesis_fleet.py:FleetSimulator.step` |
 | 衝突用の地面 | `genesis_fleet.py:add_quarry_collision`（fleet）、`gs.morphs.Plane`（genesis_wl の `_build`） |
 | 地形の表示 | `scene_assets.py:TerrainTiles`、`grid_mesh`；`rendering/shading.py:terrain_colors`；`parts/scene_draw.py:terrain_tile_meshes` |

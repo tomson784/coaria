@@ -72,7 +72,7 @@ assert isinstance(my_terrain, TerrainModel)  # members exist (signatures are not
 | `interact(geom, pose, dt)` → `StepReport` | `genesis_wl._terrain_tick`、`genesis_site` の tick、`genesis_fleet` の各道具（どれも `backends/parts/tool.py` の `tool_step` を通る） | 物理の tick ごと（既定 100 Hz） |
 | `relax_local(center, half=3.0)` | 上と同じ。切削・押し出し・こぼれがあった tick だけ | 物理の tick ごと |
 | `relax(iterations=2)` | 全体の緩和 | `terrain_hz`（既定 20 Hz） |
-| `heights_at(x, y)`、`height_at`、`support_plane` | 車輪の支持（`backends/parts/wheel_support.py` の `wheel_support_poses`）、クローラーの当てはめ（`genesis_site._place_base`）、岩の着地 | 物理の tick ごと |
+| `heights_at(x, y)`、`height_at`、`support_plane` | 車輪の支持（`backends/parts/wheel_support.py` の `wheel_support_poses`）、クローラーの当てはめ（`site_unit.SiteUnit.place_base`）、岩の着地 | 物理の tick ごと |
 | `deposit(x, y, volume, radius)` | 岩が地面に戻る、荷台から注ぐ、コンベヤの流れが外れる | 必要なとき |
 | `add_pile(...)` | シナリオの初期の山 | `reset` のとき |
 | `fill_polygon` | 積荷の表示（断面） | 表示の周期 |

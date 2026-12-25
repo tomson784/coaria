@@ -152,7 +152,7 @@ $$
 - 外形より上の部分（T0 は柱を丸ごと取るため）: その柱を上から塞ぐ面に載っています。それが開口なら中に落ち、天板・背なら押し出します。
 - 柱ごとに、2つの部分の長さで重みをつけた割合で分けます。開口の面: 刃先〜リップの線分から両端が $\max(0.02\ \text{m},\ 3\%)$ 以内の辺。
 - $|v| < 0.05$ m/s では、最後にそれ以上の速さだったときの向き（`sweep_dir`、道具ごとの状態。切らなかった tick でも更新）を使います（止まりかけた引き込みも引き込み）。向きがない最初の tick は分けません。回転（クラウド）は考えません（刃先の速度しか分からないため）。
-- 押し出している間と、その後バケットが 0.05 m/s 未満のまま（`shove_hold`）の間は、満杯のときと同じく、足元のセルを `relax_local` の対象から外します（`blocked`）。外さないと、押し出した土が足元に崩れ戻り、「切って押し出す」を繰り返します。格子全体の `relax()`（site とホイールローダーが 20 Hz で呼ぶ）は、押し出しによる分（`shove_blocked`）と、同じ地形を使う他の道具の分（`other_blocked`、genesis_fleet が設定）だけを外します。満杯のバケットの `blocked` は外しません。山がバケットの上に崩れ込むことで、すくい上げたときに山盛りになるためです（外すと積載が減ります）。満杯のバケットは押し出さないので（上）、`shove_blocked` も立ちません。
+- 押し出している間と、その後バケットが 0.05 m/s 未満のまま（`shove_hold`）の間は、満杯のときと同じく、足元のセルを `relax_local` の対象から外します（`blocked`）。外さないと、押し出した土が足元に崩れ戻り、「切って押し出す」を繰り返します。格子全体の `relax()`（site、ホイールローダー、genesis_fleet が 20 Hz で呼ぶ）は、押し出しによる分（`shove_blocked`）と、同じ地形を使う他の道具の分（`other_blocked`、genesis_fleet が設定）だけを外します。満杯のバケットの `blocked` は外しません。山がバケットの上に崩れ込むことで、すくい上げたときに山盛りになるためです（外すと積載が減ります）。満杯のバケットは押し出さないので（上）、`shove_blocked` も立ちません。
 - ブレード（`push`）は分けません（材料は前面の外側から当たるものです）。ただし、0.05 m/s 以上で主に下向きに動いているとき（水平成分が速さの 0.3 未満で、下降中）と、前面の法線から 60° より外れて動いているとき（長さ方向）は、`_push_ahead` ではなく `_shove` で置きます（`_blade_off_axis`）。`_push_ahead` は、刃先が動きに直交していることを前提にしているためです。持ち上げながら抜けるパス終わりは前に置きます。判定には刃先の速度を時定数 0.2 s（`BLADE_V_TAU`、暫定）で平滑化したもの（`blade_v`、道具ごとの状態）を使います。そのままの速度では、動力学的な型の cad_dozer の接触による横の振れが判定に入り、押した土を横へ置いてしまうためです。
 
 ### 1.6 押し出し（ブレード前の土）
@@ -316,7 +316,7 @@ $$
 
 ## 3. 車輪の支持
 
-場所: `genesis_wl._update_support`（計算は `backends/parts/wheel_support.py` の `wheel_support_poses`。numba のカーネルでも動きます。`active` と標本の高さは NumPy と同じ、姿勢は丸めの範囲で一致。`COARIA_WHEEL_SUPPORT_KERNEL=numpy` で NumPy）。
+場所: `backends/parts/loader_dynamics.py` の `LoaderBody.support`（計算は `backends/parts/wheel_support.py` の `wheel_support_poses`。numba のカーネルでも動きます。`active` と標本の高さは NumPy と同じ、姿勢は丸めの範囲で一致。`COARIA_WHEEL_SUPPORT_KERNEL=numpy` で NumPy）。
 
 土山は Genesis の衝突体ではありません。代わりに、車輪ごとに固定の箱を1つ置き、物理の tick ごとに動かして、上面を車輪の下の支持面に合わせます。
 
@@ -421,7 +421,7 @@ $$
 
 ## 6. バックホウ・ブルドーザー・ダンプトラック（運動学的な型と動力学的な型）
 
-場所: `src/coaria/backends/genesis_site.py`。
+場所: `src/coaria/backends/site_unit.py`（機械）、`src/coaria/backends/genesis_site.py`（地形、荷台の積荷、コンベヤ、シーン）。
 
 既定（`motion="kinematic"`、運動学的な型）では、RTF ≥ 1 を保つために、機械を物理で解かずに運動学的に動かします。Genesis は描画だけに使い、機械のためには物理を step しません。ただし、剛体粒プール（§2）や粒子モード（[granular_entities.ja.md](granular_entities.ja.md)）を使うときは、粒や粒子のためにシーンを step します（機械は運動学的なままです）。CAD の機械には動力学的な型もあります（この節の最後）。
 
@@ -785,7 +785,7 @@ $\pm 0.698$ rad は ±40°（`coaria.machines.wheel_loader.ARTICULATION_LIMIT_RA
 
 - 1枚の地形を、バックホウ、ホイールローダー、ダンプ2台で共有します。道具ごとの状態は `_ToolSlot` で入れ替えます。
 - ホイールローダーは `KinematicLoader` で、§9.2 と同じ屈折式の式（$\kappa = 1$、滑りがないため）で動きます。契約の `Observation` / `Action` で動くので、`TruckLoadingPolicy` がそのまま動きます。車体は、後軸と前軸の下の最も高い地面に置きます（ピッチのみ）。これは運動学的な型（既定）です。
-- 動力学的な型（`FleetConfig.motion="dynamic"`、`--motion dynamic`）では、バックホウは `site_physical.PhysicalSiteCrawler`（§6 の cad_backhoe のローラーのクローラー）、ホイールローダーは `fleet_physical.PhysicalLoader`（`genesis_wl` の物理のホイールローダー）で、共有のシーンで物理を解きます。指令・地形との相互作用・動きを妨げる向きの道具の反力をシーンの step の前に入れ、状態は step の後に読みます。ダンプはどちらの型でも剛体です。
+- 動力学的な型（`FleetConfig.motion="dynamic"`、`--motion dynamic`）では、バックホウは `site_unit.CrawlerUnit` で、車体は `site_physical.PhysicalSiteCrawler`（§6 の cad_backhoe のローラーのクローラー）、ホイールローダーは `fleet_physical.PhysicalLoader`（`genesis_wl` の物理のホイールローダー）で、共有のシーンで物理を解きます。指令・地形との相互作用・動きを妨げる向きの道具の反力をシーンの step の前に入れ、状態は step の後に読みます。ダンプはどちらの型でも剛体です。
 - 配車の合図（機械間の通信を想定。上位の制御に真値を入れるものではない）:
   - `ExcavatorDigPolicy.dump_ready`: ダンプ A が停まるまで、すくった土を持って待つ。
   - `TruckLoadingPolicy.truck_ready`: ダンプ B が停まるまで、トラックの手前 6 m で止まる。
@@ -829,9 +829,9 @@ $$
 
 ### 11.1 Genesis のホイールローダーの機械レベル駆動
 
-場所: `backends/genesis_wl.py` の `_apply_machine`、`_apply_wheels`。`control_mode="machine"` のときだけ使います。
+場所: `backends/parts/loader_dynamics.py` の `DynamicLoader.apply_machine`、`_apply_wheels`。`control_mode="machine"` のときだけ使います。
 
-- **入力の選択**: 有効な指令があればその値（`ACTIVE`）。期限が切れたら、スキーマの `fallback`（ブレーキ 1、前後進レバー中立）と `EXPIRED`。シミュレーションの約束事です。
+- **入力の選択**（`backends/genesis_wl.py` の `_take_command`）: 有効な指令があればその値（`ACTIVE`）。期限が切れたら、スキーマの `fallback`（ブレーキ 1、前後進レバー中立）と `EXPIRED`。シミュレーションの約束事です。
 - **駆動モデルへ渡す量**（§7 の `WheelLoaderDrive.update`）:
   - 車速 $v = r\,\bar\omega$（4輪の回転速度の平均 × 車輪の半径）。
   - 関節の負荷 $\ell_c = |\tau_c| / \tau_{\text{lim},c}$。$\tau_c$ は Genesis の `get_dofs_control_force`（前の tick の制御力）です。

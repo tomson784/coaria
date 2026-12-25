@@ -39,7 +39,7 @@
 | バックホウ（油圧ショベル。`cad_backhoe`、20 t 級の `cad_backhoe20`） | [scripts/run_site.py](../scripts/run_site.py) `--machine` | [`site_scenarios.py`](../src/coaria/backends/site_scenarios.py)（`build_scenario`） | [`ExcavatorDigPolicy`](../src/coaria/policies/site_scripts.py)（`ExcavatorScenario`） | [`SiteSimulator`](../src/coaria/backends/genesis_site.py)（`_tick_once`） | 既定は運動学的な型。`--motion dynamic`（動力学的な型、CAD の機種だけ）で Genesis の剛体のクローラー（[`site_physical.py`](../src/coaria/backends/site_physical.py)） |
 | ブルドーザー（`cad_dozer`） | 同上 | 同上 | `DozerPushPolicy`（`DozerScenario`） | 同上 | 既定は運動学的な型。`--motion dynamic`（動力学的な型）で剛体のクローラー（`cad_dozer` だけ） |
 | ダンプ＋コンベヤ（`cad_truck`） | 同上 | 同上 | `DumpTruckLoadPolicy`（`DumpTruckScenario`） | 同上 | 既定は運動学的な型。`--motion dynamic`（動力学的な型）で剛体のダンプ（`cad_truck` だけ） |
-| 複数台の連携（バックホウ＋ホイールローダー＋ダンプ2台） | [scripts/run_fleet.py](../scripts/run_fleet.py) | [`genesis_fleet.py`](../src/coaria/backends/genesis_fleet.py)（`FleetConfig`、`EXCAVATOR_GROUPS`、`FleetSimulator.__init__`） | `ExcavatorDigPolicy`、`TruckLoadingPolicy`、ダンプは `DumpTruck.tick`。配車の合図は `FleetSimulator.step` | `SiteSimulator`（`genesis_site.py`）、`KinematicLoader`（`parts/loader_kinematics.py`）、`DumpTruck`（`parts/truck_body.py`） | ダンプだけ Genesis の剛体。ほかは既定で運動学的な型。`--motion dynamic`（動力学的な型）ではバックホウとホイールローダーも剛体（[`fleet_physical.py`](../src/coaria/backends/fleet_physical.py)） |
+| 複数台の連携（バックホウ＋ホイールローダー＋ダンプ2台） | [scripts/run_fleet.py](../scripts/run_fleet.py) | [`genesis_fleet.py`](../src/coaria/backends/genesis_fleet.py)（`FleetConfig`、`EXCAVATOR_GROUPS`、`FleetSimulator.__init__`） | `ExcavatorDigPolicy`、`TruckLoadingPolicy`、ダンプは `DumpTruck.tick`。配車の合図は `FleetSimulator.step` | `KinematicSiteUnit`（`site_unit.py`）、`KinematicLoader`（`parts/loader_kinematics.py`）、`DumpTruck`（`parts/truck_body.py`） | ダンプだけ Genesis の剛体。ほかは既定で運動学的な型。`--motion dynamic`（動力学的な型）ではバックホウとホイールローダーも剛体（[`fleet_physical.py`](../src/coaria/backends/fleet_physical.py)） |
 | ROS 2 の掘削・`raise_lower` | `python3 -m coaria.adapters.ros2.planner` / `tracker` / `bridge`（[ros2.ja.md](ros2.ja.md) §7） | ブリッジの `--backend`、`--scenario` | `WheelLoaderDigPolicy`、[`RaiseLowerPolicy`](../src/coaria/control/rule_sequence.py)。目標への追従は [`TargetTracker`](../src/coaria/control/target_tracking.py) | ブリッジの Backend（`mock` = `MockMachineBackend`、`genesis` = `GenesisWheelLoaderBackend` の `_apply_machine`） | Genesis なら剛体。駆動モデルのトルクで車輪を回す |
 
 ほかのスクリプト:
@@ -60,7 +60,7 @@ flowchart LR
   B -->|SiteDriveCommand| C2["SiteSimulator<br/>send → step"]
   C1 --> D1["_apply_action<br/>関節: 位置制御（PD）<br/>車輪: 速度制御"]
   D1 --> E1["scene.step<br/>Genesis の剛体"]
-  C2 --> D2["_tick_once<br/>速度・角速度を積分<br/>地形の上に置く"]
+  C2 --> D2["KinematicSiteUnit.tick<br/>速度・角速度を積分<br/>地形の上に置く"]
   E1 --> F["observe()<br/>Observation / SiteState"]
   D2 --> F
   F --> A
@@ -167,7 +167,7 @@ PYTHONPATH=src python scripts/run_site.py --machine cad_backhoe20 --motion dynam
 
 - 機種と上位の制御の組み合わせは [`build_scenario`](../src/coaria/backends/site_scenarios.py) で決めます。土山・コンベヤの位置、初めの関節角、カメラの位置もここです。
 - 上位の制御はすべて [`site_scripts.py`](../src/coaria/policies/site_scripts.py) にあります。共通の段階の管理は `_Phased`（`_goto`、`_tick`）です。
-- 指令は、走行の速度・旋回の角速度・関節の角速度です。`SiteSimulator._tick_once` が上限をかけて積分します（§8）。
+- 指令は、走行の速度・旋回の角速度・関節の角速度です。運動学的な型では、`KinematicSiteUnit.tick`（[`site_unit.py`](../src/coaria/backends/site_unit.py)）が上限をかけて積分します（§8）。
 - 終わり: `done` に入って 1.5 s、または `--seconds`（既定 90 s。`--motion dynamic` では 180 s）。
 - 段階の記録: `report.json` の `"phases"`。**並びは `[段階, 時刻]`** で、ホイールローダーと逆です。`log.csv` の `phase` 列にもあります。
 
@@ -181,7 +181,7 @@ PYTHONPATH=src python scripts/run_site.py --machine cad_backhoe20 --motion dynam
 ### 5.1 バックホウ（`ExcavatorDigPolicy`）
 
 - バケットピンの通り道（半径 r、高さ z）を決め、`ExcavatorIK.solve` でブームとアームの目標角にします。バケットは目標角を直接決めます。
-- 追従: `_track` が `ゲイン ×（目標角 − 今の角）` を角速度の指令にします（ゲイン 2.5、`dig` では 4.0、`dump` では 3.0）。旋回も同じです。上限は機械の `joint_speed` で、`SiteSimulator` がかけます。
+- 追従: `_track` が `ゲイン ×（目標角 − 今の角）` を角速度の指令にします（ゲイン 2.5、`dig` では 4.0、`dump` では 3.0）。旋回も同じです。上限は機械の `joint_speed` で、`site_unit.py` の `tick` がかけます。
 - 土山の表面の高さは、円錐台の既知の形から計算します（`_surface`）。地形の真値は読みません。
 - 掘る深さは、サイクルごとに `depth_step` ずつ深くします。
 
@@ -264,11 +264,11 @@ PYTHONPATH=src python scripts/run_fleet.py --models cad --grains 0   # 剛体粒
 
 2 つの道具の切削・こぼれの一部が剛体の粒（既定 60 個を共有、材料は `--material`、既定 crushed_stone）になります（[terrain_materials.md §4](terrain_materials.ja.md#4-剛体粒プールt1全材料の既定)）。下の図（上から見た画像と段階の帯）と §6.1 のテレメトリの画像は、プールありで撮ったものです。複数台デモの RTF は [rtf_matrix.ja.md](rtf_matrix.ja.md)（§3、§4.1 (d)、§6）にあります。
 
-シーンは [`genesis_fleet.py`](../src/coaria/backends/genesis_fleet.py) にあります。`KinematicLoader` は [`parts/loader_kinematics.py`](../src/coaria/backends/parts/loader_kinematics.py)、`DumpTruck` と `TruckRoute` は [`parts/truck_body.py`](../src/coaria/backends/parts/truck_body.py) にあります。
+シーンは [`genesis_fleet.py`](../src/coaria/backends/genesis_fleet.py) にあります。`KinematicSiteUnit` と `CrawlerUnit` は [`site_unit.py`](../src/coaria/backends/site_unit.py)、`KinematicLoader` は [`parts/loader_kinematics.py`](../src/coaria/backends/parts/loader_kinematics.py)、`DumpTruck` と `TruckRoute` は [`parts/truck_body.py`](../src/coaria/backends/parts/truck_body.py) にあります。
 
 | 機械 | 動きを決めるコード | 実行する側 | 配置 |
 |---|---|---|---|
-| バックホウ | `ExcavatorDigPolicy`（§5.1） | `SiteSimulator`（地形は共有。運動学的な型（既定）。動力学的な型では `site_physical.PhysicalSiteCrawler`） | `EXCAVATOR_GROUPS`（機種ごとの土山、トラック A の停車位置、`ExcavatorScenario` の値） |
+| バックホウ | `ExcavatorDigPolicy`（§5.1） | `KinematicSiteUnit`（運動学的な型（既定））。動力学的な型では `CrawlerUnit`（剛体は `site_physical.PhysicalSiteCrawler`）。地形はどちらも共有 | `EXCAVATOR_GROUPS`（機種ごとの土山、トラック A の停車位置、`ExcavatorScenario` の値） |
 | ホイールローダー | `TruckLoadingPolicy`（§4、`yaw_rate_scale=1.0`） | `KinematicLoader`（運動学的な型（既定））。動力学的な型では `fleet_physical.PhysicalLoader` | `FleetSimulator.__init__` の `LoadingParams`、`LOADER_Y`、`LOADER_PILE` |
 | ダンプ A・B | `DumpTruck.tick`（経路の追従） | `DumpTruck`（Genesis の剛体） | `TruckRoute`（停車位置 `park`、向き、`approach`・`leave` の距離、速度と加減速） |
 
@@ -279,7 +279,7 @@ PYTHONPATH=src python scripts/run_fleet.py --models cad --grains 0   # 剛体粒
    - `loader_policy.truck_ready = ダンプ B が停車中`。ホイールローダーは、放土の停止点（`dump_goal`）まで残り 6 m で止まって待ちます。
    - バックホウが `home` / `done`、ホイールローダーが `park` / `done` になったら、それぞれのダンプに出発（`depart`）を指示します。
 2. バックホウとホイールローダーの上位の制御を呼ぶ（20 Hz）。
-3. 物理の tick ごとに、ダンプの `tick`（車輪の速度指令）→ `scene.step` → ダンプの姿勢を読む → バックホウの `_tick_once` → ホイールローダーの `tick`。
+3. 物理の tick ごとに、ダンプの `tick`（車輪の速度指令）→ `scene.step` → ダンプの姿勢を読む → バックホウの `tick` → ホイールローダーの `tick`。動力学的な型では、バックホウとホイールローダーの `tick` は `scene.step` の前に行い、姿勢はその後に読みます。
 
 ダンプの段階（`DumpTruck`）:
 
@@ -356,13 +356,13 @@ PYTHONPATH=src python scripts/make_fleet_telemetry_video.py \
 
 | 機械・デモ | 走り方 | タイヤと地面の摩擦で進むか | コード | 詳細 |
 |---|---|---|---|---|
-| ホイールローダー（掘削・積込み） | Genesis の剛体 | **はい**。車輪の関節を速度制御で回し、地面との接触と摩擦で進む。駆動系のモデルはなく、目標の車速を 1.5 m/s² で増減させるだけ。車輪のトルクの上限は `tractive_force / 4 × r`。摩擦係数は設定していない（Genesis の既定値） | `GenesisWheelLoaderBackend._apply_action`、`_configure_actuators` | [algorithms.ja.md §3](algorithms.ja.md#3-車輪の支持) |
-| ホイールローダー（機械レベルの指令） | Genesis の剛体 | **はい**。駆動モデル（エンジン、トルクコンバータ風の牽引力、ブレーキ）の力を車輪のトルクとしてかける | `_apply_machine`、`_apply_wheels` | [algorithms.ja.md §11.1](algorithms.ja.md#111-genesis-のホイールローダーの機械レベル駆動) |
-| ホイールローダー（複数台、運動学的な型（既定）） | 運動学的な型 | いいえ。屈折式車両の式で位置を進め、前後の車軸の下の地面の高さに置く（滑り・牽引力の上限なし） | `KinematicLoader.tick`、`_place` | [algorithms.ja.md §9.4](algorithms.ja.md#94-複数台の連携backendsgenesis_fleetpy) |
+| ホイールローダー（掘削・積込み） | Genesis の剛体 | **はい**。車輪の関節を速度制御で回し、地面との接触と摩擦で進む。駆動系のモデルはなく、目標の車速を 1.5 m/s² で増減させるだけ。車輪のトルクの上限は `tractive_force / 4 × r`。摩擦係数は設定していない（Genesis の既定値） | `GenesisWheelLoaderBackend._apply_action`、`DynamicLoader.configure`（`parts/loader_dynamics.py`） | [algorithms.ja.md §3](algorithms.ja.md#3-車輪の支持) |
+| ホイールローダー（機械レベルの指令） | Genesis の剛体 | **はい**。駆動モデル（エンジン、トルクコンバータ風の牽引力、ブレーキ）の力を車輪のトルクとしてかける | `GenesisWheelLoaderBackend._apply_machine`、`DynamicLoader.apply_machine`、`_apply_wheels` | [algorithms.ja.md §11.1](algorithms.ja.md#111-genesis-のホイールローダーの機械レベル駆動) |
+| ホイールローダー（複数台、運動学的な型（既定）） | 運動学的な型 | いいえ。屈折式車両の式で位置を進め、前後の車軸の下の地面の高さに置く（滑り・牽引力の上限なし） | `KinematicLoader.tick`、`place` | [algorithms.ja.md §9.4](algorithms.ja.md#94-複数台の連携backendsgenesis_fleetpy) |
 | ホイールローダー（複数台、`--motion dynamic`） | 動力学的な型（Genesis の剛体） | **はい**。掘削の動力学的な型と同じ action モードの機体。道具の反力は動きを妨げる向きにだけ返す | `fleet_physical.PhysicalLoader` | [algorithms.ja.md §9.4](algorithms.ja.md#94-複数台の連携backendsgenesis_fleetpy)、[dynamics_scope.ja.md](dynamics_scope.ja.md) §2.3 |
 | ダンプトラック（複数台） | Genesis の剛体 | **はい**。左右の車輪の速度差で曲がる。トラックの摩擦係数は 1.0。地面は Genesis の高さ場（背景ありのとき。`--no-scenery` では平面）。サスペンションあり | `FleetSimulator._build`（摩擦 1.0）、`DumpTruck.tick`、`attach`、`add_quarry_collision` | [algorithms.ja.md §5](algorithms.ja.md#5-ダンプトラックの物理)、[§4](algorithms.ja.md#4-車輪のサスペンション) |
 | ダンプトラック（積込みのデモ） | 動かない | — 。見えない固定の箱（衝突用）＋荷台の 4 枚の壁（`truck_walls`） | `GenesisWheelLoaderBackend._build`（`truck.collision_boxes()`） | [algorithms.ja.md §9.2](algorithms.ja.md#92-トラック積込みpoliciestruck_loadingpy) |
-| バックホウ、ブルドーザー、`cad_truck`（`run_site.py`、複数台のバックホウ。運動学的な型（既定）） | 運動学的な型 | いいえ。速度・旋回の角速度を上限と加速度の制限をつけて積分し、履帯の下の地面に平面を当てて置く（滑り・沈下・牽引力の上限なし）。道具の反力は計算するが機械には返さない。Genesis の物理は回さない | `SiteSimulator._tick_once`、`_place_base` | [algorithms.ja.md §6](algorithms.ja.md#6-バックホウブルドーザーダンプトラック運動学的な型と動力学的な型) |
+| バックホウ、ブルドーザー、`cad_truck`（`run_site.py`、複数台のバックホウ。運動学的な型（既定）） | 運動学的な型 | いいえ。速度・旋回の角速度を上限と加速度の制限をつけて積分し、履帯の下の地面に平面を当てて置く（滑り・沈下・牽引力の上限なし）。道具の反力は計算するが機械には返さない。Genesis の物理は回さない | `KinematicSiteUnit.tick`、`place_base` | [algorithms.ja.md §6](algorithms.ja.md#6-バックホウブルドーザーダンプトラック運動学的な型と動力学的な型) |
 | バックホウ、ブルドーザー、`cad_truck`（`run_site.py --motion dynamic`、複数台のバックホウ。cad_backhoe20 も） | 動力学的な型（Genesis の剛体） | **はい**。クローラーは左右のローラーの速度制御（トルク上限つき）、`cad_truck` は 6 輪。地面は平面と、T0 に合わせて動く支持板・支持箱。道具の反力は動きを妨げる向きにだけ返す | `site_physical.PhysicalSiteCrawler`、`PhysicalSiteTruck` | [algorithms.ja.md §6](algorithms.ja.md#6-バックホウブルドーザーダンプトラック運動学的な型と動力学的な型)、[dynamics_scope.ja.md](dynamics_scope.ja.md) §2.2 |
 
 補足:

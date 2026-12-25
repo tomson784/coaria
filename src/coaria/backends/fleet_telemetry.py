@@ -14,8 +14,9 @@ What the quantities are (see `COLUMNS` for units and sources):
 - material that fell over a truck-bed wall (`VesselLoad.spill_over_rim`) is moved to the T0
   terrain (display / ledger only, not a collider for the trucks).
 
-No Genesis / torch import here: it only reads the attributes of a `sim` object, so a stand-in
-object works in tests. Truck columns read from Genesis are NaN when the truck has no entity.
+No Genesis / torch import here: it only reads the attributes of a `sim` object (its excavator
+`sim.exc` is a `site_unit.SiteUnit`), so a stand-in object works in tests. Truck columns read from
+Genesis are NaN when the truck has no entity.
 """
 from __future__ import annotations
 

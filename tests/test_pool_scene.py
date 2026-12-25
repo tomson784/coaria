@@ -209,8 +209,8 @@ PROXY_KW = {"visible": False, "body": "meshset"}
 def test_fleet_adds_its_proxies_then_the_pool_then_the_shelf(scene_log, tmp_path, physical):
     _needs("cad_backhoe", "cad_wl")
     sim = _fleet(physical, out=tmp_path, n_grains=7,
-                 exc=SimpleNamespace(spec=site_machine("cad_backhoe")),
-                 loader=SimpleNamespace(spec=MODELS["cad_wl"]),
+                 exc=SimpleNamespace(tool_geometry=site_machine("cad_backhoe").tool.geometry),
+                 loader=SimpleNamespace(tool_geometry=MODELS["cad_wl"].bucket),
                  scene=SimpleNamespace(add_entity=lambda m: scene_log.append(("body", m))))
     sim._add_pool_entities()
     plates = {"excavator": TP.bucket_plates(site_machine("cad_backhoe").tool.geometry),
