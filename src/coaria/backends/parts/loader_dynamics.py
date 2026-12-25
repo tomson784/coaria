@@ -11,13 +11,14 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from functools import cached_property
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from coaria.backends.parts.util import _np, _quat_to_R
 from coaria.backends.parts.wheel_support import wheel_support_poses
-from coaria.core.contracts import Action
+from coaria.core.contracts import Action, RobotState, Stamp
+from coaria.core.machine import MachineSchema
 from coaria.machines.wheel_loader import (
     ARTICULATION_LIMIT_RAD,
     DriveOutput,
@@ -29,6 +30,9 @@ from coaria.robots.wheel_loader import WheelLoaderSpec
 from coaria.robots.wheel_suspension import SUFFIX as SUSP_SUFFIX
 from coaria.robots.wheel_suspension import spring as susp_spring
 from coaria.terrain.heightfield import HeightfieldTerrain
+
+if TYPE_CHECKING:
+    from coaria.machine_io.sensors.models import SensorTaps
 
 # action mode: stiff position PD of articulation, boom, bucket; wheel velocity gain
 ACTION_ARM_KP = (2e6, 2e7, 5e6)
@@ -244,6 +248,7 @@ class DynamicLoader(LoaderBody):
     def __init__(self, spec: WheelLoaderSpec, cfg: Any, drive: WheelLoaderDrive) -> None:
         super().__init__(spec, cfg, Path(cfg.out_dir))
         self.drive = drive
+        self._taps: dict | None = None
         self.release_commands()
 
     # -- build
@@ -294,7 +299,8 @@ class DynamicLoader(LoaderBody):
         self.wheel_omega: np.ndarray | None = None  # wheel spin at the last tick (rad/s)
 
     def reset(self, terrain: HeightfieldTerrain | None = None) -> None:
-        """Targets to 0 and `release_commands`. No simulation access; `terrain` is not used."""
+        """Targets to 0 and `release_commands`. No simulation access; `terrain` is not used.
+        The measured taps stay: the host clears them at the end of its reset (`clear_taps`)."""
         super().reset(terrain)
         self.release_commands()
 
@@ -304,7 +310,121 @@ class DynamicLoader(LoaderBody):
         self.targets = q[self.d.arm_dofs].astype(float).copy()
         self.wheel_target = 0.0
 
-    # -- every tick: command -> actuator targets; each returns the logged targets
+    # -- reads of the simulation, live at every call; positions and velocities as Genesis
+    # returns them (float32, maybe the simulator's memory: not to be kept across a scene step)
+    def base_pose(self) -> tuple[np.ndarray, np.ndarray]:
+        """World position and rotation matrix of the base link."""
+        return _np(self.entity.get_pos()), _quat_to_R(_np(self.entity.get_quat()))
+
+    def tool_pose(self) -> tuple[np.ndarray, np.ndarray]:
+        """World position and rotation matrix of the bucket link."""
+        lk = self.entity.get_link(self.spec.bucket_link)
+        return _np(lk.get_pos()), _quat_to_R(_np(lk.get_quat()))
+
+    def state(self, q: np.ndarray) -> RobotState:
+        """Forward speed of the rear body and the work joints. `q`: dof positions now."""
+        r, d = self.entity, self.d
+        R = _quat_to_R(_np(r.get_quat()))
+        v = float(_np(r.get_vel()) @ R[:, 0])
+        return RobotState(v, float(q[d.steer_dof]), float(q[d.boom_dof]), float(q[d.bucket_dof]))
+
+    def machine_values(self, schema: MachineSchema, q: np.ndarray) -> tuple[float, ...]:
+        """Feedback values of the machine mode (`schema` outputs): the drive model's last output,
+        the measured wheel speed and the work joints. `q`: dof positions now."""
+        d, out = self.d, self.drive.last
+        named = {"engine_speed": self.drive.engine_rpm, "vehicle_speed": self.wheel_speed,
+                 "articulation_angle": q[d.steer_dof], "boom_angle": q[d.boom_dof],
+                 "bucket_angle": q[d.bucket_dof],
+                 "pump_pressure": out.pump_pressure if out else self.drive.p.standby_bar,
+                 "direction_state": out.direction if out else 0.0,
+                 "parking_brake_state": out.parking_brake if out else 0.0}
+        values = [0.0] * len(schema.outputs)
+        for k, v in named.items():
+            values[schema.output_index(k)] = float(v)
+        return tuple(values)
+
+    def joint_values(self, schema: MachineSchema, q: np.ndarray) -> tuple[float, ...]:
+        """Feedback values of the joint mode (`schema` outputs): joint and wheel encoders.
+        `q`: dof positions now."""
+        dq = _np(self.entity.get_dofs_velocity())
+        sp, d = self.spec, self.d
+        values = [0.0] * len(schema.outputs)
+        for name, i in ((sp.steer_joint, d.steer_dof), (sp.boom_joint, d.boom_dof),
+                        (sp.bucket_joint, d.bucket_dof)):
+            values[schema.output_index(f"{name}_position")] = float(q[i])
+            values[schema.output_index(f"{name}_velocity")] = float(dq[i])
+        for name, i in zip(sp.wheel_joints, d.wheel_dofs, strict=True):
+            values[schema.output_index(f"{name}_velocity")] = float(dq[i])
+        return tuple(values)
+
+    # -- privileged link and joint states for the machine I/O sensor models
+    def measure_taps(self) -> dict:
+        """Logical links of the machine I/O sensor suites -> model links (resolved through
+        the joints, so any wheel loader model works): rear_body = parent link of the
+        articulation joint, front_body / boom / bucket = child links of the articulation /
+        boom / bucket joints.
+        The rear_body logical origin is the ground point under the middle of the rear axle
+        (rear wheel centres now, minus the wheel radius), expressed in the base link frame; the
+        other logical frames are the link frames (front_body: the hinge).
+        {"names", "idx" (local link indices), "rear_offset"}; measured at the first call after
+        `clear_taps`, the same dict until then."""
+        if self._taps is not None:
+            return self._taps
+        r = self.entity
+        front = r.get_joint(self.spec.steer_joint).link
+        # the parent of the articulation joint (Genesis merges links fixed to it, e.g. the
+        # generic rear_body_link into base_link, so spec.base_link may not exist as a link)
+        rear = next(lk for lk in r.links if lk.idx == front.parent_idx)
+        names = {"rear_body": rear.name,
+                 "front_body": front.name,
+                 "boom": r.get_joint(self.spec.boom_joint).link.name,
+                 "bucket": r.get_joint(self.spec.bucket_joint).link.name}
+        idx = [r.get_link(n).idx_local for n in names.values()]
+        wl = [r.get_joint(n).link.idx_local for n in self.spec.wheel_joints[:2]]
+        pos = _np(r.get_links_pos(idx[:1]))[0]
+        R = _quat_to_R(_np(r.get_links_quat(idx[:1]))[0])
+        wheel = _np(r.get_links_pos(wl)).mean(axis=0)
+        off = R.T @ (wheel - pos)
+        off[2] -= self.spec.wheel_radius
+        self._taps = {"names": tuple(names), "idx": idx, "rear_offset": off}
+        return self._taps
+
+    def clear_taps(self) -> None:
+        """The next `measure_taps` measures again."""
+        self._taps = None
+
+    def taps(self, stamp: Stamp) -> SensorTaps:
+        """Link and joint states now, stamped `stamp`. One read of each link quantity
+        (positions, quaternions wxyz -> xyzw, linear and angular velocities, world frame)."""
+        from coaria.machine_io.sensors.models import LinkState, SensorTaps
+        t = self.measure_taps()
+        r, d = self.entity, self.d
+        idx = t["idx"]
+        pos, quat = _np(r.get_links_pos(idx)), _np(r.get_links_quat(idx))
+        vel, ang = _np(r.get_links_vel(idx)), _np(r.get_links_ang(idx))
+        links = {}
+        for k, name in enumerate(t["names"]):
+            p, v, w = pos[k].astype(float), vel[k].astype(float), ang[k].astype(float)
+            if name == "rear_body":  # move the origin to the ground point under the rear axle
+                o = _quat_to_R(quat[k]) @ t["rear_offset"]
+                p, v = p + o, v + np.cross(w, o)
+            qw, qx, qy, qz = (float(c) for c in quat[k])
+            links[name] = LinkState(tuple(float(c) for c in p), (qx, qy, qz, qw),
+                                    tuple(float(c) for c in v), tuple(float(c) for c in w))
+        q = _np(r.get_dofs_position())
+        dq = _np(r.get_dofs_velocity())
+        dofs = {"articulation": d.steer_dof, "boom": d.boom_dof, "bucket": d.bucket_dof}
+        return SensorTaps(stamp, links, {j: float(q[i]) for j, i in dofs.items()},
+                          {j: float(dq[i]) for j, i in dofs.items()}, float(self.wheel_speed))
+
+    # -- every tick
+    def apply_tool_wrench(self, force: np.ndarray, torque: np.ndarray) -> None:
+        """World wrench on the bucket link (N, N m about its origin) for the next scene step.
+        Independent of the command targets."""
+        self.scene.sim.rigid_solver.apply_links_external_wrench(
+            force=force[None], torque=torque[None], links_idx=[self.d.bucket_link_idx])
+
+    # command -> actuator targets; each returns the logged targets
     def apply_action(self, a: Action | None, dt: float) -> np.ndarray:
         """Action mode (`LoaderBody.apply_action`); also measures `wheel_speed`, as the other
         modes do."""

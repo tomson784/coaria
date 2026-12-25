@@ -245,6 +245,31 @@ def test_dynamic_loader_actuators_of_each_control_mode(tmp_path):
         np.testing.assert_array_equal(sim.kv, [*ACTION_ARM_KV, *[wheel_kv] * 4], mode)
 
 
+def test_dynamic_loader_feedback_values_of_the_schema(tmp_path):
+    u, sim = _dynamic_with_sim(tmp_path, 0.0)
+    S = WHEEL_LOADER_SCHEMA
+    u.wheel_speed = 1.25
+    v = dict(zip((c.name for c in S.outputs), u.machine_values(S, sim.q), strict=True))
+    assert (v["articulation_angle"], v["boom_angle"], v["bucket_angle"]) == (0.1, -0.2, 0.3)
+    assert v["vehicle_speed"] == 1.25 and v["pump_pressure"] == u.drive.p.standby_bar
+    from coaria.backends.genesis_wl import joint_schema
+    S, sp = joint_schema(u.spec, u.cfg), u.spec
+    v = dict(zip((c.name for c in S.outputs), u.joint_values(S, sim.q), strict=True))
+    for k, n in enumerate((sp.steer_joint, sp.boom_joint, sp.bucket_joint)):
+        assert (v[f"{n}_position"], v[f"{n}_velocity"]) == (sim.q[k], sim.dq[k])
+    assert [v[f"{n}_velocity"] for n in sp.wheel_joints] == [3.0, 4.0, 5.0, 6.0]
+
+
+def test_dynamic_loader_tool_wrench_acts_on_the_bucket_link(tmp_path):
+    u, sim = _dynamic_with_sim(tmp_path, 0.0)
+    calls = []
+    sim.apply_links_external_wrench = lambda **k: calls.append(k)
+    u.apply_tool_wrench(np.array([1.0, 2.0, 3.0]), np.array([4.0, 5.0, 6.0]))
+    (c,) = calls
+    assert c["force"].tolist() == [[1, 2, 3]] and c["torque"].tolist() == [[4, 5, 6]]
+    assert c["links_idx"] == [u.d.bucket_link_idx]
+
+
 def test_wheel_loader_scene_makes_the_unit_of_the_dynamic_motion(tmp_path):
     _needs_cad_wl()
     from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfig
@@ -263,6 +288,8 @@ def test_wheel_loader_scene_makes_the_unit_of_the_kinematic_motion(tmp_path):
     assert type(be.unit) is KinematicLoader and be._kin is be.unit
     assert be.unit.spec is be.spec
     assert (be._wheel_speed, be._wheel_omega, be._patch_active) == (0.0, None, False)
+    with pytest.raises(NotImplementedError, match="dynamic variant only"):
+        be._taps_setup()
 
 
 def test_wheel_loader_scene_keeps_its_unit(tmp_path):
@@ -318,8 +345,16 @@ def test_dynamic_wheel_loader_scene_shares_its_state_with_the_unit(tmp_path):
         p = be._bucket_pose()
         np.testing.assert_array_equal(u.tool_T()[:3, 3], p.origin)
         np.testing.assert_array_equal(u.tool_T()[:3, :3], p.rotation)
+        assert pos.dtype == p.origin.dtype == np.float32  # as Genesis returns them
+        t = be._taps_setup()  # measured by the reset of connect, not at this pose
+        assert t is u.measure_taps() is be._taps_setup()
+        assert set(t) == {"names", "idx", "rear_offset"} and t["rear_offset"].dtype == float
+        assert be.sensor_taps() == u.taps(be.observe().stamp)
         be.reset()
         assert shared()
+        t2 = be._taps_setup()
+        assert t2 is not t and t2 is u.measure_taps()  # measured again, at the same pose
+        np.testing.assert_array_equal(t2["rear_offset"], t["rear_offset"])
         assert (be._wheel_speed, be._wheel_omega) == (0.0, None)
     finally:
         be.disconnect()

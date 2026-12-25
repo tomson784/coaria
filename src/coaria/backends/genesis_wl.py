@@ -898,7 +898,8 @@ class GenesisWheelLoaderBackend:
         self._action = None
         self._cmd = None
         self._connected = False
-        self._taps = None  # recomputed at the next reset
+        if not self.kinematic:
+            self.unit.clear_taps()  # measured again at the next reset
         if self._deferred is not None and self.vis is not None:
             self.vis.render_discard()
             self._deferred = None
@@ -993,7 +994,8 @@ class GenesisWheelLoaderBackend:
             self.flush_render()  # the first observation carries images
         # machine I/O taps: the rear-axle offset is measured at the reset pose (never part-way
         # through a run, e.g. at the first eval_pose call)
-        self._taps = None
+        if not self.kinematic:
+            self.unit.clear_taps()
         if self.control_mode == "machine":
             self._taps_setup()
         return self.observe()
@@ -1071,34 +1073,20 @@ class GenesisWheelLoaderBackend:
             state = RobotState(k.v, k.q[sp.steer_joint], k.q[sp.boom_joint], k.q[sp.bucket_joint])
             q = None
         else:
-            r = self.robot
-            q = _np(r.get_dofs_position())
-            R = _quat_to_R(_np(r.get_quat()))
-            v = float(_np(r.get_vel()) @ R[:, 0])  # rear-body forward speed
-            state = RobotState(v, float(q[self.steer_dof]), float(q[self.boom_dof]),
-                               float(q[self.bucket_dof]))
+            q = _np(self.robot.get_dofs_position())
+            state = self.unit.state(q)
         sensors = tuple(
             SensorFrame(f"camera_{name}", st, f"camera_{name}_optical", "rgb8", rgb.shape,
                         "uint8", "cpu", rgb)
             for name, (rgb, st) in self._frames.items())
-        machine = (self._feedback(q) if self.control_mode == "machine" else
-                   self._joint_feedback(q) if self.control_mode == "joint" else None)
+        machine = None if self.control_mode == "action" else self._feedback(q)
         return Observation(self._stamp(), state, sensors, machine=machine)
 
     def _feedback(self, q: np.ndarray) -> MachineFeedback:
-        """Quantities a real machine can report (no ground truth)."""
-        out = self.drive.last
-        S = self.schema
-        named = {"engine_speed": self.drive.engine_rpm, "vehicle_speed": self._wheel_speed,
-                 "articulation_angle": q[self.steer_dof], "boom_angle": q[self.boom_dof],
-                 "bucket_angle": q[self.bucket_dof],
-                 "pump_pressure": out.pump_pressure if out else self.drive.p.standby_bar,
-                 "direction_state": out.direction if out else 0.0,
-                 "parking_brake_state": out.parking_brake if out else 0.0}
-        values = [0.0] * len(S.outputs)
-        for k, v in named.items():
-            values[S.output_index(k)] = float(v)
-        return MachineFeedback(self._stamp(), S.id, tuple(values), self._cmd_state,
+        """Quantities a real machine can report (no ground truth), of the control mode's schema."""
+        u, S = self.unit, self.schema
+        values = u.joint_values(S, q) if self.control_mode == "joint" else u.machine_values(S, q)
+        return MachineFeedback(self._stamp(), S.id, values, self._cmd_state,
                                self._cmd_sequence, tuple(self._applied))
 
     # ------------------------------------------------------------------ step
@@ -1231,67 +1219,22 @@ class GenesisWheelLoaderBackend:
 
     # ------------------------------------------------------------------ privileged
     def _taps_setup(self) -> dict:
-        """Logical links of the machine I/O sensor suites -> model links (resolved through
-        the joints, so any wheel loader model works): rear_body = parent link of the
-        articulation joint, front_body / boom / bucket = child links of the articulation /
-        boom / bucket joints.
-        The rear_body logical origin is the ground point under the middle of the rear axle
-        (rear wheel centres at the reset pose, minus the wheel radius), expressed in the base
-        link frame; the other logical frames are the link frames (front_body: the hinge).
-        Computed at each reset in machine mode (else at the first call) and cleared on
-        disconnect / reset."""
+        """The links of the machine I/O sensor suites (`DynamicLoader.measure_taps`). Measured at
+        each reset in machine mode (else at the first call) and cleared on disconnect / reset."""
         if self.kinematic:
             raise NotImplementedError("machine I/O taps and camera extrinsics read the "
                                       "simulated links: dynamic variant only "
                                       "(docs/dynamics_scope.md)")
-        if getattr(self, "_taps", None) is not None:
-            return self._taps
-        r = self.robot
-        front = r.get_joint(self.spec.steer_joint).link
-        # the parent of the articulation joint (Genesis merges links fixed to it, e.g. the
-        # generic rear_body_link into base_link, so spec.base_link may not exist as a link)
-        rear = next(lk for lk in r.links if lk.idx == front.parent_idx)
-        names = {"rear_body": rear.name,
-                 "front_body": front.name,
-                 "boom": r.get_joint(self.spec.boom_joint).link.name,
-                 "bucket": r.get_joint(self.spec.bucket_joint).link.name}
-        idx = [r.get_link(n).idx_local for n in names.values()]
-        wl = [r.get_joint(n).link.idx_local for n in self.spec.wheel_joints[:2]]
-        pos = _np(r.get_links_pos(idx[:1]))[0]
-        R = _quat_to_R(_np(r.get_links_quat(idx[:1]))[0])
-        wheel = _np(r.get_links_pos(wl)).mean(axis=0)
-        off = R.T @ (wheel - pos)
-        off[2] -= self.spec.wheel_radius
-        self._taps = {"names": tuple(names), "idx": idx, "rear_offset": off}
-        return self._taps
+        return self.unit.measure_taps()
 
     def sensor_taps(self):
         """PRIVILEGED link and joint states for the machine I/O sensor models:
         SensorSampler and evaluation only, never algorithm inputs. One read of each link
         quantity (positions, quaternions wxyz -> xyzw, linear and angular velocities, world
         frame) per call."""
-        from coaria.machine_io.sensors.models import LinkState, SensorTaps
         self._require()
-        t = self._taps_setup()
-        r = self.robot
-        idx = t["idx"]
-        pos, quat = _np(r.get_links_pos(idx)), _np(r.get_links_quat(idx))
-        vel, ang = _np(r.get_links_vel(idx)), _np(r.get_links_ang(idx))
-        links = {}
-        for k, name in enumerate(t["names"]):
-            p, v, w = pos[k].astype(float), vel[k].astype(float), ang[k].astype(float)
-            if name == "rear_body":  # move the origin to the ground point under the rear axle
-                d = _quat_to_R(quat[k]) @ t["rear_offset"]
-                p, v = p + d, v + np.cross(w, d)
-            qw, qx, qy, qz = (float(c) for c in quat[k])
-            links[name] = LinkState(tuple(float(c) for c in p), (qx, qy, qz, qw),
-                                    tuple(float(c) for c in v), tuple(float(c) for c in w))
-        q = _np(r.get_dofs_position())
-        dq = _np(r.get_dofs_velocity())
-        dofs = {"articulation": self.steer_dof, "boom": self.boom_dof,
-                "bucket": self.bucket_dof}
-        return SensorTaps(self._stamp(), links, {j: float(q[d]) for j, d in dofs.items()},
-                          {j: float(dq[d]) for j, d in dofs.items()}, float(self._wheel_speed))
+        self._taps_setup()  # refuses the kinematic motion
+        return self.unit.taps(self._stamp())
 
     def eval_pose(self) -> dict[str, float]:
         """PRIVILEGED pose of the rear_body logical frame (ground under the rear axle),
@@ -1329,27 +1272,11 @@ class GenesisWheelLoaderBackend:
                 self._cmd = None
             self._applied = self.schema.fallback_inputs()
 
-    def _joint_feedback(self, q: np.ndarray) -> MachineFeedback:
-        """Joint and wheel encoder values (`joint_schema` outputs; no ground truth)."""
-        dq = _np(self.robot.get_dofs_velocity())
-        S, sp = self.schema, self.spec
-        values = [0.0] * len(S.outputs)
-        arm = ((sp.steer_joint, self.steer_dof), (sp.boom_joint, self.boom_dof),
-               (sp.bucket_joint, self.bucket_dof))
-        for name, d in arm:
-            values[S.output_index(f"{name}_position")] = float(q[d])
-            values[S.output_index(f"{name}_velocity")] = float(dq[d])
-        for name, d in zip(sp.wheel_joints, self.wheel_dofs, strict=True):
-            values[S.output_index(f"{name}_velocity")] = float(dq[d])
-        return MachineFeedback(self._stamp(), S.id, tuple(values), self._cmd_state,
-                               self._cmd_sequence, tuple(self._applied))
-
     def _bucket_pose(self) -> BucketPose:
         if self.kinematic:
             T = self._bucket_T()
             return BucketPose(T[:3, 3].copy(), T[:3, :3].copy())
-        lk = self.robot.get_link(self.spec.bucket_link)
-        return BucketPose(_np(lk.get_pos()), _quat_to_R(_np(lk.get_quat())))
+        return BucketPose(*self.unit.tool_pose())
 
     # ------------------------------------------------------------------ kinematic
     def _bucket_T(self) -> np.ndarray:
@@ -1498,8 +1425,7 @@ class GenesisWheelLoaderBackend:
             torque = np.cross(self.gt.edge_pos - pose.origin, f_cut) + \
                 np.cross(centroid - pose.origin, w)
             if not self.kinematic:  # kinematic: computed, not fed back
-                self.scene.sim.rigid_solver.apply_links_external_wrench(
-                    force=f[None], torque=torque[None], links_idx=[self.bucket_link_idx])
+                self.unit.apply_tool_wrench(f, torque)
         g = self.gt
         g.last = rep
         g.payload_volume = t.payload_volume
@@ -1530,7 +1456,7 @@ class GenesisWheelLoaderBackend:
         if self.kinematic:
             T = self.unit.base_T()
             return T[:3, 3].copy(), T[:3, :3].copy()
-        return _np(self.robot.get_pos()), _quat_to_R(_np(self.robot.get_quat()))
+        return self.unit.base_pose()
 
     def _settle_truck_load(self) -> None:
         """Relax the bed load; what falls over the walls goes onto the terrain."""
@@ -1628,12 +1554,8 @@ class GenesisWheelLoaderBackend:
                           self._tick / self.cfg.physics_hz, force)
 
     def _camera_poses(self) -> dict:
-        if self.kinematic:
-            p, R = self.base_pose()
-            return camera_poses(self.cfg, p, R, self._bucket_pose().origin)
-        r = self.robot
-        return camera_poses(self.cfg, _np(r.get_pos()), _quat_to_R(_np(r.get_quat())),
-                            self._bucket_pose().origin)
+        p, R = self.base_pose()
+        return camera_poses(self.cfg, p, R, self._bucket_pose().origin)
 
     def _render_cameras(self) -> None:
         if self.vis is None or not self.vis.cams:
@@ -1908,9 +1830,7 @@ class GenesisWheelLoaderBackend:
         if m.parent != "base" or t["idx"][0] != 0:
             return {}  # the mount's parent is not the rear body: not static in rear_body
         r = self.robot
-        T_base = np.eye(4)
-        T_base[:3, :3] = _quat_to_R(_np(r.get_quat()))
-        T_base[:3, 3] = _np(r.get_pos())
+        T_base = self.unit.base_T()
         T_rb = np.eye(4)  # rear_body logical frame in the world (rear link + offset)
         T_rb[:3, :3] = _quat_to_R(_np(r.get_links_quat(t["idx"][:1]))[0])
         T_rb[:3, 3] = _np(r.get_links_pos(t["idx"][:1]))[0] + T_rb[:3, :3] @ t["rear_offset"]
