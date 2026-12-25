@@ -4,9 +4,12 @@ option helpers. No NumPy, no simulator (tests/test_sim_config_scripts.py checks 
 from __future__ import annotations
 
 import argparse
+import hashlib
+import os
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -421,6 +424,180 @@ def test_file_errors(monkeypatch, capsys):
     for config, error in (("", ValueError("x")), ("a.toml", KeyError("x"))):  # goes on
         with pytest.raises(type(error)), S.file_errors(argparse.Namespace(config=config)):
             raise error
+
+
+# ------------------------------------------------------------------------- the written settings
+
+
+def save(out: Path, path: str | None, *argv: str) -> tuple[dict, dict]:
+    """(options, report entry) of a parse whose settings are written into `out`."""
+    ap = parser()
+    ns = S.parse_with_config(ap, S.DIG, [*(["--config", path] if path else []), *argv])
+    check_renamed(ap, ns)
+    P.apply_machine_files(ap, ns)
+    out.mkdir(parents=True, exist_ok=True)
+    entry = S.save_config(ap, ns, out)
+    return {k: v for k, v in vars(ns).items()
+            if k not in ("config", "out", "tag", "_coaria_old_spellings")}, entry
+
+
+def again(out: Path, *argv: str) -> dict:
+    got = parse(str(out / S.CONFIG_NAME), *argv)
+    return {k: v for k, v in got.items() if k not in ("out", "tag")}
+
+
+def written(out: Path) -> dict:
+    return tomllib.loads((out / S.CONFIG_NAME).read_text(encoding="utf-8"))
+
+
+def test_written_file_has_only_what_was_set(tmp_path):
+    want, entry = save(tmp_path / "o", None, "--out", "x", "--tag", "y")
+    assert written(tmp_path / "o") == entry["settings"] == {
+        "format": S.FORMAT, "world": {"layout": "single_machine", "material": "soil"},
+        "machines": [{"name": "wheel_loader", "model": "cad_wl"}], "method": {"motion": "dynamic"}}
+    assert {k: v for k, v in entry.items() if k != "settings"} == {
+        "file": None, "sha256": None, "particles_sha256": None}
+    assert again(tmp_path / "o") == want
+    assert again(tmp_path / "o", "--policy", "idle") == {**want, "policy": "idle"}
+
+
+def test_written_file_repeats_file_and_typed_values(tmp_path, capsys):
+    path = write(tmp_path, FULL)
+    typed = ["--dynamics", "physical", "--rocks", "7", "--scenery", "--res", "800x600",
+             "--sub", "3", "--cameras", "side,,chase", "--viewer", "--cell", "0"]
+    want, entry = save(tmp_path / "o", path, *typed)
+    capsys.readouterr()
+    got = entry["settings"]
+    assert got == written(tmp_path / "o") == {
+        "format": S.FORMAT, "args": ["--substeps", "3", "--show-parked-grains", "--viewer"],
+        "world": {"layout": "single_machine", "field": "river", "scenery": True, "plant": "field",
+                  "material": "coarse_rock"},
+        "machines": [{"name": "m0", "model": "cad_wl"}],
+        "method": {"motion": "dynamic", "grains": 7},
+        "render": {"cameras": ["side", "chase"], "resolution": [800, 600], "camera_hz": 10,
+                   "renderer": "rasterizer", "quality": "balanced"},
+        "run": {"policy": "idle", "seconds": 5.0, "device": "gpu"}}
+    assert again(tmp_path / "o") == {**want, "cameras": "side,chase", "cell": None}
+    assert capsys.readouterr().err == ""  # no old name is left
+    assert entry["file"] == path
+    assert entry["sha256"] == hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+@pytest.mark.parametrize("have, typed, want", [
+    ('quality = "fast"', ["--renderer", "raytracer"], {"renderer": "raytracer"}),
+    ('renderer = "raytracer"', ["--quality", "fast"], {"quality": "fast"}),
+    ('renderer = "rasterizer"', ["--quality", "raytrace"],
+     {"renderer": "raytracer", "quality": "camera"}),
+    ('renderer = "raytracer"', ["--quality", "photo"],
+     {"renderer": "raytracer", "quality": "camera"}),
+])
+def test_written_renderer_and_quality(tmp_path, have, typed, want):
+    path = write(tmp_path, text(rest=f"[render]\n{have}"))
+    args, entry = save(tmp_path / "o", path, *typed)
+    assert entry["settings"]["render"] == want
+    assert again(tmp_path / "o") == args
+
+
+@pytest.mark.parametrize("folder", ["plain", 'a "b" \\c', "地形 #1", "tab\tnl\ndel\x7f"])
+def test_written_paths_and_strings(tmp_path, monkeypatch, folder):
+    d = tmp_path / folder
+    d.mkdir()
+    (d / "p.json").write_text('{"solver": "mpm", "machines": {"wheel_loader": {"tool": "cut"}}}')
+    (tmp_path / "sub").mkdir()
+    monkeypatch.chdir(tmp_path / "sub")
+    args, entry = save(tmp_path / "o" / "x", None, "--granular-config", f"../{folder}/p.json",
+                       "--granular", "mpm", "--particle-budget", "64")
+    assert entry["settings"]["method"]["particles"] == str(d / "p.json")
+    assert entry["particles_sha256"] == hashlib.sha256((d / "p.json").read_bytes()).hexdigest()
+    # the profile overrides --granular, but it has no budget
+    assert entry["settings"]["args"] == ["--particle-budget", "64"]
+    monkeypatch.chdir(tmp_path)
+    assert again(tmp_path / "o" / "x") == {**args, "granular_config": str(d / "p.json"),
+                                           "granular": "t0"}
+    path = write(tmp_path, text(rest=f"[method]\nparticles = {S._toml_value(folder + '/p.json')}"))
+    _, entry = save(tmp_path / "o" / "y", path)  # a path of the input file
+    assert again(tmp_path / "o" / "y")["granular_config"] == str(d / "p.json")
+    _, entry = save(tmp_path / "o" / "z", path, "--granular-config", "", "--granular", "mpm")
+    assert entry["settings"]["args"] == ["--granular", "mpm"]
+    assert "particles" not in entry["settings"]["method"] and entry["particles_sha256"] is None
+
+
+@pytest.mark.parametrize("argv", [["--seconds", "inf"], ["--grains", "-1"], ["--res", "0x0"],
+                                  ["--granular-config", "\udcff.json"]])
+def test_value_that_a_file_cannot_hold_is_left_out(tmp_path, monkeypatch, capsys, argv):
+    monkeypatch.setattr(S, "_load_profile", lambda path: None)
+    monkeypatch.chdir(tmp_path)
+    Path("\udcff.json").touch()
+    _, entry = save(tmp_path / "o", None, *argv)
+    err = capsys.readouterr().err
+    assert err.startswith("config.toml: ") and err.endswith("; it is left out\n"), err
+    assert err.count("\n") == 1
+    assert S.read(str(tmp_path / "o" / S.CONFIG_NAME)).values.keys() == {
+        k for k in S.KEYS if k.name in ("material", "motion")}
+    assert set(entry["settings"]) == {"format", "world", "machines", "method"}
+
+
+def test_profile_that_cannot_be_read_again_is_left_out(tmp_path, capsys):
+    (tmp_path / "bad.json").write_text("")
+    os.mkfifo(tmp_path / "pipe")  # as /dev/stdin or <(...): the script has read it already
+    for name in "bad.json", "pipe", "gone.json":
+        _, entry = save(tmp_path / "o", None, "--granular", "mpm", "--granular-config",
+                        str(tmp_path / name))
+        err = capsys.readouterr().err
+        assert err.startswith("config.toml: method.particles: ") and err.count("\n") == 1, err
+        assert name in err and err.endswith("; it is left out\n"), err
+        assert entry["settings"] == written(tmp_path / "o")
+        assert entry["settings"]["method"] == {"motion": "dynamic"}
+        assert entry["settings"]["args"] == ["--granular", "mpm"]
+        assert entry["particles_sha256"] is None
+
+
+def test_link_in_the_output_folder_is_replaced(tmp_path):
+    (tmp_path / "mine.toml").write_text("mine")
+    (tmp_path / "o").mkdir()
+    (tmp_path / "o" / S.CONFIG_NAME).symlink_to(tmp_path / "mine.toml")
+    _, entry = save(tmp_path / "o", None)
+    assert (tmp_path / "mine.toml").read_text() == "mine"
+    assert written(tmp_path / "o") == entry["settings"]
+
+
+def test_input_file_in_the_output_folder_is_refused(tmp_path, monkeypatch, capsys):
+    out = tmp_path / "o"
+    save(out, None)
+    save(out, None, "--seconds", "3")  # a normal run overwrites, as for the other results
+    before = (out / S.CONFIG_NAME).read_bytes()
+    assert b"seconds = 3.0" in before
+    (tmp_path / "folder").symlink_to(out)
+    (tmp_path / "link.toml").symlink_to(out / S.CONFIG_NAME)
+    (out / "mine.toml").write_text(text())
+    (tmp_path / "mine_link.toml").symlink_to(out / "mine.toml")
+    monkeypatch.chdir(out)
+    for path in (str(out / S.CONFIG_NAME), S.CONFIG_NAME, "../o/config.toml",
+                 str(tmp_path / "folder" / S.CONFIG_NAME), "../link.toml", "mine.toml",
+                 "../mine_link.toml"):
+        for to in (out, tmp_path / "folder", Path("../o")):
+            with pytest.raises(SystemExit) as e:
+                save(to, path)
+            err = capsys.readouterr().err
+            assert e.value.code == 2 and err.count("\n") == 1, err
+            assert err.startswith(f"{path}: this file is in the output folder {to}, "), err
+            assert "--tag" in err
+    assert (out / S.CONFIG_NAME).read_bytes() == before
+    save(out / "sub", S.CONFIG_NAME)  # a folder below is another folder
+    _, entry = save(tmp_path / "p", S.CONFIG_NAME)
+    assert entry["file"] == str(out / S.CONFIG_NAME)  # absolute
+    source = write(tmp_path, text())  # config.toml of the output folder is a link to the input
+    (tmp_path / "q").mkdir()
+    (tmp_path / "q" / S.CONFIG_NAME).symlink_to(source)
+    with pytest.raises(SystemExit):
+        save(tmp_path / "q", source)
+    assert Path(source).read_text() == text()
+
+
+def test_write_error_goes_on(tmp_path):
+    (tmp_path / "o" / S.CONFIG_NAME).mkdir(parents=True)  # as np.save and write_text do
+    with pytest.raises(OSError):
+        save(tmp_path / "o", None)
 
 
 # ------------------------------------------------------------------------- scripts/simulate.py

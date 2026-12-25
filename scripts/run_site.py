@@ -16,8 +16,9 @@ torque-limited work joints and the tool reaction fed back as a resisting force
 (coaria.backends.site_physical; the 20 t cad_backhoe20 likewise). cad_backhoe,
 cad_backhoe20, cad_dozer and cad_truck run with the rigid grain pool by default
 (`--grains 0` = T0 heightfield only; `--material soil|crushed_stone|coarse_rock`).
-Outputs in outputs/site/<machine>[_tag]/: report.json, log.csv, site_<view>.mp4, site_grid.mp4,
-frame_<phase>.png, plot_site.png.
+Outputs in outputs/site/<machine>[_tag]/: config.toml (settings of the run, for
+scripts/simulate.py), report.json, log.csv, site_<view>.mp4, site_grid.mp4, frame_<phase>.png,
+plot_site.png.
 
 EXPERIMENTAL particle mode (MPM on the GPU,
 cad_backhoe / cad_dozer / cad_truck only; docs/granular_entities.md):
@@ -40,7 +41,7 @@ from coaria.machines.package import add_machine_file_option, apply_machine_files
 from coaria.provenance import run_provenance
 from coaria.robots.registry import SITE_KINDS, builtin_kind, list_machines
 from coaria.robots.site_machines import is_site_machine, site_machine
-from coaria.sim_config import add_config_options, file_errors, parse_with_config
+from coaria.sim_config import add_config_options, file_errors, parse_with_config, save_config
 from coaria.terrain.heightfield import MATERIALS
 
 ap = argparse.ArgumentParser()
@@ -201,6 +202,7 @@ ticks = cfg.physics_hz // control_hz
 name = args.machine + (f"_{args.tag}" if args.tag else "")
 out = Path(args.out) / name
 out.mkdir(parents=True, exist_ok=True)
+run_config = save_config(ap, args, out)
 np.save(out / "height_initial.npy", sim.terrain.height.copy())
 roles = list(spec.joints)
 cols = ["t", "phase", "x", "y", "yaw", "v", "base_z", "pitch"] + [f"q_{r}" for r in roles] \
@@ -350,6 +352,7 @@ if physical:
     keys += ["dynamic_summary"] + ([] if sim.n_grains else ["build_s", "timing_s"])
 print(json.dumps({kk: report[kk] for kk in keys}, indent=1, default=str))
 report["provenance"] = run_provenance()  # commit and time, for GALLERY.md
+report["config"] = run_config  # input file and settings (coaria.sim_config.save_config)
 (out / "report.json").write_text(json.dumps(report, indent=1, default=str))
 with open(out / "log.csv", "w") as f:
     f.write(",".join(cols) + "\n")

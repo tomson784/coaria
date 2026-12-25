@@ -3,10 +3,13 @@ without a Genesis scene. Each script runs up to its option parse or to the const
 simulator, in this process."""
 from __future__ import annotations
 
+import csv
+import json
 import os
 import runpy
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -145,7 +148,7 @@ def _exit(monkeypatch, tmp_path, capsys, path: str, *argv: str) -> str:
     script, args = S.script_for(path, argv)
     script = str(ROOT / "scripts" / script)
     monkeypatch.setattr(SiteSimulator, "_build", build)
-    monkeypatch.setattr(sys, "argv", [script, *args, "--out", str(tmp_path)])
+    monkeypatch.setattr(sys, "argv", [script, *args, "--out", str(tmp_path / "out")])
     with pytest.raises(SystemExit) as e:
         runpy.run_path(script, run_name="__main__")
     err = capsys.readouterr().err
@@ -171,6 +174,183 @@ def test_conflict_found_by_the_simulator(monkeypatch, tmp_path, capsys, model):
     rest = '[method]\ngrains = 60\n[run]\ndevice = "gpu"'
     path = _file(tmp_path, "single_machine", {"a": model}, rest, 'args = ["--granular", "mpm"]')
     assert "cannot be combined with a particle patch" in _exit(monkeypatch, tmp_path, capsys, path)
+
+
+def _save(monkeypatch, out: Path, script: str, *argv: str) -> tuple[dict, str, dict]:
+    """(options, simulator configuration, report entry) of a run that ends when it has written
+    its settings into a folder below `out`."""
+    write = S.save_config
+    path = str(ROOT / "scripts" / script)
+
+    def save(ap, args, folder):
+        e = _Stop()
+        e.entry = write(ap, args, folder)
+        assert folder.is_relative_to(out) and S.read(str(folder / S.CONFIG_NAME))
+        raise e
+
+    with monkeypatch.context() as m:
+        m.setattr(S, "save_config", save)
+        m.setattr(sys, "argv", [path, *argv, "--out", str(out)])
+        with pytest.raises(_Stop) as e:
+            runpy.run_path(path, run_name="__main__")
+    tb = e.value.__traceback__
+    while tb.tb_frame.f_code.co_filename != path:
+        tb = tb.tb_next
+    g = tb.tb_frame.f_globals
+    args = {k: v for k, v in vars(g["args"]).items() if k not in ("config", "out", "tag")}
+    return args, repr(g["cfg"]).replace(str(out), "OUT"), e.value.entry
+
+
+def _repeat(monkeypatch, out: Path, *argv: str) -> tuple[dict, str, dict]:
+    """The run that the settings below `out` start."""
+    path, = out.rglob(S.CONFIG_NAME)
+    script, args = S.script_for(str(path), argv)
+    return _save(monkeypatch, out.with_name(out.name + "_again"), script, *args)
+
+
+@pytest.mark.parametrize("path", SHIPPED, ids=lambda p: p.stem)
+def test_written_settings_repeat_a_shipped_file(monkeypatch, tmp_path, path):
+    script, _ = S.script_for(str(path), [])
+    args, cfg, entry = _save(monkeypatch, tmp_path / "a", script, "--config", str(path))
+    assert entry["settings"] == tomllib.loads(path.read_text())
+    assert _repeat(monkeypatch, tmp_path / "a")[:2] == (args, cfg)
+    idle = _repeat(monkeypatch, tmp_path / "a", "--policy", "idle")[0]
+    assert (idle["policy"], idle["seconds"]) == ("idle", 30.0)
+    if script != S.FLEET:
+        viewer = _repeat(monkeypatch, tmp_path / "a", "--viewer")[0]
+        assert (viewer["viewer"], viewer["render"]) == (True, "sync")
+
+
+def test_written_settings_repeat_every_manifest_cell(monkeypatch, tmp_path):
+    pytest.importorskip("yaml")
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    import demo_manifest as dm
+    for i, c in enumerate(dm.cells()):
+        out = tmp_path / str(i)
+        args, cfg, entry = _save(monkeypatch, out, Path(c.argv[0]).name, *c.argv[1:])
+        got = _repeat(monkeypatch, out)
+        if not args.get("granular_config"):  # a profile overrides options, they are not written
+            assert got[0] == args, c.id
+        assert got[1] == cfg, c.id
+        assert got[2]["settings"] == entry["settings"], c.id
+
+
+def test_written_settings_of_typed_machines_and_demo_keys(monkeypatch, tmp_path):
+    fleet = {"excavator": {"cycles": 4}, "loader": {"passes": 1}}
+    for i, (script, argv, demo) in enumerate((
+            (S.SITE, ["--cycles", "4"], {"backhoe": {"cycles": 4}}),
+            (S.SITE, ["--machine", "cad_dozer", "--cycles", "4"], {}),  # not used by a dozer
+            (S.TRUCK, ["--passes", "1"], {"wheel_loader": {"passes": 1}}),
+            (S.FLEET, ["--cycles", "4", "--passes", "1"], fleet))):
+        out = tmp_path / str(i)
+        args, cfg, entry = _save(monkeypatch, out, script, *argv)
+        got = {m["name"]: m["demo"] for m in entry["settings"]["machines"] if "demo" in m}
+        assert got == demo
+        again = _repeat(monkeypatch, out)
+        assert again[1] == cfg and (again[0] == args or not demo)
+    path = _file(tmp_path, "truck_loading", {"t": "cad_truck", "w": "cad_wl"})
+    entry = _save(monkeypatch, tmp_path / "t", S.TRUCK, "--config", path, "--passes", "3")[2]
+    assert entry["settings"]["machines"] == [
+        {"name": "t", "model": "cad_truck"},
+        {"name": "w", "model": "cad_wl", "demo": {"passes": 3}}]
+    path = _file(tmp_path, "single_machine", {"digger": "cad_backhoe"})
+    script, argv = S.script_for(path, ["--machine", "cad_dozer"])
+    entry = _save(monkeypatch, tmp_path / "m", script, *argv)[2]
+    assert entry["settings"]["machines"] == [{"name": "digger", "model": "cad_dozer"}]
+
+
+def test_written_settings_with_a_value_that_starts_with_minus(monkeypatch, tmp_path):
+    args, cfg, _ = _save(monkeypatch, tmp_path / "a", S.DIG, "--granular-region=-1,-2,3,4",
+                         "--quality-set", "", "--grain-cohesion", "1e-05", "--no-dump")
+    assert _repeat(monkeypatch, tmp_path / "a")[:2] == (args, cfg)
+
+
+def test_written_settings_name_the_used_machine_packages(monkeypatch, tmp_path):
+    def manifest(name: str) -> str:
+        return str(SAMPLES / name / P.MANIFEST)
+
+    monkeypatch.setenv(P.ENV_VAR, str(SAMPLES))  # all samples
+    _, cfg, entry = _save(monkeypatch, tmp_path / "a", S.SITE, "--machine",
+                          "sample_excavator")
+    assert entry["settings"]["machine_files"] == [manifest("sample_excavator")]
+    assert entry["settings"]["machines"][0]["name"] == "sample_excavator"
+    assert _repeat(monkeypatch, tmp_path / "a")[1] == cfg  # the package is there twice
+    monkeypatch.setenv(P.ENV_VAR, "")
+    again = _repeat(monkeypatch, tmp_path / "a")
+    assert again[1:] == (cfg, {**entry, "file": again[2]["file"], "sha256": again[2]["sha256"]})
+    assert "machine_files" not in _save(monkeypatch, tmp_path / "b", S.SITE)[2]["settings"]
+    monkeypatch.setenv(P.ENV_VAR, "")
+    monkeypatch.chdir(SAMPLES)
+    entry = _save(monkeypatch, tmp_path / "c", S.TRUCK, "--machine-file", "sample_wheel_loader",
+                  "--machine", "sample_wheel_loader")[2]
+    assert entry["settings"]["machine_files"] == [manifest("sample_wheel_loader")]
+    monkeypatch.setenv(P.ENV_VAR, "")
+    monkeypatch.chdir(ROOT)
+    assert _repeat(monkeypatch, tmp_path / "c")[2]["settings"] == entry["settings"]
+
+
+def test_report_holds_the_settings_and_a_repeat_gives_the_same_log(tmp_path):
+    pytest.importorskip("genesis")
+    from coaria.robots.cad_models import CAD_MODELS
+    if not CAD_MODELS["cad_backhoe"].available():
+        pytest.skip("assets/models not present")
+
+    def run(script: str, *argv: str) -> tuple[dict, list[dict]]:
+        out = tmp_path / str(len(list(tmp_path.iterdir())))
+        r = subprocess.run([sys.executable, str(ROOT / "scripts" / script), *argv, "--out",
+                            str(out)], capture_output=True, text=True, check=False, cwd=ROOT,
+                           timeout=900)
+        assert r.returncode == 0, r.stderr[-3000:]
+        folder = out / "cad_backhoe"
+        with open(folder / "log.csv", newline="") as f:
+            rows = list(csv.DictReader(f))
+        entry = json.loads((folder / "report.json").read_text())["config"]
+        assert entry["settings"] == tomllib.loads((folder / S.CONFIG_NAME).read_text())
+        return {**entry, "path": str(folder / S.CONFIG_NAME)}, rows
+
+    first, log = run(S.SITE, "--motion", "kinematic", "--grains", "0", "--seconds", "1",
+                     "--no-scenery")
+    assert first["file"] is first["sha256"] is first["particles_sha256"] is None
+    again, log2 = run("simulate.py", first["path"])
+    assert again["file"] == first["path"] and again["settings"] == first["settings"]
+    same = [k for k in log[0] if not k.endswith("_s")]  # the others are run times
+    assert len(log) > 10 and "q_boom" in same
+    assert [[r[k] for k in same] for r in log] == [[r[k] for k in same] for r in log2]
+
+
+@pytest.mark.parametrize("script", S.ALL)
+def test_script_puts_the_entry_into_its_report(script):
+    code = (ROOT / "scripts" / script).read_text(encoding="utf-8")
+    entry, write = 'report["config"] = run_config', '(out / "report.json").write_text('
+    assert code.count("run_config = save_config(ap, args, out)") == 1
+    assert code.index("run_config = ") < code.index(entry) < code.index(write)
+
+
+def test_a_local_model_is_written_by_its_name_only(monkeypatch, tmp_path):
+    from coaria.robots.wheel_loader import MODELS
+    monkeypatch.setitem(MODELS, "local_x", MODELS["cad_wl"])
+    entry = _save(monkeypatch, tmp_path / "a", S.DIG, "--machine", "local_x")[2]
+    assert entry["settings"]["machines"] == [{"name": "wheel_loader", "model": "local_x"}]
+    assert set(entry["settings"]) == {"format", "world", "machines", "method"}
+    monkeypatch.delitem(MODELS, "local_x")  # not available: as for any unknown model
+    with pytest.raises(S.ConfigError, match="'local_x': unknown machine"):
+        _repeat(monkeypatch, tmp_path / "a")
+
+
+@pytest.mark.parametrize("path", [p for p in SHIPPED if p.stem not in ("dozer", "dump_truck")],
+                         ids=lambda p: p.stem)
+def test_repeat_into_the_folder_of_the_input_file(monkeypatch, tmp_path, capsys, path):
+    script, _ = S.script_for(str(path), [])
+    _save(monkeypatch, tmp_path, script, "--config", str(path))
+    file, = tmp_path.rglob(S.CONFIG_NAME)
+    before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+    e = _build_error(monkeypatch, tmp_path, script, "--config", str(file))
+    assert isinstance(e, SystemExit) and e.code == 2
+    err = capsys.readouterr().err
+    assert err.startswith(f"{file}: this file is in the output folder ") and err.count("\n") == 1
+    assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == before
+    e = _build_error(monkeypatch, tmp_path, script, "--config", str(file), "--tag", "b")
+    assert "no scene" in capsys.readouterr().err  # it goes on to the scene
 
 
 def _build_error(monkeypatch, tmp_path, script: str, *argv: str) -> BaseException:

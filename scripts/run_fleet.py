@@ -4,13 +4,14 @@
   PYTHONPATH=src .venv/bin/python scripts/run_fleet.py --cameras overview,excavator,loader,follow_b
   PYTHONPATH=src .venv/bin/python scripts/run_fleet.py --policy idle --cameras overview  # stand still
 
-Outputs in outputs/fleet[/<tag>]: report.json, log.csv, fleet_<view>.mp4, fleet_grid.mp4,
-frame_<t>.png; with --telemetry also telemetry.csv / telemetry_meta.json (joint angles, bucket
-forces of the T0 terrain model, truck states, step time split; coaria.backends.fleet_telemetry),
-the input of scripts/make_fleet_telemetry_video.py. The excavator and the wheel loader are
-kinematic by default (`--motion dynamic`, CAD models: Genesis rigid bodies in the same
-scene); the dump trucks are Genesis rigid bodies with wheel suspension driven by wheel speed
-(coaria.backends.genesis_fleet). Trucks are cad_truck (not a product model).
+Outputs in outputs/fleet[/<tag>]: config.toml (settings of the run, for scripts/simulate.py),
+report.json, log.csv, fleet_<view>.mp4, fleet_grid.mp4, frame_<t>.png; with --telemetry also
+telemetry.csv / telemetry_meta.json (joint angles, bucket forces of the T0 terrain model, truck
+states, step time split; coaria.backends.fleet_telemetry), the input of
+scripts/make_fleet_telemetry_video.py. The excavator and the wheel loader are kinematic by default
+(`--motion dynamic`, CAD models: Genesis rigid bodies in the same scene); the dump trucks are
+Genesis rigid bodies with wheel suspension driven by wheel speed (coaria.backends.genesis_fleet).
+Trucks are cad_truck (not a product model).
 Rigid grain pool: 60 grains shared by both tools by default for materials with a
 GrainSpec (`--grains 0`: T0 heightfield only, the layer before 2026-12-09).
 """
@@ -25,7 +26,7 @@ from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
 from coaria.cli_compat import add_renamed_option, add_render_options, check_renamed
 from coaria.core.naming import LEGACY_MOTION
 from coaria.provenance import run_provenance
-from coaria.sim_config import add_config_options, file_errors, parse_with_config
+from coaria.sim_config import add_config_options, file_errors, parse_with_config, save_config
 from coaria.terrain.protocol import ledger_errors
 
 ap = argparse.ArgumentParser()
@@ -120,6 +121,7 @@ if args.granular_config:
             cfg = _replace(cfg, granular=load_profile(args.granular_config))
     except (ValueError, TypeError, ImportError) as e:
         ap.error(f"--granular-config: {e}")
+run_config = save_config(ap, args, out)
 t_build = time.perf_counter()
 try:
     with file_errors(args):
@@ -259,6 +261,7 @@ report = {
                "layout, not site data"),
 }
 report["provenance"] = run_provenance()  # commit and time, for GALLERY.md
+report["config"] = run_config  # input file and settings (coaria.sim_config.save_config)
 (out / "report.json").write_text(json.dumps(report, indent=1, default=float))
 with open(out / "log.csv", "w") as f:
     f.write(",".join(cols) + "\n")

@@ -7,8 +7,9 @@
   PYTHONPATH=src .venv/bin/python scripts/run_dig.py --motion kinematic   # pose set directly, no machine dynamics
   PYTHONPATH=src .venv/bin/python scripts/run_dig.py --policy idle --viewer --realtime  # stand still
 
-Outputs in outputs/dig/<machine>_<material>/: report.json, log.csv, dig_<view>.mp4,
-dig_grid.mp4, frame_*.png and plots (scripts/plot_dig.py is called at the end).
+Outputs in outputs/dig/<machine>_<material>/: config.toml (settings of the run, for
+scripts/simulate.py), report.json, log.csv, dig_<view>.mp4, dig_grid.mp4, frame_*.png and plots
+(scripts/plot_dig.py is called at the end).
 """
 import argparse
 import dataclasses
@@ -27,7 +28,7 @@ from coaria.machines.package import add_machine_file_option, apply_machine_files
 from coaria.policies.wheel_loader_dig import DigParams, WheelLoaderDigPolicy
 from coaria.provenance import run_provenance
 from coaria.robots.wheel_loader import MODELS
-from coaria.sim_config import add_config_options, file_errors, parse_with_config
+from coaria.sim_config import add_config_options, file_errors, parse_with_config, save_config
 from coaria.terrain.protocol import ledger_errors
 
 # Per model (WheelLoaderSpec.dig_boom / edge_x0, from scripts/calibrate_dig_boom.py): lowest boom
@@ -192,6 +193,7 @@ experimental = cfg.granular != "t0"
 name = f"{args.machine}_{args.material}" + (f"_{args.tag}" if args.tag else "")
 out = Path(args.out) / name
 out.mkdir(parents=True, exist_ok=True)
+run_config = save_config(ap, args, out)
 
 t_build = time.perf_counter()
 with file_errors(args):
@@ -346,6 +348,7 @@ print(json.dumps({kk: report[kk] for kk in ("machine", "material", "policy", "mo
                                              "build_s", "first_step_s", "phase_timeouts")},
                  indent=1))
 report["provenance"] = run_provenance()  # commit and time, for GALLERY.md
+report["config"] = run_config  # input file and settings (coaria.sim_config.save_config)
 (out / "report.json").write_text(json.dumps(report, indent=1))
 with open(out / "log.csv", "w") as f:
     f.write(",".join(cols) + "\n")

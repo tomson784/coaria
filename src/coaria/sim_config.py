@@ -11,6 +11,9 @@ have it. The allowed values of a key come from the option itself, without the ol
 without a key can be given in the list `args` of the file. Paths in a file are relative to the
 file.
 
+`save_config` writes `config.toml` into the output folder of a run: what the file and the typed
+arguments set, in the same format, so the run can be started again from it.
+
 Every error is one line with the file and the key (`ConfigError`; the entry points print it and
 exit with status 2). Importing this module needs the standard library only. Machine packages and
 names that are not built in load NumPy.
@@ -18,25 +21,28 @@ names that are not built in load NumPy.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import re
 import sys
 import tomllib
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, NoReturn
 
 from coaria.cli_compat import _reset, canonical_argv
 from coaria.core.naming import RENDER_QUALITY_LEGACY, RENDERER_QUALITIES
-from coaria.machines.package import PackageError, add_machine_file, packages
+from coaria.machines.package import PackageError, add_machine_file, find, packages
 from coaria.robots import registry
 
-__all__ = ["FORMAT", "KEYS", "LAYOUTS", "MATERIALS", "ConfigError", "Key", "SimFile",
-           "add_config_options", "fail", "file_errors", "parse_with_config", "read", "script_for"]
+__all__ = ["CONFIG_NAME", "FORMAT", "KEYS", "LAYOUTS", "MATERIALS", "ConfigError", "Key",
+           "SimFile", "add_config_options", "fail", "file_errors", "parse_with_config", "read",
+           "save_config", "script_for"]
 
 FORMAT = "coaria.sim/0.1"
+CONFIG_NAME = "config.toml"  # the file that every run writes into its output folder
 LAYOUTS = ("single_machine", "truck_loading", "fleet")
 # names of coaria.terrain.heightfield.MATERIALS (a copy, readable without NumPy)
 MATERIALS = ("soil", "crushed_stone", "coarse_rock")
@@ -46,6 +52,11 @@ ALL = (DIG, SITE, TRUCK, FLEET)
 # the fleet scene fixes names and models
 FLEET_MACHINES = {"excavator": "cad_backhoe", "loader": "cad_wl", "truck_a": "cad_truck",
                   "truck_b": "cad_truck"}
+# kind of the machine that a `demo` key belongs to
+_DEMO_KINDS = {"cycles": registry.EXCAVATOR, "passes": registry.WHEEL_LOADER}
+# machine names in a written file when no input file gives them
+_MACHINE_NAMES = {registry.WHEEL_LOADER: "wheel_loader", registry.EXCAVATOR: "backhoe",
+                  registry.DOZER: "dozer", registry.DUMP_TRUCK: "truck"}
 
 
 class ConfigError(ValueError):
@@ -118,6 +129,7 @@ class SimFile:
     machines: tuple[dict, ...]  # name, model, demo
     values: dict[Key, Any]  # without `demo`
     args: tuple[str, ...]
+    sha256: str = ""  # of the bytes that were read
 
     def error(self, message: str) -> ConfigError:
         return ConfigError(f"{self.path}: {message}")
@@ -257,14 +269,14 @@ def read(path: str) -> SimFile:
     """Read a file and check keys, types and ranges. ConfigError with the file and the key."""
     path = str(path)
     try:
-        with open(path, "rb") as f:
-            data = tomllib.load(f)
+        raw = Path(path).read_bytes()
+        data = tomllib.loads(raw.decode("utf-8"))
     except OSError as e:
         raise ConfigError(f"{path}: cannot read the file: {e.strerror or e}") from e
     except ValueError as e:  # TOMLDecodeError, UnicodeDecodeError
         raise ConfigError(f"{path}: not a valid TOML file: {e}") from e
     try:
-        return _parse(path, data)
+        return replace(_parse(path, data), sha256=hashlib.sha256(raw).hexdigest())
     except ValueError as e:
         raise ConfigError(f"{path}: {e}") from e
 
@@ -342,10 +354,9 @@ def _resolve(sim: SimFile, machine: str | None, truck: str | None
     for key in sim.values:
         if script not in key.scripts:
             raise _Invalid(f"{key.label} is not used {where}{remedy}")
-    user = {"cycles": registry.EXCAVATOR, "passes": registry.WHEEL_LOADER}
     for i, (m, kind) in enumerate(zip(sim.machines, kinds, strict=True)):
         for key in m["demo"]:
-            if script not in key.scripts or user[key.name] != kind:
+            if script not in key.scripts or _DEMO_KINDS[key.name] != kind:
                 shown = model if sim.layout == "single_machine" else m["model"]
                 raise _Invalid(f"machines[{i}].demo.{key.name} is not used for {shown} in "
                                f"layout {sim.layout}{remedy}")
@@ -495,8 +506,8 @@ def _drop_render_conflict(sim: SimFile, values: dict[str, Any], typed: dict[str,
 
 
 def _file_values(ap: argparse.ArgumentParser, script: str, path: str, typed: dict[str, Any]
-                 ) -> dict[str, Any]:
-    """The defaults that the file sets (dest -> value)."""
+                 ) -> tuple[SimFile, dict[str, Any]]:
+    """The file and the defaults that it sets (dest -> value)."""
     sim, needed, models = _open(path, typed.get("machine"), typed.get("truck"),
                                 typed.get("machine_file", []))
     try:
@@ -525,9 +536,7 @@ def _file_values(ap: argparse.ArgumentParser, script: str, path: str, typed: dic
         if "granular_config" in values:
             profile = (None if "granular_config" in typed
                        else _load_profile(values["granular_config"]))
-            for dest in _PROFILE_OPTIONS:
-                if dest == "particle_budget" and not (profile and profile.budget):
-                    continue  # a profile without a budget keeps the option
+            for dest in _profile_options(profile):
                 opt = "--" + dest.replace("_", "-")
                 if dest in extra:
                     raise _Invalid(f"args: {opt} is overridden by method.particles; remove "
@@ -537,7 +546,13 @@ def _file_values(ap: argparse.ArgumentParser, script: str, path: str, typed: dic
                                    '--granular-config "" to drop the profile')
     except ValueError as e:
         raise sim.error(str(e)) from e
-    return {**extra, **values, **models}
+    return sim, {**extra, **values, **models}
+
+
+def _profile_options(profile: Any) -> list[str]:
+    """The options that a particle profile overrides (one without a budget keeps the option)."""
+    return [d for d in _PROFILE_OPTIONS
+            if d != "particle_budget" or (profile and profile.budget)]
 
 
 def _load_profile(path: str) -> Any:
@@ -554,22 +569,202 @@ def parse_with_config(ap: argparse.ArgumentParser, script: str,
                       argv: Sequence[str] | None = None) -> argparse.Namespace:
     """`ap.parse_args(argv)` of the run script `script`, with the values of `--config FILE` under
     the typed options. Without `--config` it is `ap.parse_args(argv)`. The caller goes on as after
-    `parse_args` (`check_renamed`, ...)."""
+    `parse_args` (`check_renamed`, ...). The parser keeps what was set, for `save_config`."""
     argv = sys.argv[1:] if argv is None else list(argv)
     if any(a.partition("=")[0] == "--config" for a in argv):
         _add_scenery(ap)
     ns = ap.parse_args(argv)
-    if not ns.config:
-        return ns
     _reset(ap)  # the record of old spellings: only the last parse counts
     typed = _given(ap, argv)
+    if not ns.config:
+        ap._coaria_set = (script, None, typed)
+        return ns
     _reset(ap)
     try:
-        values = _file_values(ap, script, ns.config, typed)
+        sim, values = _file_values(ap, script, ns.config, typed)
     except ConfigError as e:
         fail(e)
+    ap._coaria_set = (script, sim, {**values, **typed})
     ap.set_defaults(**values)
     return ap.parse_args(argv)
+
+
+# ----------------------------------------------------------------------------------- writing
+
+
+def _toml_value(v: Any) -> str:
+    if isinstance(v, str):  # JSON escapes are TOML escapes, but JSON leaves DEL as it is
+        return json.dumps(v, ensure_ascii=False).replace("\x7f", "\\u007f")
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, list):
+        return "[" + ", ".join(map(_toml_value, v)) + "]"
+    if isinstance(v, dict):  # inline table
+        return "{ " + ", ".join(f"{k} = {_toml_value(x)}" for k, x in v.items()) + " }"
+    return repr(v)
+
+
+def _toml(data: dict[str, Any]) -> str:
+    """TOML text of the settings: top-level keys, sections and [[machines]]."""
+    def lines(table: dict) -> list[str]:
+        return [f"{k} = {_toml_value(v)}" for k, v in table.items()]
+
+    out = lines({k: v for k, v in data.items() if k not in (*SECTIONS, "machines")})
+    for name, v in data.items():
+        if name in SECTIONS:
+            out += ["", f"[{name}]", *lines(v)]
+        elif name == "machines":
+            for m in v:
+                out += ["", "[[machines]]", *lines(m)]
+    return "\n".join(out) + "\n"
+
+
+def _absolute(path: str) -> str:
+    """Absolute path without links in its folder. The file name stays: the suffix has a meaning."""
+    p = Path(path)
+    return str(p.parent.resolve() / p.name)
+
+
+def _file_form(key: Key, v: Any) -> Any:
+    """The value of an option as it is written in a file (the inverse of `_value`)."""
+    if key.type == "boolean":
+        return (not v) if key.inverted else v
+    if key.type == "names":
+        return [x for x in v.split(",") if x]
+    if key.type == "size":
+        return [int(x) for x in v.split("x")]
+    return _absolute(v) if key.type == "path" else v
+
+
+def _tokens(ap: argparse.ArgumentParser, dest: str, v: Any) -> list[str]:
+    """The arguments that give the option `dest` the value `v`, in its current spelling."""
+    action = next(a for a in ap._actions
+                  if a.dest == dest and getattr(a, "_coaria_old_of", None) is None)
+    option = action.option_strings[0]
+    if action.nargs == 0:
+        return [option]
+    v = v if isinstance(v, str) else repr(v)
+    return [f"{option}={v}"] if v.startswith("-") else [option, v]
+
+
+def _run_machines(script: str, sim: SimFile | None, args: argparse.Namespace) -> list[dict]:
+    """Name and model of the machines of a run. Names come from the input file if there is one."""
+    if script == FLEET:
+        return [{"name": n, "model": m} for n, m in FLEET_MACHINES.items()]
+    models = [args.machine] + ([args.truck] if script == TRUCK else [])
+    if sim is None:
+        names = [_MACHINE_NAMES.get(_kind(m), "machine") for m in models]
+        if script != TRUCK and registry.builtin_kind(models[0]) is None and find(models[0]):
+            names = models  # a machine package: its own name
+    elif script == TRUCK:
+        of_kind = {_kind(m): m for m in models}
+        names = [m["name"] for m in sim.machines]
+        models = [of_kind[_kind(m["model"])] for m in sim.machines]
+    else:
+        names = [sim.machines[0]["name"]]
+    return [{"name": n, "model": m} for n, m in zip(names, models, strict=True)]
+
+
+def _left_out(reason: object) -> None:
+    print(f"{CONFIG_NAME}: {reason}; it is left out", file=sys.stderr)
+
+
+def _settings(ap: argparse.ArgumentParser, args: argparse.Namespace) -> dict[str, Any]:
+    """The content of `config.toml`: what the file and the typed arguments set, and always the
+    layout, the machines, the material and the motion model."""
+    script, sim, given = ap._coaria_set
+    given = {**given, "material": args.material, "motion": args.motion}
+    renderer, quality = RENDER_QUALITY_LEGACY.get(given.get("quality"), (None, None))
+    if quality:  # an old name; it may also stand for a renderer
+        given |= {"quality": quality} | ({"renderer": renderer} if renderer else {})
+    for dest in ("cell", "granular_config"):  # 0 and "": as if not given
+        if dest in given and not given[dest]:
+            del given[dest]
+    if "granular_config" in given:
+        try:
+            path = given["granular_config"]
+            if not Path(path).is_file():  # a pipe can be read only once
+                raise _Invalid(f"method.particles: {path!r} is not a regular file")
+            profile = _load_profile(path)
+        except _Invalid as e:
+            _left_out(e)
+            del given["granular_config"]
+        else:
+            for dest in _profile_options(profile):
+                given.pop(dest, None)
+    machines = _run_machines(script, sim, args)
+    layout = {TRUCK: "truck_loading", FLEET: "fleet"}.get(script, "single_machine")
+    data: dict[str, Any] = {"format": FORMAT, "machine_files": [], "args": [],
+                            "world": {"layout": layout}, "machines": machines,
+                            **{s: {} for s in SECTIONS if s != "world"}}
+
+    def usable(what: str, check: Any) -> bool:
+        """False, with one printed line, for a value that a file cannot hold."""
+        try:
+            check()
+        except UnicodeEncodeError:
+            reason = f"{what} is not valid UTF-8"
+        except _Invalid as e:
+            reason = str(e)
+        else:
+            return True
+        _left_out(reason)
+        return False
+
+    for m in machines:
+        if registry.builtin_kind(m["model"]) is None and (pkg := find(m["model"])):
+            path = str(pkg.manifest)
+            if path not in data["machine_files"] and usable("machine_files", path.encode):
+                data["machine_files"].append(path)
+    for key in KEYS:
+        if key.dest not in given or script not in key.scripts or key.type == "paths":
+            continue
+        v = _file_form(key, given[key.dest])
+        if not usable(key.label, lambda k=key, v=v: (_value(k, v, k.label, Path()),
+                                                     _toml_value(v).encode())):
+            continue
+        if key.section != "demo":
+            data[key.section][key.name] = v
+            continue
+        for m in machines:  # a machine of another kind does not use the option
+            if _kind(m["model"]) == _DEMO_KINDS[key.name]:
+                m["demo"] = {key.name: v}
+    own = {k.dest for k in KEYS} | {"machine", "truck", "out", "tag", "config"}
+    for dest, v in given.items():
+        if dest not in own:
+            tokens = _tokens(ap, dest, v)
+            if usable(tokens[0], " ".join(tokens).encode):
+                data["args"] += tokens
+    return {k: v for k, v in data.items() if v}
+
+
+def save_config(ap: argparse.ArgumentParser, args: argparse.Namespace, out: Path
+                ) -> dict[str, Any]:
+    """Write `config.toml` into the output folder `out` of a run and return the entry `config` of
+    its report.json: the input file and its sha256, the sha256 of the particle profile (each None
+    without one) and the settings that were written. Call it after `parse_with_config` and
+    `check_renamed`, before the scene is built. It ends the script if the input file lies in
+    `out`: the run would overwrite the results that belong to that file."""
+    _, sim, _ = ap._coaria_set
+    path = Path(out) / CONFIG_NAME
+    if sim:
+        source, folder = Path(sim.path), Path(out).resolve()
+        if (folder in (source.parent.resolve(), source.resolve().parent)
+                or (path.exists() and path.samefile(source))):
+            fail(f"{sim.path}: this file is in the output folder {out}, and the run would "
+                 "overwrite the results there; choose another folder with --tag or --out")
+    settings = _settings(ap, args)
+    profile = settings.get("method", {}).get("particles")
+    head = ("# Settings of this run. An omitted key was not set.\n"
+            "# Repeat: python scripts/simulate.py THIS_FILE --tag NAME   (keys: docs/manual.md)\n")
+    if path.is_symlink():  # do not write into the file that it points to
+        path.unlink()
+    path.write_bytes((head + _toml(settings)).encode("utf-8"))
+    return {"file": str(Path(sim.path).absolute()) if sim else None,
+            "sha256": sim.sha256 if sim else None,
+            "particles_sha256": (hashlib.sha256(Path(profile).read_bytes()).hexdigest()
+                                 if profile else None),
+            "settings": settings}
 
 
 # ------------------------------------------------------------------------------------- errors

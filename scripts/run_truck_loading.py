@@ -6,8 +6,9 @@
   PYTHONPATH=src .venv/bin/python scripts/run_truck_loading.py --motion kinematic   # no dynamics
   PYTHONPATH=src .venv/bin/python scripts/run_truck_loading.py --policy idle --viewer --realtime
 
-Outputs in outputs/truck/<machine>_<material>[_tag]/: report.json, log.csv, load_<view>.mp4,
-load_grid.mp4, frame_<phase>.png, plot_truck.png. Machines: cad_wl and cad_truck (assets/models),
+Outputs in outputs/truck/<machine>_<material>[_tag]/: config.toml (settings of the
+run, for scripts/simulate.py), report.json, log.csv, load_<view>.mp4, load_grid.mp4,
+frame_<phase>.png, plot_truck.png. Machines: cad_wl and cad_truck (assets/models),
 or a wheel-loader / dump-truck machine package for --machine / --truck (COARIA_MACHINE_PATH or
 --machine-file; docs/extending/tutorial_own_machine.md). The layout (pile, truck spot, dump
 point) is set for cad_wl and cad_truck; another size may need its own. Policy:
@@ -30,7 +31,7 @@ from coaria.machines.package import add_machine_file_option, apply_machine_files
 from coaria.provenance import run_provenance
 from coaria.robots.dump_truck import TRUCKS
 from coaria.robots.wheel_loader import MODELS
-from coaria.sim_config import add_config_options, file_errors, parse_with_config
+from coaria.sim_config import add_config_options, file_errors, parse_with_config, save_config
 from coaria.terrain.protocol import ledger_errors
 
 ap = argparse.ArgumentParser()
@@ -129,6 +130,7 @@ ticks = cfg.physics_hz // control_hz
 name = f"{args.machine}_{args.material}" + (f"_{args.tag}" if args.tag else "")
 out = Path(args.out) / name
 out.mkdir(parents=True, exist_ok=True)
+run_config = save_config(ap, args, out)
 spec = be.spec
 pol = make_policy(be, params, control_hz)
 geom = pol.g  # loader geometry (rear-axle offset for the log), also with --policy idle
@@ -275,6 +277,7 @@ print(json.dumps({kk: report[kk] for kk in (
     "ledger_errors", "phase_timeouts", "machine_contacts")},
     indent=1))
 report["provenance"] = run_provenance()  # commit and time, for GALLERY.md
+report["config"] = run_config  # input file and settings (coaria.sim_config.save_config)
 (out / "report.json").write_text(json.dumps(report, indent=1, default=float))
 with open(out / "log.csv", "w") as f:
     f.write(",".join(cols) + "\n")
