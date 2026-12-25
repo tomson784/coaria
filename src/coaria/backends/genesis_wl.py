@@ -100,6 +100,7 @@ from coaria.backends.parts.loader_kinematics import (
     carry_grains,
 )
 from coaria.backends.parts.tool import tool_pose, tool_step
+from coaria.backends.parts.truck_bed import Bed, grain_into_bed, settle_bed, spill_into_beds
 from coaria.backends.parts.util import (  # noqa: F401 - re-exported
     _disable_marker_xray,
     _np,
@@ -157,7 +158,7 @@ from coaria.terrain.heightfield import (
     HeightfieldTerrain,
     StepReport,
 )
-from coaria.terrain.vessel import RIM_SPILL_RADIUS, VesselLoad
+from coaria.terrain.vessel import VesselLoad
 
 from .wl_visuals import CAMERA_PRESETS, WLVisuals, camera_fov, camera_poses
 
@@ -1641,17 +1642,9 @@ class GenesisWheelLoaderBackend:
         return _np(self.robot.get_pos()), _quat_to_R(_np(self.robot.get_quat()))
 
     def _settle_truck_load(self) -> None:
-        """Relax the bed load; what stands above a wall top (+ repose slope) falls over the wall
-        onto the terrain just outside it (ledger: bed -> terrain, exact)."""
-        sp = self.cfg.truck
-        pts, vols = self.truck_load.settle(
-            iterations=3, rate=0.3, offset=sp.outer_half_width - sp.bed_y[1] + RIM_SPILL_RADIUS)
-        if len(vols):
-            T = self.truck_T
-            w = pts @ T[:2, :2].T + T[:2, 3]
-            for (x, y), v in zip(w, vols):
-                self.terrain.deposit_cone(float(x), float(y), float(v), radius=RIM_SPILL_RADIUS)
-            self.gt.truck_rim_overflow += float(vols.sum())
+        """Relax the bed load; what falls over the walls goes onto the terrain."""
+        bed = Bed(self.truck_T, self.truck_load, self.cfg.truck)
+        self.gt.truck_rim_overflow += settle_bed(bed, self.terrain, iterations=3, rate=0.3)
 
     # ------------------------------------------------------------------ particle patch
     def _in_bucket_fn(self, pose: BucketPose):
@@ -1714,47 +1707,23 @@ class GenesisWheelLoaderBackend:
         return OverlayTerrainView(self.terrain, self.patch)
 
     def _spill_sink(self, out: float, geom: BucketGeometry, pose: BucketPose) -> float:
-        """Terrain spill hook with a truck: the part of the spill whose fall line (straight down
-        from the cutting edge, sampled across the bucket width) lies over the bed goes into the
-        bed load; the rest falls onto the terrain (rigid rocks only away from the truck)."""
-        R, o = pose.rotation, pose.origin
-        e = o + R @ np.array([geom.edge_xz[0], 0.0, geom.edge_xz[1]])
-        half = R @ np.array([0.0, geom.width / 2 - 0.15, 0.0])
-        n = 16
-        s_ = (np.arange(n) + 0.5) / n
-        pts = (e - half)[None] + s_[:, None] * (2 * half)[None]
-        Tinv = np.linalg.inv(self.truck_T)
-        loc = pts @ Tinv[:3, :3].T + Tinv[:3, 3]
-        vl = self.truck_load
-        inside = np.array([vl.inside(q, margin=0.05) for q in loc]) & (loc[:, 2] > vl.floor)
-        taken = 0.0
-        if inside.any():
-            taken = out * float(inside.mean())
-            idx = np.flatnonzero(inside)
-            vl.add_segment(loc[idx[0], :2], loc[idx[-1], :2], taken)
-        # missed the bed but over / next to the truck: count as side spill (falls to the ground)
-        sp = self.cfg.truck
-        near = (np.abs(loc[:, 0]) < sp.bed_x[1] + 1.5) & (np.abs(loc[:, 1]) < sp.bed_y[1] + 1.0)
-        miss = near & ~inside
-        if miss.any():
-            self.gt.truck_side_spill += out * float(miss.mean())
-        if self.grains is not None and not near.any():
-            if self.kinematic:
-                taken += self._calm_spill_sink(out - taken, geom, pose)
-            else:
-                taken += self.grains.spill_sink(out - taken, geom, pose)
-        return taken
+        """Terrain spill hook with a truck: a spill over the bed goes into the bed load, the rest
+        falls onto the terrain (rigid rocks only away from the truck)."""
+        grains = None
+        if self.grains is not None:
+            grains = self._calm_spill_sink if self.kinematic else self.grains.spill_sink
+        return spill_into_beds([Bed(self.truck_T, self.truck_load, self.cfg.truck)], out, geom,
+                               pose, self._count_side_spill, grains)
+
+    def _count_side_spill(self, vol: float) -> None:
+        """Spill that missed the bed but fell over / next to the truck."""
+        self.gt.truck_side_spill += vol
 
     def _grain_to_bed(self, p: np.ndarray, vol: float) -> bool:
-        """GrainPool.vessel_sink with a truck: a grain that came to rest / landed over the bed,
-        above its floor, goes into the bed load instead of the terrain under the truck."""
-        T = self.truck_T
-        loc = T[:3, :3].T @ (np.asarray(p, float) - T[:3, 3])
-        vl = self.truck_load
-        if not (vl.inside(loc) and loc[2] > vl.floor - 0.05):
-            return False
-        vl.add(loc[:2], vol)
-        return True
+        """GrainPool.vessel_sink with a truck: a grain that came to rest / landed over the bed
+        goes into the bed load instead of the terrain under the truck."""
+        bed = Bed(self.truck_T, self.truck_load, self.cfg.truck)
+        return grain_into_bed([bed], p, vol) is not None
 
     # ------------------------------------------------------------------ visualisation
     def _need_vis(self) -> bool:

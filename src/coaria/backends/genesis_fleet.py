@@ -23,7 +23,7 @@ Machines:
 
 Shared terrain, per-tool state: `HeightfieldTerrain` keeps one payload / filter state; each
 tool's state is swapped in before its tick (`_ToolSlot`). The spill hook routes material that
-falls over a truck bed into that truck's load (same rule as `genesis_wl._spill_sink`).
+falls over a truck bed into that truck's load (`parts.truck_bed`).
 
 Rigid grain pool (T1; default for every material with a `GrainSpec`,
 `FleetConfig.grain_pool=0` = T0 only): one `parts.grain_pool.GrainPool` shared by both tools.
@@ -68,6 +68,7 @@ from coaria.backends.parts.loader_kinematics import (
     carry_grains,
 )
 from coaria.backends.parts.tool import _ToolSlot, tool_pose
+from coaria.backends.parts.truck_bed import grain_into_bed, settle_bed, spill_into_beds
 from coaria.backends.parts.truck_body import (
     CAD_TRUCK_WHEELS,
     DumpTruck,
@@ -118,42 +119,18 @@ from coaria.robots.wheel_loader import MODELS
 from coaria.robots.wheel_suspension import SUFFIX as SUSP_SUFFIX
 from coaria.robots.wheel_suspension import add_wheel_suspension
 from coaria.terrain.heightfield import MATERIALS, BucketGeometry, BucketPose, HeightfieldTerrain
-from coaria.terrain.vessel import RIM_SPILL_RADIUS
 
 
 # ---------------------------------------------------------------------------- shared terrain
 def truck_spill_sink(trucks: list, material, stats: dict, grains=None):
-    """Terrain spill hook: the part of a spill whose fall line (straight down from the cutting
-    edge, sampled across the bucket width) lies over a truck bed goes into that bed's load.
-    `grains`: optional spill hook of a rigid grain pool (`GrainPool.spill_sink`), offered the
-    rest of the spill when no truck is near (the rule of `genesis_wl._spill_sink`)."""
+    """Terrain spill hook of the fleet: a spill over a truck bed goes into that bed's load
+    (`spill_into_beds`), what misses a near one is counted in `stats["side_spill"]`.
+    `grains`: optional spill hook of a rigid grain pool, for spills away from every truck."""
+    def count(vol: float) -> None:
+        stats["side_spill"] = stats.get("side_spill", 0.0) + vol
+
     def sink(out: float, geom: BucketGeometry, pose: BucketPose) -> float:
-        R, o = pose.rotation, pose.origin
-        e = o + R @ np.array([geom.edge_xz[0], 0.0, geom.edge_xz[1]])
-        half = R @ np.array([0.0, geom.width / 2 - 0.15, 0.0])
-        s_ = (np.arange(16) + 0.5) / 16
-        pts = (e - half)[None] + s_[:, None] * (2 * half)[None]
-        taken = 0.0
-        near_any = False
-        for tr in trucks:
-            Tinv = np.linalg.inv(tr.T)
-            loc = pts @ Tinv[:3, :3].T + Tinv[:3, 3]
-            vl = tr.load
-            inside = np.array([vl.inside(q, margin=0.05) for q in loc]) & (loc[:, 2] > vl.floor)
-            if inside.any():
-                part = (out - taken) * float(inside.mean())
-                idx = np.flatnonzero(inside)
-                vl.add_segment(loc[idx[0], :2], loc[idx[-1], :2], part)
-                taken += part
-            sp = tr.spec
-            near = (np.abs(loc[:, 0]) < sp.bed_x[1] + 1.5) & (np.abs(loc[:, 1]) < sp.bed_y[1] + 1.0)
-            near_any |= bool(near.any())
-            miss = near & ~inside
-            if miss.any():
-                stats["side_spill"] = stats.get("side_spill", 0.0) + out * float(miss.mean())
-        if grains is not None and not near_any:
-            taken += grains(out - taken, geom, pose)
-        return taken
+        return spill_into_beds(trucks, out, geom, pose, count, grains)
     return sink
 
 
@@ -652,20 +629,11 @@ class FleetSimulator:
         return self.dynamic_summary()
 
     def _settle_load(self, tr) -> None:
-        """Relax a bed load; what stands above a wall top (+ repose slope) falls over the wall
-        onto the terrain just outside it, at the truck's current pose (ledger exact)."""
-        sp = tr.spec
-        pts, vols = tr.load.settle(iterations=2, rate=0.3,
-                                   offset=sp.outer_half_width - sp.bed_y[1] + RIM_SPILL_RADIUS)
-        if len(vols):
-            T = tr.T
-            w = pts @ T[:2, :2].T + T[:2, 3]
-            for (x, y), v in zip(w, vols):
-                self.terrain.deposit_cone(float(x), float(y), float(v), radius=RIM_SPILL_RADIUS)
-            v = float(vols.sum())
-            self.stats["rim_overflow"] = self.stats.get("rim_overflow", 0.0) + v
-            key = f"rim_overflow_{tr.name}"
-            self.stats[key] = self.stats.get(key, 0.0) + v
+        """Relax a truck's bed load; what falls over its walls goes onto the terrain."""
+        v = settle_bed(tr, self.terrain, iterations=2, rate=0.3)
+        if v > 0:
+            for key in ("rim_overflow", f"rim_overflow_{tr.name}"):
+                self.stats[key] = self.stats.get(key, 0.0) + v
 
     def finished(self) -> bool:
         return all(tr.phase == "gone" for tr in self.trucks)
@@ -1179,18 +1147,14 @@ class FleetSimulator:
         self._tool_slot(owner).payload_volume += vol
 
     def _grain_to_bed(self, p: np.ndarray, vol: float) -> bool:
-        """GrainPool.vessel_sink: a grain that came to rest / landed over a truck bed, above its
-        floor, joins that truck's load (the bed rule of genesis_wl._grain_to_bed)."""
-        for tr in self.trucks:
-            T = tr.T
-            loc = T[:3, :3].T @ (np.asarray(p, float) - T[:3, 3])
-            vl = tr.load
-            if vl.inside(loc) and loc[2] > vl.floor - 0.05:
-                vl.add(loc[:2], vol)
-                tb = self.pool_log["to_bed"]
-                tb[tr.name] = tb.get(tr.name, 0) + 1
-                return True
-        return False
+        """GrainPool.vessel_sink: a grain that came to rest / landed over a truck bed joins that
+        truck's load."""
+        tr = grain_into_bed(self.trucks, p, vol)
+        if tr is None:
+            return False
+        tb = self.pool_log["to_bed"]
+        tb[tr.name] = tb.get(tr.name, 0) + 1
+        return True
 
     def _pool_update(self, dt: float) -> None:
         """Terrain rate: merge grains (payload of their owner / truck bed / terrain), proxy

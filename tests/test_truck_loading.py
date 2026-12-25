@@ -71,9 +71,17 @@ def test_one_pass_loads_the_truck_and_conserves_volume():
     be = GenesisWheelLoaderBackend(cfg)
     pol = make_policy(be, params)
     be.connect()
+    settle, settled = be._settle_truck_load, []
+
+    def counted_settle():
+        settled.append(be.truck_load.volume)
+        settle()
+    be._settle_truck_load = counted_settle
     try:
         obs = be.reset()
         pol.reset()
+        assert be.terrain.spill_sink == be._spill_sink
+        assert be.grains is not None and be.grains.vessel_sink == be._grain_to_bed
         v0 = be.terrain.total_volume() + be.truck_load.volume
         for _ in range(20 * 45):
             be.send_action(pol.act(obs))
@@ -83,6 +91,7 @@ def test_one_pass_loads_the_truck_and_conserves_volume():
         g = be.ground_truth()
         assert pol.phase == "done", pol.log
         assert g.truck_volume > 2.0  # m3, provisional scenario expectation
+        assert settled and min(settled) > 0.0  # the load relaxes once there is one
         assert g.truck_side_spill < 0.2 * g.truck_volume
         assert g.total_volume == pytest.approx(v0, rel=1e-9)
         assert obs.sensors == ()  # no ground truth in the observation

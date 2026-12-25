@@ -1,0 +1,297 @@
+"""Material into and out of a truck bed (`coaria.backends.parts.truck_bed`) against the steps
+written out here, and what the wheel-loader scene and the fleet hand to it. NumPy only, no
+Genesis scene."""
+import pytest
+
+np = pytest.importorskip("numpy")
+
+from types import SimpleNamespace
+
+from coaria.backends.parts.loader_kinematics import _calm_pose
+from coaria.backends.parts.truck_bed import Bed, grain_into_bed, settle_bed, spill_into_beds
+from coaria.robots.dump_truck import CAD_TRUCK, pose_matrix
+from coaria.terrain.heightfield import (
+    MATERIALS,
+    BucketGeometry,
+    BucketPose,
+    HeightfieldTerrain,
+)
+from coaria.terrain.vessel import VesselLoad
+
+SOIL = MATERIALS["soil"]
+BUCKET = BucketGeometry(((1.0, 0.0), (0.7, 1.0), (0.0, 1.0), (-0.1, 0.5), (0.0, 0.0)),
+                        edge_xz=(1.0, 0.0), lip_xz=(0.7, 1.0), width=2.0)
+FLOOR = CAD_TRUCK.floor_z
+# truck poses: two beds side by side (centres 3.2 m apart) and one far from both
+POSES = {"a": (2.0, 1.0, 0.0), "b": (2.0, 4.2, 0.0), "far": (-8.0, -8.0, 0.7)}
+
+
+def _bed(name="a", vol=0.0):
+    load = VesselLoad(CAD_TRUCK.bed_box, SOIL, wall_heights=CAD_TRUCK.wall_heights)
+    if vol:  # against the y0 side board, over its top
+        load.add_segment(np.array([-1.3, -0.95]), np.array([1.3, -0.95]), vol)
+    return Bed(pose_matrix(*POSES[name]), load, CAD_TRUCK)
+
+
+def _terrain():
+    return HeightfieldTerrain(30.0, 30.0, 0.2, (-15.0, -15.0), SOIL)
+
+
+def _spill_pose(x, y, yaw=0.0, z=3.0):
+    """Tool with the middle of its cutting edge at (x, y, z), in a pose jump."""
+    c, s = np.cos(yaw), np.sin(yaw)
+    R = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+    return BucketPose(np.array([x, y, z]) - R @ [1.0, 0.0, 0.0], R, np.array([30.0, 0.0, 0.0]))
+
+
+def _ref_spill(beds, out, pose):
+    """(taken, missed volumes, near any): 16 vertical fall lines across the edge."""
+    pts = []
+    for k in range(16):
+        y = -0.85 + (k + 0.5) / 16 * 1.7  # width / 2 - 0.15 on each side
+        pts.append(pose.origin + pose.rotation @ np.array([1.0, y, 0.0]))
+    taken, missed, near_any = 0.0, [], False
+    for T, load, spec in beds:
+        hit, miss = [], 0
+        for p in pts:
+            q = np.linalg.solve(T, [*p, 1.0])[:3]
+            over = (spec.bed_x[0] + 0.05 <= q[0] <= spec.bed_x[1] - 0.05
+                    and spec.bed_y[0] + 0.05 <= q[1] <= spec.bed_y[1] - 0.05
+                    and q[2] > spec.floor_z)
+            near = abs(q[0]) < spec.bed_x[1] + 1.5 and abs(q[1]) < spec.bed_y[1] + 1.0
+            near_any |= near
+            miss += near and not over
+            if over:
+                hit.append(q[:2])
+        if hit:
+            part = (out - taken) * len(hit) / 16
+            load.add_segment(hit[0], hit[-1], part)
+            taken += part
+        if miss:
+            missed.append(out * miss / 16)
+    return taken, missed, near_any
+
+
+def _ref_settle(bed, terrain, iterations, rate):
+    T, load, spec = bed
+    load.hf.relax(iterations=iterations, rate=rate)
+    pts, vols = load.spill_over_rim(spec.wall + 0.07 + 0.5)
+    for p, v in zip(pts, vols, strict=True):
+        w = T @ np.array([*p, 0.0, 1.0])
+        terrain.deposit_cone(w[0], w[1], v, radius=0.5)
+    return float(sum(vols))
+
+
+def _same_load(a, b):
+    np.testing.assert_allclose(a.hf.height, b.hf.height, atol=1e-12)
+
+
+# ---------------------------------------------------------------- the shared functions
+@pytest.mark.parametrize(("names", "pose", "into", "misses"), [
+    (("a",), _spill_pose(2.0, 1.0), {"a"}, 0),
+    (("a",), _spill_pose(2.3, 2.0, 0.3), {"a"}, 1),  # partly over the side board
+    (("a",), _spill_pose(2.0, 3.0), set(), 1),  # beside the bed
+    (("a",), _spill_pose(2.0, 1.0, z=FLOOR - 0.1), set(), 1),  # edge below the bed floor
+    (("a",), _spill_pose(6.1, 1.0), set(), 1),  # ahead of the bed, near
+    (("a",), _spill_pose(6.2, 1.0), set(), 0),  # ahead of the bed, not near
+    (("a",), _spill_pose(-6.0, 6.0), set(), 0),
+    (("far", "a", "b"), _spill_pose(2.0, 3.95), {"b"}, 1),  # the one side also near bed a
+    (("a", "b"), _spill_pose(2.0, 2.6), {"a", "b"}, 2),  # across both
+    (("a", "b", "far"), _spill_pose(-7.5, -8.0, 0.7), {"far"}, 0),
+])
+def test_spill_goes_to_the_bed_below_the_edge(names, pose, into, misses):
+    beds, ref = [_bed(n) for n in names], [_bed(n) for n in names]
+    missed, offered = [], []
+
+    def grains(out, g, p):
+        offered.append((out, g, p))
+        return 0.25 * out
+    got = spill_into_beds(beds, 0.4, BUCKET, pose, missed.append, grains)
+    taken, ref_missed, near = _ref_spill(ref, 0.4, pose)
+    assert got == pytest.approx(taken + (0.0 if near else 0.1), abs=1e-14)
+    np.testing.assert_allclose(missed, ref_missed, atol=1e-14)
+    assert len(missed) == misses
+    assert offered == ([] if near else [(0.4, BUCKET, pose)])
+    assert {n for n, b in zip(names, beds, strict=True) if b.load.volume > 0} == into
+    assert sum(b.load.volume for b in beds) == pytest.approx(taken, abs=1e-12)
+    for a, b in zip(beds, ref, strict=True):
+        _same_load(a.load, b.load)
+    assert spill_into_beds([_bed(n) for n in names], 0.4, BUCKET, pose, missed.append) \
+        == pytest.approx(taken, abs=1e-14)  # without a grain hook
+
+
+@pytest.mark.parametrize(("z", "joins"), [(0.3, True), (-0.04, True), (-0.06, False)])
+def test_grain_joins_the_first_bed_it_lies_in(z, joins):
+    beds, ref = [_bed("a"), _bed("far")], [_bed("a"), _bed("far")]
+    p = POSES["far"][0] + 0.5, POSES["far"][1] + 0.4, FLOOR + z
+    assert grain_into_bed(beds, p, 2e-3) is (beds[1] if joins else None)
+    if joins:
+        ref[1].load.add(np.linalg.solve(ref[1].T, [*p, 1.0])[:2], 2e-3)
+        assert beds[1].load.volume == pytest.approx(2e-3, abs=1e-12)
+    for a, b in zip(beds, ref, strict=True):
+        _same_load(a.load, b.load)
+    twins = [_bed("a"), _bed("a")]
+    assert grain_into_bed(twins, (2.0, 1.0, FLOOR), 2e-3) is twins[0]
+    assert grain_into_bed(beds, (2.0, 8.0, FLOOR), 2e-3) is None  # beside both
+    assert grain_into_bed([], (2.0, 1.0, FLOOR), 2e-3) is None
+
+
+@pytest.mark.parametrize("name", ["a", "far"])
+def test_overflow_lands_outside_the_wall_and_the_volume_is_kept(name):
+    bed, ref = _bed(name, 6.0), _bed(name, 6.0)
+    t, tr = _terrain(), _terrain()
+    ground0, total0 = t.ground_volume(), t.ground_volume() + bed.load.volume
+    over = 0.0
+    for _ in range(30):
+        v = settle_bed(bed, t, iterations=2, rate=0.2)
+        assert v == pytest.approx(_ref_settle(ref, tr, 2, 0.2), abs=1e-12)
+        over += v
+    _same_load(bed.load, ref.load)
+    np.testing.assert_allclose(t.height, tr.height, atol=1e-12)
+    assert over > 0.1 and t.outside_volume == 0.0
+    assert t.ground_volume() - ground0 == pytest.approx(over, abs=1e-9)
+    assert t.ground_volume() + bed.load.volume == pytest.approx(total0, abs=1e-9)
+    # on the y0 side of the truck, clear of the bed
+    i, j = np.nonzero(t.height > 1e-12)
+    q = (np.stack([t.xs[i], t.ys[j]], 1) - bed.T[:2, 3]) @ bed.T[:2, :2]
+    assert q[:, 1].max() < CAD_TRUCK.bed_y[0]
+
+
+def test_a_load_below_the_walls_stays_in_the_bed():
+    bed, t = _bed(), _terrain()
+    bed.load.add(np.array([0.0, 0.0]), 0.2)
+    assert settle_bed(bed, t, iterations=3, rate=0.3) == 0.0
+    assert bed.load.volume == pytest.approx(0.2, abs=1e-12) and t.revision == 0
+
+
+# ---------------------------------------------------------------- what the scenes hand over
+def _settled(name, iterations, rate, n=3):
+    """(bed, terrain, overflow) of the reference after `n` settle steps."""
+    bed, t = _bed(name, 6.0), _terrain()
+    return bed, t, sum(_ref_settle(bed, t, iterations, rate) for _ in range(n))
+
+
+def _wl(bed, terrain, grains=None, kinematic=False):
+    pytest.importorskip("trimesh")
+    from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GroundTruth
+    be = object.__new__(GenesisWheelLoaderBackend)
+    be.cfg = SimpleNamespace(truck=bed.spec)
+    be.truck_T, be.truck_load, be.terrain = bed.T, bed.load, terrain
+    be.grains, be.kinematic, be.gt = grains, kinematic, GroundTruth()
+    return be
+
+
+def _truck(name, bed):
+    return SimpleNamespace(name=f"truck_{name}", T=bed.T, load=bed.load, spec=bed.spec)
+
+
+def test_the_loads_of_the_two_scenes_relax_at_their_own_pace():
+    pytest.importorskip("trimesh")
+    from coaria.backends.genesis_fleet import FleetSimulator
+    two, three = _settled("far", 2, 0.3), _settled("far", 3, 0.3)
+    assert abs(two[2] - three[2]) > 1e-3 and two[2] > 0.1  # the count matters here
+    bed, t = _bed("far", 6.0), _terrain()
+    be = _wl(bed, t)
+    for _ in range(3):
+        be._settle_truck_load()
+    _same_load(bed.load, three[0].load)
+    np.testing.assert_allclose(t.height, three[1].height, atol=1e-12)
+    assert be.gt.truck_rim_overflow == pytest.approx(three[2], abs=1e-12)
+
+    bed, t = _bed("far", 6.0), _terrain()
+    sim = SimpleNamespace(terrain=t, stats={})
+    FleetSimulator._settle_load(sim, _truck("a", _bed("a")))
+    assert sim.stats == {}  # nothing went over a wall: no entry
+    for _ in range(3):
+        FleetSimulator._settle_load(sim, _truck("b", bed))
+    _same_load(bed.load, two[0].load)
+    np.testing.assert_allclose(t.height, two[1].height, atol=1e-12)
+    assert sim.stats == {"rim_overflow": pytest.approx(two[2], abs=1e-12),
+                         "rim_overflow_truck_b": pytest.approx(two[2], abs=1e-12)}
+
+
+class _Pool:
+    links = ()
+
+    def __init__(self):
+        self.offered = []
+
+    def reset(self):
+        pass
+
+    def spill_sink(self, out, geom, pose):
+        self.offered.append((out, pose))
+        return 0.5 * out
+
+
+@pytest.mark.parametrize("kinematic", [False, True])
+def test_wheel_loader_spill_counts_and_grain_hook(kinematic):
+    bed, pool = _bed(), _Pool()
+    be = _wl(bed, _terrain(), pool, kinematic)
+    beside = _spill_pose(2.3, 2.0, 0.3)
+    taken, missed, _ = _ref_spill([_bed()], 0.4, beside)
+    assert be._spill_sink(0.4, BUCKET, beside) == pytest.approx(taken, abs=1e-14)
+    assert be._spill_sink(0.4, BUCKET, beside) == pytest.approx(taken, abs=1e-14)
+    assert be.gt.truck_side_spill == pytest.approx(2 * missed[0], abs=1e-14) and missed[0] > 0
+    assert bed.load.volume == pytest.approx(2 * taken, abs=1e-12) and pool.offered == []
+    away = _spill_pose(-6.0, 6.0)
+    assert be._spill_sink(0.4, BUCKET, away) == pytest.approx(0.2)
+    (out, pose), = pool.offered
+    # a kinematic pose jump gives no grain velocity, a dynamic machine's velocity stays
+    want = _calm_pose(away) if kinematic else away
+    assert out == 0.4 and np.array_equal(pose.velocity, want.velocity)
+    be.grains = None
+    assert be._spill_sink(0.4, BUCKET, away) == 0.0
+    assert be._grain_to_bed(np.array([2.0, 1.0, FLOOR + 0.1]), 2e-3) is True
+    assert be._grain_to_bed(np.array([2.0, 8.0, FLOOR + 0.1]), 2e-3) is False
+    assert bed.load.volume == pytest.approx(2 * taken + 2e-3, abs=1e-12)
+
+
+def test_every_fleet_truck_takes_its_spill_and_its_grains():
+    pytest.importorskip("trimesh")
+    from coaria.backends.genesis_fleet import FleetSimulator
+    trucks = [_truck("a", _bed("a")), _truck("b", _bed("far"))]
+    sim = object.__new__(FleetSimulator)
+    sim.trucks, sim.material, sim.terrain, sim.pool = trucks, SOIL, _terrain(), _Pool()
+    sim.stats, sim._proxy_targets = {}, dict
+    sim._pool_attach()
+    sink, vessel = sim.terrain.spill_sink, sim.pool.vessel_sink
+    for k, name in enumerate(("a", "far")):
+        x, y, yaw = POSES[name]
+        load = trucks[k].load
+        assert sink(0.4, BUCKET, _spill_pose(x, y, yaw)) == pytest.approx(0.4)
+        assert load.volume == pytest.approx(0.4, abs=1e-12)
+        assert vessel(np.array([x, y, FLOOR + 0.1]), 2e-3) is True
+        assert load.volume == pytest.approx(0.402, abs=1e-12)
+    assert sim.pool.offered == [] and sim.stats == {}
+    beside, away = _spill_pose(2.0, 3.0), _spill_pose(-6.0, 6.0)
+    _, (missed,), _ = _ref_spill([_bed("a")], 0.4, beside)
+    assert sink(0.4, BUCKET, beside) == 0.0
+    assert sink(0.4, BUCKET, beside) == 0.0
+    assert sim.stats == {"side_spill": pytest.approx(2 * missed)}
+    assert sink(0.4, BUCKET, away) == pytest.approx(0.2)
+    (_, pose), = sim.pool.offered
+    assert np.array_equal(pose.velocity, _calm_pose(away).velocity)
+    assert vessel(np.array([2.0, 8.0, FLOOR]), 2e-3) is False
+    assert sim.pool_log["to_bed"] == {"truck_a": 1, "truck_b": 1}
+
+
+def test_fleet_reset_hooks_both_trucks_to_the_terrain(tmp_path, monkeypatch):
+    pytest.importorskip("trimesh")
+    from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
+    from coaria.robots.cad_models import CAD_MODELS
+    machines = {"excavator": "cad_backhoe", "loader": "cad_wl", "truck": "cad_truck"}
+    if not all(CAD_MODELS[m].available() for m in machines.values()):
+        pytest.skip("assets/models not present")
+    monkeypatch.setattr(FleetSimulator, "_build", lambda self: None)
+    sim = FleetSimulator(FleetConfig(grain_pool=0, scenery=False, out_dir=str(tmp_path),
+                                     **machines))
+    for tr in sim.trucks:
+        T = tr.T
+        pose = _spill_pose(T[0, 3], T[1, 3], np.arctan2(T[1, 0], T[0, 0]))
+        assert sim.terrain.spill_sink(0.4, BUCKET, pose) == pytest.approx(0.4)
+        assert tr.load.volume == pytest.approx(0.4, abs=1e-12)
+    assert "side_spill" not in sim.stats
+    x, y, _ = T[:3, 3] + 2.0 * T[:3, 1]  # beside the last truck: counted by the simulator
+    sim.terrain.spill_sink(0.4, BUCKET, _spill_pose(x, y, np.arctan2(T[1, 0], T[0, 0])))
+    assert sim.stats["side_spill"] > 0.0
