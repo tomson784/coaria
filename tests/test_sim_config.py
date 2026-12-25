@@ -4,6 +4,7 @@ option helpers. No NumPy, no simulator (tests/test_sim_config_scripts.py checks 
 from __future__ import annotations
 
 import argparse
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -104,6 +105,20 @@ def test_key_table_is_consistent():
     assert {k.section for k in S.KEYS} == {"", "demo", *S.SECTIONS}
     for k in S.KEYS:
         assert k.option.startswith("--") and set(k.scripts) <= set(S.ALL), k
+
+
+@pytest.mark.parametrize("name", ["manual.md", "manual.ja.md"])
+def test_manual_lists_every_key_with_its_option(name):
+    doc = (ROOT / "docs" / name).read_text(encoding="utf-8")
+    doc = doc.split("scripts/simulate.py`", 1)[1]
+    table = next(x for x in doc.split("\n\n") if "`machine_files`" in x and x.startswith("| "))
+    rows = [[re.findall(r"`([^`]+)`", c) for c in line.strip("|").split("|")]
+            for line in table.splitlines()[2:]]
+    options = {key: row[-1] for row in rows for key in row[1]}
+    for k in S.KEYS:
+        assert k.option in options["demo" if k.section == "demo" else k.name], k.label
+    keys = {k.name for k in S.KEYS if k.section != "demo"}
+    assert set(options) == keys | {"format", "args", "layout", "name", "model", "demo"}
 
 
 def test_materials_are_the_terrain_materials():

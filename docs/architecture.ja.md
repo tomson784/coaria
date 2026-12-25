@@ -444,6 +444,7 @@ flowchart LR
 | 入口 | Backend | 内容 |
 |---|---|---|
 | `coaria run` / `coaria benchmark`（`cli.py`） | `mock` | 契約の往復の確認。物理モデルではない |
+| `scripts/simulate.py FILE` | 起動するスクリプトによる | 設定ファイル（`configs/sim/`）を読み、下の `run_*.py` のどれかを起動する |
 | `scripts/run_dig.py` | `genesis_wl` | ホイールローダーの掘削1回 |
 | `scripts/run_truck_loading.py` | `genesis_wl` | ダンプトラックへの積込み（V 字） |
 | `scripts/run_site.py` | `genesis_site` | バックホウ・ブルドーザー・ダンプ（コンベヤで積む） |

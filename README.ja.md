@@ -127,6 +127,8 @@ source .venv/bin/activate   # 以下のコマンドは venv を有効にした�
 export PYTHONPATH=src            # 文書の例は、リポジトリのルートでこの形で実行します
 python -m pytest -q    # 全体のテスト（数分かかる）
 
+# 設定ファイルから起動（配置・機械・フィールド・材料・手法。docs/manual.ja.md 4章）
+python scripts/simulate.py configs/sim/wheel_loader.toml
 # ホイールローダーの掘削1回（接近 → 押し込み → 巻き込み → 後退 → 放土）
 python scripts/run_dig.py --machine cad_wl --material soil
 # 4視点の動画（粗い岩）

@@ -46,7 +46,8 @@ Other scripts:
 
 - [scripts/run_matrix.sh](../scripts/run_matrix.sh), [scripts/run_cad_matrix.sh](../scripts/run_cad_matrix.sh): they only call the `run_*.py` scripts above in turn, varying machine type, material, camera and quality. They contain no motion code.
 - `coaria run` ([src/coaria/cli.py](../src/coaria/cli.py), `configs/mock.toml`): connects [`ScriptedPolicy`](../src/coaria/policies/scripted.py) (a toy that always outputs the same constant Action) to the `mock` backend, to check the contract round trip. It is not a demo motion.
-- The TOML files in `configs/` are for `coaria run`. They do not contain demo motion parameters.
+- `scripts/simulate.py`: reads a TOML file of `configs/sim/` and starts one of the `run_*.py` scripts above ([manual.md](manual.md) §4). It contains no motion code. The files set the machine, the scene and the method. The only motion parameter in them is the number of cycles or passes.
+- `configs/mock.toml` is for `coaria run`. It does not contain demo motion parameters.
 
 ## 2. Control flow
 

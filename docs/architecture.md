@@ -444,6 +444,7 @@ Script arguments map directly to these configurations.
 | Entry point | Backend | Contents |
 |---|---|---|
 | `coaria run` / `coaria benchmark` (`cli.py`) | `mock` | Round-trip check of the contract. Not a physics model |
+| `scripts/simulate.py FILE` | Depends on the started script | Reads a configuration file (`configs/sim/`) and starts one of the `run_*.py` scripts below |
 | `scripts/run_dig.py` | `genesis_wl` | One dig cycle of a wheel loader |
 | `scripts/run_truck_loading.py` | `genesis_wl` | Truck loading (V-shape) |
 | `scripts/run_site.py` | `genesis_site` | Excavator, bulldozer, dump truck (loaded by conveyor) |

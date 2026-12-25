@@ -151,6 +151,8 @@ source .venv/bin/activate   # the commands below assume the venv is active
 export PYTHONPATH=src            # the docs run scripts from the repository root this way
 python -m pytest -q    # full test suite (several minutes)
 
+# start from a configuration file (layout, machines, field, material and method; docs/manual.md §4)
+python scripts/simulate.py configs/sim/wheel_loader.toml
 # one wheel-loader dig cycle (approach, crowd, curl, reverse, dump)
 python scripts/run_dig.py --machine cad_wl --material soil
 # four camera views (coarse rock)
