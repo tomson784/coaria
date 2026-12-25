@@ -40,19 +40,27 @@ from pathlib import Path
 
 import numpy as np
 
-from coaria.backends import gl_context, marker_inplace
-from coaria.backends.parts.grain_pool import (
-    GrainPool,
-    _inside_profile,
-    pool_spheres,
-    resolve_pool_size,
+from coaria.backends import gl_context
+from coaria.backends.parts.grain_pool import pool_spheres, resolve_pool_size
+from coaria.backends.parts.loader_kinematics import POOL_JUMP_SPEED, _calm_pose, carry_grains
+from coaria.backends.parts.pool_scene import (
+    add_proxy_grain_pool,
+    add_tool_proxy,
+    attach_pool,
+    check_proxies,
+    drive_proxies,
+    warm_up_pool,
 )
-from coaria.backends.parts.loader_kinematics import POOL_JUMP_SPEED, _calm_pose
+from coaria.backends.parts.scene_draw import (
+    bed_load_mesh,
+    draw_mesh,
+    payload_mesh,
+    terrain_tile_meshes,
+)
 from coaria.backends.parts.tool import lift_tool, tool_pose, tool_step
 from coaria.backends.parts.truck_body import cad_truck_wheel_q
 from coaria.backends.parts.util import (
     _disable_marker_xray,
-    _np,
     _R_to_quat,
     _rot_x,
     _rot_y,
@@ -70,7 +78,6 @@ from coaria.backends.render_setup import (
     scene_kwargs,
     vis_options,
 )
-from coaria.backends.wl_visuals import payload_heap
 from coaria.core.naming import (
     GRAIN_POOL_FIELDS,
     LEGACY_MOTION,
@@ -81,7 +88,7 @@ from coaria.core.naming import (
     warn_renamed,
 )
 from coaria.rendering.ego_camera import ego_pose
-from coaria.rendering.shading import fractal_noise, terrain_tile_colors
+from coaria.rendering.shading import fractal_noise
 from coaria.robots.camera_mounts import EGO_CAMERA, ego_mount
 from coaria.robots.kinematics import axis_angle
 from coaria.robots.site_commands import SiteDriveCommand, SiteJointCommand, SiteState
@@ -1037,7 +1044,6 @@ class SiteSimulator:
             self._phys_sync()
             self._update_tool()
         from coaria.backends import scene_assets as A
-        self.A = A
         rng = np.random.default_rng(c.seed + 3)
         self.mirror = make_mirror(self.scene, self.quality)
         if c.scenery:
@@ -1085,12 +1091,7 @@ class SiteSimulator:
         self._cam_frames.readback_s = saved_rb
 
     def _replace(self, key: str, mesh, T=None) -> None:
-        if self.mirror is not None:  # ray tracer: LuisaRender shapes instead of debug meshes
-            self.mirror.set(key, mesh, T)
-            return
-        # the drawn mesh is rewritten in place when it can be (marker_inplace): no new
-        # renderer node, so no rebuild of the renderer's primitive table
-        marker_inplace.replace(self.scene, self._dbg, self._dbg_T, key, mesh, T)
+        draw_mesh(self.scene, self.mirror, self._dbg, self._dbg_T, key, mesh, T)
 
     def _linkage(self, q: dict) -> dict:
         """Display joints of the assets/models linkage: URDF mimic joints + solved hydraulic
@@ -1301,40 +1302,32 @@ class SiteSimulator:
         return n
 
     def _draw(self) -> None:
-        A, t = self.A, self.terrain
+        t = self.terrain
         if t.revision != self._drawn_rev:
             peak = max(p.height for p in self.cfg.piles) if self.cfg.piles else 1.0
-            dirty = self._tiles.dirty(t.height)  # only changed tiles are coloured / re-uploaded
-            cols = terrain_tile_colors(t.height, t.base, t.cell, self.material.color,
-                                       [sl for _, sl in dirty],
-                                       noise=self._noise, noise_amp=0.05, pile_height=peak,
-                                       shade=(0.8, 0.25), detail=self.quality.terrain_detail,
-                                       h0=self._h0, fnoise=self._fnoise)
-            for (key, sl), col in zip(dirty, cols, strict=True):
-                X, Y, Z, m = A.terrain_tile_arrays(t, sl)
-                self._replace(key, A.grid_mesh(X, Y, Z, col, mask=m))
+            for key, mesh in terrain_tile_meshes(  # only changed tiles are re-uploaded
+                    t, self._tiles, self.material.color, noise=self._noise, noise_amp=0.05,
+                    pile_height=peak, shade=(0.8, 0.25), detail=self.quality.terrain_detail,
+                    h0=self._h0, fnoise=self._fnoise):
+                self._replace(key, mesh)
             self._drawn_rev = t.revision
         s = self.spec
         if s.tool is not None:
             pose = self._update_tool(track_velocity=False)  # drawing: no velocity state
-            g = s.tool.geometry
             if t.payload_volume > 0.005:
                 Tm = np.eye(4)
                 Tm[:3, :3], Tm[:3, 3] = pose.rotation, pose.origin
                 # heap (rough top, repose across the width), not an extruded prism
-                surf = payload_heap(t, g, pose, t.payload_volume, g.width / 2 - 0.05,
-                                    shrink=0.95)
-                self._replace("payload", A.heap_mesh(surf, self.material.color), Tm)
+                self._replace("payload", payload_mesh(
+                    t, s.tool.geometry, pose, t.payload_volume, self.material.color,
+                    side_gap=0.05, shrink=0.95), Tm)
             else:
                 self._replace("payload", None)
         if self.vessel is not None:
             V = self.vessel_T()
-            h = self.vessel.hf
             if self.vessel.volume > 0.005:
-                dh = h.height - h.base
-                col = np.asarray(self.material.color)[None, None] * (
-                    0.85 + 0.15 * np.clip(dh / 1.5, 0, 1)[..., None])
-                self._replace("vessel_load", A.vessel_load_mesh(self.vessel, col), V)
+                self._replace("vessel_load", bed_load_mesh(
+                    self.vessel, self.material.color, shade=(0.85, 0.15), full_depth=1.5), V)
             else:
                 self._replace("vessel_load", None)
             self._draw_conveyor_flow()
@@ -1924,37 +1917,19 @@ class SiteSimulator:
         return "rigid_pool" if self.n_grains else "t0"
 
     def _add_pool_entities(self) -> None:
-        from coaria.backends.genesis_tool_proxy import PROXY_MASK, ToolProxy
         c = self.cfg
         # tool proxies (MeshSet, invisible): the backhoe bucket and the dozer blade, the plates
         # of the particle mode. The truck has none: its grains start outside the bed.
         self._proxy_def = ({} if self.spec.kind == "dump_truck" else self._proxy_plates())
         pdir = Path(c.out_dir) / "proxy" / c.machine
         for name, (plates, _) in self._proxy_def.items():
-            self.proxies[name] = ToolProxy(self.scene, plates, name, pdir, visible=False,
-                                           body="meshset")
-        # grains: Genesis default masks plus the proxy bit (they hit the proxies and the plane)
-        self.pool = GrainPool(self, self.n_grains, conaffinity=0xFFFF | PROXY_MASK)
-        self.pool.generic_opening = True  # a backhoe bucket opens along other axes
+            self.proxies[name] = add_tool_proxy(self.scene, plates, name, pdir)
+        # generic opening: a backhoe bucket opens along other axes
+        self.pool = add_proxy_grain_pool(self, self.n_grains, generic_opening=True)
 
     def _pool_post_build(self) -> None:
-        """After scene.build(): compile the grain contact kernels now (a first contact
-        otherwise stalls a step, genesis_wl._warmup), then reset and attach."""
-        for px in self.proxies.values():
-            px.post_build()
-        pool = self.pool
-        pool.post_build()
-        k = min(8, pool.n)
-        idx = np.arange(k)
-        pos = np.column_stack([np.full(k, -60.0) + 0.05 * idx, np.full(k, -60.0),
-                               0.3 + 0.25 * idx])
-        pool._set(idx, pos, np.zeros((k, 3)))
-        for _ in range(40):
-            self.scene.step()
-        self.scene.reset()
-        for px in self.proxies.values():
-            px.stats.update(drives=0, drive_ms=0.0)
-            px._cmd_next = None
+        """After scene.build(): warm-up with a scene reset, then attach."""
+        warm_up_pool(self.scene, self.proxies.values(), self.pool, x=-60.0, y=-60.0)
         self._pool_attach()
 
     def _pool_attach(self) -> None:
@@ -1963,14 +1938,13 @@ class SiteSimulator:
         if pool is None or not hasattr(pool, "links"):  # before the build: attached after it
             return
         self._calm, self._jump_speed = _calm_pose, POOL_JUMP_SPEED
-        pool.reset()
-        t = self.terrain
         kind = self.spec.kind
-        t.cut_sink = (self._pool_cut if kind == "excavator"
-                      else self._blade_sink if kind == "dozer" else None)
-        t.spill_sink = self._pool_spill if kind == "excavator" else None
-        pool.vessel_sink = None
-        pool.payload_sink = None  # settled grains -> terrain.payload_volume (the bucket)
+        attach_pool(pool, self.terrain,
+                    cut_sink=(self._pool_cut if kind == "excavator"
+                              else self._blade_sink if kind == "dozer" else None),
+                    spill_sink=self._pool_spill if kind == "excavator" else None,
+                    vessel_sink=None,
+                    payload_sink=None)  # settled grains -> terrain.payload_volume (the bucket)
         self.pool_log = self._new_pool_log()
         self._tool_prev = None
         self._lip_prev = None
@@ -2050,34 +2024,22 @@ class SiteSimulator:
             return pw, v_lip[None] + 0.8 * back_h[None]
         return pool._spawn(out * self.cfg.grain_cut_fraction, n, positions)
 
-    def _carry_grains(self, name: str, T_a: np.ndarray, T_b: np.ndarray) -> np.ndarray:
+    def _carry_grains(self, name: str, T_a: np.ndarray, T_b: np.ndarray) -> None:
         """A tool pose jump (faster than POOL_JUMP_SPEED, e.g. the base plane fit stepping onto
-        a heap): move the grains inside the tool envelope at T_a rigidly to T_b and drive the
-        proxy from T_b (the fleet rule, `FleetSimulator._carry_grains`)."""
-        pool, lg = self.pool, self.pool_log
+        a heap): move the grains inside the tool envelope at T_a rigidly to T_b (the fleet rule,
+        `FleetSimulator._carry_grains`). `drive_proxy` itself puts the proxy at T_b."""
+        lg = self.pool_log
         lg["tool_jumps"] += 1
-        idx = np.flatnonzero(pool.active)
-        if len(idx):
-            solver = self.scene.sim.rigid_solver
-            pos = _np(solver.get_links_pos(pool.links[idx]))
-            pb = (pos - T_a[:3, 3]) @ T_a[:3, :3]
-            m = _inside_profile(pb, self.spec.tool.geometry, margin=-0.05)
-            if m.any():
-                solver.set_base_links_pos(pb[m] @ T_b[:3, :3].T + T_b[:3, 3],
-                                          pool.links[idx[m]])
-                lg["carried"] += int(m.sum())
-        return T_b
+        lg["carried"] += carry_grains(self.scene.sim.rigid_solver, self.pool,
+                                      self.spec.tool.geometry, T_a, T_b)
 
     def _pool_tick(self, dt: float) -> None:
         """Every physics tick: proxies (last pose -> this one), cohesion, one scene step; at the
         terrain rate (20 Hz) the grain merge, proxy tracking and ledger checks."""
         tg = time.perf_counter()
         T_now = self._proxy_targets()
-        for name, px in self.proxies.items():
-            T_a = self._T_prev[name]
-            if np.linalg.norm(T_now[name][:3, 3] - T_a[:3, 3]) > self._jump_speed * dt:
-                T_a = self._carry_grains(name, T_a, T_now[name])
-            px.drive(T_a, T_now[name], dt)
+        drive_proxies(self.proxies, self._T_prev, T_now, dt, jump_speed=self._jump_speed,
+                      carry=self._carry_grains)
         self._T_prev = T_now
         self.pool.apply_cohesion(dt)
         tp = time.perf_counter()
@@ -2102,11 +2064,7 @@ class SiteSimulator:
             tools[0] = (g, pose)
         self.pool.update_tools(tools, dt)
         lg = self.pool_log
-        for name, px in self.proxies.items():
-            e_p, e_a = px.check()
-            lg["proxy_err_max_m"] = max(lg["proxy_err_max_m"], e_p)
-            if e_p > 0.05 and len(lg["proxy_jumps"]) < 20:
-                lg["proxy_jumps"].append((round(self.t, 2), name, round(e_p, 4), round(e_a, 2)))
+        check_proxies(self.proxies, lg, self.t)
         t = self.terrain
         dyn = abs(t.dynamic_volume - self.pool.active_volume)
         lg["dynamic_err_max_m3"] = max(lg["dynamic_err_max_m3"], dyn)

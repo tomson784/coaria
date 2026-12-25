@@ -19,7 +19,8 @@ PARTS = sorted((BACKENDS / "parts").glob("*.py"))
 # modules of coaria.backends built on the parts -> the ones of this table they import (lazy
 # imports included)
 HOST_IMPORTS = {
-    "genesis_wl": {"wl_render_worker"}, "wl_render_worker": set(),
+    "genesis_wl": {"wl_render_worker", "wl_visuals"}, "wl_render_worker": {"wl_visuals"},
+    "wl_visuals": set(),
     "truck_scenario": {"genesis_wl"},
     "site_physical": {"site_joint"}, "site_joint": {"site_physical"},  # both ways, in functions
     "genesis_site": {"site_physical", "site_joint"}, "site_scenarios": {"genesis_site"},
@@ -28,7 +29,7 @@ HOST_IMPORTS = {
 }
 LAZY_PAIR = {"site_physical", "site_joint"}
 # what a part may import from coaria.backends: other parts, and modules that import none of it
-PARTS_MAY_IMPORT = {"parts", "scene_assets", "prim_cull"}
+PARTS_MAY_IMPORT = {"parts", "scene_assets", "prim_cull", "genesis_tool_proxy", "marker_inplace"}
 SCENES = ("genesis_wl", "genesis_site", "genesis_fleet")
 HEAVY = {"genesis", "numba", "torch"}
 # old module -> names that must stay importable from it
@@ -53,6 +54,9 @@ RE_EXPORTS = {
         "grain_pool": ("GrainPool", "resolve_pool_size"),
         "util": ("_np", "_write_atomic", "_R_to_quat", "_quat_to_R", "_disable_marker_xray",
                  "_rot_y", "_rot_z")},
+    "wl_visuals": {"scene_draw": ("payload_heap", "payload_noise_amp", "payload_same",
+                                  "PAYLOAD_REBUILD_REL", "PAYLOAD_REBUILD_ABS_M3",
+                                  "PAYLOAD_REBUILD_DEG")},
     "genesis_site": {"util": ("_R_to_quat", "_disable_marker_xray", "_rot_x", "_rot_y",
                               "_rot_z")},
 }

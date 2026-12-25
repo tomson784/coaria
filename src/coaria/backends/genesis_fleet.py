@@ -57,15 +57,33 @@ from pathlib import Path
 
 import numpy as np
 
-from coaria.backends import gl_context, marker_inplace
+from coaria.backends import gl_context
 from coaria.backends.genesis_site import Pile, SiteConfig, SiteSimulator
-from coaria.backends.parts.grain_pool import GrainPool, resolve_pool_size
+from coaria.backends.parts.grain_pool import (  # noqa: F401 - GrainPool re-exported
+    GrainPool,
+    resolve_pool_size,
+)
 from coaria.backends.parts.loader_kinematics import (
     POOL_JUMP_SPEED,
     KinematicLoader,
     KinematicLoaderConfig,
     _calm_pose,
     carry_grains,
+)
+from coaria.backends.parts.pool_scene import (
+    add_proxy_grain_pool,
+    add_tool_proxy,
+    attach_pool,
+    check_proxies,
+    drive_proxies,
+    warm_up_pool,
+)
+from coaria.backends.parts.scene_draw import (
+    bed_load_mesh,
+    draw_mesh,
+    payload_mesh,
+    payload_same,
+    terrain_tile_meshes,
 )
 from coaria.backends.parts.tool import _ToolSlot, tool_pose
 from coaria.backends.parts.truck_bed import grain_into_bed, settle_bed, spill_into_beds
@@ -94,7 +112,6 @@ from coaria.backends.render_setup import (
     scene_kwargs,
     vis_options,
 )
-from coaria.backends.wl_visuals import payload_heap, payload_same
 from coaria.core.contracts import ClockDomain, Stamp
 from coaria.core.naming import (
     GRAIN_POOL_FIELDS,
@@ -107,7 +124,7 @@ from coaria.core.naming import (
 from coaria.policies.site_scripts import ExcavatorDigPolicy, ExcavatorScenario
 from coaria.policies.truck_loading import LoaderGeometry, LoadingParams, TruckLoadingPolicy
 from coaria.rendering.ego_camera import ego_pose
-from coaria.rendering.shading import fractal_noise, terrain_tile_colors
+from coaria.rendering.shading import fractal_noise
 from coaria.robots.camera_mounts import ego_mount
 from coaria.robots.clearance import TruckSite
 from coaria.robots.dump_truck import (
@@ -529,14 +546,7 @@ class FleetSimulator:
                     px.drive(T, extrapolate_pose(self._T_prev[name], T), self.dt)
                 self._T_prev = T_now
             elif self.proxies:  # tool proxies: pose of the last tick -> the current one
-                T_now = self._proxy_targets()
-                for name, px in self.proxies.items():
-                    T_a = self._T_prev[name]
-                    if self.pool is not None and np.linalg.norm(
-                            T_now[name][:3, 3] - T_a[:3, 3]) > POOL_JUMP_SPEED * self.dt:
-                        T_a = self._carry_grains(name, T_a, T_now[name])
-                    px.drive(T_a, T_now[name], self.dt)
-                self._T_prev = T_now
+                self._drive_proxies()
             if self.pool is not None:
                 tg = time.perf_counter()
                 self.pool.apply_cohesion(self.dt)
@@ -761,6 +771,14 @@ class FleetSimulator:
         grain pool)."""
         return {name: self._tool_T(name) for name in ("excavator", "loader")
                 if name in self.proxies}
+
+    def _drive_proxies(self) -> None:
+        """Every proxy from its tool's pose of the last tick to the current one over the coming
+        step; with the grain pool a pose jump carries the grains in the bucket."""
+        T_now = self._proxy_targets()
+        drive_proxies(self.proxies, self._T_prev, T_now, self.dt, jump_speed=POOL_JUMP_SPEED,
+                      carry=None if self.pool is None else self._carry_grains)
+        self._T_prev = T_now
 
     def _gtool_targets(self) -> dict:
         """World pose of every particle tool (with or without a proxy: the physical loader
@@ -1002,11 +1020,7 @@ class FleetSimulator:
                 if n_ in self.feeders:
                     self.feeders[n_].held_volume = v
                 lg["held_max_m3"][n_] = max(lg["held_max_m3"].get(n_, 0.0), v)
-            for n_, px in self.proxies.items():
-                e_p, e_a = px.check()
-                lg["proxy_err_max_m"] = max(lg["proxy_err_max_m"], e_p)
-                if e_p > 0.05 and len(lg["proxy_jumps"]) < 20:  # first large tracking errors
-                    lg["proxy_jumps"].append((round(self.t, 2), n_, round(e_p, 4), round(e_a, 2)))
+            check_proxies(self.proxies, lg, self.t)
         else:
             for fd in self.feeders.values():
                 fd.held_volume = 0.0
@@ -1070,51 +1084,32 @@ class FleetSimulator:
     def _add_pool_entities(self) -> None:
         import genesis as gs
 
-        from coaria.backends.genesis_tool_proxy import PROXY_MASK, ToolProxy
         from coaria.terrain import tool_plates as TP
-        pdir = self.out / "proxy"
         for name in POOL_OWNERS:
             if name == "loader" and self.physical:  # the grains hit its hollow bucket itself
                 continue
-            self.proxies[name] = ToolProxy(self.scene, TP.bucket_plates(self._tool_geom(name)),
-                                           f"{name}_proxy", pdir, visible=False, body="meshset")
-        # grains: Genesis default masks plus the proxy bit (MeshSet proxies: contype
-        # PROXY_MASK, conaffinity 0), so they hit the proxies, the ground and the trucks
-        self.pool = GrainPool(self, self.n_grains, conaffinity=0xFFFF | PROXY_MASK)
-        self.pool.generic_opening = True
+            self.proxies[name] = add_tool_proxy(
+                self.scene, TP.bucket_plates(self._tool_geom(name)), f"{name}_proxy",
+                self.out / "proxy")
+        self.pool = add_proxy_grain_pool(self, self.n_grains, generic_opening=True)
         ctr, size = POOL_SHELF
         self.scene.add_entity(gs.morphs.Box(pos=ctr, size=size, fixed=True, visualization=False))
 
     def _pool_post_build(self) -> None:
-        """After scene.build(), before the trucks are placed: compile the grain contact kernels
-        now (a first contact otherwise stalls a step, genesis_wl._warmup), then reset."""
-        for px in self.proxies.values():
-            px.post_build()
-        pool = self.pool
-        pool.post_build()
-        k = min(8, pool.n)
-        idx = np.arange(k)
-        pos = np.column_stack([np.full(k, 3.0) + 0.05 * idx, np.full(k, -12.0),
-                               0.3 + 0.25 * idx])
-        pool._set(idx, pos, np.zeros((k, 3)))
-        for _ in range(40):
-            self.scene.step()
-        self.scene.reset()
-        for px in self.proxies.values():
-            px.stats.update(drives=0, drive_ms=0.0)
-            px._cmd_next = None
+        """After scene.build(), before the trucks are placed (the warm-up resets the scene)."""
+        warm_up_pool(self.scene, self.proxies.values(), self.pool, x=3.0, y=-12.0)
         self._pool_attach()
 
     def _pool_attach(self) -> None:
         """Pool state and hooks for the current terrain (reset / after the build)."""
-        pool = self.pool
-        if not hasattr(pool, "links"):  # reset() before the build: attached after it
+        if not hasattr(self.pool, "links"):  # reset() before the build: attached after it
             return
-        pool.reset()
-        pool.vessel_sink = self._grain_to_bed
-        pool.payload_sink = self._grain_to_payload
-        self.terrain.spill_sink = truck_spill_sink(self.trucks, self.material, self.stats,
-                                                   grains=self._pool_spill)
+        t = self.terrain
+        attach_pool(self.pool, t,
+                    cut_sink=t.cut_sink,  # unchanged: `_hook` sets it around each tool's step
+                    spill_sink=truck_spill_sink(self.trucks, self.material, self.stats,
+                                                grains=self._pool_spill),
+                    vessel_sink=self._grain_to_bed, payload_sink=self._grain_to_payload)
         self.pool_log = _new_pool_log()
         self._tool_prev = {}
         self._T_prev = self._proxy_targets()
@@ -1130,9 +1125,9 @@ class FleetSimulator:
     def _carry_grains(self, name: str, T_a: np.ndarray, T_b: np.ndarray) -> np.ndarray:
         """A tool pose jump (faster than POOL_JUMP_SPEED): move the grains that are inside
         this tool's bucket at T_a rigidly to T_b (positions only, velocities kept) and return
-        T_b, from which the proxy is driven this tick (no velocity spike). Every active grain
-        in the bucket is carried, whichever tool spawned it: the proxy is re-posed through
-        whatever it holds."""
+        T_b. `drive_proxy` itself puts the proxy at T_b this tick (no velocity spike). Every
+        active grain in the bucket is carried, whichever tool spawned it: the proxy is re-posed
+        through whatever it holds."""
         lg = self.pool_log
         lg["tool_jumps"] += 1
         lg["carried"] += carry_grains(self.scene.sim.rigid_solver, self.pool,
@@ -1169,11 +1164,7 @@ class FleetSimulator:
             tools[o] = (geom, pose)
         self.pool.update_tools(tools, dt)
         lg = self.pool_log
-        for name, px in self.proxies.items():
-            e_p, e_a = px.check()
-            lg["proxy_err_max_m"] = max(lg["proxy_err_max_m"], e_p)
-            if e_p > 0.05 and len(lg["proxy_jumps"]) < 20:
-                lg["proxy_jumps"].append((round(self.t, 2), name, round(e_p, 4), round(e_a, 2)))
+        check_proxies(self.proxies, lg, self.t)
         lg["dynamic_err_max_m3"] = max(lg["dynamic_err_max_m3"],
                                        abs(self.terrain.dynamic_volume - self.pool.active_volume))
 
@@ -1309,7 +1300,6 @@ class FleetSimulator:
                 continue
             self._dofs[key] = ([j.name for j in ent.joints if j.n_dofs],
                                [j.dofs_idx_local[0] for j in ent.joints if j.n_dofs])
-        self.A = A
         rng = np.random.default_rng(c.seed + 3)
         self.mirror = make_mirror(self.scene, self.quality)
         if c.scenery:
@@ -1334,13 +1324,8 @@ class FleetSimulator:
         self._built = True
 
     def _replace(self, key: str, mesh, T=None) -> None:
-        if self.mirror is not None:  # ray tracer: LuisaRender shapes instead of debug meshes
-            self.mirror.set(key, mesh, T)
-            return
         self._dbg_sig.pop(key, None)
-        # the drawn mesh is rewritten in place when it can be (marker_inplace): no new
-        # renderer node, so no rebuild of the renderer's primitive table
-        marker_inplace.replace(self.scene, self._dbg, self._dbg_T, key, mesh, T)
+        draw_mesh(self.scene, self.mirror, self._dbg, self._dbg_T, key, mesh, T)
 
     def _place(self, key: str, same, build, T: np.ndarray) -> None:
         """Draw the debug mesh `key` at `T`, keeping the drawn mesh when `same(signature)` holds
@@ -1398,7 +1383,7 @@ class FleetSimulator:
         if not self._built:
             self._build()
         t0 = time.perf_counter()
-        A, t = self.A, self.terrain
+        t = self.terrain
         q = dict(self.exc.q)
         q.update(self.exc._linkage(q))
         poses = [self._pose_robot("exc", self.exc_robot, q, self.exc.base_T())]
@@ -1406,16 +1391,11 @@ class FleetSimulator:
             poses.append(self._pose_robot("wl", self.wl_robot, self.loader.display_q(),
                                           self.loader.base_T()))
         if t.revision != self._drawn_rev:
-            # only the changed tiles are coloured and re-uploaded
-            dirty = self._tiles.dirty(t.height)
-            cols = terrain_tile_colors(t.height, t.base, t.cell, self.material.color,
-                                       [sl for _, sl in dirty],
-                                       noise=self._noise, noise_amp=0.05, pile_height=2.0,
-                                       shade=(0.8, 0.25), detail=self.quality.terrain_detail,
-                                       h0=self._h0, fnoise=self._fnoise)
-            for (key, sl), col in zip(dirty, cols, strict=True):
-                X, Y, Z, m = A.terrain_tile_arrays(t, sl)
-                self._replace(key, A.grid_mesh(X, Y, Z, col, mask=m))
+            for key, mesh in terrain_tile_meshes(  # only changed tiles are re-uploaded
+                    t, self._tiles, self.material.color, noise=self._noise, noise_amp=0.05,
+                    pile_height=2.0, shade=(0.8, 0.25), detail=self.quality.terrain_detail,
+                    h0=self._h0, fnoise=self._fnoise):
+                self._replace(key, mesh)
             self._drawn_rev = t.revision
         # bucket contents (the material inside the bucket; drawn in the bucket frame)
         for key, slot, geom, T in (
@@ -1430,10 +1410,9 @@ class FleetSimulator:
                 v, up = slot.payload_volume, T[2, :3].copy()
 
                 def build(T=T, geom=geom, v=v, up=up):
-                    surf = payload_heap(t, geom, BucketPose(T[:3, 3], T[:3, :3]),
-                                        v, geom.width / 2 - 0.08, shrink=0.95)
-                    return (None if surf is None
-                            else A.heap_mesh(surf, self.material.color)), (v, up)
+                    return payload_mesh(t, geom, BucketPose(T[:3, 3], T[:3, :3]), v,
+                                        self.material.color, side_gap=0.08,
+                                        shrink=0.95), (v, up)
                 self._place(key, lambda s, v=v, up=up: payload_same(s, v, up), build, T)
             else:
                 self._replace(key, None)
@@ -1449,12 +1428,10 @@ class FleetSimulator:
                             lambda tr=tr: (self._truck_mesh[tr.name], None), T)
             h = tr.load.hf
             if moved or self._truck_drawn[tr.name][1] != h.revision:
-                dh = h.height - h.base
-                if dh.max() > 0.01:
-                    def build(tr=tr, dh=dh, rev=h.revision):
-                        col = np.asarray(self.material.color)[None, None] * (
-                            0.82 + 0.25 * np.clip(dh / 1.2, 0, 1)[..., None])
-                        return A.vessel_load_mesh(tr.load, col), rev
+                if (h.height - h.base).max() > 0.01:
+                    def build(tr=tr, rev=h.revision):
+                        return bed_load_mesh(tr.load, self.material.color, shade=(0.82, 0.25),
+                                             full_depth=1.2), rev
                     # the same load moved with its truck: only re-posed
                     self._place(tr.name + "_load", lambda s, r=h.revision: s == r, build, T)
                 self._truck_drawn[tr.name] = (T.copy(), h.revision)

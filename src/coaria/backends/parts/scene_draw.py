@@ -1,0 +1,134 @@
+"""Display meshes of a Genesis scene, the same steps for every scene: draw or replace a mesh, the
+changed terrain tiles, the payload heap in a bucket and the load of a truck bed or vessel.
+
+What differs between the scenes (colours, thresholds, when to redraw) is an argument or stays in
+the scene. Display only: nothing here changes the volume ledger or the contacts. The mesh
+builders (`scene_assets`) are imported when used."""
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import replace
+
+import numpy as np
+
+from coaria.backends import marker_inplace
+from coaria.rendering.shading import terrain_tile_colors
+from coaria.terrain.heightfield import BucketPose, polygon_area
+
+
+def draw_mesh(scene, mirror, drawn: dict, poses: dict, key: str, mesh, T=None) -> None:
+    """Show `mesh` (trimesh) at `T` as `key` in place of the one shown before; None removes it.
+    `drawn` / `poses`: markers and transforms by key (`marker_inplace.replace`). With a ray
+    tracer (`mirror`, a RayTraceMirror) its shapes are set instead of debug meshes."""
+    if mirror is not None:
+        mirror.set(key, mesh, T)
+        return
+    # the drawn mesh is rewritten in place when it can be: no new renderer node, so no rebuild
+    # of the renderer's primitive table
+    marker_inplace.replace(scene, drawn, poses, key, mesh, T)
+
+
+# ---------------------------------------------------------------- terrain
+def terrain_tile_meshes(terrain, tiles, rgb, *, noise: np.ndarray, noise_amp: float,
+                        pile_height: float, shade: tuple[float, float], detail: bool,
+                        h0: np.ndarray, fnoise: np.ndarray | None) -> Iterator[tuple]:
+    """(key, mesh) of every tile of `tiles` (TerrainTiles) that changed since the last call;
+    only these are coloured. mesh None: no material in the tile. `pile_height`: height above
+    the ground at which the height shade is full; the other colour arguments as in
+    `rendering.shading.terrain_colors`. The meshes lie 2 cm above the terrain, so that they do
+    not flicker with the floor."""
+    from coaria.backends.scene_assets import grid_mesh, terrain_tile_arrays
+    t = terrain
+    dirty = tiles.dirty(t.height)
+    cols = terrain_tile_colors(t.height, t.base, t.cell, rgb, [sl for _, sl in dirty],
+                               noise=noise, noise_amp=noise_amp, pile_height=pile_height,
+                               shade=shade, detail=detail, h0=h0, fnoise=fnoise)
+    for (key, sl), col in zip(dirty, cols, strict=True):
+        X, Y, Z, m = terrain_tile_arrays(t, sl, z_offset=0.02, min_depth=0.005)
+        yield key, grid_mesh(X, Y, Z, col, mask=m)
+
+
+# ---------------------------------------------------------------- payload in a bucket
+def payload_noise_amp(material) -> float:
+    """Roughness (m, std) of the drawn payload surface: a third of the largest rock for rocky
+    material, a few cm for soil / crushed stone (display only; payload_heap caps it at 5 % of
+    the bucket width for small buckets)."""
+    if material.display_stone_diameter is not None:
+        return 0.35 * float(material.display_stone_diameter[1])
+    return 0.03
+
+
+def payload_heap(terrain, geom, pose: BucketPose, volume: float, half_w: float,
+                 seed: int = 0, shrink: float = 0.96):
+    """`HeapSurface` of ``volume`` in the bucket (bucket frame) or None: the fill polygon of
+    the ledger drawn as a heap (coaria.rendering.payload_heap), not as an extruded prism."""
+    from coaria.rendering.payload_heap import heap_surface
+    if volume < 0.005:
+        return None
+    # drawn inside the plates (ledger unchanged): the inner outline, else the visible shell
+    if geom.inner_profile_xz is not None:
+        # the same fill fraction as the ledger: its outline (outer envelope) holds more than
+        # the inside of the plates, and the full volume in there would stand as a tall pointed
+        # heap. Display only.
+        a_led = abs(polygon_area(np.asarray(geom.profile_xz, float)))
+        a_in = abs(polygon_area(np.asarray(geom.inner_profile_xz, float)))
+        if a_led > 1e-9:
+            volume *= min(a_in / a_led, 1.0)
+        from coaria.robots.bucket_outline import opening_corners
+        e, lip = opening_corners(geom.inner_profile_xz, geom.edge_xz, geom.lip_xz)
+        geom = replace(geom, profile_xz=geom.inner_profile_xz, edge_xz=e, lip_xz=lip)
+    elif geom.shell_profile_xz is not None:
+        geom = replace(geom, profile_xz=geom.shell_profile_xz)
+    poly = terrain.fill_polygon(geom, pose, volume)
+    m = terrain.material
+    # crown across the width (zero mean, the free top 2 x crown higher in the middle than at
+    # the side plates): a tenth of the repose rise over the half width, at most 0.12 m. With a
+    # much smaller one the confined repose plane reads as one flat tilted face.
+    crown = min(0.12, 0.1 * np.tan(np.radians(m.repose_angle_deg)) * half_w)
+    return heap_surface(poly, geom.profile_xz, (geom.edge_xz, geom.lip_xz), half_w,
+                        pose.rotation[2, [0, 2]], m.repose_angle_deg,
+                        noise_amp=min(payload_noise_amp(m), 0.05 * geom.width),
+                        crown=crown, seed=seed, shrink=shrink)
+
+
+def payload_mesh(terrain, geom, pose: BucketPose, volume: float, rgb, *, side_gap: float,
+                 shrink: float):
+    """Mesh (bucket frame) of `volume` as a heap of colour `rgb` in the bucket (`payload_heap`),
+    or None. `side_gap`: free width [m] at each side plate."""
+    from coaria.backends.scene_assets import heap_mesh
+    return heap_mesh(payload_heap(terrain, geom, pose, volume, geom.width / 2 - side_gap,
+                                  shrink=shrink), rgb)
+
+
+# A drawn payload heap is kept (only moved with the bucket) while its volume is within this
+# relative change (or PAYLOAD_REBUILD_ABS_M3) and the world up in the bucket frame within this
+# angle of those it was built with: its shape depends on these two alone (`payload_heap`).
+# Display only; the ledger is unaffected.
+PAYLOAD_REBUILD_REL = 0.01
+PAYLOAD_REBUILD_ABS_M3 = 0.002
+PAYLOAD_REBUILD_DEG = 1.0
+
+
+def payload_same(sig, volume: float, up) -> bool:
+    """Whether a heap built for `sig` = (volume, world up in the bucket frame) still stands for
+    `volume` and `up` (see PAYLOAD_REBUILD_*)."""
+    v0, up0 = sig
+    if abs(volume - v0) > max(PAYLOAD_REBUILD_REL * v0, PAYLOAD_REBUILD_ABS_M3):
+        return False
+    u0, u = np.asarray(up0, float), np.asarray(up, float)
+    c = float(u0 @ u) / max(float(np.linalg.norm(u0) * np.linalg.norm(u)), 1e-12)
+    return c >= np.cos(np.radians(PAYLOAD_REBUILD_DEG))
+
+
+# ---------------------------------------------------------------- load of a truck bed / vessel
+def bed_load_mesh(vessel, rgb, *, shade: tuple[float, float], full_depth: float,
+                  speckle: np.ndarray | None = None):
+    """Mesh (vessel frame) of the load of a VesselLoad, or None while it is thinner than drawn
+    (`scene_assets.vessel_load_mesh`). Colour: `rgb` times shade[0], up to shade[0] + shade[1]
+    where the load is `full_depth` deep; `speckle` (nx, ny) is added to that factor."""
+    from coaria.backends.scene_assets import vessel_load_mesh
+    h = vessel.hf
+    factor = shade[0] + shade[1] * np.clip((h.height - h.base) / full_depth, 0, 1)[..., None]
+    if speckle is not None:
+        factor = factor + speckle[..., None]
+    return vessel_load_mesh(vessel, np.asarray(rgb)[None, None] * factor)

@@ -9,13 +9,21 @@ Genesis objects are passed in (scene); scene_assets is imported lazily.
 """
 from __future__ import annotations
 
-from dataclasses import replace
-
 import numpy as np
 
-from coaria.backends import marker_inplace
+from coaria.backends.parts.scene_draw import (  # noqa: F401 - the PAYLOAD_*, payload_* re-exported
+    PAYLOAD_REBUILD_ABS_M3,
+    PAYLOAD_REBUILD_DEG,
+    PAYLOAD_REBUILD_REL,
+    bed_load_mesh,
+    draw_mesh,
+    payload_heap,
+    payload_noise_amp,
+    payload_same,
+    terrain_tile_meshes,
+)
 from coaria.robots.camera_mounts import EGO_CAMERA, ego_mount
-from coaria.terrain.heightfield import BucketPose, polygon_area
+from coaria.terrain.heightfield import BucketPose
 
 # "cab" looks at the bucket (operator-view demo); "ego" is the body-fixed forward-facing camera
 # (coaria.robots.camera_mounts; policy camera, does not track the tool)
@@ -57,69 +65,6 @@ def camera_poses(cfg, base: np.ndarray, R: np.ndarray,
     for name, (p, look) in cfg.camera_fixed.items():
         poses[name] = (np.asarray(p, float), np.asarray(look, float))
     return {name: poses[name] for name in cfg.cameras}
-
-
-def payload_noise_amp(material) -> float:
-    """Roughness (m, std) of the drawn payload surface: a third of the largest rock for rocky
-    material, a few cm for soil / crushed stone (display only; payload_heap caps it at 5 % of
-    the bucket width for small buckets)."""
-    if material.display_stone_diameter is not None:
-        return 0.35 * float(material.display_stone_diameter[1])
-    return 0.03
-
-
-def payload_heap(terrain, geom, pose: BucketPose, volume: float, half_w: float,
-                 seed: int = 0, shrink: float = 0.96):
-    """`HeapSurface` of ``volume`` in the bucket (bucket frame) or None: the fill polygon of
-    the ledger drawn as a heap (coaria.rendering.payload_heap), not as an extruded prism.
-    Shared by the wheel-loader, fleet and site displays."""
-    from coaria.rendering.payload_heap import heap_surface
-    if volume < 0.005:
-        return None
-    # drawn inside the plates (ledger unchanged): the inner outline, else the visible shell
-    if geom.inner_profile_xz is not None:
-        # the same fill fraction as the ledger: its outline (outer envelope) holds more than
-        # the inside of the plates, and the full volume drawn in there stood as a tall pointed
-        # heap (2026-12-09). Display only.
-        a_led = abs(polygon_area(np.asarray(geom.profile_xz, float)))
-        a_in = abs(polygon_area(np.asarray(geom.inner_profile_xz, float)))
-        if a_led > 1e-9:
-            volume *= min(a_in / a_led, 1.0)
-        from coaria.robots.bucket_outline import opening_corners
-        e, lip = opening_corners(geom.inner_profile_xz, geom.edge_xz, geom.lip_xz)
-        geom = replace(geom, profile_xz=geom.inner_profile_xz, edge_xz=e, lip_xz=lip)
-    elif geom.shell_profile_xz is not None:
-        geom = replace(geom, profile_xz=geom.shell_profile_xz)
-    poly = terrain.fill_polygon(geom, pose, volume)
-    m = terrain.material
-    # crown across the width (zero mean, the free top 2 x crown higher in the middle than at
-    # the side plates): a tenth of the repose rise over the half width, at most 0.12 m. With
-    # the old 0.04 m the confined repose plane read as one flat tilted face (2026-12-08).
-    crown = min(0.12, 0.1 * np.tan(np.radians(m.repose_angle_deg)) * half_w)
-    return heap_surface(poly, geom.profile_xz, (geom.edge_xz, geom.lip_xz), half_w,
-                        pose.rotation[2, [0, 2]], m.repose_angle_deg,
-                        noise_amp=min(payload_noise_amp(m), 0.05 * geom.width),
-                        crown=crown, seed=seed, shrink=shrink)
-
-
-# A drawn payload heap is kept (only moved with the bucket) while its volume is within this
-# relative change (or PAYLOAD_REBUILD_ABS_M3) and the world up in the bucket frame within this
-# angle of those it was built with: its shape depends on these two alone (`payload_heap`).
-# Display only; the ledger is unaffected.
-PAYLOAD_REBUILD_REL = 0.01
-PAYLOAD_REBUILD_ABS_M3 = 0.002
-PAYLOAD_REBUILD_DEG = 1.0
-
-
-def payload_same(sig, volume: float, up) -> bool:
-    """Whether a heap built for `sig` = (volume, world up in the bucket frame) still stands for
-    `volume` and `up` (see PAYLOAD_REBUILD_*)."""
-    v0, up0 = sig
-    if abs(volume - v0) > max(PAYLOAD_REBUILD_REL * v0, PAYLOAD_REBUILD_ABS_M3):
-        return False
-    u0, u = np.asarray(up0, float), np.asarray(up, float)
-    c = float(u0 @ u) / max(float(np.linalg.norm(u0) * np.linalg.norm(u)), 1e-12)
-    return c >= np.cos(np.radians(PAYLOAD_REBUILD_DEG))
 
 
 def payload_rock_select(surf, a: np.ndarray, s: np.ndarray, r: np.ndarray,
@@ -239,12 +184,7 @@ class WLVisuals:
 
     # ------------------------------------------------------------------ meshes
     def _replace(self, key: str, mesh, T=None) -> None:
-        if self.mirror is not None:  # ray tracer: LuisaRender shapes instead of debug meshes
-            self.mirror.set(key, mesh, T)
-            return
-        # the drawn mesh is rewritten in place when it can be (marker_inplace): no new
-        # renderer node, so no rebuild of the renderer's primitive table
-        marker_inplace.replace(self.scene, self._dbg, self._dbg_T, key, mesh, T)
+        draw_mesh(self.scene, self.mirror, self._dbg, self._dbg_T, key, mesh, T)
 
     def draw(self, terrain, pose: BucketPose, truck_load, now: float, force: bool = False) -> None:
         """Update the display meshes from the terrain / payload / truck-load state."""
@@ -260,13 +200,10 @@ class WLVisuals:
         self._draw_payload(t, pose)
         vl = truck_load
         if vl is not None and vl.hf.revision != self._truck_drawn_rev:
-            from coaria.backends.scene_assets import vessel_load_mesh
             h = vl.hf
-            dh = h.height - h.base
-            col = np.asarray(self.material.color)[None, None] * (
-                0.82 + 0.25 * np.clip(dh / 1.2, 0, 1)[..., None]
-                + 0.04 * self._color_noise[:h.nx, :h.ny, None])
-            self._replace("truck_load", vessel_load_mesh(vl, col), self.truck_T)
+            self._replace("truck_load", bed_load_mesh(
+                vl, self.material.color, shade=(0.82, 0.25), full_depth=1.2,
+                speckle=0.04 * self._color_noise[:h.nx, :h.ny]), self.truck_T)
             self._truck_drawn_rev = h.revision
 
     def _rocks_due(self, revision: int, now: float, force: bool = False) -> bool:
@@ -276,25 +213,17 @@ class WLVisuals:
         return force or (revision != self._rocks_revision and now - self._last_rock_draw >= 0.2)
 
     def _terrain_meshes(self, t):
-        from coaria.backends.scene_assets import TerrainTiles, grid_mesh, terrain_tile_arrays
         if self._tiles is None:
+            from coaria.backends.scene_assets import TerrainTiles
             self._tiles = TerrainTiles(t.height.shape)
-        from coaria.rendering.shading import terrain_tile_colors
         if self._h0 is None:
             self._h0 = t.height.copy()
         nx, ny = t.height.shape
-        dirty = self._tiles.dirty(t.height)  # only the changed tiles are coloured
-        cols = terrain_tile_colors(
-            t.height, t.base, t.cell, self.material.color, [sl for _, sl in dirty],
-            noise=self._color_noise[:nx, :ny], noise_amp=0.09 if self.rocky else 0.04,
-            pile_height=self.cfg.pile_height, detail=self.quality.terrain_detail, h0=self._h0,
+        return terrain_tile_meshes(
+            t, self._tiles, self.material.color, noise=self._color_noise[:nx, :ny],
+            noise_amp=0.09 if self.rocky else 0.04, pile_height=self.cfg.pile_height,
+            shade=(0.78, 0.3), detail=self.quality.terrain_detail, h0=self._h0,
             fnoise=None if self._fnoise is None else self._fnoise[:nx, :ny])
-        out = []
-        for (key, sl), col in zip(dirty, cols, strict=True):
-            # +2 cm visual offset avoids z-fighting with the floor (display only)
-            X, Y, Z, m = terrain_tile_arrays(t, sl, z_offset=0.02, min_depth=0.005)
-            out.append((key, grid_mesh(X, Y, Z, col, mask=m)))
-        return out
 
     def _terrain_rocks(self, t):
         s = self._surf

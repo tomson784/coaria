@@ -99,6 +99,14 @@ from coaria.backends.parts.loader_kinematics import (
     _calm_pose,
     carry_grains,
 )
+from coaria.backends.parts.pool_scene import (
+    add_proxy_grain_pool,
+    add_tool_proxy,
+    attach_pool,
+    clear_drives,
+    drive_proxy,
+    place_warmup_grains,
+)
 from coaria.backends.parts.tool import tool_pose, tool_step
 from coaria.backends.parts.truck_bed import Bed, grain_into_bed, settle_bed, spill_into_beds
 from coaria.backends.parts.util import (  # noqa: F401 - re-exported
@@ -763,13 +771,11 @@ class GenesisWheelLoaderBackend:
         if (n_rocks or self.particles) and self.kinematic:
             # the grains / particles hit a MeshSet proxy of the bucket plates (genesis_fleet's
             # way; particles too)
-            from coaria.backends.genesis_tool_proxy import PROXY_MASK, ToolProxy
             from coaria.terrain import tool_plates as TP
-            self.proxy = ToolProxy(self.scene, TP.bucket_plates(self.spec.bucket),
-                                   "bucket_proxy", Path(c.out_dir) / "proxy", visible=False,
-                                   body="meshset")
+            self.proxy = add_tool_proxy(self.scene, TP.bucket_plates(self.spec.bucket),
+                                        "bucket_proxy", Path(c.out_dir) / "proxy")
             if n_rocks:
-                self.grains = GrainPool(self, n_rocks, conaffinity=0xFFFF | PROXY_MASK)
+                self.grains = add_proxy_grain_pool(self, n_rocks, generic_opening=False)
         elif n_rocks:
             self.grains = GrainPool(self, n_rocks)
         if c.truck is not None:
@@ -819,8 +825,7 @@ class GenesisWheelLoaderBackend:
         self._warmup()
         self._init_clash()  # after the warm-up (its ticks are not counted)
         if self.proxy is not None:  # warm-up drives are not counted
-            self.proxy.stats.update(drives=0, drive_ms=0.0)
-            self.proxy._cmd_next = None
+            clear_drives(self.proxy)
         if self._need_vis():
             self._setup_visuals()
         self._built = True
@@ -859,10 +864,7 @@ class GenesisWheelLoaderBackend:
                                       + np.arange(len(self.patches))[:, None] * [0, 5.0, 0],
                                       self.patch_links)
         if self.grains is not None:
-            k = min(8, self.grains.n)
-            idx = np.arange(k)
-            pos = np.column_stack([np.full(k, 3.0) + 0.05 * idx, np.zeros(k), 0.3 + 0.25 * idx])
-            self.grains._set(idx, pos, np.zeros((k, 3)))
+            place_warmup_grains(self.grains, x=3.0, y=0.0)
         if self.patch is not None:  # particle kernels (and their coupling) compile here
             self.patch.warmup_begin()
         if self.patches and not self.kinematic:  # wheel-support kernel: compile / load now
@@ -952,13 +954,11 @@ class GenesisWheelLoaderBackend:
                                self.material)
         t.add_pile(c.pile_center, c.pile_radius, c.pile_height, c.pile_top_radius, c.pile_length)
         if self.grains is not None:
-            self.grains.reset()
-            t.cut_sink = self.grains.cut_sink
-            t.spill_sink = self.grains.spill_sink
-            if self.kinematic:  # a kinematic pose jump gives no grain velocity (fleet's rule)
-                t.cut_sink = self._calm_cut_sink
-                t.spill_sink = self._calm_spill_sink
-            self.grains.vessel_sink = None
+            g = self.grains
+            attach_pool(g, t,  # a kinematic pose jump gives no grain velocity (fleet's rule)
+                        cut_sink=self._calm_cut_sink if self.kinematic else g.cut_sink,
+                        spill_sink=self._calm_spill_sink if self.kinematic else g.spill_sink,
+                        vessel_sink=None, payload_sink=None)  # a truck's sinks: below
         if c.truck is not None:
             self.truck_load = VesselLoad(c.truck.bed_box, self.material,
                                          wall_heights=c.truck.wall_heights)
@@ -1472,20 +1472,21 @@ class GenesisWheelLoaderBackend:
         """Bucket proxy from the last tick's pose to this one over the coming step; a pose jump
         (faster than POOL_JUMP_SPEED) carries the grains in the bucket instead (fleet)."""
         T_now = self._bucket_T()
-        T_a = self._T_prev
-        if np.linalg.norm(T_now[:3, 3] - T_a[:3, 3]) > POOL_JUMP_SPEED * dt:
-            self.proxy_log["tool_jumps"] += 1
-            if self.grains is not None:
-                self.proxy_log["carried"] += carry_grains(self.scene.sim.rigid_solver,
-                                                       self.grains, self.spec.bucket, T_a, T_now)
-            if self.patch is not None:  # particle patch: the held ones
-                pa = BucketPose(T_a[:3, 3].copy(), T_a[:3, :3].copy())
-                self.proxy_log["carried_particles"] = self.proxy_log.get(
-                    "carried_particles", 0) + self.patch.carry(self._in_bucket_fn(pa), T_a,
-                                                                T_now)
-            T_a = T_now
-        self.proxy.drive(T_a, T_now, dt)
+        drive_proxy(self.proxy, self._T_prev, T_now, dt, jump_speed=POOL_JUMP_SPEED,
+                    carry=self._carry_held)
         self._T_prev = T_now
+
+    def _carry_held(self, T_a: np.ndarray, T_b: np.ndarray) -> None:
+        """A bucket pose jump from T_a to T_b: what the bucket holds moves along."""
+        lg = self.proxy_log
+        lg["tool_jumps"] += 1
+        if self.grains is not None:
+            lg["carried"] += carry_grains(self.scene.sim.rigid_solver, self.grains,
+                                          self.spec.bucket, T_a, T_b)
+        if self.patch is not None:  # particle patch: the held ones
+            pa = BucketPose(T_a[:3, 3].copy(), T_a[:3, :3].copy())
+            lg["carried_particles"] = lg.get("carried_particles", 0) + self.patch.carry(
+                self._in_bucket_fn(pa), T_a, T_b)
 
     def _calm_cut_sink(self, dv: float, geom: BucketGeometry, pose: BucketPose) -> float:
         return self.grains.cut_sink(dv, geom, _calm_pose(pose))
