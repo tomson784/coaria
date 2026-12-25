@@ -223,14 +223,14 @@ Add `WheelLoaderSpec(cad="<name>")` to `_cad_specs()`. Copying how the sample `c
 | `dig_boom`, `edge_x0` | Calibration values of the dig pose (measure with the command below) |
 | `suspension` | Wheel springs ([machines.md](machines.md) chapter 5). `None` means none |
 
-Once it is in `MODELS`, it automatically appears among the choices of `run_dig.py --model` and `run_truck_loading.py --model`.
+Once it is in `MODELS`, it automatically appears among the choices of `run_dig.py --machine` and `run_truck_loading.py --machine`.
 
 ```bash
 # Measure the dig boom angle (the lowest angle at which the load rests on the front wheels and the bucket is off the ground)
 env -u PYTHONPATH PYTHONPATH=src python scripts/calibrate_dig_boom.py my_wl -0.02,0,0.02,0.04,0.06
 # Run it (dynamic variant by default; kinematic variant with --motion kinematic)
-env -u PYTHONPATH PYTHONPATH=src python scripts/run_dig.py --model my_wl --cameras ego,side
-env -u PYTHONPATH PYTHONPATH=src python scripts/run_truck_loading.py --model my_wl
+env -u PYTHONPATH PYTHONPATH=src python scripts/run_dig.py --machine my_wl --cameras ego,side
+env -u PYTHONPATH PYTHONPATH=src python scripts/run_truck_loading.py --machine my_wl
 ```
 
 - For wheel loaders, the dynamic variant can be used as it is (Genesis joint drives and force limits). Mass and inertia are the URDF values.
@@ -339,7 +339,7 @@ The current demos drive every machine by giving "setpoints" (speeds, angular vel
 | Path | Machines that can use it | Document |
 |---|---|---|
 | Setpoint `Action` (core contract) | Wheel loader | [policies_and_backends.md](policies_and_backends.md) |
-| Provisional command of `genesis_site` (speed, yaw rate, joint angular velocities) | Excavator, bulldozer, dump truck | [machines.md](machines.md) chapter 3 |
+| Provisional command `SiteDriveCommand` of `genesis_site` (speed, yaw rate, joint angular velocities) | Excavator, bulldozer, dump truck | [machines.md](machines.md) chapter 3 |
 | Machine-level command and RAW profile | Wheel loader (`cad_wl` in Genesis and over the ROS 2 bridge) | [../machine_io.md](../machine_io.md) |
 | Joint-level command (angular velocity per joint, including wheels) and conversion from developers' signals | Wheel loader (Genesis dynamic variant), cad_backhoe, cad_backhoe20, cad_dozer, cad_truck and machine packages (dynamic and kinematic variants; built-in names are listed in `site_joint.JOINT_SITE_MACHINES` and `drive_layout`), `--joint-converter` of the ROS 2 bridge (`package` for a package's converter) | [../ros2.md](../ros2.md) §16, §16.6 |
 

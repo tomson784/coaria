@@ -28,7 +28,7 @@ What is simulated:
   torque-limited work joints (`site_physical.PhysicalSiteCrawler`); the T0 tool reaction is
   applied to the tool link as a resisting force only.
 
-The command interface here (`MachineCommand`, `MachineState`) is provisional and NOT the agreed
+The command interface here (`coaria.robots.site_commands`) is provisional and NOT the agreed
 Action/Observation contract (docs/interface_contract.md covers the wheel loader only).
 """
 from __future__ import annotations
@@ -40,8 +40,33 @@ from pathlib import Path
 
 import numpy as np
 
-from coaria.backends import gl_context, marker_inplace
-from coaria.backends.genesis_wl import _disable_marker_xray, _R_to_quat
+from coaria.backends import gl_context
+from coaria.backends.parts.grain_pool import pool_spheres, resolve_pool_size
+from coaria.backends.parts.loader_kinematics import POOL_JUMP_SPEED, _calm_pose, carry_grains
+from coaria.backends.parts.pool_scene import (
+    add_proxy_grain_pool,
+    add_tool_proxy,
+    attach_pool,
+    check_proxies,
+    drive_proxies,
+    warm_up_pool,
+)
+from coaria.backends.parts.scene_draw import (
+    bed_load_mesh,
+    draw_mesh,
+    payload_mesh,
+    terrain_tile_meshes,
+)
+from coaria.backends.parts.tool import lift_tool, tool_pose, tool_step
+from coaria.backends.parts.truck_body import cad_truck_wheel_q
+from coaria.backends.parts.util import (
+    _disable_marker_xray,
+    _R_to_quat,
+    _rot_x,
+    _rot_y,
+    _rot_z,
+    _write_atomic,
+)
 from coaria.backends.render_setup import (
     RENDER_MODES,
     CameraFrames,
@@ -53,19 +78,20 @@ from coaria.backends.render_setup import (
     scene_kwargs,
     vis_options,
 )
-from coaria.backends.wl_visuals import payload_heap
 from coaria.core.naming import (
     GRAIN_POOL_FIELDS,
     LEGACY_MOTION,
+    module_aliases,
     normalize_motion,
     renamed_fields,
     render_fields,
     warn_renamed,
 )
 from coaria.rendering.ego_camera import ego_pose
-from coaria.rendering.shading import fractal_noise, terrain_tile_colors
+from coaria.rendering.shading import fractal_noise
 from coaria.robots.camera_mounts import EGO_CAMERA, ego_mount
 from coaria.robots.kinematics import axis_angle
+from coaria.robots.site_commands import SiteDriveCommand, SiteJointCommand, SiteState
 from coaria.robots.site_machines import SiteMachineSpec, site_machine
 from coaria.terrain.heightfield import (
     MATERIALS,
@@ -255,47 +281,6 @@ class SiteConfig:
 
 
 @dataclass
-class MachineCommand:
-    """Provisional site-machine command (not the agreed contract)."""
-    v: float = 0.0  # m/s, forward positive
-    yaw_rate: float = 0.0  # rad/s, left positive
-    joint_rates: dict = field(default_factory=dict)  # role -> rad/s
-    conveyor_on: bool = False
-
-
-@dataclass
-class JointCommand:
-    """Joint-level site command (provisional): angular velocity (rad/s) per
-    joint name of `coaria.backends.site_joint.site_joint_schema` (the work joints by their URDF
-    names, the wheels / track drives). Missing names are 0. A custom machine: the
-    value of each work joint is read by its drive mode (position rad / m, velocity rad/s,
-    torque N m; `rates` keeps its name). The physical machine takes the wheel
-    / track speeds as they are (no yaw-rate feedback); the kinematic machine turns them into
-    travel speed and yaw rate (skid steering, `site_joint.drive_layout`) under its own limits
-    and ramps."""
-    rates: dict = field(default_factory=dict)  # joint name -> rad/s
-    conveyor_on: bool = False  # not a joint (the site conveyor scenes); off by default
-    # no valid command (expired / none yet). Position and torque joints of a custom
-    # machine hold where they are (velocity joints: their rate 0 in `rates` is the hold)
-    hold: bool = False
-
-
-@dataclass
-class MachineState:
-    """Machine-level state for the site scripts: time, base pose, travel speed, joint angles.
-    All IDEAL simulator values (privileged, sim-only): the pose is the exact base
-    pose, not a GNSS fix (no noise, latency or antenna offset), and the speed and joint angles
-    are exact. No terrain / payload ground truth."""
-    t: float
-    x: float
-    y: float
-    yaw: float
-    v: float
-    joints: dict
-    conveyor_on: bool = False
-
-
-@dataclass
 class SiteGroundTruth:
     payload_volume: float = 0.0
     vessel_volume: float = 0.0
@@ -316,22 +301,6 @@ class SiteGroundTruth:
     particles_lost: int = 0  # non-finite + released outside the grid
     proxy_err_m: float = 0.0  # last measured proxy tracking error (max over proxies)
     ledger_rel_err: float = 0.0
-
-
-# ---------------------------------------------------------------------------- helpers
-def _rot_z(a: float) -> np.ndarray:
-    c, s = np.cos(a), np.sin(a)
-    return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1.0]])
-
-
-def _rot_y(a: float) -> np.ndarray:
-    c, s = np.cos(a), np.sin(a)
-    return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
-
-
-def _rot_x(a: float) -> np.ndarray:
-    c, s = np.cos(a), np.sin(a)
-    return np.array([[1, 0, 0], [0, c, -s], [0, s, c]])
 
 
 # ---------------------------------------------------------------------------- simulator
@@ -405,7 +374,7 @@ class SiteSimulator:
             self._validate_granular()
 
     # ------------------------------------------------------------------ state
-    def reset(self) -> MachineState:
+    def reset(self) -> SiteState:
         c = self.cfg
         t = HeightfieldTerrain(c.terrain_size[0], c.terrain_size[1], c.cell, c.terrain_origin,
                                self.material)
@@ -420,7 +389,7 @@ class SiteSimulator:
         self.q = {j.name: 0.0 for j in self.kin.joints.values() if j.type != "fixed"}
         for role, val in c.init_joints.items():
             self.q[self.spec.joints[role]] = float(val)
-        self.cmd = MachineCommand()
+        self.cmd = SiteDriveCommand()
         self.gt = SiteGroundTruth()
         self.vessel = None
         if self.spec.kind == "dump_truck":
@@ -450,6 +419,7 @@ class SiteSimulator:
             if self._built:
                 self._phys.reset()
                 self._phys_sync()
+                self._update_tool()  # the next edge velocity counts from the reset pose
                 if self.particles:  # the proxies start at the simulated tool
                     self._T_prev = self._proxy_targets()
         self.v0 = self.total_volume()
@@ -487,9 +457,9 @@ class SiteSimulator:
             v += self.vessel.volume
         return v
 
-    def state(self) -> MachineState:
+    def state(self) -> SiteState:
         roles = {r: self.q[j] for r, j in self.spec.joints.items()}
-        return MachineState(self.t, self.x, self.y, self.yaw, self.v, roles, self.conveyor_on)
+        return SiteState(self.t, self.x, self.y, self.yaw, self.v, roles, self.conveyor_on)
 
     def base_T(self) -> np.ndarray:
         if self.physical and self._T_phys is not None:  # the simulated chassis
@@ -537,7 +507,6 @@ class SiteSimulator:
                 from coaria.backends.site_physical import truck_wheel_joints
                 from coaria.robots.wheel_suspension import SUFFIX
 
-                from .genesis_fleet import cad_truck_wheel_q
                 wj = truck_wheel_joints(self.cfg.machine)
                 wq, wn = cad_truck_wheel_q(self._phys.truck, wj, [f"{w}{SUFFIX}" for w in wj])
                 q.update(zip(wn, (float(v) for v in wq), strict=True))
@@ -546,7 +515,6 @@ class SiteSimulator:
                 parts.append(vessel_field(self.vessel, self.vessel_T()))
         pool = self.pool
         if pool is not None and getattr(pool, "links", None) is not None:
-            from coaria.backends.genesis_wl import pool_spheres
             parts.append(pool_spheres(pool))
         return concat(*parts)
 
@@ -559,8 +527,8 @@ class SiteSimulator:
         return OverlayTerrainView(self.terrain, self.patch)
 
     # ------------------------------------------------------------------ stepping
-    def send(self, cmd: MachineCommand | JointCommand) -> None:
-        if isinstance(cmd, JointCommand):
+    def send(self, cmd: SiteDriveCommand | SiteJointCommand) -> None:
+        if isinstance(cmd, SiteJointCommand):
             from coaria.backends.site_joint import drive_layout
             drive_layout(self.cfg.machine)  # raises for machines without joint commands
             self.check_joint_modes()
@@ -587,9 +555,9 @@ class SiteSimulator:
 
     def _travel_and_rates(self) -> tuple[float, float, dict]:
         """Travel speed / yaw-rate demand and work-joint rates by role of the current command
-        (a JointCommand: the wheel / track speeds as skid steering, `site_joint.drive_layout`)."""
+        (a SiteJointCommand: the wheel / track speeds as skid steering, `site_joint.drive_layout`)."""
         c = self.cmd
-        if not isinstance(c, JointCommand):
+        if not isinstance(c, SiteJointCommand):
             return c.v, c.yaw_rate, c.joint_rates
         from coaria.backends.site_joint import drive_layout, drive_travel
         v, w = drive_travel(drive_layout(self.cfg.machine), c.rates, self.q)
@@ -602,7 +570,7 @@ class SiteSimulator:
                     rates[role] = 0.0 if c.hold else (val - q) / self.dt
         return v, w, rates
 
-    def step(self, ticks: int) -> MachineState:
+    def step(self, ticks: int) -> SiteState:
         if (self.particles or self.n_grains or self.physical) and not self._built:
             self._build()  # particle mode / grain pool / physical: the scene is stepped every tick
         for k in range(ticks):
@@ -652,15 +620,11 @@ class SiteSimulator:
         if pose is None or self._t0_tool_suppressed():
             # particle mode: inside an active patch region the particles are the material; no
             # T0 tool this tick, so no cells it occupies for the whole-grid relax below
-            t.blocked, t.shove_blocked, t.shove_hold = None, None, False
-            t.blade_v = None  # restarts the low-pass when the tool is back
+            lift_tool(t)
             if pose is not None:
                 self.gt.last = StepReport()
         else:
-            rep = t.interact(s.tool.geometry, pose, dt)
-            if rep.cut_volume > 0 or rep.pushed > 0 or rep.spilled > 0:
-                t.relax_local(self.gt.tool_edge, half=3.0)
-            self.gt.last = rep
+            self.gt.last = tool_step(t, s.tool.geometry, pose, self.gt.tool_edge, dt)
             self.gt.payload_volume = t.payload_volume
         if self.vessel is not None:
             self._dump_truck_tick(dt)
@@ -707,13 +671,13 @@ class SiteSimulator:
         # the simulated tool pose (`_granular_physical_pre` / `_granular_post`)
 
     def _tick_physical(self, record_total: bool = True) -> None:
-        """One physics tick of the physical machine: commands -> terrain / dump truck (pose of the
-        last step) -> one scene step -> read the simulated state."""
+        """One physics tick of the physical dump truck: commands -> terrain / bed load (pose of
+        the last step) -> one scene step -> read the simulated state."""
         t0 = time.perf_counter()
         dt, s, c = self.dt, self.spec, self.cmd
         ph = self._phys
         lim = s.joint_speed["vessel"]
-        if isinstance(c, JointCommand):  # the wheel speeds as they are
+        if isinstance(c, SiteJointCommand):  # the wheel speeds as they are
             from coaria.backends.site_joint import drive_layout
             lay = drive_layout(self.cfg.machine)
             omega = np.array([float(c.rates.get(n, 0.0)) for n in lay.names])
@@ -728,17 +692,8 @@ class SiteSimulator:
             rate = float(np.clip(c.joint_rates.get("vessel", 0.0), -lim, lim))
             ph.command(self._v_ref, self._w_ref, rate, dt)
         self.conveyor_on = bool(c.conveyor_on)
-        pose = self._update_tool()
         t1 = time.perf_counter()
         t = self.terrain
-        if pose is not None:  # (no tool on cad_truck) the reaction resists, never pushes
-            from coaria.backends.site_physical import GRAVITY, dissipative_reaction
-            rep = t.interact(s.tool.geometry, pose, dt)
-            f = dissipative_reaction(rep.force, pose.velocity, ph.mass, dt,
-                                     ph.p.reaction_clamp_w * ph.mass * GRAVITY)
-            ph.reaction_max = max(ph.reaction_max, float(np.linalg.norm(f)))
-            self.gt.last = rep
-            self.gt.payload_volume = t.payload_volume
         if self.vessel is not None:
             self._dump_truck_tick(dt)
             ph.update_payload(self.vessel, self.material.density)
@@ -793,7 +748,7 @@ class SiteSimulator:
         t0 = time.perf_counter()
         dt, s, c = self.dt, self.spec, self.cmd
         ph = self._phys
-        joint = isinstance(c, JointCommand)
+        joint = isinstance(c, SiteJointCommand)
         custom = joint and s.kind == "custom"
         if custom:  # per-joint drive modes, the locomotion type's drives
             values = np.array([float(c.rates.get(s.joints[r], 0.0)) for r in ph.roles])
@@ -818,12 +773,9 @@ class SiteSimulator:
             # material (as the kinematic tick); no T0 reaction there, and no cells the T0 tool
             # occupies for the whole-grid relax
             rep = StepReport()
-            t.blocked, t.shove_blocked, t.shove_hold = None, None, False
-            t.blade_v = None  # restarts the low-pass when the tool is back
+            lift_tool(t)
         else:
-            rep = t.interact(s.tool.geometry, pose, dt)
-            if rep.cut_volume > 0 or rep.pushed > 0 or rep.spilled > 0:
-                t.relax_local(self.gt.tool_edge, half=3.0)
+            rep = tool_step(t, s.tool.geometry, pose, self.gt.tool_edge, dt)
             self.gt.payload_volume = t.payload_volume
         self.gt.last = rep
         ph.reaction(rep, pose, self.gt.tool_edge, dt)
@@ -916,18 +868,12 @@ class SiteSimulator:
         if s.tool is None:
             return None
         T = self.link_T(s.tool.link)
-        R, o = T[:3, :3], T[:3, 3]
-        g = s.tool.geometry
-        edge = o + R @ np.array([g.edge_xz[0], 0.0, g.edge_xz[1]])
-        if not track_velocity:
-            self.gt.tool_pos, self.gt.tool_edge = o, edge
-            return BucketPose(o, R, np.zeros(3))
-        prev = getattr(self, "_prev_edge", None)
-        vel = np.zeros(3) if prev is None else (edge - prev) / self.dt
-        self._prev_edge = edge
-        self.gt.tool_pos = o
-        self.gt.tool_edge = edge
-        return BucketPose(o, R, vel)
+        prev = getattr(self, "_prev_edge", None) if track_velocity else None
+        pose, edge = tool_pose(s.tool.geometry, T[:3, 3], T[:3, :3], prev, self.dt)
+        if track_velocity:
+            self._prev_edge = edge
+        self.gt.tool_pos, self.gt.tool_edge = pose.origin, edge
+        return pose
 
     # ------------------------------------------------------------------ dump truck / conveyor
     def vessel_T(self) -> np.ndarray:
@@ -1054,7 +1000,6 @@ class SiteSimulator:
             self._phys = PhysicalSiteCrawler(self, c.physical_params)
             self._phys.add_entities(self.scene, gs, Path(c.out_dir), particles=self.particles)
         elif phys:  # drawn only (Kinematic: no display joint is dynamic), posed from the truck
-            from coaria.backends.genesis_wl import _write_atomic
             from coaria.backends.site_physical import PhysicalSiteTruck, truck_wheel_joints
             from coaria.robots.wheel_suspension import add_wheel_suspension
             urdf = Path(c.out_dir) / "urdf" / f"{c.machine}_susp.urdf"
@@ -1091,7 +1036,6 @@ class SiteSimulator:
             self._phys_sync()
             self._update_tool()
         from coaria.backends import scene_assets as A
-        self.A = A
         rng = np.random.default_rng(c.seed + 3)
         self.mirror = make_mirror(self.scene, self.quality)
         if c.scenery:
@@ -1139,12 +1083,7 @@ class SiteSimulator:
         self._cam_frames.readback_s = saved_rb
 
     def _replace(self, key: str, mesh, T=None) -> None:
-        if self.mirror is not None:  # ray tracer: LuisaRender shapes instead of debug meshes
-            self.mirror.set(key, mesh, T)
-            return
-        # the drawn mesh is rewritten in place when it can be (marker_inplace): no new
-        # renderer node, so no rebuild of the renderer's primitive table
-        marker_inplace.replace(self.scene, self._dbg, self._dbg_T, key, mesh, T)
+        draw_mesh(self.scene, self.mirror, self._dbg, self._dbg_T, key, mesh, T)
 
     def _linkage(self, q: dict) -> dict:
         """Display joints of the assets/models linkage: URDF mimic joints + solved hydraulic
@@ -1311,7 +1250,6 @@ class SiteSimulator:
             self.robot.set_pos(T[:3, 3])
             self.robot.set_quat(_R_to_quat(T[:3, :3]))
         elif self.physical:  # Kinematic display entity: wheels and suspension from the truck
-            from .genesis_fleet import cad_truck_wheel_q
             if not hasattr(self, "_disp_wheels"):
                 from coaria.backends.site_physical import truck_wheel_joints
                 from coaria.robots.wheel_suspension import SUFFIX
@@ -1356,40 +1294,32 @@ class SiteSimulator:
         return n
 
     def _draw(self) -> None:
-        A, t = self.A, self.terrain
+        t = self.terrain
         if t.revision != self._drawn_rev:
             peak = max(p.height for p in self.cfg.piles) if self.cfg.piles else 1.0
-            dirty = self._tiles.dirty(t.height)  # only changed tiles are coloured / re-uploaded
-            cols = terrain_tile_colors(t.height, t.base, t.cell, self.material.color,
-                                       [sl for _, sl in dirty],
-                                       noise=self._noise, noise_amp=0.05, pile_height=peak,
-                                       shade=(0.8, 0.25), detail=self.quality.terrain_detail,
-                                       h0=self._h0, fnoise=self._fnoise)
-            for (key, sl), col in zip(dirty, cols, strict=True):
-                X, Y, Z, m = A.terrain_tile_arrays(t, sl)
-                self._replace(key, A.grid_mesh(X, Y, Z, col, mask=m))
+            for key, mesh in terrain_tile_meshes(  # only changed tiles are re-uploaded
+                    t, self._tiles, self.material.color, noise=self._noise, noise_amp=0.05,
+                    pile_height=peak, shade=(0.8, 0.25), detail=self.quality.terrain_detail,
+                    h0=self._h0, fnoise=self._fnoise):
+                self._replace(key, mesh)
             self._drawn_rev = t.revision
         s = self.spec
         if s.tool is not None:
             pose = self._update_tool(track_velocity=False)  # drawing: no velocity state
-            g = s.tool.geometry
             if t.payload_volume > 0.005:
                 Tm = np.eye(4)
                 Tm[:3, :3], Tm[:3, 3] = pose.rotation, pose.origin
                 # heap (rough top, repose across the width), not an extruded prism
-                surf = payload_heap(t, g, pose, t.payload_volume, g.width / 2 - 0.05,
-                                    shrink=0.95)
-                self._replace("payload", A.heap_mesh(surf, self.material.color), Tm)
+                self._replace("payload", payload_mesh(
+                    t, s.tool.geometry, pose, t.payload_volume, self.material.color,
+                    side_gap=0.05, shrink=0.95), Tm)
             else:
                 self._replace("payload", None)
         if self.vessel is not None:
             V = self.vessel_T()
-            h = self.vessel.hf
             if self.vessel.volume > 0.005:
-                dh = h.height - h.base
-                col = np.asarray(self.material.color)[None, None] * (
-                    0.85 + 0.15 * np.clip(dh / 1.5, 0, 1)[..., None])
-                self._replace("vessel_load", A.vessel_load_mesh(self.vessel, col), V)
+                self._replace("vessel_load", bed_load_mesh(
+                    self.vessel, self.material.color, shade=(0.85, 0.15), full_depth=1.5), V)
             else:
                 self._replace("vessel_load", None)
             self._draw_conveyor_flow()
@@ -1951,7 +1881,6 @@ class SiteSimulator:
     def _init_pool(self) -> None:
         """Resolve the pool size (no Genesis import): the genesis_wl / fleet rule, for the
         machines of SITE_POOL_MACHINES; no pool together with particles."""
-        from coaria.backends.genesis_wl import resolve_pool_size
         c = self.cfg
         self.pool = None
         n = c.grain_pool
@@ -1980,38 +1909,19 @@ class SiteSimulator:
         return "rigid_pool" if self.n_grains else "t0"
 
     def _add_pool_entities(self) -> None:
-        from coaria.backends.genesis_tool_proxy import PROXY_MASK, ToolProxy
-        from coaria.backends.genesis_wl import GrainPool
         c = self.cfg
         # tool proxies (MeshSet, invisible): the backhoe bucket and the dozer blade, the plates
         # of the particle mode. The truck has none: its grains start outside the bed.
         self._proxy_def = ({} if self.spec.kind == "dump_truck" else self._proxy_plates())
         pdir = Path(c.out_dir) / "proxy" / c.machine
         for name, (plates, _) in self._proxy_def.items():
-            self.proxies[name] = ToolProxy(self.scene, plates, name, pdir, visible=False,
-                                           body="meshset")
-        # grains: Genesis default masks plus the proxy bit (they hit the proxies and the plane)
-        self.pool = GrainPool(self, self.n_grains, conaffinity=0xFFFF | PROXY_MASK)
-        self.pool.generic_opening = True  # a backhoe bucket opens along other axes
+            self.proxies[name] = add_tool_proxy(self.scene, plates, name, pdir)
+        # generic opening: a backhoe bucket opens along other axes
+        self.pool = add_proxy_grain_pool(self, self.n_grains, generic_opening=True)
 
     def _pool_post_build(self) -> None:
-        """After scene.build(): compile the grain contact kernels now (a first contact
-        otherwise stalls a step, genesis_wl._warmup), then reset and attach."""
-        for px in self.proxies.values():
-            px.post_build()
-        pool = self.pool
-        pool.post_build()
-        k = min(8, pool.n)
-        idx = np.arange(k)
-        pos = np.column_stack([np.full(k, -60.0) + 0.05 * idx, np.full(k, -60.0),
-                               0.3 + 0.25 * idx])
-        pool._set(idx, pos, np.zeros((k, 3)))
-        for _ in range(40):
-            self.scene.step()
-        self.scene.reset()
-        for px in self.proxies.values():
-            px.stats.update(drives=0, drive_ms=0.0)
-            px._cmd_next = None
+        """After scene.build(): warm-up with a scene reset, then attach."""
+        warm_up_pool(self.scene, self.proxies.values(), self.pool, x=-60.0, y=-60.0)
         self._pool_attach()
 
     def _pool_attach(self) -> None:
@@ -2019,16 +1929,14 @@ class SiteSimulator:
         pool = self.pool
         if pool is None or not hasattr(pool, "links"):  # before the build: attached after it
             return
-        from coaria.backends.genesis_fleet import POOL_JUMP_SPEED, _calm_pose
         self._calm, self._jump_speed = _calm_pose, POOL_JUMP_SPEED
-        pool.reset()
-        t = self.terrain
         kind = self.spec.kind
-        t.cut_sink = (self._pool_cut if kind == "excavator"
-                      else self._blade_sink if kind == "dozer" else None)
-        t.spill_sink = self._pool_spill if kind == "excavator" else None
-        pool.vessel_sink = None
-        pool.payload_sink = None  # settled grains -> terrain.payload_volume (the bucket)
+        attach_pool(pool, self.terrain,
+                    cut_sink=(self._pool_cut if kind == "excavator"
+                              else self._blade_sink if kind == "dozer" else None),
+                    spill_sink=self._pool_spill if kind == "excavator" else None,
+                    vessel_sink=None,
+                    payload_sink=None)  # settled grains -> terrain.payload_volume (the bucket)
         self.pool_log = self._new_pool_log()
         self._tool_prev = None
         self._lip_prev = None
@@ -2108,35 +2016,22 @@ class SiteSimulator:
             return pw, v_lip[None] + 0.8 * back_h[None]
         return pool._spawn(out * self.cfg.grain_cut_fraction, n, positions)
 
-    def _carry_grains(self, name: str, T_a: np.ndarray, T_b: np.ndarray) -> np.ndarray:
+    def _carry_grains(self, name: str, T_a: np.ndarray, T_b: np.ndarray) -> None:
         """A tool pose jump (faster than POOL_JUMP_SPEED, e.g. the base plane fit stepping onto
-        a heap): move the grains inside the tool envelope at T_a rigidly to T_b and drive the
-        proxy from T_b (the fleet rule, `FleetSimulator._carry_grains`)."""
-        from coaria.backends.genesis_wl import _inside_profile, _np
-        pool, lg = self.pool, self.pool_log
+        a heap): move the grains inside the tool envelope at T_a rigidly to T_b (the fleet rule,
+        `FleetSimulator._carry_grains`). `drive_proxy` itself puts the proxy at T_b."""
+        lg = self.pool_log
         lg["tool_jumps"] += 1
-        idx = np.flatnonzero(pool.active)
-        if len(idx):
-            solver = self.scene.sim.rigid_solver
-            pos = _np(solver.get_links_pos(pool.links[idx]))
-            pb = (pos - T_a[:3, 3]) @ T_a[:3, :3]
-            m = _inside_profile(pb, self.spec.tool.geometry, margin=-0.05)
-            if m.any():
-                solver.set_base_links_pos(pb[m] @ T_b[:3, :3].T + T_b[:3, 3],
-                                          pool.links[idx[m]])
-                lg["carried"] += int(m.sum())
-        return T_b
+        lg["carried"] += carry_grains(self.scene.sim.rigid_solver, self.pool,
+                                      self.spec.tool.geometry, T_a, T_b)
 
     def _pool_tick(self, dt: float) -> None:
         """Every physics tick: proxies (last pose -> this one), cohesion, one scene step; at the
         terrain rate (20 Hz) the grain merge, proxy tracking and ledger checks."""
         tg = time.perf_counter()
         T_now = self._proxy_targets()
-        for name, px in self.proxies.items():
-            T_a = self._T_prev[name]
-            if np.linalg.norm(T_now[name][:3, 3] - T_a[:3, 3]) > self._jump_speed * dt:
-                T_a = self._carry_grains(name, T_a, T_now[name])
-            px.drive(T_a, T_now[name], dt)
+        drive_proxies(self.proxies, self._T_prev, T_now, dt, jump_speed=self._jump_speed,
+                      carry=self._carry_grains)
         self._T_prev = T_now
         self.pool.apply_cohesion(dt)
         tp = time.perf_counter()
@@ -2156,19 +2051,12 @@ class SiteSimulator:
         s = self.spec
         if s.kind == "excavator":  # the dozer blade and the truck hold no grains
             T = self.link_T(s.tool.link)
-            R, org = T[:3, :3], T[:3, 3]
             g = s.tool.geometry
-            edge = org + R @ np.array([g.edge_xz[0], 0.0, g.edge_xz[1]])
-            vel = np.zeros(3) if self._tool_prev is None else (edge - self._tool_prev) / dt
-            self._tool_prev = edge
-            tools[0] = (g, BucketPose(org, R, vel))
+            pose, self._tool_prev = tool_pose(g, T[:3, 3], T[:3, :3], self._tool_prev, dt)
+            tools[0] = (g, pose)
         self.pool.update_tools(tools, dt)
         lg = self.pool_log
-        for name, px in self.proxies.items():
-            e_p, e_a = px.check()
-            lg["proxy_err_max_m"] = max(lg["proxy_err_max_m"], e_p)
-            if e_p > 0.05 and len(lg["proxy_jumps"]) < 20:
-                lg["proxy_jumps"].append((round(self.t, 2), name, round(e_p, 4), round(e_a, 2)))
+        check_proxies(self.proxies, lg, self.t)
         t = self.terrain
         dyn = abs(t.dynamic_volume - self.pool.active_volume)
         lg["dynamic_err_max_m3"] = max(lg["dynamic_err_max_m3"], dyn)
@@ -2232,3 +2120,10 @@ def granular_profile_kwargs(machine: str, profile, name: str | None = None) -> d
 
 def axis_rotation(axis, angle) -> np.ndarray:  # re-export for policies / tests
     return axis_angle(np.asarray(axis, float), angle)
+
+
+# The provisional site types were renamed (`MachineCommand` clashed with coaria.core.machine): the
+# old names still import, with a DeprecationWarning.
+__getattr__ = module_aliases(globals(), {"MachineCommand": "SiteDriveCommand",
+                                         "JointCommand": "SiteJointCommand",
+                                         "MachineState": "SiteState"})

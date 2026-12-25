@@ -269,7 +269,7 @@ Location: `src/coaria/terrain/vessel.py`.
   - **The spilled heap is display and accounting only**: it is only placed on the T0 terrain; it is not a rigid rock or a collider. The fleet dump trucks (Genesis rigid bodies) collide only with the static quarry height field (`add_quarry_collision`), so a dump truck passes through its own spilled heap, and the foot of the heap also spreads under the body and wheels by terrain relaxation. In `genesis_wl` loading as well, the terrain outside the bed is not a collider of the truck.
   - The bed of the dump truck (cad_truck) in `genesis_site` does not get wall heights, because they have not been measured (infinite walls). The display mesh has a skirt (§8.1), so a load heaped above the walls looks like a vertical face of stones standing on the wall (known limitation).
   - The border height can exceed the top of the wall only by the slope of one step (the distance from the center to the wall), and the inner heap may be higher than the rim (heaped load).
-- Loading from the bucket (`genesis_wl._spill_sink`, `genesis_fleet.truck_spill_sink`): the cutting-edge line is divided into 16 points across the width, and only the fraction of points that are inside the bed (5 cm margin) and above the floor goes into the bed. The amount put in is placed at 12 points along the segment that joins the first and last inside points. The fraction that misses near the bed is counted as "side spill".
+- Loading from the bucket (`spill_into_beds` in `backends/parts/truck_bed.py`, called by `genesis_wl._spill_sink` and `genesis_fleet.truck_spill_sink`): the cutting-edge line is divided into 16 points across the width, and only the fraction of points that are inside the bed (5 cm margin) and above the floor goes into the bed. The amount put in is placed at 12 points along the segment that joins the first and last inside points. The fraction that misses near the bed is counted as "side spill".
 - Centroid (`centroid`): weighted by the height $d_{ij}$ above the floor. $z$ is floor $+\tfrac12\sum d^2/\sum d$.
 - Unloading (`remove`): reduces the amount above the floor by a uniform ratio.
 
@@ -283,7 +283,7 @@ Figure: payload in the bed in Genesis. The top row is the bed seen from the bed 
 
 ## 2. Rigid grain pool (T1)
 
-Location: `GrainPool` in `src/coaria/backends/genesis_wl.py`. **Default for all materials that have `Material.grain` (`GrainSpec`)**. `grain_pool=0` (`--grains 0`) gives T0 only; in particle mode it is automatically 0. Below, "rock" means a rigid grain (soil clods for soil, angular grains for crushed_stone, rocks for coarse_rock).
+Location: `GrainPool` in `src/coaria/backends/parts/grain_pool.py`. **Default for all materials that have `Material.grain` (`GrainSpec`)**. `grain_pool=0` (`--grains 0`) gives T0 only; in particle mode it is automatically 0. Below, "rock" means a rigid grain (soil clods for soil, angular grains for crushed_stone, rocks for coarse_rock).
 
 - Sources: the flow of turning part of the soil cut near the cutting edge into grains and returning them to the height field once they land or come to rest is based on the dynamic mass method of AGX Terrain [1][2] and the rigid grains of OperaSim-PhysX [6] (rigid grains are created when the bucket touches the terrain, and grains that have stopped are returned to the height field; [4][5]). Differences: COARIA's grains are representative grains, and most of the cut amount stays in the height-field ledger. The number of grains, spawn rate, return thresholds and cohesion equation are COARIA's own values. There is no active zone or aggregate body as in [1].
 - A fixed number of rigid convex grains (default 60) are held as Genesis rigid bodies. Diameter, density, friction and shape come from the material's `GrainSpec` (soil 6–12 cm, 1600 kg/m³, 0.8, clod; crushed_stone 6–10 cm, 2833 kg/m³, 0.9; coarse_rock 10–20 cm, 2650 kg/m³, 0.9). Unused grains are placed off screen (parked).
@@ -316,7 +316,7 @@ $$
 
 ## 3. Wheel support
 
-Location: `genesis_wl._update_support` (computed by `genesis_wl.wheel_support_poses`; also runs as a numba kernel; `active` and the sample heights match NumPy, and the poses match within rounding; `COARIA_WHEEL_SUPPORT_KERNEL=numpy` selects NumPy).
+Location: `genesis_wl._update_support` (computed by `wheel_support_poses` in `backends/parts/wheel_support.py`; also runs as a numba kernel; `active` and the sample heights match NumPy, and the poses match within rounding; `COARIA_WHEEL_SUPPORT_KERNEL=numpy` selects NumPy).
 
 The pile is not a Genesis collider. Instead, one fixed box is placed per wheel and moved on every physics tick so that its top face matches the support surface under the wheel.
 
@@ -369,7 +369,7 @@ $$
 
 ## 5. Dump truck physics
 
-Location: `src/coaria/robots/dump_truck.py`, `DumpTruck` in `src/coaria/backends/genesis_fleet.py`.
+Location: `src/coaria/robots/dump_truck.py`, `DumpTruck` in `src/coaria/backends/parts/truck_body.py`.
 
 ### 5.1 Two uses
 
@@ -602,7 +602,7 @@ Location: `src/coaria/backends/wl_visuals.py`, `render_setup.py`, `raytrace_mirr
 ### 8.1 Display meshes (no scene rebuild)
 
 - Terrain: split into tiles of 32 × 32 cells (`TerrainTiles`), and only tiles whose height changed by more than 1e-4 m are rebuilt as debug meshes. If the terrain revision does not change, nothing is done. To avoid z-fighting with the floor, the display alone is raised by +2 cm.
-- Payload: a heap-shaped mesh built from the cross-section of `fill_polygon` (§1.10) (`coaria.rendering.payload_heap.heap_surface`, `scene_assets.heap_mesh`). It is shared by the wheel loader (`WLVisuals`), the multi-machine demo (`genesis_fleet`) and the site scene (`genesis_site`) (`wl_visuals.payload_heap`). It is display only and does not change the ledger or physics. The per-column part (column range, distance to the walls, bisection for the heap height) also runs as a numba kernel (matches within rounding; `COARIA_PAYLOAD_HEAP_KERNEL=numpy` selects NumPy).
+- Payload: a heap-shaped mesh built from the cross-section of `fill_polygon` (§1.10) (`coaria.rendering.payload_heap.heap_surface`, `scene_assets.heap_mesh`). It is shared by the wheel loader (`WLVisuals`), the multi-machine demo (`genesis_fleet`) and the site scene (`genesis_site`) (`payload_heap` in `backends/parts/scene_draw.py`). It is display only and does not change the ledger or physics. The per-column part (column range, distance to the walls, bisection for the heap height) also runs as a numba kernel (matches within rounding; `COARIA_PAYLOAD_HEAP_KERNEL=numpy` selects NumPy).
   - The cross-section is split into columns along gravity (32 columns), and the bottom and top of each column are found. The part of the top above the bucket outline (the heap, mean height $e$ of a column) becomes a loaf across the width under shoulders from the side plates: the smooth minimum of $c\,(1 - (y/w)^4)$ and $1.5\tan\varphi\,(w - |y|)$, where $w$ is the drawn half width and $c$ is chosen so that the mean across the width (trapezoid rule, as the mesh) is $e$. A column with more than 0.95 times what the shoulders hold ($0.95 \cdot 1.5\tan\varphi\,w/2$) is clipped to that: in such frames the drawn volume is below the ledger (display only). At the side plates it stays inside the outline, and no flat face stands outside the side plates.
   - The cross-section to draw is computed from `BucketGeometry.inner_profile_xz` (the inner faces of the plates) if present, else `shell_profile_xz` (the visible shell). For cad_wl, the ledger outline (convex hull of the mesh vertices with $x \ge -0.12$, cross-section area 1.45 m²) includes the bracket behind the back plate and extends about 0.3 m behind the back plate. When there is no inner outline, the convex hull of vertices near the side plates ($|y| > 1$ m) (1.23 m²) is used for display so that the load is not drawn behind the back of the bucket. The ledger and capacity keep the ledger outline (the part that does not fit in the display outline is drawn as a heap above the opening). The particle collision plates of cad_wl, cad_backhoe and cad_backhoe20 lie inside the shell (or the ledger outline), with their inner faces on the inner outline at mid-width ([granular_entities.md §3.3](granular_entities.md#33-collision)).
   - On the free surface (tops that do not follow the outline walls; the opening edge is a free surface), a bulge with zero mean across the width (0.1 times the angle-of-repose rise measured over the half width, max 0.12 m; about 0.1 m for cad_wl, with the center 0.3 m higher than at the side plates) and smooth noise (sum of plane waves, fixed seed; standard deviation up to 0.35 times the max diameter for coarse rock, 3 cm for soil and crushed stone, and up to 5 % of the width for small buckets) are added. They are 0 where the surface follows the side plates and walls. The volume of each column is matched back to the original cross-section.
@@ -767,7 +767,7 @@ Main measures:
 
 ### 9.3 Excavator, bulldozer and dump truck (`policies/site_scripts.py`)
 
-The inputs are time, body pose (equivalent to GNSS), vehicle speed, joint angles and known scenario positions. The output is the provisional `MachineCommand` of `genesis_site` (angular velocity commands).
+The inputs are time, body pose (equivalent to GNSS), vehicle speed, joint angles and known scenario positions. The output is the provisional `SiteDriveCommand` (`robots/site_commands.py`; angular velocity commands).
 
 - **Excavator** (`ExcavatorDigPolicy`): repeats swing → penetrate → pull in → curl and lift → swing and dump → return.
   - The bucket pin path $(r, z)$ is solved with the Gauss-Newton method on the URDF forward kinematics (numerical Jacobian, at most ±0.3 rad per update, up to 30 iterations) and used as the boom and arm targets. The bucket is commanded directly.

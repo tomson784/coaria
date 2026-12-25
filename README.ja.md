@@ -128,12 +128,12 @@ export PYTHONPATH=src            # 文書の例は、リポジトリのルート
 python -m pytest -q    # 全体のテスト（数分かかる）
 
 # ホイールローダーの掘削1回（接近 → 押し込み → 巻き込み → 後退 → 放土）
-python scripts/run_dig.py --model cad_wl --material soil
+python scripts/run_dig.py --machine cad_wl --material soil
 # 4視点の動画（粗い岩）
-python scripts/run_dig.py --model cad_wl --material coarse_rock \
+python scripts/run_dig.py --machine cad_wl --material coarse_rock \
     --cameras side,front,chase,closeup --tag views
 # ダンプトラックへの積込み（2杯）
-python scripts/run_truck_loading.py --model cad_wl --truck cad_truck --cameras truck_side,bed,chase,overview
+python scripts/run_truck_loading.py --machine cad_wl --truck cad_truck --cameras truck_side,bed,chase,overview
 # バックホウ。cad_backhoe20・cad_dozer・cad_truck も同じ（既定は運動学的な型）
 python scripts/run_site.py --machine cad_backhoe
 # 機械がフィールドに出てきて何もしない（デモの動きなし。4 つのスクリプトとも --policy idle）

@@ -27,7 +27,7 @@ truck = ["cad_truck"]
 
 # A scene is one demo script. {machine} and the machine's vars are filled in.
 [scripts.dig]
-argv = ["scripts/run_dig.py", "--model", "{machine}", "--material", "soil", "--seconds", "20",
+argv = ["scripts/run_dig.py", "--machine", "{machine}", "--material", "soil", "--seconds", "20",
         "--no-plots"]
 ego_cameras = "ego,side"
 cameras = "side"
@@ -37,7 +37,7 @@ motion = "dynamic"           # the scene's default motion model
 cell = 0.1                   # the scene's default T0 grid cell size (m); see [variants.cell01]
 
 [scripts.truck_loading]
-argv = ["scripts/run_truck_loading.py", "--model", "{machine}", "--material", "crushed_stone",
+argv = ["scripts/run_truck_loading.py", "--machine", "{machine}", "--material", "crushed_stone",
         "--truck", "{truck}"]
 ego_cameras = "ego,truck_side,chase,bed"
 cameras = "truck_side,bed,chase,overview"

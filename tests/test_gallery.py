@@ -344,3 +344,39 @@ def test_fleet_motion_names_the_dump_trucks_dynamic():
     assert "dump trucks dynamic (default)" in mg.describe(kin, m, "en")[1]
     assert mg.motion_text(dyn.cell, m) == "動力学的"
     assert "ダンプは動力学的な型" in mg.motion_text(kin.cell, m)
+
+
+def _video_gallery_summary():
+    """`summary` of scripts/make_video_gallery.py (a script that parses its arguments on
+    import: the function is taken from its source)."""
+    import ast
+    import json
+    src = (mg.REPO / "scripts" / "make_video_gallery.py").read_text(encoding="utf-8")
+    fn = next(n for n in ast.parse(src).body
+              if isinstance(n, ast.FunctionDef) and n.name == "summary")
+    ns = {"json": json, "Path": Path, "demo_manifest": dm}
+    exec(compile(ast.Module([fn], []), "make_video_gallery.py", "exec"), ns)  # noqa: S102
+    return ns["summary"]
+
+
+def test_video_gallery_names_the_machine_once_in_every_scene(tmp_path):
+    import json
+    summary = _video_gallery_summary()
+
+    def line(report: dict) -> str:
+        run = tmp_path / str(len(list(tmp_path.iterdir())))
+        run.mkdir()
+        (run / "report.json").write_text(json.dumps(report), encoding="utf-8")
+        return summary(run)
+
+    # dig / truck loading (both keys, same value), site ("machine" only), old dig ("model" only)
+    for rep in ({"machine": "cad_wl", "model": "cad_wl", "motion": "dynamic"},
+                {"machine": "cad_wl", "motion": "dynamic"},
+                {"model": "cad_wl", "motion": "dynamic"}):
+        s = line(rep)
+        assert s.startswith("機械 `cad_wl` / 運動モデル `dynamic`"), s
+        assert s.count("機械") == 1 and "機種" not in s, s
+    s = line({"machine": "cad_backhoe", "model": "cad_wl"})  # "machine" wins, shown once
+    assert s == "機械 `cad_backhoe`"
+    assert line({"scene": "fleet", "models": ["cad_wl"]}) == ""  # no single machine
+    assert summary(tmp_path / "none") == ""

@@ -20,7 +20,7 @@ site() {  # machine tag extra-args...
 dig() {  # tag extra-args...
   local tag=$1; shift
   echo "== dig cad_wl $tag $*"
-  timeout 1200 $PY scripts/run_dig.py --model cad_wl --material soil --grains 0 --seconds "$SEC" \
+  timeout 1200 $PY scripts/run_dig.py --machine cad_wl --material soil --grains 0 --seconds "$SEC" \
     --no-plots --out "$OUT" --tag "$tag" "$@" > "$OUT/cad_wl_${tag}.log" 2>&1 \
     || echo "FAILED cad_wl $tag"
 }

@@ -152,12 +152,12 @@ export PYTHONPATH=src            # the docs run scripts from the repository root
 python -m pytest -q    # full test suite (several minutes)
 
 # one wheel-loader dig cycle (approach, crowd, curl, reverse, dump)
-python scripts/run_dig.py --model cad_wl --material soil
+python scripts/run_dig.py --machine cad_wl --material soil
 # four camera views (coarse rock)
-python scripts/run_dig.py --model cad_wl --material coarse_rock \
+python scripts/run_dig.py --machine cad_wl --material coarse_rock \
     --cameras side,front,chase,closeup --tag views
 # loading a dump truck (two passes)
-python scripts/run_truck_loading.py --model cad_wl --truck cad_truck --cameras truck_side,bed,chase,overview
+python scripts/run_truck_loading.py --machine cad_wl --truck cad_truck --cameras truck_side,bed,chase,overview
 # backhoe; also cad_backhoe20, cad_dozer, cad_truck (kinematic by default)
 python scripts/run_site.py --machine cad_backhoe
 # the machine just stands in the field (no demo motion; any of the four scripts takes --policy idle)

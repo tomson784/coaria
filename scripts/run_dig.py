@@ -1,13 +1,13 @@
 """Run one scripted scoop cycle in Genesis + T0 terrain; log, video and plots.
 
-  PYTHONPATH=src .venv/bin/python scripts/run_dig.py --model cad_wl --material soil
+  PYTHONPATH=src .venv/bin/python scripts/run_dig.py --machine cad_wl --material soil
   PYTHONPATH=src .venv/bin/python scripts/run_dig.py --material coarse_rock \
       --cameras side,front,chase,closeup        # 2x2 multi-view video (offline speed)
   PYTHONPATH=src .venv/bin/python scripts/run_dig.py --cameras ego,chase  # forward-facing ego camera
   PYTHONPATH=src .venv/bin/python scripts/run_dig.py --motion kinematic   # pose set directly, no machine dynamics
   PYTHONPATH=src .venv/bin/python scripts/run_dig.py --policy idle --viewer --realtime  # stand still
 
-Outputs in outputs/dig/<model>_<material>/: report.json, log.csv, dig_<view>.mp4,
+Outputs in outputs/dig/<machine>_<material>/: report.json, log.csv, dig_<view>.mp4,
 dig_grid.mp4, frame_*.png and plots (scripts/plot_dig.py is called at the end).
 """
 import argparse
@@ -35,10 +35,10 @@ from coaria.terrain.protocol import ledger_errors
 PENETRATION = 3.0  # m beyond the pile toe at which crowding starts (front wheels reach the toe)
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--model", default="cad_wl",
-                help="wheel loader: cad_wl (default, assets/models) or a wheel-loader machine "
-                     "package on COARIA_MACHINE_PATH / --machine-file "
-                     "(docs/extending/tutorial_own_machine.md)")
+add_renamed_option(ap, "--machine", "--model", default="cad_wl",
+                   help="wheel loader: cad_wl (default, assets/models) or a wheel-loader machine "
+                        "package on COARIA_MACHINE_PATH / --machine-file "
+                        "(docs/extending/tutorial_own_machine.md; formerly --model)")
 add_machine_file_option(ap)
 ap.add_argument("--material", default="soil")
 ap.add_argument("--policy", default="demo", choices=["demo", "idle"],
@@ -125,8 +125,8 @@ add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION, default="dynamic
 args = ap.parse_args()
 check_renamed(ap, args)
 apply_machine_files(ap, args)
-if args.model not in MODELS:
-    ap.error(f"--model {args.model!r}: not a wheel loader (built in: {sorted(MODELS)}; or a "
+if args.machine not in MODELS:
+    ap.error(f"--machine {args.machine!r}: not a wheel loader (built in: {sorted(MODELS)}; or a "
              "wheel-loader machine package on COARIA_MACHINE_PATH / --machine-file)")
 # default: deferred (RTF first, frames one render late with their acquisition stamp);
 # the interactive viewer needs sync
@@ -137,7 +137,7 @@ if args.seconds is None:
 
 cams = tuple(c for c in args.cameras.split(",") if c)
 w, h = (int(x) for x in args.res.split("x"))
-cfg = GenesisWLConfig(model=args.model, material=args.material, cameras=cams,
+cfg = GenesisWLConfig(model=args.machine, material=args.material, cameras=cams,
                       camera_res=(w, h), show_viewer=args.viewer, scenery=not args.no_scenery, scenery_field=args.field, plant=args.plant,
                       wheel_support=not args.no_wheel_support, grain_pool=args.grains,
                       grain_cohesion=args.grain_cohesion, hide_parked_grains=not args.show_parked_grains,
@@ -176,14 +176,14 @@ ticks = cfg.physics_hz // control_hz
 # small pile: crowd starts 1 m into the pile (the standard 3 m would pass through it)
 penetration = 1.0 if cfg.granular_scene == "small_pile" else PENETRATION
 pol = WheelLoaderDigPolicy(ticks * be.tick_ns,
-                           DigParams(dig_boom=MODELS[args.model].dig_boom, dump=not args.no_dump,
+                           DigParams(dig_boom=MODELS[args.machine].dig_boom, dump=not args.no_dump,
                                      approach_distance=cfg.pile_center[0] - cfg.pile_radius
-                                     + penetration - MODELS[args.model].edge_x0))
+                                     + penetration - MODELS[args.machine].edge_x0))
 if args.policy == "idle":
     from coaria.policies.idle import IdleWheelLoaderPolicy
     pol = IdleWheelLoaderPolicy(ticks * be.tick_ns)
 experimental = cfg.granular != "t0"
-name = f"{args.model}_{args.material}" + (f"_{args.tag}" if args.tag else "")
+name = f"{args.machine}_{args.material}" + (f"_{args.tag}" if args.tag else "")
 out = Path(args.out) / name
 out.mkdir(parents=True, exist_ok=True)
 
@@ -260,7 +260,10 @@ v1 = be.terrain.total_volume()
 step_wall = np.array([r[cols.index("wall_step_s")] for r in rows])
 period = 1.0 / control_hz
 report = {
-    "model": args.model, "material": args.material, "cameras": list(cams),
+    "scene": "dig",  # demo scene (scripts/demo_manifest.py scene_of_report)
+    # machine (formerly "model", still written with the same value for old readers)
+    "machine": args.machine, "model": args.machine, "material": args.material,
+    "cameras": list(cams),
     "policy": args.policy,
     "cell": cfg.cell,  # T0 heightfield cell (m)
     "camera_res": [w, h], "camera_hz": args.camera_hz, "render": args.render,
@@ -325,7 +328,7 @@ for pkg in ("genesis-world", "torch", "numpy"):
         report["versions"][pkg] = md.version(pkg)
     except md.PackageNotFoundError:
         report["versions"][pkg] = "not installed"
-print(json.dumps({kk: report[kk] for kk in ("model", "material", "policy", "motion", "cameras", "rtf",
+print(json.dumps({kk: report[kk] for kk in ("machine", "material", "policy", "motion", "cameras", "rtf",
                                              "sim_s",
                                              "wall_s", "step_wall_ms", "overrun_fraction",
                                              "max_load_kg", "volume_rel_error", "grain_pool_size",

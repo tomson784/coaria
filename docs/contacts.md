@@ -22,7 +22,7 @@ Terms:
 - [2. Excavator truck clearance (planning)](#2-excavator-truck-clearance-planning)
 - [3. Contact monitor (`machine_contacts`)](#3-contact-monitor-machine_contacts)
 - [4. Measured (one run each)](#4-measured-one-run-each)
-  - [Loading (`run_truck_loading.py --model cad_wl --truck cad_truck --quality fast --cameras truck_side`)](#loading-run_truck_loadingpy---model-cad_wl---truck-cad_truck---quality-fast---cameras-truck_side)
+  - [Loading (`run_truck_loading.py --machine cad_wl --truck cad_truck --quality fast --cameras truck_side`)](#loading-run_truck_loadingpy---machine-cad_wl---truck-cad_truck---quality-fast---cameras-truck_side)
   - [CPU replay (`tests/test_excavator_truck_clearance.py`)](#cpu-replay-teststest_excavator_truck_clearancepy)
   - [Genesis tests (`tests/test_contacts_genesis.py`, CPU backend)](#genesis-tests-teststest_contacts_genesispy-cpu-backend)
   - [Bed collision shape (boxes split into floor and walls)](#bed-collision-shape-boxes-split-into-floor-and-walls)
@@ -74,7 +74,7 @@ When a work-plan truck (parking position and `DumpTruckSpec`, `clearance.TruckSi
 - Target gate: over the remaining swing range (in 0.08 rad steps), if the phase's target pose, or a pose halfway between it and the current pose, would enter the truck, the policy goes to a via pose (the bucket pin raised to at least the dump height, the reach pulled inward, and the bucket curled). When the target pose no longer enters the truck over the remaining range, it goes to the target.
 - Swing gate: if swinging the current pose 0.25 rad further would enter the truck, the swing stops (the boom, arm and bucket keep moving).
 - Low phases (`penetrate`, `dig`, `curl`): if the swing is within 0.05 rad (`CLEAR_NEAR`) of the dig heading, there is no gate (this is always so after a normal `to_dig`). When `to_dig` ends by timeout and the swing is still away, both gates stay in use (`clear_stats["late_gated_ticks"]`). Even with a placement that has no avoiding pose (yaw 0 orientation), the phases only time out repeatedly in the CPU replay, and the work tool does not enter the truck (`tests/test_excavator_truck_clearance.py`).
-- Motion of the own machine's body: the planned truck is given in the body frame of the initial state. The crawler of the dynamic motion model shifts and turns slightly from the swing reaction (up to 0.21 m and 1.7° in the multi-machine run in the dynamic motion model, §4), so the policy moves the truck boxes into the current body frame following the change of the own machine's body pose (x, y, yaw of `MachineState`) (`ExcavatorClearance.set_base_motion`; not rebuilt for changes below 5 mm and 0.002 rad). It uses the own machine's pose, not the actual pose of the truck. The simulation's pose is the true value; on a real machine it would be the value from localization.
+- Motion of the own machine's body: the planned truck is given in the body frame of the initial state. The crawler of the dynamic motion model shifts and turns slightly from the swing reaction (up to 0.21 m and 1.7° in the multi-machine run in the dynamic motion model, §4), so the policy moves the truck boxes into the current body frame following the change of the own machine's body pose (x, y, yaw of `SiteState`) (`ExcavatorClearance.set_base_motion`; not rebuilt for changes below 5 mm and 0.002 rad). It uses the own machine's pose, not the actual pose of the truck. The simulation's pose is the true value; on a real machine it would be the value from localization.
 - Chosen per group: only groups with `"clearance": True` in `EXCAVATOR_GROUPS` (cad_backhoe) pass the planned truck. Currently the only group is cad_backhoe.
 - In scenes without a truck (the single machine on the site), the clearance gates do not act.
 
@@ -125,7 +125,7 @@ GPU runs use `--grains 0 --quality fast --cameras excavator,ego_excavator` (mult
 | Multi-machine, dynamic motion model | 1.44 | 1.49 | 0.23 ms/tick |
 | Loading (cad_wl, dynamic motion model) | 3.62 | 3.66 | 0.11 ms/tick |
 
-### Loading (`run_truck_loading.py --model cad_wl --truck cad_truck --quality fast --cameras truck_side`)
+### Loading (`run_truck_loading.py --machine cad_wl --truck cad_truck --quality fast --cameras truck_side`)
 
 Compared with `--no-truck-walls` (bed walls are not collision shapes). Same code; only the walls were changed.
 

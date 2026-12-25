@@ -2,7 +2,7 @@
 # tutorial: docs/extending/tutorial_own_machine.md). Units: m, rad, rad/s, m/s, N, kg, deg (only
 # where the key says _deg). Numbers are round demo values, not data of a real machine.
 format = 1
-name = "sample_wheel_loader"        # the model name for --model
+name = "sample_wheel_loader"        # the model name for --machine (run scripts) / --model (ROS bridge)
 kind = "wheel_loader"               # reuses COARIA's wheel loader: articulation / boom / bucket + 4 wheels
 urdf = "urdf/sample_wheel_loader.urdf"
 note = "sample wheel loader of the machine-package tutorial (boxes, cylinders, one bucket mesh)"

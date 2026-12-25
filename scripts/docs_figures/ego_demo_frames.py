@@ -3,9 +3,9 @@
 The videos come from the demo commands below (outputs/videos/ego/<run>/, not in git); this script
 only picks frames and tiles them:
 
-  run_dig.py --model cad_wl --material soil --plant cad --render async \
+  run_dig.py --machine cad_wl --material soil --plant cad --render async \
       --cameras ego,chase,side,cab --no-plots --out <O>/dig_cad_wl_soil
-  run_truck_loading.py --model cad_wl --truck cad_truck --plant cad --render async \
+  run_truck_loading.py --machine cad_wl --truck cad_truck --plant cad --render async \
       --cameras ego,truck_side,chase,bed --out <O>/truck_loading_cad_wl
   run_site.py --machine cad_backhoe --cameras ego,side,cab,overview --out <O>/site_cad_backhoe
   run_site.py --machine cad_dozer --cameras ego,side,chase,overview --out <O>/site_cad_dozer

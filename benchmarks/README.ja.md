@@ -24,8 +24,8 @@
   |---|---|---|---|
   | `bench_numba_terrain_heightfield.py` | 台本どおりの CAD の道具の動き（cad_wl / cad_backhoe / cad_dozer）での `interact`、`bucket_capacity`、`relax_local`、`relax`、`fill_polygon` | `COARIA_TERRAIN_KERNEL`（2 回実行） | `PYTHONPATH=src python benchmarks/bench_numba_terrain_heightfield.py [--reps 3]` |
   | `bench_camera_postprocess.py` | `CameraModel.process`（photo 1280x720 -> 640x360 で深度あり、balanced 640x360） | `COARIA_CAMERA_KERNEL`（スクリプトが両方を実行。スレッド数は `COARIA_CAMERA_THREADS`） | `PYTHONPATH=src python benchmarks/bench_camera_postprocess.py [--n 50] [--kernel both]` |
-  | `bench_numba_payload_heap.py` | `wl_visuals.payload_heap`（cad_wl）から取った入力での `payload_heap.heap_surface` | `COARIA_PAYLOAD_HEAP_KERNEL`（2 回実行） | `PYTHONPATH=src python benchmarks/bench_numba_payload_heap.py [--reps 200]` |
-  | `bench_numba_wheel_support.py` | `genesis_wl.wheel_support_poses`（車輪 4 つ、float32 の姿勢）。`--scene`: 動力学的な cad_wl の掘削の中（Genesis CPU） | `COARIA_WHEEL_SUPPORT_KERNEL`（スクリプトが両方を実行） | `PYTHONPATH=src python benchmarks/bench_numba_wheel_support.py [--n 20000] [--scene]` |
+  | `bench_numba_payload_heap.py` | `backends/parts/scene_draw.py` の `payload_heap`（cad_wl）から取った入力での `payload_heap.heap_surface` | `COARIA_PAYLOAD_HEAP_KERNEL`（2 回実行） | `PYTHONPATH=src python benchmarks/bench_numba_payload_heap.py [--reps 200]` |
+  | `bench_numba_wheel_support.py` | `backends/parts/wheel_support.py` の `wheel_support_poses`（車輪 4 つ、float32 の姿勢）。`--scene`: 動力学的な cad_wl の掘削の中（Genesis CPU） | `COARIA_WHEEL_SUPPORT_KERNEL`（スクリプトが両方を実行） | `PYTHONPATH=src python benchmarks/bench_numba_wheel_support.py [--n 20000] [--scene]` |
   | `bench_kinematics_fk.py` | `URDFKinematics.link_transform` / `link_twist`、`site_physical.holding_torques`（cad_backhoe、cad_dozer） | `COARIA_KINEMATICS_KERNEL`（2 回実行） | `PYTHONPATH=src python benchmarks/bench_kinematics_fk.py [--n 2000]` |
 
   プロセスで最初に numba を呼ぶと、カーネルをコンパイルするか、numba のキャッシュ（`__pycache__`、git の管理外）から読み込みます。スクリプトは時間を測る前にウォームアップします。値は docs/rtf_matrix.ja.md §4.8 にあります。関数ごとのマイクロベンチマークで、場面全体の RTF ではありません。

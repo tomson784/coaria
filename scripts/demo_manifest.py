@@ -25,7 +25,7 @@ REPO = Path(__file__).resolve().parents[1]
 # checkout's src/ goes first so an unrelated installed `coaria` without cli_compat is not used.
 if str(REPO / "src") not in sys.path:
     sys.path.insert(0, str(REPO / "src"))
-from coaria.cli_compat import canonical_argv
+from coaria.cli_compat import canonical_argv, script_renamed_flags
 from coaria.core.naming import LEGACY_MOTION, renamed_fields, take_renamed
 
 MANIFEST = REPO / "configs" / "demos" / "manifest.toml"
@@ -69,6 +69,8 @@ def normalize(m: dict) -> dict:
         for k, v in m["motion"].items():
             v = dict(v)
             v.setdefault("id_suffix", k)
+            # global table: a [motion] entry is appended to every scene's argv; status()
+            # canonicalises the whole argv again with the cell script's table
             v["args"] = canonical_argv(list(v.get("args", [])))
             mo[LEGACY_MOTION.get(k, k)] = v
         m["motion"] = mo
@@ -326,7 +328,19 @@ def _motions_of_matrix(mx: dict, scene: str, m: dict) -> list[str]:
 # ---------------------------------------------------------------- existing runs
 
 
+# scenes a run report names in its "scene" key (scripts/run_*.py)
+REPORT_SCENES = ("dig", "truck_loading", "site", "fleet")
+
+
 def scene_of_report(r: dict) -> str:
+    """The demo scene of a run: report["scene"] (written by the run scripts), else, for runs
+    recorded before that key, by key presence ("models" fleet, "truck" truck_loading,
+    "machine" site, else dig). An unknown "scene" value also falls back to key presence: e.g.
+    viz_lidar writes the machine name there. viz_lidar --scene truck_loading writes
+    "truck_loading", a known value, so such a run counts as truck_loading."""
+    s = r.get("scene")
+    if isinstance(s, str) and s in REPORT_SCENES:
+        return s
     if "models" in r:
         return "fleet"
     if "truck" in r:
@@ -457,7 +471,8 @@ def status(root: Path, classify, provenance, contains, only: list[Cell] | None =
         reasons += [f"{ms['id']} 未反映" for ms in milestones()
                     if affects(ms, c) and not contains(prov, ms["date"])]
         a = recorded_argv(r)
-        if a is not None and canonical_argv(a) != canonical_argv(list(c.argv[1:])):
+        tbl = script_renamed_flags(c.argv[0]) if c.argv else None
+        if a is not None and canonical_argv(a, tbl) != canonical_argv(list(c.argv[1:]), tbl):
             reasons.append("引数が変わった")
         out.append(Status(c, run, "stale" if reasons else "ok", reasons, prov["time"], commit,
                           r.get("wall_s"), r))

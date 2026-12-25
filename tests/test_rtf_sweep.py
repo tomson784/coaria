@@ -24,7 +24,6 @@ def _load():
 
 sw = _load()
 RUNS = sw.build_runs()
-from coaria.cli_compat import canonical_argv  # sys.path set by rtf_sweep (demo_manifest)
 
 
 def test_counts_per_priority_and_group():
@@ -73,17 +72,19 @@ def test_optional_groups():
     ids = [r.id for r in opt]
     assert len(set(ids)) == len(ids) == 58
     # no exact duplicate of a required / recommended condition
-    key = lambda r: (r.script, sorted(sw.argv_options(r.argv).items()), sorted(r.env.items()))
+    key = lambda r: (r.script, sorted(sw.argv_options(r.argv, r.script).items()),
+                     sorted(r.env.items()))
     others = [key(r) for r in RUNS if r.priority != "optional"]
     assert not any(key(r) in others for r in opt)
     assert len({str(key(r)) for r in opt}) == 58
     for r in opt:
-        o = sw.argv_options(r.argv)
+        o = sw.argv_options(r.argv, r.script)
         # past-version reproductions are not generated (OPTIONAL_DROPPED)
         assert "--no-truck-walls" not in o and o.get("--plant", "cad") == "cad", r.id
         # current CAD machines only
-        assert o.get("--model", "cad_wl") in ALLOWED_MACHINES, r.id
-        assert o.get("--machine", "cad_backhoe") in ALLOWED_MACHINES, r.id
+        # the machine: --machine in every run script (run_dig's --model is the old spelling)
+        assert "--model" not in o, r.id
+        assert o.get("--machine", "cad_wl") in ALLOWED_MACHINES, r.id
         assert o.get("--models", "cad") == "cad" and o.get("--truck", "cad_truck") == "cad_truck"
         if r.kind == "fleet":
             assert o["--models"] == "cad"
@@ -108,7 +109,7 @@ def test_priority_selection():
 def _opts(cmd: str) -> dict:
     toks = shlex.split(cmd.replace("--cameras  ", "--cameras '' "))
     # recorded commands use the old spellings (--rocks): compare in the current ones
-    o = sw.argv_options(canonical_argv(toks[1:]))
+    o = sw.argv_options(toks[1:], toks[0])  # and run_dig --model -> --machine
     o.pop("--out", None)
     return toks[0], o
 
@@ -135,7 +136,7 @@ def test_a_matches_previous_conditions():
         script, o = _opts(row["cmd"])
         r = a[cid]
         assert r.script == script
-        assert sw.argv_options(r.argv) == _pinned(script, o, int(row["ncam"])), cid
+        assert sw.argv_options(r.argv, r.script) == _pinned(script, o, int(row["ncam"])), cid
     # repeats: the same 6 conditions x 2
     reps = sorted((r["cell_id"], r["run_kind"]) for r in prev if r["run_kind"] != "main")
     mine = sorted((r.prev_cell_id, r.run_kind) for r in RUNS if r.group == "A-rep")
@@ -150,7 +151,8 @@ def test_a_matches_previous_conditions():
     assert set(ctl) == set(mine) and len(mine) == 5
     for cid, row in ctl.items():
         script, o = _opts(row["cmd"])
-        assert sw.argv_options(mine[cid].argv) == _pinned(script, o, int(row["ncam"])), cid
+        assert sw.argv_options(mine[cid].argv, mine[cid].script) == _pinned(
+            script, o, int(row["ncam"])), cid
     # numba stays on in A
     assert not any(r.env for r in RUNS if r.group.startswith("A-"))
 
@@ -177,7 +179,7 @@ def test_numba_off_runs_set_all_five_env_vars():
 
 def test_plan_pins():
     for r in RUNS:
-        o = sw.argv_options(r.argv)
+        o = sw.argv_options(r.argv, r.script)
         if r.cam is not None:
             want = "deferred" if r.group in ("C7a", "C7b") else None
             if want:
@@ -485,3 +487,24 @@ def test_append_csv_refuses_to_rewrite_evidence():
     with pytest.raises(SystemExit, match="write to a new CSV"):
         sw.append_csv(ev, {c: "" for c in sw.COLUMNS})
     assert ev.read_bytes() == before
+
+
+def test_argv_options_canonicalise_per_script():
+    """argv_options(argv, script): a flag renamed in one script (cli_compat.SCRIPT_RENAMED_FLAGS:
+    run_dig --model -> --machine) is mapped for that script's runs only; the ROS bench scripts
+    keep their --model."""
+    argv = ["--model", "cad_wl", "--rocks", "0"]
+    assert sw.argv_options(argv, "scripts/run_dig.py") == {"--machine": "cad_wl", "--grains": "0"}
+    assert sw.argv_options(argv, "scripts/bench_ros2_bridge.py") == {"--model": "cad_wl",
+                                                                       "--grains": "0"}
+    assert sw.argv_options(argv) == {"--model": "cad_wl", "--grains": "0"}
+    # the runs are built with --machine: the same options with or without the script table
+    assert all(sw.argv_options(r.argv, r.script) == sw.argv_options(r.argv) for r in RUNS)
+    assert not any("--model" in r.argv for r in RUNS)
+    # a recorded dig run with the old --model is the same condition as the run built now
+    dig = next(r for r in RUNS if r.script.endswith("run_dig.py"))
+    old = ["--model" if a == "--machine" else a for a in dig.argv]
+    assert old != list(dig.argv)
+    assert sw.argv_options(old, dig.script) == sw.argv_options(dig.argv, dig.script)
+    # the optional runs are still built the same (58, none dropped as a duplicate)
+    assert len([r for r in sw.build_runs() if r.priority == "optional"]) == 58

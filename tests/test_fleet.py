@@ -19,6 +19,12 @@ def test_fleet_loads_both_trucks_and_conserves_volume(tmp_path):
     from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
     sim = FleetSimulator(FleetConfig(excavator_cycles=3, out_dir=str(tmp_path), **CAD))
     v0 = sim.total_volume()
+    settle, settled = sim._settle_load, set()
+
+    def noted_settle(tr):
+        settled.add(tr.name)
+        settle(tr)
+    sim._settle_load = noted_settle
     while sim.t < 150 and not sim.finished():
         sim.step()
         ta, tb = sim.trucks
@@ -29,6 +35,7 @@ def test_fleet_loads_both_trucks_and_conserves_volume(tmp_path):
             assert sim.loader_policy.phase != "dump"
     assert sim.finished()  # both trucks left
     ta, tb = sim.trucks
+    assert settled == {ta.name, tb.name}  # both loads relax
     # m3, 3 cycles of the small cad_backhoe (provisional scenario expectation; one run of
     # 2026-12-17: 0.10 m3, the bucket sheds while it is lifted above the rim, docs/contacts.md)
     assert ta.load.volume > 0.05

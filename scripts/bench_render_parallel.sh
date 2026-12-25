@@ -17,7 +17,7 @@ mono() { awk '{print $1}' /proc/uptime; }
 job() {  # kind name tag extra-args...   (kind: dig | site)
   local kind=$1 m=$2 tag=$3; shift 3
   if [ "$kind" = dig ]; then
-    timeout 1800 $PY scripts/run_dig.py --model "$m" --material soil --grains 0 --seconds "$SEC" --no-plots \
+    timeout 1800 $PY scripts/run_dig.py --machine "$m" --material soil --grains 0 --seconds "$SEC" --no-plots \
       --out "$OUT" --tag "$tag" "$@" > "$OUT/${m}_${tag}.log" 2>&1 || echo "FAILED $m $tag"
   else
     timeout 1800 $PY scripts/run_site.py --machine "$m" --seconds "$SEC" --cycles 1 \

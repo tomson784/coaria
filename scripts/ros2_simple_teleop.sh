@@ -4,7 +4,7 @@
 #   scripts/ros2_simple_teleop.sh up <cad_wl|cad_backhoe|cad_backhoe20|cad_dozer|cad_truck> [bridge args]
 #       starts the Genesis SIM bridge (ros2_realtime, RTF 1, the model's sample joint converter)
 #       and the relay (Twist / JointState -> MachineCommand) in the background, waits until the
-#       bridge is ready and prints the topics. Extra args go to the bridge (e.g. --site-motion
+#       bridge is ready and prints the topics. Extra args go to the bridge (e.g. --motion
 #       dynamic, --scenario flat, --grains 0).
 #   scripts/ros2_simple_teleop.sh up --viewer [--wsl-gpu] <model> [bridge args]
 #       the same with the Genesis viewer window (bridge --viewer): connects the host's X11

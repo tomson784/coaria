@@ -87,6 +87,7 @@ flowchart LR
 | `coaria.policies` | Scripted policies (digging, truck loading, excavator, bulldozer, dump truck) | NumPy |
 | `coaria.rendering` | Render settings (renderer × quality), camera image post-processing, terrain display colors, LiDAR | NumPy (numba lazily imported; NumPy without it. PIL only for JPEG) |
 | `coaria.backends` | Mock and Genesis Backends, rendering setup, render worker | NumPy, trimesh. Genesis, numba and the particle patch's torch are lazily imported |
+| `coaria.backends.parts` | Parts shared by the Genesis Backends: `util` (small helpers), `tool` (one tool's interaction with the T0 terrain), `grain_pool` (rigid grain pool), `pool_scene` (grain pool and tool proxies in a scene), `scene_draw` (display meshes), `wheel_support` (wheel support boxes), `loader_dynamics` / `loader_kinematics` (dynamic / kinematic wheel loader), `truck_body` (dump truck rigid body), `truck_bed` (material into and out of a truck bed) | NumPy, trimesh. Genesis and numba are lazily imported |
 | `coaria.control` | Setpoint tracking (`TargetTracker`: the 4 `Action` values → `wheel_loader/0.1` inputs), short rule sequences (`RaiseLowerPolicy`), implement sequences (`FrontSequencer` / `make_sequencer`), path following (`PurePursuit` / `PathFollowerParams`). §11.3 | Standard library only |
 | `coaria.adapters` | Connections to the outside. ROS 2 SIM bridge and nodes (`adapters/ros2`, §11.2). LeRobot not started | ROS-free: `config`, `buffers`, `backend`, `convert`, `camera_encode` / `camera_out`, `topic_map`, `tick_profile`, `shm` / `shm_host`. rclpy and `coaria_msgs`: `mapping` and the nodes (`bridge`, `tracker`, `planner`, `machine_io/`, `samples/`, `ext_topics/`) |
 | `scripts/` | Entry points for running, measurement, calibration and video making | Various |
@@ -114,7 +115,6 @@ flowchart TD
   policies --> core
   policies --> robots
   policies --> machines
-  policies -. site_scripts only .-> backends
   robots --> terrain
   robots -. lazy import .-> machines
   machines --> core
@@ -135,8 +135,8 @@ Rules:
 - `coaria.control` uses the standard library only (no NumPy either). `tests/test_target_tracking.py` checks that torch, genesis, rclpy and numpy are not loaded after the import.
 - The ROS-free modules of `coaria.adapters.ros2` (table in §2.1) do not import rclpy. They can be tested without ROS.
 - Genesis is imported inside the Backend, when it is used. `import coaria` alone does not need Genesis.
-- Exception: `coaria.policies.site_scripts` imports the provisional `MachineCommand` / `MachineState` of the site scene (`genesis_site`) (defined in `coaria.backends.genesis_site`). Because of this, the `genesis_site` module (Genesis is lazily imported) is loaded. The names are the same as the core `MachineCommand`, but they are different types (a provisional interface).
-- Exception: the machine-package check tool (`coaria.machines.check`, `check_custom`) imports `backends`, `policies`, `adapters.ros2.samples` and others when used. `robots/clearance.py` lazily imports `rendering.lidar_objects` to read meshes.
+- The provisional command and state types of the site scene (`SiteDriveCommand`, `SiteJointCommand`, `SiteState`) are in `coaria.robots.site_commands` (standard library only). `coaria.policies.site_scripts` uses them without importing `backends`. They are different types from the core `MachineCommand`.
+- Exception: the machine-package check tool (`coaria.machines.check`, `check_custom`) imports `backends`, `policies`, `adapters.ros2.samples` and others when used. `robots/clearance.py` lazily imports `rendering.lidar_objects` to read meshes. `robots/packaged.py` lazily imports `backends.site_physical` for the crawler parameters of a machine package.
 - ROS 2 is an external Adapter. The physics loop does not wait for publish / spin / image conversion (CLAUDE.md).
 
 ## 3. Contracts
@@ -200,8 +200,8 @@ On expiry:
 | `mock` | `backends/mock.py` | None (toy state transitions) | `Action` | None | None |
 | `mock_machine` | `backends/mock_machine.py` | None. Drive model (`machines.wheel_loader`) + point-mass velocity + integration of joint angles | `MachineCommand` | None | None |
 | `genesis_wl` | `backends/genesis_wl.py` | The default dynamic variant (`motion="dynamic"`): Genesis rigid bodies (wheel loader, wheel support boxes, grain pool, truck box). The kinematic variant (`motion="kinematic"`) sets the body and joint poses directly from the commands. There is also an experimental particle patch (`granular`, [granular_entities.md](granular_entities.md)) | `Action`, `MachineCommand` (`control_mode="machine"`, §11.1), joint commands (`control_mode="joint"`) | T0 | sync / async (worker) / deferred |
-| `genesis_site` | `backends/genesis_site.py` | None in the default kinematic variant (Genesis only renders and does not step). In the dynamic variant (`motion="dynamic"`, `run_site.py --motion dynamic`), Genesis rigid bodies (`backends/site_physical.py`) | Provisional `MachineCommand` of `genesis_site`. Per-joint commands in `backends/site_joint.py` | T0 | sync / deferred / split |
-| `genesis_fleet` | `backends/genesis_fleet.py` | Genesis rigid bodies: dump trucks, the default rigid grain pool, and hidden proxies of both tools (they collide only with grains). The excavator (backhoe) and the wheel loader use the kinematic variant by default. In the dynamic variant (`motion="dynamic"`, `run_fleet.py --motion dynamic`), both are Genesis rigid bodies (`backends/fleet_physical.py`) | Excavator: provisional `MachineCommand` of `genesis_site`. Wheel loader: `Action` | T0 (shared) + rigid grains (`--grains 0` for T0 only) | sync / deferred |
+| `genesis_site` | `backends/genesis_site.py` | None in the default kinematic variant (Genesis only renders and does not step). In the dynamic variant (`motion="dynamic"`, `run_site.py --motion dynamic`), Genesis rigid bodies (`backends/site_physical.py`) | Provisional `SiteDriveCommand` (`robots/site_commands.py`). Per-joint commands (`SiteJointCommand`) in `backends/site_joint.py` | T0 | sync / deferred / split |
+| `genesis_fleet` | `backends/genesis_fleet.py` | Genesis rigid bodies: dump trucks, the default rigid grain pool, and hidden proxies of both tools (they collide only with grains). The excavator (backhoe) and the wheel loader use the kinematic variant by default. In the dynamic variant (`motion="dynamic"`, `run_fleet.py --motion dynamic`), both are Genesis rigid bodies (`backends/fleet_physical.py`) | Excavator: provisional `SiteDriveCommand`. Wheel loader: `Action` | T0 (shared) + rigid grains (`--grains 0` for T0 only) | sync / deferred |
 
 Notes:
 
@@ -386,7 +386,7 @@ Images are drawn by the Genesis 1.5.0 rendering system. COARIA passes display me
   - In Docker, `docker/compose.wsl.yaml` passes `/usr/lib/wsl` and `/dev/dxg` and sets `LD_LIBRARY_PATH=/usr/lib/wsl/lib` and `GALLIUM_DRIVER=d3d12`. Without it, llvmpipe (CPU software rendering) is used and rendering is much slower ([realtime_performance.md](realtime_performance.md)).
   - NVIDIA EGL on native Linux is not verified.
 - The cameras are Genesis debug cameras (`debug=True`). COARIA's terrain, payload and background are Genesis debug meshes (`scene.draw_debug_mesh`), and appear only in debug cameras.
-- On the rendering side, some modules rely on Genesis 1.5.0 internals: `marker_inplace`, `prim_cull`, `context_sync`, `gl_context`, `gl_release`, `deferred_readback`, `split_render`, `render_setup` in `backends/`, and `genesis_wl._disable_marker_xray` and `EntityVisibility`. What they rely on and what happens when it does not match is in [genesis_vs_original.md §4.2](genesis_vs_original.md#42-non-public-apis-and-reliance-on-genesis-behavior).
+- On the rendering side, some modules rely on Genesis 1.5.0 internals: `marker_inplace`, `prim_cull`, `context_sync`, `gl_context`, `gl_release`, `deferred_readback`, `split_render`, `render_setup` in `backends/`, and `_disable_marker_xray` (`parts/util.py`) and `EntityVisibility` (`parts/grain_pool.py`). What they rely on and what happens when it does not match is in [genesis_vs_original.md §4.2](genesis_vs_original.md#42-non-public-apis-and-reliance-on-genesis-behavior).
 
 ### 8.3 Render settings (`rendering/quality.py`)
 

@@ -183,7 +183,12 @@ from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import JointState
 
 from coaria.cli_compat import add_renamed_option, add_render_options, check_renamed
-from coaria.core.naming import BRIDGE_RENDER_MODE_LEGACY, BRIDGE_RENDER_MODES, LEGACY_MOTION
+from coaria.core.naming import (
+    BRIDGE_RENDER_MODE_LEGACY,
+    BRIDGE_RENDER_MODES,
+    LEGACY_MOTION,
+    MOTION_MODELS,
+)
 
 try:  # coaria_msgs built before srv/Reset.srv (images other than coaria:ros2-mio): no service
     from coaria_msgs.srv import Reset
@@ -210,6 +215,7 @@ from .config import (
     DomainError,
     check_sim_domain,
     config_from_mapping,
+    ignore_old_motion_flag,
 )
 from .mapping import feedback_to_msg, msg_to_command, ns_to_time
 from .tick_profile import TickProfile, backend_timing, split_render, summarize
@@ -307,7 +313,7 @@ class SimBridge:
             grain_pool=cfg.grain_pool,
             depth_cameras=cfg.depth_cameras,
             control_mode="joint" if cfg.joint_converter else "machine",
-            site_motion=cfg.site_motion, lidars=cfg.lidars, lidar_hz=cfg.lidar_hz,
+            motion=cfg.motion, lidars=cfg.lidars, lidar_hz=cfg.lidar_hz,
             lidar_pattern=cfg.lidar_pattern, lidar_wait=lockstep, truck=cfg.truck,
             lidar_fields=cfg.lidar_fields, lidar_objects=cfg.lidar_objects,
             show_viewer=cfg.viewer)
@@ -1779,7 +1785,7 @@ def _cli_config(a) -> BridgeConfig:
                                 "status_period_s": a.status_period,
                                 "machine_io_profile": a.machine_io_profile,
                                 "joint_converter": a.joint_converter,
-                                "site_motion": a.site_motion,
+                                "motion": a.motion,
                                 "sensor_suite": a.sensor_suite,
                                 "publish_tf_static": a.publish_tf_static,
                                 "publish_eval_gt": a.publish_eval_gt,
@@ -1840,11 +1846,14 @@ def main(argv: list[str] | None = None) -> int:
                         "'package.module:Factory' / 'file.py:Factory' (your converter); "
                         "exclusive with --machine-io-profile; 'sample_skid_drive' for the site "
                         "machines; 'package': the converter of a machine package's manifest"),
-    add_renamed_option(m, "--site-motion", "--site-dynamics", LEGACY_MOTION,
-                       default="kinematic", choices=["kinematic", "dynamic"],
-                       help="site machines (--model cad_backhoe | cad_backhoe20 | cad_dozer | "
-                            "cad_truck, needs --joint-converter; joint_states of the work "
-                            "joints): motion model kinematic (default) or dynamic")
+    add_renamed_option(m, "--motion", ("--site-motion", "--site-dynamics"), LEGACY_MOTION,
+                       default=None, choices=list(MOTION_MODELS),
+                       help="motion model of the machine (Genesis): site machines (--model "
+                            "cad_backhoe | cad_backhoe20 | cad_dozer | cad_truck, needs "
+                            "--joint-converter; joint_states of the work joints) kinematic "
+                            "(default) or dynamic; the wheel loader dynamic (default, the only "
+                            "one it hosts). Old spellings --site-motion, --site-dynamics (site "
+                            "machines only; ignored for the wheel loader)")
     m.add_argument("--publish-tf-static", action="store_true",
                    help="sensor, body-fixed camera and LiDAR mounts on /tf_static")
     m.add_argument("--publish-eval-gt", action="store_true",
@@ -1994,6 +2003,8 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.flush()
         os.execv(sys.executable,
                  [sys.executable, "-m", "coaria.adapters.ros2.shm_host", *sys.argv[1:]])
+    # after the cpp branch: there the host reads the same argv and prints the one note
+    ignore_old_motion_flag(a)  # --site-motion / --site-dynamics: site machines only
     try:
         cfg = _cli_config(a)
     except ValueError as e:  # invalid / refused options (e.g. a render quality that distorts)

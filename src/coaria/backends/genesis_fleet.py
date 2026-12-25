@@ -23,11 +23,11 @@ Machines:
 
 Shared terrain, per-tool state: `HeightfieldTerrain` keeps one payload / filter state; each
 tool's state is swapped in before its tick (`_ToolSlot`). The spill hook routes material that
-falls over a truck bed into that truck's load (same rule as `genesis_wl._spill_sink`).
+falls over a truck bed into that truck's load (`parts.truck_bed`).
 
 Rigid grain pool (T1; default for every material with a `GrainSpec`,
-`FleetConfig.grain_pool=0` = T0 only): one `genesis_wl.GrainPool` shared by both tools. Each tool
-gets a MeshSet proxy of its bucket plates (`genesis_tool_proxy.ToolProxy`, driven from the
+`FleetConfig.grain_pool=0` = T0 only): one `parts.grain_pool.GrainPool` shared by both tools.
+Each tool gets a MeshSet proxy of its bucket plates (`genesis_tool_proxy.ToolProxy`, driven from the
 kinematic tool pose every physics tick; the display URDFs stay collision-free); the
 grains collide with the proxies, the quarry collision heightfield and the trucks. A grain
 belongs to the tool that cut / spilled it (`GrainPool.owner`): settled in that bucket it joins
@@ -57,16 +57,50 @@ from pathlib import Path
 
 import numpy as np
 
-from coaria.backends import gl_context, marker_inplace
-from coaria.backends.genesis_site import Pile, SiteConfig, SiteSimulator, _rot_y, _rot_z
-from coaria.backends.genesis_wl import (
+from coaria.backends import gl_context
+from coaria.backends.genesis_site import Pile, SiteConfig, SiteSimulator
+from coaria.backends.parts.grain_pool import (  # noqa: F401 - GrainPool re-exported
     GrainPool,
+    resolve_pool_size,
+)
+from coaria.backends.parts.loader_kinematics import (
+    POOL_JUMP_SPEED,
+    KinematicLoader,
+    KinematicLoaderConfig,
+    _calm_pose,
+    carry_grains,
+)
+from coaria.backends.parts.pool_scene import (
+    add_proxy_grain_pool,
+    add_tool_proxy,
+    attach_pool,
+    check_proxies,
+    drive_proxies,
+    warm_up_pool,
+)
+from coaria.backends.parts.scene_draw import (
+    bed_load_mesh,
+    draw_mesh,
+    payload_mesh,
+    payload_same,
+    terrain_tile_meshes,
+)
+from coaria.backends.parts.tool import _ToolSlot, tool_pose
+from coaria.backends.parts.truck_bed import grain_into_bed, settle_bed, spill_into_beds
+from coaria.backends.parts.truck_body import (
+    CAD_TRUCK_WHEELS,
+    DumpTruck,
+    TruckRoute,
+    cad_truck_wheel_q,
+)
+from coaria.backends.parts.util import (  # noqa: F401 - _np, _quat_to_R re-exported
     _disable_marker_xray,
     _np,
     _quat_to_R,
     _R_to_quat,
+    _rot_y,
+    _rot_z,
     _write_atomic,
-    resolve_pool_size,
 )
 from coaria.backends.render_setup import (
     CameraFrames,
@@ -78,8 +112,7 @@ from coaria.backends.render_setup import (
     scene_kwargs,
     vis_options,
 )
-from coaria.backends.wl_visuals import payload_heap, payload_same
-from coaria.core.contracts import Action, ClockDomain, Observation, RobotState, Stamp
+from coaria.core.contracts import ClockDomain, Stamp
 from coaria.core.naming import (
     GRAIN_POOL_FIELDS,
     LEGACY_MOTION,
@@ -88,104 +121,33 @@ from coaria.core.naming import (
     render_fields,
     warn_renamed,
 )
-from coaria.machines.wheel_loader import ARTICULATION_LIMIT_RAD
 from coaria.policies.site_scripts import ExcavatorDigPolicy, ExcavatorScenario
 from coaria.policies.truck_loading import LoaderGeometry, LoadingParams, TruckLoadingPolicy
 from coaria.rendering.ego_camera import ego_pose
-from coaria.rendering.shading import fractal_noise, terrain_tile_colors
+from coaria.rendering.shading import fractal_noise
 from coaria.robots.camera_mounts import ego_mount
 from coaria.robots.clearance import TruckSite
 from coaria.robots.dump_truck import (
-    DEFAULT_SUSPENSION,
     TRUCKS,
-    DumpTruckSpec,
-    Suspension,
-    pose_matrix,
-    suspension_params,
     truck_urdf,
 )
-from coaria.robots.kinematics import URDFKinematics
 from coaria.robots.site_machines import site_machine
 from coaria.robots.wheel_loader import MODELS
 from coaria.robots.wheel_suspension import SUFFIX as SUSP_SUFFIX
-from coaria.robots.wheel_suspension import add_wheel_suspension, wheel_mount
+from coaria.robots.wheel_suspension import add_wheel_suspension
 from coaria.terrain.heightfield import MATERIALS, BucketGeometry, BucketPose, HeightfieldTerrain
-from coaria.terrain.vessel import RIM_SPILL_RADIUS, VesselLoad
 
 
 # ---------------------------------------------------------------------------- shared terrain
-class _ToolSlot:
-    """Per-tool interaction state of a shared HeightfieldTerrain (payload, filters, blocking)."""
-
-    def __init__(self) -> None:
-        self.payload_volume = 0.0
-        self.depth_filtered = 0.0
-        self.surcharge_filtered = 0.0
-        self.blocked = None
-        self.sweep_dir = None  # HeightfieldTerrain.sweep_dir (the bucket's last motion)
-        self.blade_v = None  # HeightfieldTerrain.blade_v (a blade's low-passed velocity)
-        self.shove_hold = False  # HeightfieldTerrain.shove_hold
-        self.shove_blocked = None  # HeightfieldTerrain.shove_blocked
-
-    def swap_in(self, t: HeightfieldTerrain) -> None:
-        t.payload_volume = self.payload_volume
-        t.depth_filtered = self.depth_filtered
-        t.surcharge_filtered = self.surcharge_filtered
-        t.blocked = self.blocked
-        t.sweep_dir = self.sweep_dir
-        t.blade_v = self.blade_v
-        t.shove_hold = self.shove_hold
-        t.shove_blocked = self.shove_blocked
-
-    def swap_out(self, t: HeightfieldTerrain) -> None:
-        self.payload_volume = t.payload_volume
-        self.depth_filtered = t.depth_filtered
-        self.surcharge_filtered = t.surcharge_filtered
-        self.blocked = t.blocked
-        self.sweep_dir = getattr(t, "sweep_dir", None)
-        self.blade_v = getattr(t, "blade_v", None)
-        self.shove_hold = getattr(t, "shove_hold", False)
-        self.shove_blocked = getattr(t, "shove_blocked", None)
-        t.payload_volume = 0.0
-        t.blocked = None
-        t.sweep_dir = None
-        t.blade_v = None
-        t.shove_hold = False
-        t.shove_blocked = None
-
-
 def truck_spill_sink(trucks: list, material, stats: dict, grains=None):
-    """Terrain spill hook: the part of a spill whose fall line (straight down from the cutting
-    edge, sampled across the bucket width) lies over a truck bed goes into that bed's load.
-    `grains`: optional spill hook of a rigid grain pool (`GrainPool.spill_sink`), offered the
-    rest of the spill when no truck is near (the rule of `genesis_wl._spill_sink`)."""
+    """Terrain spill hook of the fleet: a spill over a truck bed goes into that bed's load
+    (`spill_into_beds`), what misses a near one is counted in `stats["side_spill"]`.
+    `grains`: optional spill hook of a rigid grain pool, for spills away from every truck."""
+    def count(vol: float) -> None:
+        stats["side_spill"] = stats.get("side_spill", 0.0) + vol
+
     def sink(out: float, geom: BucketGeometry, pose: BucketPose) -> float:
-        R, o = pose.rotation, pose.origin
-        e = o + R @ np.array([geom.edge_xz[0], 0.0, geom.edge_xz[1]])
-        half = R @ np.array([0.0, geom.width / 2 - 0.15, 0.0])
-        s_ = (np.arange(16) + 0.5) / 16
-        pts = (e - half)[None] + s_[:, None] * (2 * half)[None]
-        taken = 0.0
-        near_any = False
-        for tr in trucks:
-            Tinv = np.linalg.inv(tr.T)
-            loc = pts @ Tinv[:3, :3].T + Tinv[:3, 3]
-            vl = tr.load
-            inside = np.array([vl.inside(q, margin=0.05) for q in loc]) & (loc[:, 2] > vl.floor)
-            if inside.any():
-                part = (out - taken) * float(inside.mean())
-                idx = np.flatnonzero(inside)
-                vl.add_segment(loc[idx[0], :2], loc[idx[-1], :2], part)
-                taken += part
-            sp = tr.spec
-            near = (np.abs(loc[:, 0]) < sp.bed_x[1] + 1.5) & (np.abs(loc[:, 1]) < sp.bed_y[1] + 1.0)
-            near_any |= bool(near.any())
-            miss = near & ~inside
-            if miss.any():
-                stats["side_spill"] = stats.get("side_spill", 0.0) + out * float(miss.mean())
-        if grains is not None and not near_any:
-            taken += grains(out - taken, geom, pose)
-        return taken
+        return spill_into_beds(trucks, out, geom, pose, count, grains)
     return sink
 
 
@@ -208,355 +170,6 @@ def add_quarry_collision(scene, center, seed: int = 0,
     return scene.add_entity(gs.morphs.Terrain(
         height_field=hf, horizontal_scale=float(xs[1] - xs[0]), vertical_scale=vs,
         pos=(float(xs[ix[0]]), float(ys[iy[0]]), 0.0), visualization=False))
-
-
-# ---------------------------------------------------------------------------- dump truck
-# CAD truck wheel links in the order of the simulated truck's wheels (spec.axles_x: front,
-# first rear, second rear; left, right)
-CAD_TRUCK_WHEELS = tuple(f"wheel_{a}_{s}" for a in ("front", "rear1", "rear2")
-                         for s in ("left", "right"))
-
-
-@dataclass
-class TruckRoute:
-    """Straight approach to the loading spot (bed centre `park`, heading `yaw`), then straight on
-    to leave. `approach` / `leave`: distances (m) before / after the spot. reverse_in: the truck
-    backs in to the spot (it starts `approach` m ahead of it, on the side it leaves to), then
-    drives off forward."""
-    park: tuple[float, float]
-    yaw: float
-    approach: float = 30.0
-    leave: float = 20.0  # inside the quarry pit (the scenery wall is beyond)
-    reverse_in: bool = False
-    max_speed: float = 4.0  # m/s (about 14 km/h on site)
-    accel: float = 1.0  # m/s^2
-    decel: float = 0.8  # m/s^2
-
-
-class DumpTruck:
-    """Generic dump truck as a rigid body (chassis + six rigid wheels on independent
-    spring-damper suspension, no steering linkage)
-    driven along its route by wheel velocity; heading is held by a left / right wheel-speed
-    difference (skid steering of the straight route).
-
-    phases: "approach" -> "parked" (until `depart()`) -> "leave" -> "gone" (stopped at the end of
-    the route, or blocked: less than 0.5 m progress in `blocked_time` s, e.g. against a wall)."""
-
-    blocked_time = 3.0
-
-    def __init__(self, name: str, spec: DumpTruckSpec, route: TruckRoute, material,
-                 suspension: Suspension | None = DEFAULT_SUSPENSION) -> None:
-        self.name, self.spec, self.route, self.material = name, spec, route, material
-        self.suspension = suspension
-        self.entity = None
-        self.reset()
-
-    def start_pose(self) -> np.ndarray:
-        r = self.route
-        a = -r.approach if r.reverse_in else r.approach
-        return pose_matrix(r.park[0] - a * math.cos(r.yaw), r.park[1] - a * math.sin(r.yaw),
-                           r.yaw)
-
-    def reset(self) -> None:
-        self.v_cmd = 0.0
-        self.phase = "approach"
-        self.load = VesselLoad(self.spec.bed_box, self.material,
-                               wall_heights=self.spec.wall_heights)
-        self.log: list[tuple[float, str]] = []
-        self._stuck = 0.0
-        self._stuck_ref = None  # (t, s) where the last 0.5 m of progress started
-        self._T = self.start_pose()
-        if self.entity is not None:
-            self._place_at_start()
-
-    # -- physics binding
-    def attach(self, entity) -> None:
-        self.entity = entity
-        self.wheel_dofs = [entity.get_joint(f"wheel_{k}_{side}").dofs_idx_local[0]
-                           for k in range(len(self.spec.axles_x)) for side in ("left", "right")]
-        # wheel links (local indices, same order as wheel_dofs): for reading their contact forces
-        self.wheel_links = [entity.get_link(f"wheel_{k}_{side}").idx_local
-                            for k in range(len(self.spec.axles_x)) for side in ("left", "right")]
-        n = len(self.wheel_dofs)
-        entity.set_dofs_kv(np.full(n, 2.0e4), self.wheel_dofs)
-        # traction / braking torque per wheel (provisional: about 0.35 g on the empty truck)
-        entity.set_dofs_force_range(np.full(n, -1.6e4), np.full(n, 1.6e4), self.wheel_dofs)
-        # suspension springs (rest at q = 0; damping comes from the URDF), if the URDF has them
-        names = {j.name for j in entity.joints}
-        self.susp_dofs = []
-        if "susp_0_left" in names:
-            sp = suspension_params(self.spec, self.suspension)
-            self.susp_dofs = [entity.get_joint(f"susp_{k}_{side}").dofs_idx_local[0]
-                              for k in range(len(self.spec.axles_x)) for side in ("left", "right")]
-            entity.set_dofs_stiffness(np.array([sp[k]["k"] for k in range(len(sp))
-                                                for _ in range(2)]), self.susp_dofs)
-        self._payload_link = (entity.get_link("payload").idx_local
-                              if "payload" in {lk.name for lk in entity.links} else None)
-        self._payload_mass = None
-        self._place_at_start()
-
-    def _place_at_start(self) -> None:
-        T = self.start_pose()
-        if self.susp_dofs:  # start near the static compression (design ride height)
-            sp = suspension_params(self.spec, self.suspension)
-            self.entity.set_dofs_position(np.array([sp[k]["offset"] for k in range(len(sp))
-                                                    for _ in range(2)]), self.susp_dofs)
-        self.entity.set_pos(T[:3, 3] + np.array([0.0, 0.0, 0.02]))
-        self.entity.set_quat(_R_to_quat(T[:3, :3]))
-        self.entity.zero_all_dofs_velocity()
-        self._T = T
-
-    def update_payload(self, min_change: float = 50.0) -> None:
-        """Bed load onto the `payload` link (when its mass changed by `min_change` kg or more):
-        mass, centre of mass at the load centroid (`VesselLoad.centroid`, so an uneven load
-        shifts the axle loads), box inertia of the bed footprint about it."""
-        if self.entity is None or self._payload_link is None:
-            return
-        m = max(1.0, self.load.volume * self.material.density)
-        if self._payload_mass is not None and abs(m - self._payload_mass) < min_change:
-            return
-        (x0, x1), (y0, y1), _ = self.spec.bed_box
-        a, b, c = x1 - x0, y1 - y0, 0.6
-        inertia = np.diag([m * (b * b + c * c), m * (a * a + c * c), m * (a * a + b * b)]) / 12
-        # payload link frame: (suspension.payload_x, 0, floor_z + 0.35) in the truck frame
-        px = self.suspension.payload_x if self.suspension else 0.0
-        com = self.load.centroid() - np.array([px, 0.0, self.spec.floor_z + 0.35])
-        self.entity.set_links_mass(np.array([m]), [self._payload_link])
-        self.entity.set_links_COM(com[None], [self._payload_link])
-        self.entity.set_links_inertia(inertia[None], [self._payload_link])
-        self._payload_mass = m
-        self.payload_com = com
-
-    def sync(self) -> None:
-        """Read the rigid-body pose (after a physics step)."""
-        p = _np(self.entity.get_pos())
-        self._T = np.eye(4)
-        self._T[:3, :3] = _quat_to_R(_np(self.entity.get_quat()))
-        self._T[:3, 3] = p
-
-    @property
-    def T(self) -> np.ndarray:
-        return self._T
-
-    @property
-    def parked(self) -> bool:
-        return self.phase == "parked"
-
-    def depart(self, t: float) -> None:
-        if self.phase == "parked":
-            self._goto("leave", t)
-
-    def _goto(self, phase: str, t: float) -> None:
-        self.phase = phase
-        self.log.append((round(t, 2), phase))
-
-    def route_coords(self) -> tuple[float, float, float]:
-        """(s along the route from the loading spot, lateral offset, heading error)."""
-        r = self.route
-        d = np.array([math.cos(r.yaw), math.sin(r.yaw)])
-        rel = self._T[:2, 3] - np.asarray(r.park)
-        yaw = math.atan2(self._T[1, 0], self._T[0, 0])
-        dyaw = (yaw - r.yaw + math.pi) % (2 * math.pi) - math.pi
-        return float(rel @ d), float(d[0] * rel[1] - d[1] * rel[0]), dyaw
-
-    def tick(self, dt: float, t: float) -> None:
-        """Wheel-velocity command for the next physics step."""
-        r = self.route
-        self.update_payload()
-        s, lat, dyaw = self.route_coords()
-        if self.phase == "approach" and r.reverse_in:
-            v_t = -min(r.max_speed, math.sqrt(max(2 * r.decel * max(s, 0.0), 0.0)))
-        elif self.phase == "approach":
-            v_t = min(r.max_speed, math.sqrt(max(2 * r.decel * max(-s, 0.0), 0.0)))
-        elif self.phase == "leave":
-            v_t = r.max_speed
-        else:
-            v_t = 0.0
-        if self.v_cmd < 0.0 or v_t < 0.0:  # backing in: accel / decel mirrored
-            self.v_cmd += float(np.clip(v_t - self.v_cmd, -r.accel * dt, r.decel * dt * 1.5))
-        else:
-            self.v_cmd += float(np.clip(v_t - self.v_cmd, -r.decel * dt * 1.5, r.accel * dt))
-        if self.phase == "approach" and (s <= 0.05 if r.reverse_in else s >= -0.05):
-            self.v_cmd = 0.0
-            self._goto("parked", t)
-        elif self.phase == "leave":
-            if s >= r.leave:
-                self.v_cmd = 0.0
-                self._goto("gone", t)
-            else:  # against a wall or another obstacle: give up after a while
-                # progress along the route over the last `blocked_time` s (robust to the
-                # chassis jitter of a truck pushing against a wall, unlike the speed)
-                if self.v_cmd > 1.0:
-                    if self._stuck_ref is None or s - self._stuck_ref[1] > 0.5:
-                        self._stuck_ref = (t, s)
-                    self._stuck = t - self._stuck_ref[0]
-                else:
-                    self._stuck_ref, self._stuck = None, 0.0
-                if self._stuck > self.blocked_time:
-                    self.v_cmd = 0.0
-                    self._goto("gone", t)
-                    self.log.append((round(t, 2), "blocked"))
-        # hold the route line: yaw-rate command -> wheel-speed difference (skid steering); the
-        # lateral term changes sign when backing (lat' = v sin(dyaw))
-        sgn = -1.0 if self.v_cmd < 0.0 else 1.0
-        w = -1.2 * dyaw - 0.6 * sgn * lat / max(abs(self.v_cmd), 1.0)
-        w = float(np.clip(w, -0.3, 0.3)) if abs(self.v_cmd) > 0.05 else 0.0
-        self.drive(self.v_cmd, w)
-
-    def drive(self, v: float, w: float) -> None:
-        """Wheel-velocity command: travel speed v (m/s) and yaw rate w (rad/s) as a left / right
-        wheel-speed difference (skid steering)."""
-        dv = w * self.spec.track / 2
-        vr = self.spec.wheel_radius
-        left, right = (v - dv) / vr, (v + dv) / vr
-        self.entity.control_dofs_velocity(np.array([left, right] * len(self.spec.axles_x)),
-                                          self.wheel_dofs)
-
-
-def cad_truck_wheel_q(tr: DumpTruck, spin_idx: list, susp_idx: list) -> tuple[list, list]:
-    """Display values (q, dof indices) of the CAD truck wheels from the simulated truck: wheel
-    angles and the suspension travel (display q = simulated q - design compression; the CAD
-    geometry is the design ride height). Shared by the fleet and the physical site truck."""
-    e = tr.entity
-    q = list(_np(e.get_dofs_position(tr.wheel_dofs)))
-    idx = list(spin_idx)
-    if tr.susp_dofs:
-        sp = suspension_params(tr.spec, tr.suspension)
-        off = np.array([sp[k]["offset"] for k in range(len(sp)) for _ in range(2)])
-        q += list(_np(e.get_dofs_position(tr.susp_dofs)) - off)
-        idx += list(susp_idx)
-    return q, idx
-
-
-# ---------------------------------------------------------------------------- wheel loader
-@dataclass
-class KinematicLoaderConfig:
-    model: str = "cad_wl"
-    start: tuple[float, float, float] = (0.0, 0.0, 0.0)  # rear axle (base link) x, y, yaw
-    max_speed: float = 3.0  # same actuator limits as GenesisWLConfig
-    accel: float = 1.5
-    steer_rate: float = 0.5
-    boom_rate: float = 0.35
-    bucket_rate: float = 0.8
-
-
-class KinematicLoader:
-    """Articulated wheel loader moved kinematically (no tyre slip, no traction limit, no
-    stalling in the pile): rear axle speed / articulation rate -> rear-body yaw rate
-    w = (v sin g - Lf dg/dt) / (Lr cos g + Lf) (the model of TruckLoadingPolicy's odometry).
-    Contract Observation / Action as the Genesis wheel-loader backend (provisional)."""
-
-    def __init__(self, cfg: KinematicLoaderConfig, material, out_dir: Path) -> None:
-        self.cfg = cfg
-        self.spec = MODELS[cfg.model]
-        self.urdf = self.spec.urdf_path(out_dir / "urdf")
-        self.kin = URDFKinematics(self.urdf)
-        self.material = material
-        k, s = self.kin, self.spec
-        self.Lr = float(k.joints[s.steer_joint].origin[0, 3])
-        self.Lf = float(wheel_mount(k, s.wheel_joints[2])[0, 3])
-        self.lim = {j: k.limits(j) for j in (s.steer_joint, s.boom_joint, s.bucket_joint)}
-        self.slot = _ToolSlot()
-        self.reset()
-
-    def reset(self) -> None:
-        self.x, self.y, self.yaw = self.cfg.start
-        self.v = 0.0
-        self.q = {j.name: 0.0 for j in self.kin.joints.values() if j.type != "fixed"}
-        self.v_t = 0.0
-        self.base_z, self.pitch = self.spec.wheel_radius, 0.0
-        self.action: Action | None = None
-        self._prev_edge = None
-        self.edge = np.zeros(3)
-        self.last = None
-
-    def display_q(self) -> dict:
-        """Joint values for display: with the URDF mimic joints (linkage) of CAD models."""
-        if self.spec.cad is None:
-            return self.q
-        from coaria.robots.cad_models import mimic_q
-        if not hasattr(self, "_urdf_text"):
-            self._urdf_text = Path(self.urdf).read_text()
-        return {**self.q, **mimic_q(self.kin, self._urdf_text, self.q)}
-
-    def observe(self, stamp: Stamp) -> Observation:
-        s = self.spec
-        return Observation(stamp, RobotState(self.v, self.q[s.steer_joint], self.q[s.boom_joint],
-                                             self.q[s.bucket_joint]))
-
-    def base_T(self) -> np.ndarray:
-        T = np.eye(4)
-        T[:3, :3] = _rot_z(self.yaw) @ _rot_y(-self.pitch)
-        T[:3, 3] = (self.x, self.y, self.base_z)
-        return T
-
-    def link_T(self, link: str) -> np.ndarray:
-        return self.kin.link_transform(link, self.q, self.base_T())
-
-    def tick(self, dt: float, t_ns: int, terrain: HeightfieldTerrain) -> None:
-        """`advance` the machine, then the bucket's terrain interaction at the new pose."""
-        self.advance(dt, t_ns, terrain)
-        s = self.spec
-        g = s.bucket
-        T = self.link_T(s.bucket_link)
-        R, o = T[:3, :3], T[:3, 3]
-        edge = o + R @ np.array([g.edge_xz[0], 0.0, g.edge_xz[1]])
-        vel = np.zeros(3) if self._prev_edge is None else (edge - self._prev_edge) / dt
-        self._prev_edge = self.edge = edge
-        self.slot.swap_in(terrain)
-        rep = terrain.interact(g, BucketPose(o, R, vel), dt)
-        if rep.cut_volume > 0 or rep.pushed > 0 or rep.spilled > 0:
-            terrain.relax_local(edge, half=3.0)
-        self.slot.swap_out(terrain)
-        self.last = rep
-
-    def advance(self, dt: float, t_ns: int, terrain: HeightfieldTerrain) -> None:
-        """Integrate the Action valid at `t_ns` over dt (pose and joints) and place the axles on
-        `terrain`; no tool interaction (genesis_wl's kinematic variant runs its own)."""
-        c, s, a = self.cfg, self.spec, self.action
-        if a is None or not (a.stamp.ns <= t_ns < a.valid_until_ns):
-            v_cmd, g_cmd, br, kr = 0.0, self.q[s.steer_joint], 0.0, 0.0  # hold (Mock timeout)
-        else:
-            v_cmd = float(np.clip(a.target_vehicle_velocity, -c.max_speed, c.max_speed))
-            # COARIA angle limit (as in genesis_wl action mode); the URDF stop below still applies
-            g_cmd = float(np.clip(a.target_articulation_angle,
-                                  -ARTICULATION_LIMIT_RAD, ARTICULATION_LIMIT_RAD))
-            br = float(np.clip(a.target_boom_velocity, -c.boom_rate, c.boom_rate))
-            kr = float(np.clip(a.target_bucket_velocity, -c.bucket_rate, c.bucket_rate))
-        self.v += float(np.clip(v_cmd - self.v, -c.accel * dt, c.accel * dt))
-        g0 = self.q[s.steer_joint]
-        g1 = float(np.clip(g0 + np.clip(g_cmd - g0, -c.steer_rate * dt, c.steer_rate * dt),
-                           *self.lim[s.steer_joint]))
-        gd = (g1 - g0) / dt
-        w = (self.v * math.sin(g1) - self.Lf * gd) / (self.Lr * math.cos(g1) + self.Lf)
-        th_mid = self.yaw + 0.5 * w * dt
-        self.x += self.v * math.cos(th_mid) * dt
-        self.y += self.v * math.sin(th_mid) * dt
-        self.yaw += w * dt
-        self.q[s.steer_joint] = g1
-        for j, rate in ((s.boom_joint, br), (s.bucket_joint, kr)):
-            self.q[j] = float(np.clip(self.q[j] + rate * dt, *self.lim[j]))
-        for j in s.wheel_joints:
-            self.q[j] += self.v * dt / s.wheel_radius
-        self._place(terrain)
-
-    def _place(self, terrain: HeightfieldTerrain) -> None:
-        """Rear and front axle on the highest ground under their tyres (pitch only)."""
-        s = self.spec
-        c, sn = math.cos(self.yaw), math.sin(self.yaw)
-        gam = self.q[s.steer_joint]
-        hitch = np.array([self.x + self.Lr * c, self.y + self.Lr * sn])
-        front = hitch + self.Lf * np.array([math.cos(self.yaw + gam), math.sin(self.yaw + gam)])
-        half = 1.0
-
-        def axle_h(p, th):
-            lat = np.array([-math.sin(th), math.cos(th)]) * half
-            pts = np.array([p - lat, p + lat])
-            return float(terrain.heights_at(pts[:, 0], pts[:, 1]).max())
-        hr = axle_h(np.array([self.x, self.y]), self.yaw)
-        hf = axle_h(front, self.yaw + gam)
-        self.base_z = hr + s.wheel_radius
-        self.pitch = math.atan2(hf - hr, self.Lr + self.Lf)
 
 
 def _new_pool_log() -> dict:
@@ -703,39 +316,6 @@ POOL_OWNERS = {"excavator": 0, "loader": 1}
 # parked grains rest on a fixed shelf outside the quarry collision field (the field is cropped
 # to QUARRY_COLLISION_HALF around the pit centre; GrainPool parks at x -130..-117, y -8..-6.6)
 POOL_SHELF = ((-123.3, -7.0, -0.5), (16.0, 4.0, 1.0))
-# tool pose jumps: the kinematic loader's pitch follows the nearest-cell height under its front
-# axle, so it steps by about 0.026 rad when it climbs the pile and the bucket moves 0.13 m in
-# one tick (13 m/s; normal motion p99 1.9 m/s, 2026-12-09). A proxy driven at that speed threw
-# the grains in its bucket out at 15-18 m/s. Above this speed [m/s] the proxy is re-posed and
-# its grains are carried along instead (FleetSimulator._carry_grains). The edge velocity the
-# terrain hands to the pool's spawn hooks has the same spike (10 m/s): grains spawned on such a
-# tick start at the tool velocity 0 instead (`_calm_pose`; before, a loader grain started at
-# -12 m/s, bounced off the proxy at 5 m/s and went through the floor, 2026-12-09).
-POOL_JUMP_SPEED = 4.0
-
-
-def carry_grains(solver, pool, geom: BucketGeometry, T_a: np.ndarray, T_b: np.ndarray) -> int:
-    """Move the active grains of `pool` (links of the rigid `solver`) that are inside the bucket `geom` at pose T_a rigidly to
-    T_b (positions only, velocities kept); returns how many. For a kinematic tool pose jump
-    (FleetSimulator._carry_grains; genesis_wl's kinematic variant)."""
-    from coaria.backends.genesis_wl import _inside_profile
-    idx = np.flatnonzero(pool.active)
-    if not len(idx):
-        return 0
-    pos = _np(solver.get_links_pos(pool.links[idx]))
-    pb = (pos - T_a[:3, 3]) @ T_a[:3, :3]
-    m = _inside_profile(pb, geom, margin=-0.05)
-    if m.any():
-        solver.set_base_links_pos(pb[m] @ T_b[:3, :3].T + T_b[:3, 3], pool.links[idx[m]])
-    return int(m.sum())
-
-
-def _calm_pose(pose: BucketPose) -> BucketPose:
-    """`pose` with its velocity set to 0 when it is faster than POOL_JUMP_SPEED (a kinematic
-    pose jump, not motion): the velocity the grain pool gives to the grains it spawns."""
-    if float(np.linalg.norm(pose.velocity)) <= POOL_JUMP_SPEED:
-        return pose
-    return BucketPose(pose.origin, pose.rotation, np.zeros(3))
 
 
 class FleetSimulator:
@@ -975,14 +555,7 @@ class FleetSimulator:
                     px.drive(T, extrapolate_pose(self._T_prev[name], T), self.dt)
                 self._T_prev = T_now
             elif self.proxies:  # tool proxies: pose of the last tick -> the current one
-                T_now = self._proxy_targets()
-                for name, px in self.proxies.items():
-                    T_a = self._T_prev[name]
-                    if self.pool is not None and np.linalg.norm(
-                            T_now[name][:3, 3] - T_a[:3, 3]) > POOL_JUMP_SPEED * self.dt:
-                        T_a = self._carry_grains(name, T_a, T_now[name])
-                    px.drive(T_a, T_now[name], self.dt)
-                self._T_prev = T_now
+                self._drive_proxies()
             if self.pool is not None:
                 tg = time.perf_counter()
                 self.pool.apply_cohesion(self.dt)
@@ -1075,20 +648,11 @@ class FleetSimulator:
         return self.dynamic_summary()
 
     def _settle_load(self, tr) -> None:
-        """Relax a bed load; what stands above a wall top (+ repose slope) falls over the wall
-        onto the terrain just outside it, at the truck's current pose (ledger exact)."""
-        sp = tr.spec
-        pts, vols = tr.load.settle(iterations=2, rate=0.3,
-                                   offset=sp.outer_half_width - sp.bed_y[1] + RIM_SPILL_RADIUS)
-        if len(vols):
-            T = tr.T
-            w = pts @ T[:2, :2].T + T[:2, 3]
-            for (x, y), v in zip(w, vols):
-                self.terrain.deposit_cone(float(x), float(y), float(v), radius=RIM_SPILL_RADIUS)
-            v = float(vols.sum())
-            self.stats["rim_overflow"] = self.stats.get("rim_overflow", 0.0) + v
-            key = f"rim_overflow_{tr.name}"
-            self.stats[key] = self.stats.get(key, 0.0) + v
+        """Relax a truck's bed load; what falls over its walls goes onto the terrain."""
+        v = settle_bed(tr, self.terrain, iterations=2, rate=0.3)
+        if v > 0:
+            for key in ("rim_overflow", f"rim_overflow_{tr.name}"):
+                self.stats[key] = self.stats.get(key, 0.0) + v
 
     def finished(self) -> bool:
         return all(tr.phase == "gone" for tr in self.trucks)
@@ -1216,6 +780,14 @@ class FleetSimulator:
         grain pool)."""
         return {name: self._tool_T(name) for name in ("excavator", "loader")
                 if name in self.proxies}
+
+    def _drive_proxies(self) -> None:
+        """Every proxy from its tool's pose of the last tick to the current one over the coming
+        step; with the grain pool a pose jump carries the grains in the bucket."""
+        T_now = self._proxy_targets()
+        drive_proxies(self.proxies, self._T_prev, T_now, self.dt, jump_speed=POOL_JUMP_SPEED,
+                      carry=None if self.pool is None else self._carry_grains)
+        self._T_prev = T_now
 
     def _gtool_targets(self) -> dict:
         """World pose of every particle tool (with or without a proxy: the physical loader
@@ -1457,11 +1029,7 @@ class FleetSimulator:
                 if n_ in self.feeders:
                     self.feeders[n_].held_volume = v
                 lg["held_max_m3"][n_] = max(lg["held_max_m3"].get(n_, 0.0), v)
-            for n_, px in self.proxies.items():
-                e_p, e_a = px.check()
-                lg["proxy_err_max_m"] = max(lg["proxy_err_max_m"], e_p)
-                if e_p > 0.05 and len(lg["proxy_jumps"]) < 20:  # first large tracking errors
-                    lg["proxy_jumps"].append((round(self.t, 2), n_, round(e_p, 4), round(e_a, 2)))
+            check_proxies(self.proxies, lg, self.t)
         else:
             for fd in self.feeders.values():
                 fd.held_volume = 0.0
@@ -1525,51 +1093,32 @@ class FleetSimulator:
     def _add_pool_entities(self) -> None:
         import genesis as gs
 
-        from coaria.backends.genesis_tool_proxy import PROXY_MASK, ToolProxy
         from coaria.terrain import tool_plates as TP
-        pdir = self.out / "proxy"
         for name in POOL_OWNERS:
             if name == "loader" and self.physical:  # the grains hit its hollow bucket itself
                 continue
-            self.proxies[name] = ToolProxy(self.scene, TP.bucket_plates(self._tool_geom(name)),
-                                           f"{name}_proxy", pdir, visible=False, body="meshset")
-        # grains: Genesis default masks plus the proxy bit (MeshSet proxies: contype
-        # PROXY_MASK, conaffinity 0), so they hit the proxies, the ground and the trucks
-        self.pool = GrainPool(self, self.n_grains, conaffinity=0xFFFF | PROXY_MASK)
-        self.pool.generic_opening = True
+            self.proxies[name] = add_tool_proxy(
+                self.scene, TP.bucket_plates(self._tool_geom(name)), f"{name}_proxy",
+                self.out / "proxy")
+        self.pool = add_proxy_grain_pool(self, self.n_grains, generic_opening=True)
         ctr, size = POOL_SHELF
         self.scene.add_entity(gs.morphs.Box(pos=ctr, size=size, fixed=True, visualization=False))
 
     def _pool_post_build(self) -> None:
-        """After scene.build(), before the trucks are placed: compile the grain contact kernels
-        now (a first contact otherwise stalls a step, genesis_wl._warmup), then reset."""
-        for px in self.proxies.values():
-            px.post_build()
-        pool = self.pool
-        pool.post_build()
-        k = min(8, pool.n)
-        idx = np.arange(k)
-        pos = np.column_stack([np.full(k, 3.0) + 0.05 * idx, np.full(k, -12.0),
-                               0.3 + 0.25 * idx])
-        pool._set(idx, pos, np.zeros((k, 3)))
-        for _ in range(40):
-            self.scene.step()
-        self.scene.reset()
-        for px in self.proxies.values():
-            px.stats.update(drives=0, drive_ms=0.0)
-            px._cmd_next = None
+        """After scene.build(), before the trucks are placed (the warm-up resets the scene)."""
+        warm_up_pool(self.scene, self.proxies.values(), self.pool, x=3.0, y=-12.0)
         self._pool_attach()
 
     def _pool_attach(self) -> None:
         """Pool state and hooks for the current terrain (reset / after the build)."""
-        pool = self.pool
-        if not hasattr(pool, "links"):  # reset() before the build: attached after it
+        if not hasattr(self.pool, "links"):  # reset() before the build: attached after it
             return
-        pool.reset()
-        pool.vessel_sink = self._grain_to_bed
-        pool.payload_sink = self._grain_to_payload
-        self.terrain.spill_sink = truck_spill_sink(self.trucks, self.material, self.stats,
-                                                   grains=self._pool_spill)
+        t = self.terrain
+        attach_pool(self.pool, t,
+                    cut_sink=t.cut_sink,  # unchanged: `_hook` sets it around each tool's step
+                    spill_sink=truck_spill_sink(self.trucks, self.material, self.stats,
+                                                grains=self._pool_spill),
+                    vessel_sink=self._grain_to_bed, payload_sink=self._grain_to_payload)
         self.pool_log = _new_pool_log()
         self._tool_prev = {}
         self._T_prev = self._proxy_targets()
@@ -1585,9 +1134,9 @@ class FleetSimulator:
     def _carry_grains(self, name: str, T_a: np.ndarray, T_b: np.ndarray) -> np.ndarray:
         """A tool pose jump (faster than POOL_JUMP_SPEED): move the grains that are inside
         this tool's bucket at T_a rigidly to T_b (positions only, velocities kept) and return
-        T_b, from which the proxy is driven this tick (no velocity spike). Every active grain
-        in the bucket is carried, whichever tool spawned it: the proxy is re-posed through
-        whatever it holds."""
+        T_b. `drive_proxy` itself puts the proxy at T_b this tick (no velocity spike). Every
+        active grain in the bucket is carried, whichever tool spawned it: the proxy is re-posed
+        through whatever it holds."""
         lg = self.pool_log
         lg["tool_jumps"] += 1
         lg["carried"] += carry_grains(self.scene.sim.rigid_solver, self.pool,
@@ -1602,18 +1151,14 @@ class FleetSimulator:
         self._tool_slot(owner).payload_volume += vol
 
     def _grain_to_bed(self, p: np.ndarray, vol: float) -> bool:
-        """GrainPool.vessel_sink: a grain that came to rest / landed over a truck bed, above its
-        floor, joins that truck's load (the bed rule of genesis_wl._grain_to_bed)."""
-        for tr in self.trucks:
-            T = tr.T
-            loc = T[:3, :3].T @ (np.asarray(p, float) - T[:3, 3])
-            vl = tr.load
-            if vl.inside(loc) and loc[2] > vl.floor - 0.05:
-                vl.add(loc[:2], vol)
-                tb = self.pool_log["to_bed"]
-                tb[tr.name] = tb.get(tr.name, 0) + 1
-                return True
-        return False
+        """GrainPool.vessel_sink: a grain that came to rest / landed over a truck bed joins that
+        truck's load."""
+        tr = grain_into_bed(self.trucks, p, vol)
+        if tr is None:
+            return False
+        tb = self.pool_log["to_bed"]
+        tb[tr.name] = tb.get(tr.name, 0) + 1
+        return True
 
     def _pool_update(self, dt: float) -> None:
         """Terrain rate: merge grains (payload of their owner / truck bed / terrain), proxy
@@ -1621,21 +1166,14 @@ class FleetSimulator:
         tools = {}
         for name, o in POOL_OWNERS.items():
             T = self._tool_T(name)
-            R, org = T[:3, :3], T[:3, 3]
             geom = self._tool_geom(name)
             # cutting-edge velocity, as genesis_wl and the terrain hooks give the pool
-            edge = org + R @ np.array([geom.edge_xz[0], 0.0, geom.edge_xz[1]])
-            prev = self._tool_prev.get(name)
-            vel = np.zeros(3) if prev is None else (edge - prev) / dt
-            self._tool_prev[name] = edge
-            tools[o] = (geom, BucketPose(org, R, vel))
+            pose, self._tool_prev[name] = tool_pose(geom, T[:3, 3], T[:3, :3],
+                                                    self._tool_prev.get(name), dt)
+            tools[o] = (geom, pose)
         self.pool.update_tools(tools, dt)
         lg = self.pool_log
-        for name, px in self.proxies.items():
-            e_p, e_a = px.check()
-            lg["proxy_err_max_m"] = max(lg["proxy_err_max_m"], e_p)
-            if e_p > 0.05 and len(lg["proxy_jumps"]) < 20:
-                lg["proxy_jumps"].append((round(self.t, 2), name, round(e_p, 4), round(e_a, 2)))
+        check_proxies(self.proxies, lg, self.t)
         lg["dynamic_err_max_m3"] = max(lg["dynamic_err_max_m3"],
                                        abs(self.terrain.dynamic_volume - self.pool.active_volume))
 
@@ -1771,7 +1309,6 @@ class FleetSimulator:
                 continue
             self._dofs[key] = ([j.name for j in ent.joints if j.n_dofs],
                                [j.dofs_idx_local[0] for j in ent.joints if j.n_dofs])
-        self.A = A
         rng = np.random.default_rng(c.seed + 3)
         self.mirror = make_mirror(self.scene, self.quality)
         if c.scenery:
@@ -1796,13 +1333,8 @@ class FleetSimulator:
         self._built = True
 
     def _replace(self, key: str, mesh, T=None) -> None:
-        if self.mirror is not None:  # ray tracer: LuisaRender shapes instead of debug meshes
-            self.mirror.set(key, mesh, T)
-            return
         self._dbg_sig.pop(key, None)
-        # the drawn mesh is rewritten in place when it can be (marker_inplace): no new
-        # renderer node, so no rebuild of the renderer's primitive table
-        marker_inplace.replace(self.scene, self._dbg, self._dbg_T, key, mesh, T)
+        draw_mesh(self.scene, self.mirror, self._dbg, self._dbg_T, key, mesh, T)
 
     def _place(self, key: str, same, build, T: np.ndarray) -> None:
         """Draw the debug mesh `key` at `T`, keeping the drawn mesh when `same(signature)` holds
@@ -1860,7 +1392,7 @@ class FleetSimulator:
         if not self._built:
             self._build()
         t0 = time.perf_counter()
-        A, t = self.A, self.terrain
+        t = self.terrain
         q = dict(self.exc.q)
         q.update(self.exc._linkage(q))
         poses = [self._pose_robot("exc", self.exc_robot, q, self.exc.base_T())]
@@ -1868,16 +1400,11 @@ class FleetSimulator:
             poses.append(self._pose_robot("wl", self.wl_robot, self.loader.display_q(),
                                           self.loader.base_T()))
         if t.revision != self._drawn_rev:
-            # only the changed tiles are coloured and re-uploaded
-            dirty = self._tiles.dirty(t.height)
-            cols = terrain_tile_colors(t.height, t.base, t.cell, self.material.color,
-                                       [sl for _, sl in dirty],
-                                       noise=self._noise, noise_amp=0.05, pile_height=2.0,
-                                       shade=(0.8, 0.25), detail=self.quality.terrain_detail,
-                                       h0=self._h0, fnoise=self._fnoise)
-            for (key, sl), col in zip(dirty, cols, strict=True):
-                X, Y, Z, m = A.terrain_tile_arrays(t, sl)
-                self._replace(key, A.grid_mesh(X, Y, Z, col, mask=m))
+            for key, mesh in terrain_tile_meshes(  # only changed tiles are re-uploaded
+                    t, self._tiles, self.material.color, noise=self._noise, noise_amp=0.05,
+                    pile_height=2.0, shade=(0.8, 0.25), detail=self.quality.terrain_detail,
+                    h0=self._h0, fnoise=self._fnoise):
+                self._replace(key, mesh)
             self._drawn_rev = t.revision
         # bucket contents (the material inside the bucket; drawn in the bucket frame)
         for key, slot, geom, T in (
@@ -1892,10 +1419,9 @@ class FleetSimulator:
                 v, up = slot.payload_volume, T[2, :3].copy()
 
                 def build(T=T, geom=geom, v=v, up=up):
-                    surf = payload_heap(t, geom, BucketPose(T[:3, 3], T[:3, :3]),
-                                        v, geom.width / 2 - 0.08, shrink=0.95)
-                    return (None if surf is None
-                            else A.heap_mesh(surf, self.material.color)), (v, up)
+                    return payload_mesh(t, geom, BucketPose(T[:3, 3], T[:3, :3]), v,
+                                        self.material.color, side_gap=0.08,
+                                        shrink=0.95), (v, up)
                 self._place(key, lambda s, v=v, up=up: payload_same(s, v, up), build, T)
             else:
                 self._replace(key, None)
@@ -1911,12 +1437,10 @@ class FleetSimulator:
                             lambda tr=tr: (self._truck_mesh[tr.name], None), T)
             h = tr.load.hf
             if moved or self._truck_drawn[tr.name][1] != h.revision:
-                dh = h.height - h.base
-                if dh.max() > 0.01:
-                    def build(tr=tr, dh=dh, rev=h.revision):
-                        col = np.asarray(self.material.color)[None, None] * (
-                            0.82 + 0.25 * np.clip(dh / 1.2, 0, 1)[..., None])
-                        return A.vessel_load_mesh(tr.load, col), rev
+                if (h.height - h.base).max() > 0.01:
+                    def build(tr=tr, rev=h.revision):
+                        return bed_load_mesh(tr.load, self.material.color, shade=(0.82, 0.25),
+                                             full_depth=1.2), rev
                     # the same load moved with its truck: only re-posed
                     self._place(tr.name + "_load", lambda s, r=h.revision: s == r, build, T)
                 self._truck_drawn[tr.name] = (T.copy(), h.revision)

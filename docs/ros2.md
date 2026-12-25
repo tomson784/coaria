@@ -53,7 +53,7 @@ scripts/ros2_simple_teleop.sh down              # stop
 - When `ros2 topic pub` stops, the machine stops 0.5 s later (drives 0, joints hold).
 - The commands for each machine (topic names, joint names) are in [examples/ros2_simple_teleop/commands.sh](../examples/ros2_simple_teleop/commands.sh).
 - Machine packages ([extending/tutorial_own_machine.md](extending/tutorial_own_machine.md)) work too: `COARIA_MACHINE_DIR=<directory> scripts/ros2_simple_teleop.sh up <package>`.
-- A machine package with a torque-mode joint (kind `custom`, [extending/tutorial_own_machine.md](extending/tutorial_own_machine.md) §12) needs the dynamic model: add `--site-motion dynamic` to `up`. The kinematic model refuses torque joints.
+- A machine package with a torque-mode joint (kind `custom`, [extending/tutorial_own_machine.md](extending/tutorial_own_machine.md) §12) needs the dynamic model: add `--motion dynamic` to `up`. The kinematic model refuses torque joints.
 - The first start builds the scene and compiles kernels (minutes).
 - To watch the machine in the Genesis viewer window while you drive it: `scripts/ros2_simple_teleop.sh up --viewer cad_backhoe` (add `--wsl-gpu` on WSL2 for GPU OpenGL). It needs a display on the host and may lower the RTF (§19.5).
 
@@ -103,7 +103,7 @@ RMW_IMPLEMENTATION=rmw_cyclonedds_cpp python3 -m coaria.adapters.ros2.bridge
 | `--status-period` | 1.0 | Period of `bridge_status` (seconds, on the monotonic steady clock; it does not stop when the system clock jumps) |
 | `--tick-profile` | | Measurement only (opt-in): adds the time per tick of the backend timer to `bridge_status` and prints a `tick_profile` line on stop. In realtime, also the delay from each tick's deadline and its breakdown (§16.7.2). Rejected with `--frontend cpp` |
 | `--no-lockstep-prepare` | | lockstep: do not run the terrain work of the next tick ahead after the response (by default it runs; only effective for Genesis; §12.10) |
-| `--model`, `--material`, `--scenario`, `--truck`, `--device`, `--seed`, `--grains` | | Genesis only (§12, §15.1) |
+| `--model`, `--motion`, `--material`, `--scenario`, `--truck`, `--device`, `--seed`, `--grains` | | Genesis only (§12, §15.1) |
 
 ## 3. Topics and services
 
@@ -410,6 +410,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_wl --scenar
 | `--truck` | `cad_truck` | `--scenario truck_loading` only: a static truck or a dump-truck machine package |
 | `--device` | `cpu` | `cpu`. `gpu` can also be chosen, but this image has no CUDA torch (not verified) |
 | `--seed` | 0 | Genesis random seed |
+| `--motion` | machine default | Motion model: `kinematic` or `dynamic`. Unset: `dynamic` for the wheel loader, `kinematic` for cad_backhoe, cad_backhoe20, cad_dozer and cad_truck (§16.6). The wheel loader takes `dynamic` only: `--motion kinematic` is rejected (the kinematic wheel loader takes the 4-value `Action` only) |
 | `--tick-ns` | 10000000 | Only 10 ms for Genesis. Other values are rejected (because they are not checked) |
 
 - When rejected, it stops with exit code 2 (same as a domain rejection).
@@ -647,7 +648,7 @@ python3 -m coaria.adapters.ros2.bridge --frontend cpp --mode ros2_lockstep \
 
 ### 13.7 cad_backhoe, cad_dozer, cad_truck (joint command schema)
 
-- `--frontend cpp` accepts the `--joint-converter` of `cad_backhoe`, `cad_backhoe20`, `cad_dozer` and `cad_truck` (`--site-motion kinematic|dynamic`). The host builds the same `ConvertingBackend` as the rclpy bridge. The wheel loader's `--joint-converter` (`identity`, `sample_wl_drive`) has not been compared with rclpy on the C++ frontend, so it is rejected (exit code 2; `ShmHost` rejects it before building the backend).
+- `--frontend cpp` accepts the `--joint-converter` of `cad_backhoe`, `cad_backhoe20`, `cad_dozer` and `cad_truck` (`--motion kinematic|dynamic`). The host builds the same `ConvertingBackend` as the rclpy bridge. The wheel loader's `--joint-converter` (`identity`, `sample_wl_drive`) has not been compared with rclpy on the C++ frontend, so it is rejected (exit code 2; `ShmHost` rejects it before building the backend).
 - The lengths of commands and feedback are taken from the schema (up to 16 channels; names are written in the header). The schemas of these machines have 6 to 10 channels, and the slot layout is not changed.
 - `joint_states`: the same rules as the rclpy bridge. For these machines, the positions and velocities of the work joints (URDF names). The host writes the backend's `joint_state_indices()` (added to `SiteJointBackend`; the positions of the feedback values that `joint_state(obs)` reads) once into the shared memory header, and the frontend packs them directly from the feedback values each time (without calling Python). A backend that has `joint_state()` but not `joint_state_indices()` is rejected before starting. Machines without `joint_state` do not publish it (same as rclpy).
 - The shared memory header version is 2. The version 1 header items are at the same positions, followed by a `joint_states` table (count, names, indices of position and velocity). The positions and sizes of the feedback, command, request and reply areas are the same as in version 1. The host writes version 2 when the table is not empty (cad_backhoe, cad_dozer and cad_truck) and version 1 when it is empty (wheel loader) (`shm.header_version`). The frontend accepts version 1 only with a table of 0 entries. Any other version mismatch (version 2 header with a version 1 frontend, version 1 with a non-empty table, unknown version) stops without connecting (frontend exit code 3, host exit code 1). The wheel loader has an empty table (0 entries) and publishes articulation, boom and bucket from `Feedback.joints`.
@@ -659,7 +660,7 @@ python3 -m coaria.adapters.ros2.bridge --frontend cpp --mode ros2_lockstep \
 
 - Environment: `coaria:ros2-mio` with the WSL GPU overlay, physics on CPU, Fast DDS, flat ground, WSL2. `--spin-us 0`. Per rep, the machines and combinations were run in order, and each combination ran direct and lockstep once each (a new container for every run).
 - CSV: [bench/ros2_bridge_genesis_rtf_site_cpp.csv](bench/ros2_bridge_genesis_rtf_site_cpp.csv) (36 rows; `note` is `laneC1-<machine>-<frontend>-<client>-r<rep>`).
-- Command (one run): `docker compose -f docker/compose.ros2-mio.yaml -f docker/compose.ros2-mio.wsl.yaml run --rm -T -v <scratch>:/scr mio python3 scripts/bench_ros2_genesis_rtf.py --reps 1 --ticks 3000 --rmw rmw_fastrtps_cpp --model cad_backhoe|cad_dozer --site-motion kinematic --modes direct,lockstep --ticks-per-command 2 --append --out /scr/rtf_cpp_site.csv --note ... [--frontend cpp --spin-us 0 [--client-impl cpp]]`
+- Command (one run): `docker compose -f docker/compose.ros2-mio.yaml -f docker/compose.ros2-mio.wsl.yaml run --rm -T -v <scratch>:/scr mio python3 scripts/bench_ros2_genesis_rtf.py --reps 1 --ticks 3000 --rmw rmw_fastrtps_cpp --model cad_backhoe|cad_dozer --motion kinematic --modes direct,lockstep --ticks-per-command 2 --append --out /scr/rtf_cpp_site.csv --note ... [--frontend cpp --spin-us 0 [--client-impl cpp]]`
 
 | Machine (kinematic) | Frontend / client | Direct RTF | lockstep RTF | Overhead (per rep) | Bridge cost mean / p99 difference (ms / step) |
 |---|---|---|---|---|---|
@@ -1133,7 +1134,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_backhoe --m
   --mode ros2_lockstep --joint-converter sample_skid_drive
 # Dump truck (dynamic), joint commands as they are (bed + 6 wheels)
 python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_truck --machine truck \
-  --site-motion dynamic --joint-converter identity
+  --motion dynamic --joint-converter identity
 ```
 
 | Machine | Work joints | Travel drive (rad/s) |
@@ -1159,7 +1160,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_truck --mac
 
 ### 16.7 Latency and RTF of cad_backhoe, cad_dozer, cad_truck (3 runs per condition, rough guide)
 
-`scripts/bench_ros2_bridge.py` (latency) and `scripts/bench_ros2_genesis_rtf.py` (RTF) accept `--model cad_backhoe | cad_dozer | cad_truck`, `--site-motion`, `--joint-converter sample_skid_drive`, and sensors (`--cameras`, `--lidars`). The method is the same as for the wheel loader (latency: from publishing a command to the feedback that accepted that sequence, on the client's monotonic clock; RTF: realtime uses the feedback stamps, lockstep has no pace).
+`scripts/bench_ros2_bridge.py` (latency) and `scripts/bench_ros2_genesis_rtf.py` (RTF) accept `--model cad_backhoe | cad_dozer | cad_truck`, `--motion`, `--joint-converter sample_skid_drive`, and sensors (`--cameras`, `--lidars`). The method is the same as for the wheel loader (latency: from publishing a command to the feedback that accepted that sequence, on the client's monotonic clock; RTF: realtime uses the feedback stamps, lockstep has no pace).
 
 - Test signals (fixed, untuned signals; `scripts/bench_site_signals.py`): travel 0 (stays in place), the first work joint at 0.25 times its limit with the sign flipped every 100 commands, the second every 50 commands.
 - Environment: `coaria:ros2-mio` with the WSL GPU overlay, physics on CPU, Fast DDS, one executor, flat ground. Every run was done in its own new container, with the order shuffled within each rep. Raw data: `docs/bench/ros2_bridge_latency_site.csv`, `docs/bench/ros2_bridge_genesis_rtf_site.csv`.
@@ -1246,7 +1247,7 @@ docker compose -f docker/compose.ros2-mio.yaml -f docker/compose.ros2-mio.wsl.ya
   -v <scratch>:/scr mio \
   python3 scripts/bench_ros2_genesis_rtf.py --reps 3 --ticks 3000 --rmw rmw_fastrtps_cpp \
   --sensor-columns --append --out /scr/rtf.csv --warmup-commands 20 --note <note> \
-  --model cad_backhoe --site-motion kinematic|dynamic --cameras ego --render-mode deferred \
+  --model cad_backhoe --motion kinematic|dynamic --cameras ego --render-mode deferred \
   --modes direct,lockstep,realtime --ticks-per-command 2      # cad_wl: --model cad_wl --cameras ego
 ```
 
@@ -1344,7 +1345,7 @@ docker compose -f docker/compose.ros2-mio.yaml -f docker/compose.ros2-mio.wsl.ya
   -v <scratch>:/scr mio \
   python3 scripts/bench_ros2_genesis_rtf.py --reps 1 --ticks 3000 --rmw rmw_fastrtps_cpp \
   --sensor-columns --append --out /scr/<csv> --warmup-commands 20 --note <note> \
-  --model cad_backhoe --site-motion kinematic|dynamic --cameras ego --camera-res 640x360 \
+  --model cad_backhoe --motion kinematic|dynamic --cameras ego --camera-res 640x360 \
   [--depth-cameras ego] --render-mode deferred|split --modes lockstep,realtime --ticks-per-command 2
 ```
 
@@ -1554,7 +1555,7 @@ docker compose -f docker/compose.ros2-mio.yaml -f docker/compose.ros2-mio.wsl.ya
   -v <scratch>:/scr mio python3 scripts/bench_ros2_genesis_rtf.py \
   --reps 1 --ticks 3000 --rmw rmw_fastrtps_cpp --modes direct,lockstep,realtime --cameras ego \
   --camera-res 640x360 --sensor-columns --append --scenario flat [--depth-cameras ego] \
-  [--model cad_backhoe --site-motion kinematic --joint-converter sample_skid_drive --render-mode deferred] \
+  [--model cad_backhoe --motion kinematic --joint-converter sample_skid_drive --render-mode deferred] \
   --out /scr/<machine>_<depth|nodepth>.csv --note S4-...
 ```
 
@@ -1589,7 +1590,7 @@ ros2 topic pub ─/<ns>/cmd_vel (Twist)──────────┐
 
 | Command | What it does |
 |---|---|
-| `scripts/ros2_simple_teleop.sh up <model> [bridge args]` | Starts the Genesis bridge (`ros2_realtime`, RTF 1, CPU, the model's sample converter) and the relay in the background, and waits until the bridge is ready. `<model>`: `cad_wl`, `cad_backhoe`, `cad_backhoe20`, `cad_dozer`, `cad_truck`, or a machine package name with `COARIA_MACHINE_DIR=<directory>` ([extending/tutorial_own_machine.md](extending/tutorial_own_machine.md)). Extra arguments go to the bridge (e.g. `--site-motion dynamic`, `--scenario flat`, `--grains 0`) |
+| `scripts/ros2_simple_teleop.sh up <model> [bridge args]` | Starts the Genesis bridge (`ros2_realtime`, RTF 1, CPU, the model's sample converter) and the relay in the background, and waits until the bridge is ready. `<model>`: `cad_wl`, `cad_backhoe`, `cad_backhoe20`, `cad_dozer`, `cad_truck`, or a machine package name with `COARIA_MACHINE_DIR=<directory>` ([extending/tutorial_own_machine.md](extending/tutorial_own_machine.md)). Extra arguments go to the bridge (e.g. `--motion dynamic`, `--scenario flat`, `--grains 0`) |
 | `scripts/ros2_simple_teleop.sh up --viewer [--wsl-gpu] <model> [bridge args]` | The same, with the Genesis viewer window (§19.5) |
 | `scripts/ros2_simple_teleop.sh shell` | bash with ROS sourced, in the bridge's network and IPC namespace (for `ros2 topic pub` / `echo`) |
 | `scripts/ros2_simple_teleop.sh pub <args>` | One `ros2 topic pub <args>` in that network |

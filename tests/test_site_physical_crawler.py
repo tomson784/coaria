@@ -16,7 +16,7 @@ import pytest
 np = pytest.importorskip("numpy")
 pytest.importorskip("trimesh")
 
-from coaria.backends.genesis_site import MachineState, SiteSimulator
+from coaria.backends.genesis_site import SiteSimulator
 from coaria.backends.site_physical import (
     PHYSICAL_CRAWLERS,
     YawRateFeedback,
@@ -33,6 +33,7 @@ from coaria.backends.site_physical import (
 from coaria.backends.site_scenarios import build_scenario
 from coaria.policies.site_scripts import DozerPushPolicy, DozerScenario
 from coaria.robots.kinematics import URDFKinematics
+from coaria.robots.site_commands import SiteDriveCommand, SiteState
 from coaria.robots.site_machines import site_machine
 from coaria.terrain.heightfield import MATERIALS, HeightfieldTerrain, StepReport
 
@@ -246,7 +247,7 @@ def test_tool_reaction_keeps_the_payload_weight_and_clamps():
 def _push(pol, v, seconds, x=3.0, t0=0.0):
     out = None
     for k in range(int(seconds * 20)):
-        s = MachineState(t0 + k * 0.05, x, 0.0, 0.0, v, {"lift": 0.05, "tilt": 0.0})
+        s = SiteState(t0 + k * 0.05, x, 0.0, 0.0, v, {"lift": 0.05, "tilt": 0.0})
         out = pol.act(s)
     return out
 
@@ -374,3 +375,33 @@ def test_physical_dozer_episode_pushes_and_keeps_the_ledger(tmp_path):
     assert ph["reaction_max_N"] > 0.5 * ph["reaction_clamp_N"]  # pushed against the berm
     push = np.array([p == "push" for p in sim.phases_logged])
     assert abs(xs[push, 1]).max() < 0.5  # kept the lane while pushing
+
+
+@pytest.mark.parametrize("machine", ["cad_backhoe", "cad_dozer"])
+def test_reset_after_a_run_starts_without_a_false_edge_velocity(machine, tmp_path):
+    """The first tick after a reset sees the tool at rest, not the way back from where the
+    previous episode left it."""
+    pytest.importorskip("genesis")
+    cfg, _ = build_scenario(machine, motion="dynamic", scenery=False, grain_pool=0,
+                            out_dir=str(tmp_path))
+    sim = SiteSimulator(cfg)
+    speeds = []
+    track = sim._update_tool
+
+    def recorded(track_velocity=True):
+        pose = track(track_velocity)
+        speeds.append(float(np.linalg.norm(pose.velocity)))
+        return pose
+
+    rates = {"swing": 0.5} if machine == "cad_backhoe" else {}
+    sim.reset()
+    sim.step(1)  # builds the scene
+    start = sim.gt.tool_edge.copy()
+    sim.send(SiteDriveCommand(v=-0.5, joint_rates=rates))
+    sim.step(100)
+    assert np.linalg.norm(sim.gt.tool_edge - start) > 0.1  # the tool is somewhere else now
+    sim.reset()
+    assert np.allclose(sim.gt.tool_edge, start, atol=0.02)
+    sim._update_tool = recorded
+    sim.step(5)
+    assert len(speeds) == 5 and max(speeds) < 0.5  # m/s

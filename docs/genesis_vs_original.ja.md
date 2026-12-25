@@ -101,7 +101,7 @@ Genesis の公開されているクラス・メソッドを、引数を選んで
 | `gs.morphs.Plane` | 各 `_build`、`_worker_main` | 地面の衝突平面（土山は衝突体ではない。§3 の車輪支持を参照）。`genesis_site` の運動学的な型（粒プール・粒子なし）は `collision=False`（または平面なし） |
 | `gs.morphs.URDF(file, pos, fixed, collision)` | `GenesisWheelLoaderBackend._build`（ホイールローダー）、`SiteSimulator._build`（cad_backhoe・cad_backhoe20・cad_dozer・cad_truck。運動学的な型は固定・衝突なし。動力学的な型は表示用の URDF を `Kinematic` で置き、剛体を `site_physical.py::PhysicalSiteTruck.add_entities`／`PhysicalSiteCrawler.add_entities` で読む）、`FleetSimulator._build`（機械とダンプトラック）、`backends/fleet_physical.py::PhysicalLoader.add_entities`、`_worker_main` | COARIA が書き出した URDF（§3 の robots）を読む |
 | `gs.morphs.Box(fixed=True, visualization=False)` | `GenesisWheelLoaderBackend._build` | 車輪支持の箱 4 つ、ダンプトラックの車体・運転台の衝突用の箱 |
-| `gs.morphs.Mesh(convexify=True)`、`gs.materials.Rigid(rho, friction)`、`gs.surfaces.Rough(color)` | `backends/genesis_wl.py::GrainPool.__init__` | 剛体の粒（全材料の既定。形は COARIA の `scene_assets.grain_mesh`（`rock_mesh` / `clod_mesh`）で作った OBJ、ρ・摩擦は材料の `GrainSpec`） |
+| `gs.morphs.Mesh(convexify=True)`、`gs.materials.Rigid(rho, friction)`、`gs.surfaces.Rough(color)` | `backends/parts/grain_pool.py::GrainPool.__init__` | 剛体の粒（全材料の既定。形は COARIA の `scene_assets.grain_mesh`（`rock_mesh` / `clod_mesh`）で作った OBJ、ρ・摩擦は材料の `GrainSpec`） |
 | `gs.morphs.Terrain(height_field, horizontal_scale, vertical_scale, visualization=False)` | `backends/genesis_fleet.py::add_quarry_collision` | 採石場の壁と底の **静的な** 衝突用高さ場（ダンプトラックが壁を抜けないように）。動的には変えない |
 | `gs.materials.Kinematic()` | `GenesisWheelLoaderBackend._build`（`--motion kinematic`）、`SiteSimulator._build`（動力学的な型の表示用の URDF）、`FleetSimulator._build` | COARIA が姿勢を書き、描くだけのもの（運動学的な型の機械、動力学的な型の表示用の URDF、CAD のトラックの表示） |
 | `gs.materials.Rigid(friction=1.0)` | `FleetSimulator._build` | ダンプトラック（剛体） |
@@ -113,15 +113,15 @@ Genesis の公開されているクラス・メソッドを、引数を選んで
 
 | API | 使う場所 | 何のため |
 |---|---|---|
-| `entity.get_joint(name).dofs_idx_local`、`.link.idx`、`entity.get_link(name).idx / .idx_local`、`entity.joints`、`entity.links`、`entity.base_link`、`entity.dof_start` | `GenesisWheelLoaderBackend._build`・`_taps_setup`、`GrainPool.post_build`、`backends/genesis_fleet.py::DumpTruck.attach` | 関節名・リンク名から自由度とリンクの番号を引く |
-| `entity.get_dofs_limit`、`entity.get_mass` | `GenesisWheelLoaderBackend._build` | 作業機の可動範囲、駆動モデルに渡す質量 |
-| `entity.set_dofs_kp / set_dofs_kv / set_dofs_force_range` | `GenesisWheelLoaderBackend._configure_actuators`、`GenesisWheelLoaderBackend._apply_wheels`、`DumpTruck.attach` | PD のゲインと力の上限（油圧のリリーフ圧の代わり、ブレーキの保持トルク） |
-| `entity.set_dofs_stiffness` | `GenesisWheelLoaderBackend._build`、`DumpTruck.attach` | サスペンションのバネ（減衰は URDF の `<dynamics damping>`） |
-| `entity.control_dofs_position / control_dofs_velocity / control_dofs_force / control_dofs_position_velocity` | `GenesisWheelLoaderBackend._apply_action`、`_apply_machine`、`_apply_wheels`、`DumpTruck.tick` | 作業機の目標角、車輪の速度・トルク |
-| `entity.get_dofs_position / get_dofs_velocity / get_dofs_control_force` | `_apply_action`、`_apply_machine`、`sensor_taps` | 関節角・角速度、ポンプ圧の推定に使う制御力 |
+| `entity.get_joint(name).dofs_idx_local`、`.link.idx`、`entity.get_link(name).idx / .idx_local`、`entity.joints`、`entity.links`、`entity.base_link`、`entity.dof_start` | `backends/parts/loader_dynamics.py::bind_loader`、`GenesisWheelLoaderBackend._taps_setup`、`GrainPool.post_build`、`backends/parts/truck_body.py::DumpTruck.attach` | 関節名・リンク名から自由度とリンクの番号を引く |
+| `entity.get_dofs_limit`、`entity.get_mass` | `bind_loader`、`GenesisWheelLoaderBackend._build` | 作業機の可動範囲、駆動モデルに渡す質量 |
+| `entity.set_dofs_kp / set_dofs_kv / set_dofs_force_range` | `GenesisWheelLoaderBackend._configure_actuators`、`parts/loader_dynamics.py::configure_action_actuators`、`GenesisWheelLoaderBackend._apply_wheels`、`DumpTruck.attach` | PD のゲインと力の上限（油圧のリリーフ圧の代わり、ブレーキの保持トルク） |
+| `entity.set_dofs_stiffness` | `bind_loader`、`DumpTruck.attach` | サスペンションのバネ（減衰は URDF の `<dynamics damping>`） |
+| `entity.control_dofs_position / control_dofs_velocity / control_dofs_force / control_dofs_position_velocity` | `parts/loader_dynamics.py::apply_action_targets`、`GenesisWheelLoaderBackend._apply_machine`、`_apply_wheels`、`DumpTruck.tick` | 作業機の目標角、車輪の速度・トルク |
+| `entity.get_dofs_position / get_dofs_velocity / get_dofs_control_force` | `_apply_action`、`parts/loader_dynamics.py::apply_action_targets`、`_apply_machine`、`sensor_taps` | 関節角・角速度、ポンプ圧の推定に使う制御力 |
 | `entity.get_links_pos / get_links_quat / get_links_vel / get_links_ang` | `GenesisWheelLoaderBackend.sensor_taps`、`_taps_setup` | センサーのモデルに渡すリンクの状態（§3 のセンサーのモデルの行） |
 | `entity.get_links_acc / get_links_acc_ang` | `scripts/measure_imu_accel.py`、`tests/test_imu_genesis.py` | 比較・計測用のみ（センサーモデルの入力ではない）。IMU の差分の加速度を Genesis 自身のリンクの加速度と比べる |
-| `entity.get_pos / get_quat`、`link.get_pos / get_quat` | `_terrain_tick`、`_bucket_pose`、`_camera_poses` | 車体とバケットの姿勢 |
+| `entity.get_pos / get_quat`、`link.get_pos / get_quat` | `base_pose`、`_bucket_pose`、`_camera_poses` | 車体とバケットの姿勢 |
 | `entity.get_qpos`、`entity.set_qpos` | `GenesisWheelLoaderBackend._snapshot`、`_worker_main` | 非同期描画: 物理側の関節の状態を描画側のシーンに写す |
 | `entity.set_dofs_position`、`entity.set_pos / set_quat` | `SiteSimulator._render`、`FleetSimulator._pose_robot`、`FleetSimulator._pose_cad_truck`、`DumpTruck._place_at_start` | 運動学的な型の機械の姿勢を書き込む |
 | `entity.set_links_mass / set_links_COM / set_links_inertia` | `DumpTruck.update_payload`、`site_physical.py::PhysicalSiteTruck.update_payload` | 荷台の積荷の質量をトラックの `payload` リンクに載せる |
@@ -153,10 +153,10 @@ Genesis の公開されているクラス・メソッドを、引数を選んで
 | 荷台の積荷 | `terrain/vessel.py::VesselLoad` | ダンプトラックの荷台の中の小さな高さ場 | なし。トラックの質量は `DumpTruck.update_payload` が Genesis に書く |
 | 外力による結合 | `backends/genesis_wl.py::GenesisWheelLoaderBackend._terrain_tick` | 切削抵抗と積荷の重さを 1 つのレンチにまとめ、上限 250 kN で切る | `apply_links_external_wrench` |
 | 車輪支持の箱 | `backends/genesis_wl.py::GenesisWheelLoaderBackend._update_support` | 車輪ごとに高さ場の支持面を最小二乗で求め、固定の箱の上面をそこへ瞬間移動させる。土山は Genesis の衝突体ではない | `set_base_links_pos / quat`。接触と摩擦は Genesis が解く |
-| 剛体粒プール（T1） | `backends/genesis_wl.py::GrainPool`（`genesis_site`・`genesis_fleet` も使う）、`terrain/grain_cohesion.py` | 上限つきの剛体の粒（全材料の既定）を、切削・こぼれの体積から出し、着地・静止・バケット内・荷台で台帳に戻す。soil は粒どうしの粘着・粘性 | 粒は Genesis の剛体。出し入れは `set_base_links_pos` と `set_dofs_velocity`（scene は作り直さない） |
+| 剛体粒プール（T1） | `backends/parts/grain_pool.py::GrainPool`（`genesis_wl`・`genesis_site`・`genesis_fleet` が使う）、`terrain/grain_cohesion.py` | 上限つきの剛体の粒（全材料の既定）を、切削・こぼれの体積から出し、着地・静止・バケット内・荷台で台帳に戻す。soil は粒どうしの粘着・粘性 | 粒は Genesis の剛体。出し入れは `set_base_links_pos` と `set_dofs_velocity`（scene は作り直さない） |
 | 駆動モデル | `machines/wheel_loader.py::WheelLoaderDrive` | ペダル・レバー → エンジン・油圧ポンプ・スプール・ブレーキ・転がり抵抗 → 車輪トルクと関節の速度要求（値は暫定） | なし。結果を `GenesisWheelLoaderBackend._apply_machine` / `_apply_wheels` が PD 制御とトルクで Genesis に渡す |
 | バックホウ・ドーザー・ダンプトラック（運動学的な型／動力学的な型） | `backends/genesis_site.py::SiteSimulator`、`backends/site_physical.py`（`PhysicalSiteTruck`、`PhysicalSiteCrawler`）、`backends/genesis_tool_proxy.py::ToolProxy`、`backends/site_joint.py::SiteJointBackend`、`robots/site_machines.py` | 運動学的な型: 走行と関節を上限の中で積分する。動力学的な型: トラックは車輪で走り、バックホウ・ドーザーはローラーの履帯とトルクの上限つきの作業機。地形との作用は T0。剛体粒プールと、実験の MPM の粒子モード（`granular="mpm"`）を選べる | 運動学的な型で粒プール・粒子なし: Genesis は描画だけ（`step` しない。カメラがないときは Genesis を build しない）。動力学的な型・粒プール・粒子: Genesis の剛体（と MPM）を毎 tick `step` する |
-| 複数台の連携 | `backends/genesis_fleet.py::FleetSimulator`、`KinematicLoader`、`DumpTruck`、`_ToolSlot`、`backends/fleet_physical.py::PhysicalLoader` | 1 つの地形を複数の道具で共有し、積込みの段取りを回す | ダンプトラックは Genesis の剛体（車輪の速度で走る）。運動学的な型では機械は `Kinematic`。`motion="dynamic"` ではホイールローダーが動力学的な型（`PhysicalLoader`）、ショベルが `PhysicalSiteCrawler` |
+| 複数台の連携 | `backends/genesis_fleet.py::FleetSimulator`、`backends/parts/loader_kinematics.py::KinematicLoader`、`backends/parts/truck_body.py::DumpTruck`、`backends/parts/tool.py::_ToolSlot`、`backends/fleet_physical.py::PhysicalLoader` | 1 つの地形を複数の道具で共有し、積込みの段取りを回す | ダンプトラックは Genesis の剛体（車輪の速度で走る）。運動学的な型では機械は `Kinematic`。`motion="dynamic"` ではホイールローダーが動力学的な型（`PhysicalLoader`）、ショベルが `PhysicalSiteCrawler` |
 | 上位の制御・制御（デモとサンプル） | `policies/*.py`、`control/target_tracking.py::TargetTracker`、`control/path_following.py::PurePursuit`、`control/front_sequence.py` | 掘削・積込みのスクリプト、目標値 → 機械レベルの指令の追従、経路追従 | なし（実機でも得られる量だけを入力にする） |
 | Mock backend | `backends/mock.py`、`backends/mock_machine.py::MockMachineBackend` | 物理エンジンなしの決定的な状態遷移。契約とテスト用 | なし |
 | 機械の入出力 | `machine_io/files.py`（YAML の検査）、`machine_io/actuators.py`（`CalibratedActuator`、`ServoRateActuator`）、`machine_io/controllers.py`（低レベル制御器（controller）。意図 → RAW）、`machine_io/backend.py::MachineIoBackend`、`machine_io/can_codec.py` | RAW（PWM・電圧・CAN の例・関節の角速度・レバー）↔ 正規化の入力、むだ時間・遅れ・レート制限、期限切れの fallback | なし。内側の backend（Mock か Genesis）を 1 tick ずつ進める |
@@ -178,7 +178,7 @@ Genesis の公開されているクラス・メソッドを、引数を選んで
 | LiDAR | `rendering/lidar_mesh.py`、`rendering/lidar_objects.py`、`backends/lidar_producer.py` | レイキャスト: 地形は高さ場へ、物体は表示メッシュへ（numba の BVH、NumPy の代わりの経路あり）、粒は球 | Genesis のセンサーは使わない。姿勢とメッシュを backend から読む |
 | 機械のパッケージ | `machines/package.py`（`$COARIA_MACHINE_PATH`） | ソースの外のディレクトリ（URDF + `coaria_machine.toml`）から機械を読む | URDF は `gs.morphs.URDF` が読む |
 | RayTraceMirror | `backends/raytrace_mirror.py::RayTraceMirror` | レイトレーサは debug メッシュと頂点の色を描かないので、表示メッシュをパレットのテクスチャつきの変形メッシュとして LuisaRender に写す | Genesis の内部クラスのメソッドを使う（§4） |
-| 表示/非表示 | `backends/genesis_wl.py::EntityVisibility` | 待機中の粒をカメラの画像から隠す（物理はそのまま。`prim_cull`、`mesh.is_visible` は代わりの経路だけ） | Genesis の内部を使う（§4） |
+| 表示/非表示 | `backends/parts/grain_pool.py::EntityVisibility` | 待機中の粒をカメラの画像から隠す（物理はそのまま。`prim_cull`、`mesh.is_visible` は代わりの経路だけ） | Genesis の内部を使う（§4） |
 | 真値の分離 | `backends/genesis_wl.py::GroundTruth`、`tests/test_gt_isolation.py` | 評価用の真値を上位の制御・アルゴリズムの入力に混ぜない | なし |
 
 ## 4. 境界と依存
@@ -192,8 +192,8 @@ Genesis の公開されているクラス・メソッドを、引数を選んで
 
 | 何に頼っているか | COARIA の場所 | 中身 | 合わないときの動き |
 |---|---|---|---|
-| `genesis.ext.pyrender.renderer.Renderer._marker_xray_pass`（非公開のメソッド）を差し替える | `backends/genesis_wl.py::_disable_marker_xray` | debug メッシュが機体の前に透けて見える描画を止める（表示だけ） | `ImportError` / `AttributeError` なら何もしない（Genesis の既定の見え方に戻る） |
-| `scene.visualizer.context._shapes_nodes`、`StaticMeshBatch`、`invalidated_by`、`context._scene._meshes_updated`、`bump_revision()`。隠すのは `prim_cull`、pyrender のノードの `mesh.is_visible` は代わりの経路だけ | `backends/genesis_wl.py::EntityVisibility` | 待機中の粒を画像から隠す | 例外なら `disabled` になり、全部描く |
+| `genesis.ext.pyrender.renderer.Renderer._marker_xray_pass`（非公開のメソッド）を差し替える | `backends/parts/util.py::_disable_marker_xray` | debug メッシュが機体の前に透けて見える描画を止める（表示だけ） | `ImportError` / `AttributeError` なら何もしない（Genesis の既定の見え方に戻る） |
+| `scene.visualizer.context._shapes_nodes`、`StaticMeshBatch`、`invalidated_by`、`context._scene._meshes_updated`、`bump_revision()`。隠すのは `prim_cull`、pyrender のノードの `mesh.is_visible` は代わりの経路だけ | `backends/parts/grain_pool.py::EntityVisibility` | 待機中の粒を画像から隠す | 例外なら `disabled` になり、全部描く |
 | `JITRenderer.set_primitive` を包み、各プリミティブの頂点の範囲を 1 回だけ計算する（`_cache_primitive_bounds`）。`genesis.utils.particle.particles_to_mesh` を包み、空の粒子の面を遠くの三角形 1 つに替える（`_park_empty_particle_surfaces`） | `backends/render_setup.py` | 表を作り直すたびの、変わらない CAD のメッシュの計算を減らす。空の粒子の面で LuisaRender が止まるのを防ぐ | 包んだ関数が変わると合わなくなる |
 | `JITRenderer.set_primitive / update`、その配列 `n_indices`、`render_flags`、`bounds_geom`、`translation_bounds(_grid)`、`pose`、`scene_bounds`、`_primitive_index`、`primitive_list`、`_scene`、`JITRenderer.update` の範囲の計算 | `backends/prim_cull.py` | 描く数を 0 にして隠す。プリミティブの表を作り直さない | `ImportError` なら入れない。ほかの変更では壊れる |
 | `pyrender.Scene.add_node / _remove_node / clear`、`JITRenderer.update_context` とその `_context_revision` | `backends/context_sync.py` | ノードの追加・削除がない間は GL コンテキストの処理を飛ばす | `ImportError` なら入れない。ほかの変更では壊れる |

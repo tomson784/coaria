@@ -2,7 +2,7 @@
 # tutorial: docs/extending/tutorial_own_machine.md). Units: m, rad, rad/s, m/s, N m, kg, deg (only
 # where the key says _deg). Numbers are round demo values, not data of a real machine.
 format = 1
-name = "sample_excavator"           # the model name for --machine / --model
+name = "sample_excavator"           # the model name for --machine (run scripts) / --model (ROS bridge)
 kind = "excavator"                  # reuses COARIA's excavator: swing / boom / arm / bucket
 urdf = "urdf/sample_excavator.urdf"
 note = "sample excavator of the machine-package tutorial (boxes, cylinders, one bucket mesh)"

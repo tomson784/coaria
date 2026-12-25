@@ -6,9 +6,11 @@ maps old values. After parsing, `check_renamed(parser, ns)` rejects giving both 
 prints one deprecation line per old spelling used.
 
 `RENAMED_FLAGS` lists every renamed flag (old -> (new, value_map)); a flag that keeps its name
-but renames values has itself as key. `canonical_argv` rewrites an argument list to the new
-spelling, so scripts/demo_manifest.py can compare recorded runs with the manifest regardless of
-the spelling the run used.
+but renames values has itself as key. `SCRIPT_RENAMED_FLAGS` adds flags renamed in one script
+only (script file name -> its own table; the same flag of another script, e.g. the ROS bridge's
+`--model`, keeps its spelling). `canonical_argv` rewrites an argument list to the new spelling,
+so scripts/demo_manifest.py can compare recorded runs with the manifest regardless of the
+spelling the run used; pass `script_renamed_flags(script)` as its table for a script's argv.
 
 Render settings: `add_render_options` registers `--renderer` and `--quality` (or the
 bridge's `--render-quality`); `check_renamed` then resolves them to the canonical pair
@@ -25,7 +27,7 @@ from __future__ import annotations
 
 import argparse
 import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from coaria.core.naming import (
@@ -39,10 +41,13 @@ from coaria.core.naming import (
 __all__ = [
     "RENAMED_FLAGS",
     "RENAMED_VALUE_EXPANSIONS",
+    "SCRIPT_RENAMED_FLAGS",
     "add_renamed_option",
     "add_render_options",
     "canonical_argv",
     "check_renamed",
+    "old_spelling_used",
+    "script_renamed_flags",
 ]
 
 # old flag -> (new flag, {old value: new value} or None). Filled by the rename steps.
@@ -52,7 +57,11 @@ RENAMED_FLAGS: dict[str, tuple[str, dict | None]] = {
     "--show-parked-rocks": ("--show-parked-grains", None),
     # S4: motion model, --dynamics {kinematic,physical} -> --motion {kinematic,dynamic}
     "--dynamics": ("--motion", {"physical": "dynamic"}),
-    "--site-dynamics": ("--site-motion", {"physical": "dynamic"}),
+    # machines as peers: the ROS bridge's --site-motion (site machines only) became --motion
+    # (every machine); --site-dynamics was the S4 old spelling of --site-motion. Both map
+    # straight to --motion (canonical_argv is single pass)
+    "--site-dynamics": ("--motion", {"physical": "dynamic"}),
+    "--site-motion": ("--motion", {"physical": "dynamic"}),
     # S6: ROS bridge render mode value async -> auto (same flag; run_* --render is not renamed)
     "--render-mode": ("--render-mode", {"async": "auto"}),
     # render presets split into --renderer and --quality; photo -> camera (same flag),
@@ -67,6 +76,29 @@ RENAMED_VALUE_EXPANSIONS: dict[tuple[str, str], tuple[str, ...]] = {
     ("--quality", "raytrace"): ("--renderer", "raytracer", "--quality", "camera"),
     ("--render-quality", "raytrace"): ("--renderer", "raytracer", "--render-quality", "camera"),
 }
+
+# script file name (e.g. "run_dig.py") -> flags renamed in that script only, same form as
+# RENAMED_FLAGS; merged over it by `script_renamed_flags`.
+# machines as peers: run_dig / run_truck_loading and the wheel-loader measurement scripts take
+# the machine as --machine (--model = the old spelling); the ROS bridge and its bench scripts
+# keep --model (machine) and --machine (namespace)
+SCRIPT_RENAMED_FLAGS: dict[str, dict[str, tuple[str, dict | None]]] = {
+    s: {"--model": ("--machine", None)}
+    for s in ("run_dig.py", "run_truck_loading.py", "measure_machine_response.py",
+              "granular_probe_wl.py")}
+
+
+def script_renamed_flags(script: str | None,
+                         scripts: Mapping[str, Mapping[str, tuple[str, Mapping | None]]]
+                         | None = None) -> Mapping[str, tuple[str, Mapping | None]]:
+    """The rename table for one script's argv: `RENAMED_FLAGS` with the script's own entries
+    of `scripts` (default `SCRIPT_RENAMED_FLAGS`, keyed by file name; a path is reduced to its
+    name) merged over it. `RENAMED_FLAGS` itself (not a copy) when the script has none or is
+    None, so treat the result as read-only."""
+    scripts = SCRIPT_RENAMED_FLAGS if scripts is None else scripts
+    own = scripts.get(script.replace("\\", "/").rsplit("/", 1)[-1]) if script else None
+    return {**RENAMED_FLAGS, **own} if own else RENAMED_FLAGS
+
 
 RENDERER_HELP = ("rendering method (coaria.rendering.quality): rasterizer (default; "
                  "real time) | raytracer (LuisaRender path tracing, offline; quality camera only)")
@@ -108,13 +140,16 @@ def _track(action: argparse.Action, value_map: Mapping | None) -> None:
     action._coaria_old_values = False
 
 
-def add_renamed_option(parser_or_group, new: str, old: str | None,
+def add_renamed_option(parser_or_group, new: str, old: str | Sequence[str] | None,
                        value_map: Mapping | None = None, **kw) -> argparse.Action:
-    """Register option `new` (with **kw as for add_argument) and its deprecated spelling `old`.
+    """Register option `new` (with **kw as for add_argument) and its deprecated spelling `old`
+    (a string, or a sequence of old spellings).
 
     `old` writes the same dest, is hidden from --help and accepts the old values of
     `value_map` (mapped to the new ones). With `old=None` (or `old == new`) only the values are
     renamed: the flag accepts the old values as deprecated aliases. Returns the new action.
+    Giving more than one spelling of the option (new and old, or two old ones) is an error in
+    `check_renamed`.
 
     `required=True` applies to the pair: argparse sees both spellings as optional and
     `check_renamed` errors out when neither was given (call it after every parse)."""
@@ -129,7 +164,9 @@ def add_renamed_option(parser_or_group, new: str, old: str | None,
     _track(act_new, vm)
     act_new._coaria_new = new
     act_new._coaria_value_map = vm
-    if old is None or old == new:
+    olds = [o for o in ((old,) if old is None or isinstance(old, str) else tuple(old))
+            if o is not None and o != new]
+    if not olds:
         return act_new
     if act_new.required:  # enforced for the pair in check_renamed
         act_new.required = False
@@ -137,9 +174,10 @@ def add_renamed_option(parser_or_group, new: str, old: str | None,
     kw_old = {k: v for k, v in kw_new.items()
               if k not in ("help", "metavar", "default", "required")}
     kw_old.update(dest=act_new.dest, help=argparse.SUPPRESS, default=argparse.SUPPRESS)
-    act_old = parser_or_group.add_argument(old, **kw_old)
-    _track(act_old, vm)
-    act_old._coaria_old_of = (act_new, old, new)
+    for o in olds:
+        act_old = parser_or_group.add_argument(o, **kw_old)
+        _track(act_old, vm)
+        act_old._coaria_old_of = (act_new, o, new)
     return act_new
 
 
@@ -198,19 +236,34 @@ def check_renamed(parser: argparse.ArgumentParser, ns: argparse.Namespace | None
     lines: list[str] = []
     if ns is not None:
         _resolve_render(parser, ns, lines)
+    groups: dict[int, tuple[argparse.Action, str, list[tuple[argparse.Action, str]]]] = {}
+    for a in parser._actions:
+        pair = getattr(a, "_coaria_old_of", None)
+        if pair is not None:
+            act_new, old, new = pair
+            groups.setdefault(id(act_new), (act_new, new, []))[2].append((a, old))
+    for act_new, new, olds in groups.values():
+        used_old = [o for a, o in olds if a._coaria_used]
+        if getattr(act_new, "_coaria_required", False) and not (
+                used_old or act_new._coaria_used):
+            _reset(parser)
+            parser.error(f"the following arguments are required: {new}")
+        if act_new._coaria_used and used_old:
+            _reset(parser)
+            parser.error(f"{new} and its deprecated spelling {used_old[0]} given; use {new} only")
+        if len(used_old) > 1:
+            _reset(parser)
+            parser.error(f"{' and '.join(used_old)} given (deprecated spellings of {new}); "
+                         f"use {new} only")
     for a in parser._actions:
         pair = getattr(a, "_coaria_old_of", None)
         if pair is None:
             continue
         act_new, old, new = pair
-        if getattr(act_new, "_coaria_required", False) and not (
-                a._coaria_used or act_new._coaria_used):
-            _reset(parser)
-            parser.error(f"the following arguments are required: {new}")
-        if a._coaria_used and act_new._coaria_used:
-            _reset(parser)
-            parser.error(f"{new} and its deprecated spelling {old} given; use {new} only")
         if a._coaria_used:
+            if ns is not None:  # which spelling set the dest: `old_spelling_used`
+                spellings = ns.__dict__.setdefault("_coaria_old_spellings", {})
+                spellings[act_new.dest] = old
             msg = f"warning: {old} is deprecated, use {new}"
             if a._coaria_old_values:
                 vm = act_new._coaria_value_map or {}
@@ -226,6 +279,12 @@ def check_renamed(parser: argparse.ArgumentParser, ns: argparse.Namespace | None
         print(m, file=file)
 
 
+def old_spelling_used(ns: argparse.Namespace, dest: str) -> str | None:
+    """The deprecated spelling (e.g. "--site-motion") that set `dest` in the last
+    `check_renamed(parser, ns)`; None when the new spelling or none was given."""
+    return getattr(ns, "_coaria_old_spellings", {}).get(dest)
+
+
 def _reset(parser: argparse.ArgumentParser) -> None:
     for a in parser._actions:
         if hasattr(a, "_coaria_used"):
@@ -238,15 +297,18 @@ def canonical_argv(argv: list[str], table: Mapping[str, tuple[str, Mapping | Non
     """`argv` with old flags/values rewritten to the new spelling (token order kept).
 
     Handles `--flag value` and `--flag=value`; idempotent. A value that became two settings
-    (`RENAMED_VALUE_EXPANSIONS`, default table only) is replaced by the new tokens in place. Only the first value after a flag
-    is mapped: with nargs='+'/'*' later old values stay as they are (the argparse side maps
-    every element), so table entries must be single-value flags."""
+    (`RENAMED_VALUE_EXPANSIONS`) is replaced by the new tokens in place while the table keeps
+    that flag's default entry (the default table, or a script's table from
+    `script_renamed_flags`; a custom table without it does not expand). Only the first value
+    after a flag is mapped: with nargs='+'/'*' later old values stay as they are (the argparse
+    side maps every element), so table entries must be single-value flags."""
     table = RENAMED_FLAGS if table is None else table
     lookup: dict[str, tuple[str, Mapping | None]] = dict(table)
     for new, vm in table.values():
         if vm and new not in lookup:
             lookup[new] = (new, vm)
-    expand = RENAMED_VALUE_EXPANSIONS if table is RENAMED_FLAGS else {}
+    expand = {k: v for k, v in RENAMED_VALUE_EXPANSIONS.items()
+              if k[0] in RENAMED_FLAGS and table.get(k[0]) == RENAMED_FLAGS[k[0]]}
     out: list[str] = []
     i = 0
     while i < len(argv):

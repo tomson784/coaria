@@ -269,7 +269,7 @@ $$
   - **こぼれた山は表示と帳簿だけ**: T0 地形の上に置くだけで、剛体の粒でもコライダーでもありません。fleet のダンプ（Genesis の剛体）が当たるのは静的な採石場の高さ場（`add_quarry_collision`）だけなので、ダンプは自分のこぼした山を素通りし、山の裾は地形の緩和で車体・車輪の下にも広がります。`genesis_wl` の積込みでも、荷台の外の地形はトラックのコライダーではありません。
   - `genesis_site` のダンプトラック（cad_truck）の荷台は、壁の高さを測っていないので渡していません（無限の壁）。表示のメッシュはスカート付き（§8.1）なので、壁より高く盛った場合は、壁の上に立つ石の垂直な面に見えます（既知の制限）。
   - 端の高さは 1 段（中心と壁の距離）の傾き分だけ上端を越えられ、内側の山はリムより高くてもかまいません（山盛り）。
-- バケットからの積込み（`genesis_wl._spill_sink`、`genesis_fleet.truck_spill_sink`）: 刃先の線を幅方向に16点に分け、荷台の内側（余裕 5 cm）で床より上の点の割合だけを荷台へ入れます。入れる分は、内側の最初と最後の点を結ぶ線分に沿って12点に分けて置きます。荷台の近くで外れた割合は「横へのこぼれ」として数えます。
+- バケットからの積込み（`backends/parts/truck_bed.py` の `spill_into_beds`。`genesis_wl._spill_sink` と `genesis_fleet.truck_spill_sink` が呼ぶ）: 刃先の線を幅方向に16点に分け、荷台の内側（余裕 5 cm）で床より上の点の割合だけを荷台へ入れます。入れる分は、内側の最初と最後の点を結ぶ線分に沿って12点に分けて置きます。荷台の近くで外れた割合は「横へのこぼれ」として数えます。
 - 重心（`centroid`）: 床より上の高さ $d_{ij}$ で重みをつけます。$z$ は床 $+\tfrac12\sum d^2/\sum d$。
 - 降ろす（`remove`）: 床より上の量を一様な比で減らします。
 
@@ -283,7 +283,7 @@ $$
 
 ## 2. 剛体粒プール（T1）
 
-場所: `src/coaria/backends/genesis_wl.py` の `GrainPool`。**`Material.grain`（`GrainSpec`）を持つ全材料で既定**です。`grain_pool=0`（`--grains 0`）で T0 だけ、粒子モードでは自動で 0。以下「岩」は剛体の粒（soil は土塊、crushed_stone は角ばった粒、coarse_rock は岩）のことです。
+場所: `src/coaria/backends/parts/grain_pool.py` の `GrainPool`。**`Material.grain`（`GrainSpec`）を持つ全材料で既定**です。`grain_pool=0`（`--grains 0`）で T0 だけ、粒子モードでは自動で 0。以下「岩」は剛体の粒（soil は土塊、crushed_stone は角ばった粒、coarse_rock は岩）のことです。
 
 - 出典: 刃先の近くで切った土の一部を粒に変え、着地・静止したら高さ場へ戻す流れは、AGX Terrain の dynamic mass の方法 [1][2]と、OperaSim-PhysX [6] の剛体の粒（バケットが地形に触れると剛体の粒を作り、止まった粒を高さ場へ戻す。[4][5]）を参考にしました。違い: COARIA の粒は代表の粒で、切削量の大半は高さ場の台帳に残ります。粒の数・生成の率・戻す条件のしきい値・粘着の式は COARIA の値です。[1] の能動域と集約剛体はありません。
 - 数の決まった剛体の凸の粒（既定 60 個）を、Genesis の剛体として持ちます。直径・密度・摩擦・形は材料の `GrainSpec`（soil 6〜12 cm・1600 kg/m³・0.8・土塊、crushed_stone 6〜10 cm・2833 kg/m³・0.9、coarse_rock 10〜20 cm・2650 kg/m³・0.9）。使っていない粒は画面外に置きます（待機）。
@@ -316,7 +316,7 @@ $$
 
 ## 3. 車輪の支持
 
-場所: `genesis_wl._update_support`（計算は `genesis_wl.wheel_support_poses`。numba のカーネルでも動きます。`active` と標本の高さは NumPy と同じ、姿勢は丸めの範囲で一致。`COARIA_WHEEL_SUPPORT_KERNEL=numpy` で NumPy）。
+場所: `genesis_wl._update_support`（計算は `backends/parts/wheel_support.py` の `wheel_support_poses`。numba のカーネルでも動きます。`active` と標本の高さは NumPy と同じ、姿勢は丸めの範囲で一致。`COARIA_WHEEL_SUPPORT_KERNEL=numpy` で NumPy）。
 
 土山は Genesis の衝突体ではありません。代わりに、車輪ごとに固定の箱を1つ置き、物理の tick ごとに動かして、上面を車輪の下の支持面に合わせます。
 
@@ -369,7 +369,7 @@ $$
 
 ## 5. ダンプトラックの物理
 
-場所: `src/coaria/robots/dump_truck.py`、`src/coaria/backends/genesis_fleet.py` の `DumpTruck`。
+場所: `src/coaria/robots/dump_truck.py`、`src/coaria/backends/parts/truck_body.py` の `DumpTruck`。
 
 ### 5.1 2つの使い方
 
@@ -602,7 +602,7 @@ $$
 ### 8.1 表示メッシュ（シーンを作り直さない）
 
 - 地形: 32 × 32 セルのタイルに分け（`TerrainTiles`）、高さが 1e-4 m を超えて変わったタイルだけを debug メッシュとして作り直します。地形の revision が変わらなければ何もしません。床との z ファイティングを避けるため、表示だけ +2 cm 持ち上げます。
-- 積荷: `fill_polygon`（§1.10）の断面から作る山の形のメッシュ（`coaria.rendering.payload_heap.heap_surface`、`scene_assets.heap_mesh`）。ホイールローダー（`WLVisuals`）、複数台デモ（`genesis_fleet`）、site のシーン（`genesis_site`）で共通です（`wl_visuals.payload_heap`）。表示だけで、台帳・物理は変えません。列ごとの部分（列の範囲、壁までの距離、山の高さの二分法）は numba のカーネルでも動きます（丸めの範囲で一致。`COARIA_PAYLOAD_HEAP_KERNEL=numpy` で NumPy）。
+- 積荷: `fill_polygon`（§1.10）の断面から作る山の形のメッシュ（`coaria.rendering.payload_heap.heap_surface`、`scene_assets.heap_mesh`）。ホイールローダー（`WLVisuals`）、複数台デモ（`genesis_fleet`）、site のシーン（`genesis_site`）で共通です（`backends/parts/scene_draw.py` の `payload_heap`）。表示だけで、台帳・物理は変えません。列ごとの部分（列の範囲、壁までの距離、山の高さの二分法）は numba のカーネルでも動きます（丸めの範囲で一致。`COARIA_PAYLOAD_HEAP_KERNEL=numpy` で NumPy）。
   - 断面を重力の向きの柱（32 本）に分け、各柱の下端と上端を求めます。上端のうちバケットの外形より上の分（山。柱の平均の高さ $e$）は、幅方向に、側板からの肩の下のかまぼこ形にします: $c\,(1 - (y/w)^4)$ と $1.5\tan\varphi\,(w - |y|)$ のなめらかな最小（$w$ は描く幅の半分）で、$c$ は幅方向の平均（メッシュと同じ台形則）が $e$ になるように選びます。肩が持てる量の 0.95 倍（$0.95 \cdot 1.5\tan\varphi\,w/2$）を超える柱はそこで切ります。そのフレームでは描く体積が台帳より少なくなります（表示だけ）。側板の面では外形の内側に収まり、側板の外に平らな面が立ちません。
   - 描く断面は `BucketGeometry.inner_profile_xz`（板の内側の面）があればそれ、なければ `shell_profile_xz`（見えている外殻）で求めます。cad_wl では台帳の外形（メッシュの $x \ge -0.12$ の頂点の凸包、断面積 1.45 m²）が背面の後ろのブラケットまで含み、背面より約 0.3 m 後ろへ出ています。内側の外形がないときは、表示に側板の近く（$|y| > 1$ m）の頂点の凸包（1.23 m²）を使い、積荷がバケットの背面の後ろに描かれないようにします。台帳と容量は台帳の外形のままです（表示の外形に入りきらない分は開口部の上の山として描きます）。cad_wl・cad_backhoe・cad_backhoe20 の粒子の衝突の板は外殻（または台帳の外形）の内側に置き、板の内側の面を幅の中ほどの内側の外形に合わせます（[granular_entities.ja.md §3.3](granular_entities.ja.md#33-衝突)）。
   - 自由表面（外形の壁に沿わない上端。開口部の辺は自由表面）には、幅方向の平均が 0 のふくらみ（安息角の上がりを半幅で測った値の 0.1 倍、最大 0.12 m。cad_wl で約 0.1 m、中央は側板の際より 0.3 m 高い）と、なめらかなノイズ（平面波の和、シード固定。標準偏差は粗い岩で最大径の 0.35 倍、土・砕石で 3 cm、小さなバケットでは幅の 5 % まで）を足します。側板と壁に沿う所では 0 にします。柱ごとに体積を元の断面に合わせ直します。
@@ -767,7 +767,7 @@ $\pm 0.698$ rad は ±40°（`coaria.machines.wheel_loader.ARTICULATION_LIMIT_RA
 
 ### 9.3 バックホウ・ブルドーザー・ダンプトラック（`policies/site_scripts.py`）
 
-入力は時刻、車体の姿勢（GNSS 相当）、車速、関節角と、シナリオの既知の位置です。出力は `genesis_site` の暫定の `MachineCommand`（角速度の指令）です。
+入力は時刻、車体の姿勢（GNSS 相当）、車速、関節角と、シナリオの既知の位置です。出力は暫定の `SiteDriveCommand`（`robots/site_commands.py`、角速度の指令）です。
 
 - **バックホウ**（`ExcavatorDigPolicy`）: 旋回 → 食い込み → 引き寄せ → 巻き込み・持ち上げ → 旋回して放土 → 戻る、を繰り返します。
   - バケットピンの経路 $(r, z)$ を、URDF の順運動学に対するガウス・ニュートン法（数値ヤコビアン、1回の更新は ±0.3 rad まで、30回まで）で解き、ブームとアームの目標にします。バケットは直接指令します。

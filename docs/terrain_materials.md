@@ -46,7 +46,7 @@ The material is not computed as "a collection of grains". Its representation is 
 | Layer | What it is | What it computes | Physics engine | Ledger (volume conservation) | Code |
 |---|---|---|---|---|---|
 | **T0 height field** | One height per cell of a 0.1 m grid | Cutting, loading, pushing, spilling, angle-of-repose relaxation, simple reaction force | Not used (NumPy only) | **The single owner** | `terrain/heightfield.py:HeightfieldTerrain` |
-| **T1 rigid grain pool** (default for genesis_wl, fleet and run_site.py) | Convex-polyhedron rigid bodies (up to 60). Soil clods for soil, angular grains for crushed stone, rocks for coarse rock | Falling, rolling, contact between grains / with the bucket / with the ground. For soil, cohesion and viscosity between grains (applied by COARIA as forces) | **Genesis rigid bodies** | Holds volume in `dynamic_volume` only while airborne | `backends/genesis_wl.py:GrainPool`, `terrain/grain_cohesion.py` |
+| **T1 rigid grain pool** (default for genesis_wl, fleet and run_site.py) | Convex-polyhedron rigid bodies (up to 60). Soil clods for soil, angular grains for crushed stone, rocks for coarse rock | Falling, rolling, contact between grains / with the bucket / with the ground. For soil, cohesion and viscosity between grains (applied by COARIA as forces) | **Genesis rigid bodies** | Holds volume in `dynamic_volume` only while airborne | `backends/parts/grain_pool.py:GrainPool`, `terrain/grain_cohesion.py` |
 | **Display only** | Rocks on the ground surface and in the load, rocks on the conveyor and in the falling stream, background piles, quarry walls (in fleet, a separate height field of the walls and floor becomes the ground for collision, see below) | None (appearance only) | Not used (debug mesh) | Not involved | `backends/wl_visuals.py`, `backends/genesis_site.py:_draw_conveyor_flow`, `backends/scene_assets.py` |
 | Bed payload | A small T0 height field in the bed frame | Loading, relaxation, tipping | Not used (in fleet it is reflected in the truck mass) | A ledger separate from the ground | `terrain/vessel.py:VesselLoad` |
 
@@ -151,7 +151,7 @@ Called once per physics tick (10 ms) for each tool.
 5. Of the rest, $\min(dV, \text{capacity} - V_\text{payload})$ goes to the load, and what still remains goes to `_push_ahead` (§2.5). The part pushed by the outer faces (`displaced`) is pushed aside by `_shove`. When the blade moves mainly downward or along its length (`_blade_off_axis`), the remainder is placed by `_shove` instead of `_push_ahead` ([algorithms.md §1.5](algorithms.md)).
 6. If the load is 98 % of capacity or more, while the outer faces are pushing material aside (`displaced`), and while the bucket then stays below 0.05 m/s (`shove_hold`), the footprint columns are marked `blocked`, and no relaxation flux flows into them (this prevents a cycle where soil flows into the space occupied by a full bucket and is cut and pushed every tick). When the bucket is not full, the part caused by pushing is also put in `shove_blocked`, which the global `relax()` excludes too.
 
-The tool velocity is the difference of the cutting-edge position ÷ dt (`genesis_wl.py:_update_bucket_state`, `genesis_site.py:SiteSimulator._update_tool`, `genesis_fleet.py:KinematicLoader.tick`).
+The tool velocity is the difference of the cutting-edge position ÷ dt (`parts/tool.py:tool_pose`, called by `genesis_wl.py:_update_bucket_state`, `genesis_site.py:SiteSimulator._update_tool`, `parts/loader_kinematics.py:KinematicLoader.tick` and `fleet_physical.py:PhysicalLoader.pre_step`).
 
 ![What happens in one interact call](images/terrain_materials/column_cut.png)
 
@@ -202,7 +202,7 @@ $$
 - The x direction is processed, then the y direction. The flux is limited to half of $(h - b)$ on the outflow side, and nothing is dug below base. Mass is conserved.
 - When `window` is given, flux moves only inside it, and `blocked` columns do not exchange.
 - How it is called:
-  - **Local** (`relax_local`): in ticks with cutting, pushing or spilling, within ±3 m of the cutting edge, up to 12 iterations, rate 0.4, stopping when the height-step excess is below 5 mm (`genesis_wl._terrain_tick`, `SiteSimulator._tick_once`, `KinematicLoader.tick`).
+  - **Local** (`relax_local`): in ticks with cutting, pushing or spilling, within ±3 m of the cutting edge, up to 12 iterations, rate 0.4, stopping when the height-step excess is below 5 mm (`parts/tool.py:tool_step`, called in the tick of every machine with a tool).
   - **Global** (`relax`): 2 iterations over the whole grid, rate 0.25. At 20 Hz (genesis_wl at `terrain_hz`, site every `physics_hz // 20` ticks). The result is the same as computing all grid cells, but only the range that can move is computed (grids of 2048 cells or more). It finds pairs of neighboring cells whose height step exceeds the angle of repose, or cells lower than `base` (including NaN), and relaxes only non-overlapping windows grown from them by the number of sweeps (2 iterations × 2 axes = 4). One sweep spreads the effect by only one cell, so outside the windows the result is the same as the all-cell computation. Heights are bit for bit the same as the all-cell computation; only the returned moved amount may differ in the last digit because the summation order changes (relative about 1e-16).
 
 ![Converged shape of angle-of-repose relaxation](images/terrain_materials/relax_materials.png)
@@ -240,7 +240,7 @@ The T0 height field is a NumPy array and **not a Genesis collider**. The mechani
 
 - **Wheel support** (`genesis_wl.py:_update_support`, every physics tick): there are 4 hidden fixed boxes (2.0 × 0.8 × 1.0 m) (`_build`). For each wheel, heights are sampled at ±0.9 m fore-aft (9 points) × ±0.25 m lateral (3 points); the lateral maximum is taken, a least-squares line is fitted, and it is raised until the highest column fits below it (the slope is limited by arctan(±0.9)). That plane becomes the top face of the box; when there is no pile (h_max ≤ base mean + 0.03), the box is moved away to (−120 − 3k, 30, −2). Ground contact and friction are solved by Genesis. `HeightfieldTerrain.support_plane` does the same processing, but genesis_wl uses its own version that handles all 4 wheels together.
 - **Applying the reaction force** (`genesis_wl.py:_terrain_tick`): if |F| exceeds 250 kN, the whole force is scaled down by the same ratio; the cutting part is placed at the cutting edge and the weight at the mean of the profile vertices (not the area centroid), and the force and torque are applied to the bucket link.
-- **Shared terrain** (fleet): one height field is shared by the excavator and the loader, and `_ToolSlot` swaps the payload, filters, blocked and pushing state (sweep_dir, shove_hold, shove_blocked, blade_v) per tool (the shove_blocked of the other tool is excluded by the global relax as `other_blocked`) (`genesis_fleet.py:_ToolSlot.swap_in/swap_out`).
+- **Shared terrain** (fleet): one height field is shared by the excavator and the loader, and `_ToolSlot` swaps the payload, filters, blocked and pushing state (sweep_dir, shove_hold, shove_blocked, blade_v) per tool (the shove_blocked of the other tool is excluded by the global relax as `other_blocked`) (`parts/tool.py:_ToolSlot.swap_in/swap_out`).
 
 ![Support boxes under the wheels](images/algorithms/wheel_support_boxes.jpg)
 
@@ -254,7 +254,7 @@ The T0 height field is a NumPy array and **not a Genesis collider**. The mechani
 
 ## 4. Rigid grain pool (T1, default for all materials)
 
-`backends/genesis_wl.py:GrainPool`. It is created **by default in genesis_wl for all materials that have `Material.grain`** (`resolve_grain_pool`). `grain_pool=0` (`--grains 0`) gives T0 only, particle mode sets it to 0 automatically, and combining particle mode with an explicit pool is an error. The asynchronous render worker also creates the same pool for display (`wl_render_worker.py`; it receives the resolved cfg).
+`backends/parts/grain_pool.py:GrainPool`. It is created **by default in genesis_wl for all materials that have `Material.grain`** (`resolve_grain_pool`). `grain_pool=0` (`--grains 0`) gives T0 only, particle mode sets it to 0 automatically, and combining particle mode with an explicit pool is an error. The asynchronous render worker also creates the same pool for display (`wl_render_worker.py`; it receives the resolved cfg).
 
 **Shape and size** (per-material values in the table in §1)
 - `scene_assets.grain_mesh(shape, 100 + k)` makes 6 kinds of convex hulls. `angular` is `rock_mesh` (a distorted icosphere), `clod` is `clod_mesh` (a round soil clod with little distortion and flatness).
@@ -352,7 +352,7 @@ The conveyor is in the cad_truck scenario of `backends/genesis_site.py` (`site_s
 - Adding: `add` (radius 0.25 m), `add_segment` (12 points on a line segment, radius 0.15 m). Removing: `remove` reduces the whole by the same ratio.
 - Centroid `centroid`: height-weighted x, y, and z = floor + 0.5·Σd²/Σd.
 - Relaxation: genesis_wl 3 iterations at rate 0.3 every terrain_hz; fleet 2 iterations at rate 0.3 every 5 ticks; site dump truck 2 iterations at rate 0.3 every tick.
-- How material enters the bed: the spill hooks (`genesis_wl._spill_sink`, `genesis_fleet.truck_spill_sink`) divide the cutting-edge line into 16 points across the width and send the fraction of points above the bed directly to the bed. What misses near the bed is counted in `side_spill` (falls to the ground).
+- How material enters the bed: the spill hooks (`genesis_wl._spill_sink`, `genesis_fleet.truck_spill_sink`; both call `parts/truck_bed.py:spill_into_beds`) divide the cutting-edge line into 16 points across the width and send the fraction of points above the bed directly to the bed. What misses near the bed is counted in `side_spill` (falls to the ground).
 - Coupling to physics:
   - fleet dump truck: `DumpTruck.update_payload` sets the payload mass, center of mass and inertia on the Genesis `payload` link (only when it changes by 50 kg or more).
   - genesis_wl truck: fixed boxes (the bed side walls are not colliders). The payload mass has no effect.
@@ -378,12 +378,12 @@ Rendering affects neither the ledger nor physics. However, `scene_assets.py` has
 
 **Terrain mesh** (`wl_visuals._terrain_meshes`, `genesis_site._draw`, `genesis_fleet._render`)
 - `scene_assets.TerrainTiles`: divided into tiles of 32 × 32 cells (3.2 m), and only tiles whose heights changed by more than 1e-4 m are rebuilt. Edge vertices are shared with neighboring tiles (no gaps). There is no LOD.
-- `scene_assets.grid_mesh`: each quad is split into two triangles, and only quads touching a `mask` vertex are kept. The callers (`wl_visuals._terrain_meshes`, `genesis_site._draw`, `genesis_fleet._render`) give mask = dh > 0.005 m and z + 0.02 m (to avoid z-fighting with the floor).
+- `scene_assets.grid_mesh`: each quad is split into two triangles, and only quads touching a `mask` vertex are kept. The caller (`parts/scene_draw.py:terrain_tile_meshes`, used by `wl_visuals._terrain_meshes`, `genesis_site._draw` and `genesis_fleet._render`) gives mask = dh > 0.005 m and z + 0.02 m (to avoid z-fighting with the floor).
 - Vertex color `rendering/shading.py:terrain_colors`: material color × (0.78 + 0.3·dh/pile_height + noise·amp). With `terrain_detail` (quality `balanced` or `camera`, either renderer), fractal noise, darkening by slope, shading in hollows and a color for change from the initial height (dig marks) are added. Where dh < 0.05 m, it blends into the floor color.
 
 **Display stones** (only for coarse_rock, which has `display_stone_diameter`; `wl_visuals.py`; display only; separate from whether there is a rigid grain pool)
 - Ground-surface rocks `_terrain_rocks`: among candidate points on a 0.2 m grid with jitter, 12-vertex rocks are placed at points with h − base mean > 0.06 m. Redrawn at most once every 0.2 s. They only follow the pile shape; digging does not "take" rocks.
-- Load rocks `_draw_payload`: up to 300 candidate points within 0.12 m of the surface of the load cross-section (`HeightfieldTerrain.fill_polygon`; the free surface perpendicular to gravity is found by bisection, and overflow forms a triangular heap). The cross-section itself is displayed by extruding it with `prism_mesh` and shrinking it to 0.96 times.
+- Load rocks `_draw_payload`: up to 300 rocks (at most 30 per m² of free top) on the free top of the load heap. The heap is built from the load cross-section (`HeightfieldTerrain.fill_polygon`; the free surface perpendicular to gravity is found by bisection, and overflow forms a triangular heap). The load itself is displayed as the mesh of this heap (`parts/scene_draw.py:payload_heap`, `scene_assets.heap_mesh`), shrunk to 0.96 times.
 - Rigid grains (GrainPool) are drawn as Genesis entities as they are. soil and crushed_stone have no display stones, so soil-clod and crushed-stone rigid grains seem to vanish suddenly into the smooth surface when they land and return to the height field. The 6 to 10 cm crushed_stone grains are representative grains larger than real C-40 aggregate.
 
 **Update frequency**: genesis_wl updates when the revision changes and on a camera tick (camera_hz 20) (terrain_hz when there is no viewer or camera). site updates at camera_hz. With asynchronous rendering, heights are sent over SHM, and only when the revision changes (`genesis_wl._snapshot`).
@@ -468,13 +468,13 @@ Source: `genesis_wl.py:GenesisWheelLoaderBackend.step`, `genesis_site.py:SiteSim
 | Angle-of-repose relaxation | `heightfield.py:relax`, `relax_local` |
 | Reaction force | `heightfield.py:_reaction`; applied in `backends/genesis_wl.py:_terrain_tick` |
 | Wheel support | `genesis_wl.py:_update_support` (`heightfield.py:support_plane` is an equivalent standalone version) |
-| Rigid grains | `genesis_wl.py:GrainPool` (`cut_sink`, `spill_sink`, `update`, `_spawn`, `apply_cohesion`), `resolve_grain_pool`, `terrain/heightfield.py:GrainSpec`, `terrain/grain_cohesion.py`, `scene_assets.py:grain_mesh` / `rock_mesh` / `clod_mesh` |
-| Bed | `terrain/vessel.py:VesselLoad`; hooks `genesis_wl.py:_spill_sink`, `genesis_fleet.py:truck_spill_sink`; mass `genesis_fleet.py:DumpTruck.update_payload` |
+| Rigid grains | `parts/grain_pool.py:GrainPool` (`cut_sink`, `spill_sink`, `update`, `_spawn`, `apply_cohesion`), `resolve_grain_pool`, `terrain/heightfield.py:GrainSpec`, `terrain/grain_cohesion.py`, `scene_assets.py:grain_mesh` / `rock_mesh` / `clod_mesh` |
+| Bed | `terrain/vessel.py:VesselLoad`; hooks `genesis_wl.py:_spill_sink`, `genesis_fleet.py:truck_spill_sink`, `parts/truck_bed.py:spill_into_beds`; mass `parts/truck_body.py:DumpTruck.update_payload` |
 | Conveyor | `backends/genesis_site.py:ConveyorConfig`, `_dump_truck_tick`, `landing_point`, `stream_points`, `_draw_conveyor_flow` |
-| Machines in the kinematic motion model | `genesis_site.py:SiteSimulator._tick_once`, `_place_base`, `_update_tool`; `genesis_fleet.py:KinematicLoader.tick`, `_place` |
-| Shared terrain | `genesis_fleet.py:_ToolSlot`, `FleetSimulator.step` |
+| Machines in the kinematic motion model | `genesis_site.py:SiteSimulator._tick_once`, `_place_base`, `_update_tool`; `parts/loader_kinematics.py:KinematicLoader.tick`, `_place` |
+| Shared terrain | `parts/tool.py:_ToolSlot`, `genesis_fleet.py:FleetSimulator.step` |
 | Ground for collision | `genesis_fleet.py:add_quarry_collision` (fleet), `gs.morphs.Plane` (`_build` of genesis_wl) |
-| Terrain display | `scene_assets.py:TerrainTiles`, `grid_mesh`; `rendering/shading.py:terrain_colors`; `wl_visuals.py:_terrain_meshes` |
+| Terrain display | `scene_assets.py:TerrainTiles`, `grid_mesh`; `rendering/shading.py:terrain_colors`; `parts/scene_draw.py:terrain_tile_meshes` |
 | Rock display | `wl_visuals.py:_terrain_rocks`, `_draw_payload`; `scene_assets.py:RockInstancer`; `heightfield.py:fill_polygon` |
 | Background (display only) | `scene_assets.py:field_scenery`, `stockpile` |
 | Background field (display + fleet collision ground) | `scene_assets.py:quarry_pit_field`, `river_pit_field`, `field_heights`; `genesis_fleet.py:add_quarry_collision` |

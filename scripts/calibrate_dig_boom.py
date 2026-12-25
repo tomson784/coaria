@@ -23,7 +23,8 @@ from coaria.machines.package import add_machine_file_option, apply_machine_files
 from coaria.policies.wheel_loader_dig import DigParams, WheelLoaderDigPolicy
 
 ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-ap.add_argument("model", nargs="?", default="cad_wl")
+ap.add_argument("machine", nargs="?", default="cad_wl",
+                help="machine: cad_wl (default) or a wheel-loader machine package (--machine-file)")
 ap.add_argument("booms", nargs="?", default="0,0.02,0.04,0.06", help="comma list (rad)")
 add_machine_file_option(ap)
 # the boom list may start with "-" (a negative angle): take it out before argparse
@@ -32,9 +33,9 @@ argv = sys.argv[1:]
 nums = [x for x in argv if _NUM.fullmatch(x)]
 a = ap.parse_args([x for x in argv if x not in nums])
 apply_machine_files(ap, a)
-model = a.model
+machine = a.machine
 booms = [float(x) for x in (nums[0] if nums else a.booms).split(",")]
-be = GenesisWheelLoaderBackend(GenesisWLConfig(model=model, material="soil", scenery=False,
+be = GenesisWheelLoaderBackend(GenesisWLConfig(model=machine, material="soil", scenery=False,
                                                grain_pool=0))
 be.connect()
 r = be.robot
@@ -44,7 +45,7 @@ front = {r.get_joint(n).link.idx for n in s.wheel_joints[2:]}
 rear = {r.get_joint(n).link.idx for n in s.wheel_joints[:2]}
 bucket = {r.get_link(s.bucket_link).idx}
 weight = float(np.sum(_np(r.get_mass()))) * 9.81 / 1e3  # kN
-print(f"{model}: weight {weight:.1f} kN, wheel radius {s.wheel_radius} m, spawn height "
+print(f"{machine}: weight {weight:.1f} kN, wheel radius {s.wheel_radius} m, spawn height "
       f"{s.spawn_height} m")
 print(f"{'boom':>7} {'front kN':>9} {'rear kN':>8} {'bucket kN':>10} {'front z':>8} "
       f"{'edge x':>7} {'edge z':>7}")

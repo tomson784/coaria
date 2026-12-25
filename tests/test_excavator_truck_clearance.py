@@ -20,7 +20,6 @@ np = pytest.importorskip("numpy")
 pytest.importorskip("trimesh")  # site_machine reads the bucket mesh
 
 from coaria.backends.genesis_fleet import EXCAVATOR_GROUPS
-from coaria.backends.genesis_site import MachineState
 from coaria.backends.site_scenarios import build_scenario
 from coaria.policies.site_scripts import ExcavatorDigPolicy, ExcavatorScenario
 from coaria.robots.clearance import (
@@ -32,6 +31,7 @@ from coaria.robots.clearance import (
     truck_part_boxes,
 )
 from coaria.robots.dump_truck import CAD_TRUCK, truck_collision_boxes
+from coaria.robots.site_commands import SiteState
 from coaria.robots.site_machines import site_machine
 
 MARGIN = 0.03  # m: mesh samples must stay this far outside the truck boxes
@@ -47,7 +47,7 @@ def _replay(spec, pol, init, check=None, tmax=200.0):
     q.update({spec.joints[k]: v for k, v in init.items()})
     t = 0.0
     while t < tmax and pol.phase != "done":
-        s = MachineState(t=t, x=0.0, y=0.0, yaw=0.0, v=0.0,
+        s = SiteState(t=t, x=0.0, y=0.0, yaw=0.0, v=0.0,
                          joints={r: q[spec.joints[r]] for r in roles})
         c = pol.act(s)
         for _ in range(5):
@@ -160,7 +160,7 @@ def test_low_phases_stay_gated_while_the_swing_is_away_from_the_pile():
                                                                                g["park"])))
     pol._goto("penetrate", 0.0)
     q = pol.ik.solve(3.4, 2.9, 1.6, np.array([0.4, -0.6, 1.2]))  # dump pose
-    over = MachineState(t=0.0, x=0.0, y=0.0, yaw=0.0, v=0.0,
+    over = SiteState(t=0.0, x=0.0, y=0.0, yaw=0.0, v=0.0,
                         joints={"swing": 1.45, "boom": q[0], "arm": q[1], "bucket": q[2]})
     c = pol.act(over)
     assert pol.clear_stats["late_gated_ticks"] == 1
@@ -172,7 +172,7 @@ def test_low_phases_stay_gated_while_the_swing_is_away_from_the_pile():
     q_low = pol.ik.solve(sc.dig_r0 - 0.1 * sc.size, z, sc.bucket_angles[0], q)
     plain = pol._track(over, q_low, 0.0)
     assert c.joint_rates["boom"] != pytest.approx(plain.joint_rates["boom"])
-    near = MachineState(t=0.05, x=0.0, y=0.0, yaw=0.0, v=0.0,
+    near = SiteState(t=0.05, x=0.0, y=0.0, yaw=0.0, v=0.0,
                         joints={"swing": 0.02, "boom": q[0], "arm": q[1], "bucket": q[2]})
     pol.act(near)
     assert pol.clear_stats["late_gated_ticks"] == 1

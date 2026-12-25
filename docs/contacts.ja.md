@@ -22,7 +22,7 @@
 - [2. ショベルのダンプの回避（計画）](#2-ショベルのダンプの回避計画)
 - [3. 接触の監視（`machine_contacts`）](#3-接触の監視machine_contacts)
 - [4. 実測（各 1 回）](#4-実測各-1-回)
-  - [積込み（`run_truck_loading.py --model cad_wl --truck cad_truck --quality fast --cameras truck_side`）](#積込みrun_truck_loadingpy---model-cad_wl---truck-cad_truck---quality-fast---cameras-truck_side)
+  - [積込み（`run_truck_loading.py --machine cad_wl --truck cad_truck --quality fast --cameras truck_side`）](#積込みrun_truck_loadingpy---machine-cad_wl---truck-cad_truck---quality-fast---cameras-truck_side)
   - [CPU の再生（`tests/test_excavator_truck_clearance.py`）](#cpu-の再生teststest_excavator_truck_clearancepy)
   - [Genesis の試験（`tests/test_contacts_genesis.py`、CPU のバックエンド）](#genesis-の試験teststest_contacts_genesispycpu-のバックエンド)
   - [荷台の衝突形状（床と壁に分けた箱）](#荷台の衝突形状床と壁に分けた箱)
@@ -74,7 +74,7 @@
 - 目標の門: 残りの旋回の範囲（0.08 rad 刻み）で、段階の目標の姿勢か、今の姿勢との中間の姿勢がダンプに入るなら、経由の姿勢（バケットピンを放土の高さ以上に上げ、届く距離を内側へ縮め、バケットを巻き込む）に向かう。残りの範囲で目標の姿勢が入らなくなったら目標に向かう。
 - 旋回の門: 今の姿勢を 0.25 rad 先まで旋回させるとダンプに入るなら、旋回を止める（ブーム・アーム・バケットは動き続ける）。
 - 低い段階（`penetrate`・`dig`・`curl`）: 旋回が掘る方位から 0.05 rad（`CLEAR_NEAR`）以内なら門なし（普段の `to_dig` の後は必ずそう）。`to_dig` がタイムアウトで終わり、旋回がまだ離れているときは両方の門を使い続ける（`clear_stats["late_gated_ticks"]`）。避ける姿勢がない置き方（yaw 0 の向き）でも、CPU の再生で段階がタイムアウトを繰り返すだけで、作業具はダンプに入らない（`tests/test_excavator_truck_clearance.py`）。
-- 自機の車体の動き: 計画のダンプは最初の状態の車体の座標で与える。動力学的な型のクローラーは旋回の反力で少しずれる・回る（複数台・動力学的な型で最大 0.21 m・1.7°、§4）ので、上位の制御は自機の車体の姿勢（`MachineState` の x・y・yaw）の変化に合わせてダンプの箱を今の車体の座標に移す（`ExcavatorClearance.set_base_motion`。5 mm・0.002 rad 未満の変化では作り直さない）。使うのは自機の姿勢で、ダンプの実際の姿勢ではない。シミュレーションの姿勢は真の値なので、実機では自己位置推定の値になる。
+- 自機の車体の動き: 計画のダンプは最初の状態の車体の座標で与える。動力学的な型のクローラーは旋回の反力で少しずれる・回る（複数台・動力学的な型で最大 0.21 m・1.7°、§4）ので、上位の制御は自機の車体の姿勢（`SiteState` の x・y・yaw）の変化に合わせてダンプの箱を今の車体の座標に移す（`ExcavatorClearance.set_base_motion`。5 mm・0.002 rad 未満の変化では作り直さない）。使うのは自機の姿勢で、ダンプの実際の姿勢ではない。シミュレーションの姿勢は真の値なので、実機では自己位置推定の値になる。
 - 群ごとに選ぶ: `EXCAVATOR_GROUPS` の `"clearance": True` の群（cad_backhoe）だけが計画のダンプを渡す。いまの群は cad_backhoe だけ。
 - ダンプがない場面（現場の 1 台）では、回避の門は働かない。
 
@@ -125,7 +125,7 @@ GPU の実行は `--grains 0 --quality fast --cameras excavator,ego_excavator`�
 | 複数台・動力学的な型 | 1.44 | 1.49 | 0.23 ms/tick |
 | 積込み（cad_wl、動力学的な型） | 3.62 | 3.66 | 0.11 ms/tick |
 
-### 積込み（`run_truck_loading.py --model cad_wl --truck cad_truck --quality fast --cameras truck_side`）
+### 積込み（`run_truck_loading.py --machine cad_wl --truck cad_truck --quality fast --cameras truck_side`）
 
 `--no-truck-walls`（荷台の壁を衝突形状にしない）と比べた。同じコードで壁だけを変えた。
 

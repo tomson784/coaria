@@ -39,7 +39,7 @@ the script from there, so the final angles stay comparable). Removes one-off fir
 
 Site machines (`--model cad_backhoe | cad_dozer | cad_truck`): the
 same three modes with the site machine behind `--joint-converter sample_skid_drive` (direct:
-`ConvertingBackend` in this process; bridge: `--joint-converter`, `--site-motion`) and the
+`ConvertingBackend` in this process; bridge: `--joint-converter`, `--motion`) and the
 fixed test signal of scripts/bench_site_signals.py instead of `lever_values` (travel held at
 0, work-joint rates switching sign). Topics under /<backhoe|dozer|truck> (`--machine`). The
 model column reads `<model>/<motion>` (older rows: `<model>/physical` = dynamic); final_boom /
@@ -266,7 +266,7 @@ def build_backend(a: argparse.Namespace):
     cams = tuple(c for c in a.cameras.split(",") if c)
     w, h = (int(x) for x in a.camera_res.lower().split("x"))
     site = is_site(a.model)
-    skw = ({"control_mode": "joint", "site_motion": a.site_motion} if site else {})
+    skw = ({"control_mode": "joint", "motion": a.site_motion} if site else {})
     if getattr(a, "lidars", ""):
         skw.update(lidars=tuple(x for x in a.lidars.split(",") if x), lidar_hz=a.lidar_hz,
                    lidar_pattern=a.lidar_pattern, lidar_wait=True)
@@ -532,7 +532,7 @@ def site_args(a: argparse.Namespace) -> list[str]:
     if not is_site(a.model):
         return []
     return ["--machine", a.machine, "--joint-converter", a.joint_converter,
-            "--site-motion", a.site_motion]
+            "--motion", a.site_motion]
 
 
 def cpp_client_site_args(a: argparse.Namespace) -> list[str]:
@@ -856,7 +856,8 @@ class SensorCounter:
 def code_version() -> str:
     """Which bridge code ran: git HEAD (+ "-dirty" when src/ or scripts/ differ from it, or
     "nogit") and a hash of the ROS 2 adapter sources (src/coaria/adapters/ros2/*.py,
-    src/coaria/backends/genesis_wl.py, src/coaria/machine_io/backend.py and
+    src/coaria/backends/genesis_wl.py, src/coaria/backends/parts/*.py,
+    src/coaria/backends/wl_render_worker.py, src/coaria/machine_io/backend.py and
     ros2/coaria_bridge_cpp/src/*.cpp), which tells uncommitted variants apart. The image id does not: compose mounts the working tree."""
     root = Path(__file__).resolve().parents[1]
     h = hashlib.sha256()
@@ -868,6 +869,8 @@ def code_version() -> str:
         f = root / rel
         if f.is_file():
             h.update(rel.encode() + b"\0" + f.read_bytes())
+    for f in sorted((root / "src/coaria/backends/parts").glob("*.py")):
+        h.update(b"parts/" + f.name.encode() + b"\0" + f.read_bytes())
     # C++ front-end source (the binary in the image is built from it at image build)
     for f in sorted((root / "ros2/coaria_bridge_cpp/src").glob("*.cpp")):
         h.update(f.name.encode() + b"\0" + f.read_bytes())
@@ -919,7 +922,7 @@ def main() -> int:
                         "wheel loader always uses wheel_loader")
     p.add_argument("--joint-converter", default="sample_skid_drive", choices=SITE_CONVERTERS,
                    help="site machines: converter (the test signal is built for its schema)")
-    add_site_motion_args(p)  # --site-motion (old spelling --site-dynamics accepted)
+    add_site_motion_args(p)  # --motion (old spellings --site-motion, --site-dynamics accepted)
     p.add_argument("--scenario", default="flat", choices=["pile", "flat"])
     p.add_argument("--rmw", default=os.environ.get("RMW_IMPLEMENTATION", "rmw_fastrtps_cpp"))
     p.add_argument("--executor", default="single", choices=["single", "multi"])

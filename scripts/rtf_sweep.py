@@ -62,8 +62,9 @@ if str(REPO / "scripts") not in sys.path:
     sys.path.insert(0, str(REPO / "scripts"))
 from demo_manifest import report_value  # old report keys
 
-from coaria.cli_compat import canonical_argv  # old flag spellings
+from coaria.cli_compat import canonical_argv, script_renamed_flags  # old flag spellings
 from coaria.core.naming import LEGACY_MOTION
+from coaria.robots.registry import SITE_KINDS, list_machines
 
 # interpreter for the runs: --python, else $RTF_SWEEP_PYTHON, else the one running this script
 DEFAULT_PYTHON = os.environ.get("RTF_SWEEP_PYTHON") or sys.executable
@@ -84,7 +85,7 @@ NUMPY_ENV = {k: "numpy" for k in NUMBA_ENV_VARS}
 
 SCRIPTS = {"dig": "scripts/run_dig.py", "site": "scripts/run_site.py",
            "tl": "scripts/run_truck_loading.py", "fleet": "scripts/run_fleet.py"}
-SITE_MACHINES = ("cad_backhoe", "cad_backhoe20", "cad_dozer", "cad_truck")
+SITE_MACHINES = list_machines(SITE_KINDS)  # the built-in site machines
 # particle scene of each site machine (configs/demos/manifest.toml {granular_scene})
 SITE_SCENE = {"cad_backhoe": "small_pile", "cad_dozer": "small_windrow", "cad_truck": "dump"}
 # per-step log.csv column with the number of active pool grains
@@ -203,7 +204,7 @@ def cam_tag(cam: Cam | None) -> str:
 def baseline(scene: str) -> list[str]:
     """Baseline commands (B / C groups)."""
     if scene == "dig":
-        return ["--model", "cad_wl", "--plant", "cad", "--material", "soil", "--seconds", "15",
+        return ["--machine", "cad_wl", "--plant", "cad", "--material", "soil", "--seconds", "15",
                 "--no-plots", "--device", "cpu"]
     if scene in SITE_MACHINES:
         return ["--machine", scene, "--cycles", "1", "--seconds", "20"]
@@ -241,7 +242,7 @@ def _prev_cell_id(scene: str, cam: Cam | None, device: str, seconds: float) -> s
 
 
 def a_dig_argv(cam: Cam | None, device: str = "cpu", seconds: str = "15.0") -> list[str]:
-    a = ["--model", "cad_wl", "--plant", "cad", "--material", "soil", "--seconds", seconds,
+    a = ["--machine", "cad_wl", "--plant", "cad", "--material", "soil", "--seconds", seconds,
          "--no-plots", "--device", device, "--cameras", "" if cam is None else _cameras("dig", cam.n)]
     if cam is None:
         return a + ["--render", "sync"]
@@ -462,7 +463,7 @@ def build_runs() -> list[Run]:
         rid="C6-fleet-phys-rocks0-c0")
     for c in (Cam(4, render="deferred"), Cam(1, quality="photo", render="deferred")):  # C7b
         add("C7b", "dig", baseline("dig") + cam_args("dig", c), c, rid=f"C7b-dig-{cam_tag(c)}")
-    for s in ("cad_backhoe", "cad_backhoe20", "cad_dozer", "cad_truck", "tl", "fleet"):  # C9
+    for s in SITE_MACHINES + ("tl", "fleet"):  # C9
         add("C9", s, baseline(s), env=NUMPY_ENV, rid=f"C9-{s}-c0-numpy")
     add("C9", "cad_backhoe", baseline("cad_backhoe") + ["--motion", "dynamic"], env=NUMPY_ENV,
         rid="C9-cad_backhoe-phys-c0-numpy")
@@ -490,11 +491,12 @@ def _kind(scene: str) -> str:
 def _optional_runs(add, runs: list[Run]) -> None:
     """Optional groups C1x ... C10 (58 runs), without OPTIONAL_DROPPED. A condition whose
     script, argv and env equal a run already in the list is skipped (none is at present)."""
-    have = {(r.script, tuple(sorted(argv_options(r.argv).items())), tuple(sorted(r.env.items())))
-            for r in runs}
+    have = {(r.script, tuple(sorted(argv_options(r.argv, r.script).items())),
+             tuple(sorted(r.env.items()))) for r in runs}
 
     def opt(group, scene, argv, cam=None, rid=""):
-        key = (SCRIPTS[_kind(scene)], tuple(sorted(argv_options(argv).items())), ())
+        script = SCRIPTS[_kind(scene)]
+        key = (script, tuple(sorted(argv_options(argv, script).items())), ())
         if key in have:
             return
         have.add(key)
@@ -631,7 +633,7 @@ def estimate_s(r: Run) -> float:
     if base and base in prev:
         est = prev[base]
     else:
-        opts = argv_options(r.argv)
+        opts = argv_options(r.argv, r.script)
         cams = r.cam is not None
         phys = opts.get("--motion") == "dynamic"
         if r.mpm and "--granular-scene" in opts and opts.get("--grains") == "0":
@@ -670,11 +672,12 @@ def estimate_s(r: Run) -> float:
 # axes
 
 
-def argv_options(argv: list[str]) -> dict[str, str]:
+def argv_options(argv: list[str], script: str | None = None) -> dict[str, str]:
     """--flag value pairs (store_true flags map to ""), old flag spellings mapped to the new
     ones (cli_compat.canonical_argv: --dynamics physical -> --motion dynamic, --rocks ->
-    --grains)."""
-    argv = canonical_argv(list(argv))
+    --grains); `script` (the run's script path) adds the flags renamed in that script only
+    (cli_compat.script_renamed_flags), None the global renames only."""
+    argv = canonical_argv(list(argv), script_renamed_flags(script))
     out, i = {}, 0
     while i < len(argv):
         a = argv[i]
@@ -706,7 +709,7 @@ def switch_flags(argv: list[str]) -> str:
 
 
 def axes(r: Run) -> dict[str, str]:
-    o = argv_options(r.argv)
+    o = argv_options(r.argv, r.script)
     d = DEFAULTS[r.kind]
     material = o.get("--material", d["material"])
     if material == "soil" and o.get("--grain-cohesion") == "0":
@@ -751,7 +754,7 @@ def select(runs: list[Run], priority: str = "", groups: str = "", ids: str = "")
 def scaled_argv(argv: list[str], scale: float) -> list[str]:
     if scale == 1.0:
         return list(argv)
-    o = argv_options(argv)
+    o = argv_options(argv)  # --seconds only: no script-specific rename needed
     return set_opt_inplace(argv, "--seconds", f"{float(o['--seconds']) * scale:g}")
 
 
@@ -1145,7 +1148,7 @@ def collect_row(r: Run, run_dir: Path) -> dict | None:
         return None
     mon = json.loads(monp.read_text())
     ax = axes(r)
-    o = argv_options(r.argv)
+    o = argv_options(r.argv, r.script)
     cam = r.cam
     row = {k: "" for k in COLUMNS}
     row.update(

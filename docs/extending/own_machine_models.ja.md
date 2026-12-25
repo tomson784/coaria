@@ -223,14 +223,14 @@ env -u PYTHONPATH PYTHONPATH=src python scripts/preview_cad_models.py --models m
 | `dig_boom`、`edge_x0` | 掘削の姿勢の校正値（下のコマンドで測る） |
 | `suspension` | 車輪のばね（[machines.ja.md](machines.ja.md) 5章）。`None` で無し |
 
-`MODELS` に入ると、`run_dig.py --model` と `run_truck_loading.py --model` の選択肢に自動で出ます。
+`MODELS` に入ると、`run_dig.py --machine` と `run_truck_loading.py --machine` の選択肢に自動で出ます。
 
 ```bash
 # 掘削のブーム角を測る（前輪に荷重が載り、バケットが地面から離れるいちばん低い角）
 env -u PYTHONPATH PYTHONPATH=src python scripts/calibrate_dig_boom.py my_wl -0.02,0,0.02,0.04,0.06
 # 動かす（既定は動力学的な型。運動学的な型は --motion kinematic）
-env -u PYTHONPATH PYTHONPATH=src python scripts/run_dig.py --model my_wl --cameras ego,side
-env -u PYTHONPATH PYTHONPATH=src python scripts/run_truck_loading.py --model my_wl
+env -u PYTHONPATH PYTHONPATH=src python scripts/run_dig.py --machine my_wl --cameras ego,side
+env -u PYTHONPATH PYTHONPATH=src python scripts/run_truck_loading.py --machine my_wl
 ```
 
 - ホイールローダーは、動力学的な型がそのまま使えます（Genesis の関節の駆動と力の上限）。質量・慣性は URDF の値です。
@@ -339,7 +339,7 @@ cfg = FleetConfig(excavator="my_backhoe", loader="my_wl", truck="cad_truck", pla
 | 経路 | 使える機械 | 文書 |
 |---|---|---|
 | 目標値 `Action`（Core の契約） | ホイールローダー | [policies_and_backends.ja.md](policies_and_backends.ja.md) |
-| `genesis_site` の暫定の指令（速度、旋回速度、関節の角速度） | ショベル・ブルドーザー・ダンプ | [machines.ja.md](machines.ja.md) 3章 |
+| `genesis_site` の暫定の指令 `SiteDriveCommand`（速度、旋回速度、関節の角速度） | ショベル・ブルドーザー・ダンプ | [machines.ja.md](machines.ja.md) 3章 |
 | 機械レベルの指令と RAW のプロファイル | ホイールローダー（Genesis と ROS 2 ブリッジの `cad_wl`） | [../machine_io.ja.md](../machine_io.ja.md) |
 | 関節レベルの指令（車輪を含む関節ごとの角速度）と、開発者の信号からの変換 | ホイールローダー（Genesis の動力学的な型）、cad_backhoe・cad_backhoe20・cad_dozer・cad_truck と機械パッケージ（動力学的な型と運動学的な型。組み込みの名前は `site_joint.JOINT_SITE_MACHINES` と `drive_layout` にある）、ROS 2 ブリッジの `--joint-converter`（パッケージの変換は `package`） | [../ros2.ja.md](../ros2.ja.md) §16、§16.6 |
 

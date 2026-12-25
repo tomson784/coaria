@@ -24,9 +24,6 @@ ALGORITHM_SIDE = [
     *sorted((SRC / "adapters" / "ros2" / "ext_topics" / "samples").glob("*.py")),
     *sorted((SRC / "adapters" / "ros2" / "machine_io").glob("**/*.py")),  # once it exists
 ]
-# pre-existing: scripted site-machine policies drive the Genesis site backend directly; the idle
-# site policy imports only its command type (MachineCommand), lazily and without Genesis
-ALLOW_BACKEND_IMPORT = {SRC / "policies" / "site_scripts.py", SRC / "policies" / "idle.py"}
 FORBIDDEN_NAMES = {"GroundTruth", "ground_truth", "sensor_taps", "eval_ground_truth"}
 
 
@@ -41,7 +38,7 @@ def _violations(path: Path) -> list[str]:
         else:
             mods = []
         for m in mods:
-            if m.startswith("coaria.backends") and path not in ALLOW_BACKEND_IMPORT:
+            if m.startswith("coaria.backends"):
                 out.append(f"imports {m}")
         if isinstance(node, ast.ImportFrom):
             out += [f"imports name {a.name}" for a in node.names if a.name in FORBIDDEN_NAMES]
@@ -93,6 +90,16 @@ def _loaded(mods: list[str]) -> set[str]:
 def test_core_independence():
     loaded = _loaded(CORE_FREE)
     assert not loaded & {"genesis", "rclpy", "torch", "numpy", "yaml"}, loaded
+
+
+def test_site_commands_and_idle_policy_load_without_numpy_or_a_backend():
+    code = ("import sys\nimport coaria.robots.site_commands, coaria.policies.idle\n"
+            "print(' '.join(sorted(sys.modules)))")
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
+                       env={"PYTHONPATH": str(SRC.parent), "PATH": "/usr/bin:/bin"})
+    mods = set(r.stdout.split())
+    assert not {m.split(".")[0] for m in mods} & {"genesis", "rclpy", "torch", "numpy", "yaml"}
+    assert not {m for m in mods if m.startswith("coaria.backends")}
 
 
 def test_machine_io_independence():

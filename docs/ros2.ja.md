@@ -53,7 +53,7 @@ scripts/ros2_simple_teleop.sh down              # 止める
 - `ros2 topic pub` を止めると、0.5 秒後に機械も止まります（走行は 0、関節はその場で保持）。
 - 機種ごとのコマンド（トピック名、関節名）は [examples/ros2_simple_teleop/commands.sh](../examples/ros2_simple_teleop/commands.sh) にあります。
 - 機械パッケージ（[extending/tutorial_own_machine.ja.md](extending/tutorial_own_machine.ja.md)）も動かせます: `COARIA_MACHINE_DIR=<フォルダ> scripts/ros2_simple_teleop.sh up <パッケージ名>`。
-- トルクで動かす関節を持つ機械パッケージ（種類 `custom`、[extending/tutorial_own_machine.ja.md](extending/tutorial_own_machine.ja.md) §12）は、動力学的な型が要ります。`up` に `--site-motion dynamic` を足してください。運動学的な型はトルクの関節を受け付けません。
+- トルクで動かす関節を持つ機械パッケージ（種類 `custom`、[extending/tutorial_own_machine.ja.md](extending/tutorial_own_machine.ja.md) §12）は、動力学的な型が要ります。`up` に `--motion dynamic` を足してください。運動学的な型はトルクの関節を受け付けません。
 - 最初の起動では、シーンの構築とカーネルのコンパイルに数分かかります。
 - 動かしながら Genesis のビューアの窓で様子を見るには: `scripts/ros2_simple_teleop.sh up --viewer cad_backhoe`（WSL2 では `--wsl-gpu` を足すと GPU の OpenGL）。ホストに表示の環境が要り、RTF が下がることがあります（§19.5）。
 
@@ -103,7 +103,7 @@ RMW_IMPLEMENTATION=rmw_cyclonedds_cpp python3 -m coaria.adapters.ros2.bridge
 | `--status-period` | 1.0 | `bridge_status` の周期（秒、単調増加の時計 steady。システムの時計の飛びで止まらない） |
 | `--tick-profile` | | 計測だけ（opt-in）: バックエンドのタイマーの 1 刻みあたりの時間を `bridge_status` に足し、止めるときに `tick_profile` の行を出す。realtime では刻みごとの締め切りからの遅れと内訳も（§16.7.2）。`--frontend cpp` では拒否 |
 | `--no-lockstep-prepare` | | lockstep: 応答の後に次の刻みの地形の分を先に回すのをやめる（既定は回す。Genesis だけ効く。§12.10） |
-| `--model`、`--material`、`--scenario`、`--truck`、`--device`、`--seed`、`--grains` | | Genesis だけ（§12、§15.1） |
+| `--model`、`--motion`、`--material`、`--scenario`、`--truck`、`--device`、`--seed`、`--grains` | | Genesis だけ（§12、§15.1） |
 
 ## 3. トピックとサービス
 
@@ -410,6 +410,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_wl --scenar
 | `--truck` | `cad_truck` | `--scenario truck_loading` だけ。静止したトラックか、ダンプの機械パッケージ |
 | `--device` | `cpu` | `cpu`。`gpu` も選べますが、このイメージに CUDA の torch はありません（未確認） |
 | `--seed` | 0 | Genesis の乱数の種 |
+| `--motion` | 機械ごとの既定 | 運動モデル: `kinematic` か `dynamic`。省くと、ホイールローダーは `dynamic`、cad_backhoe・cad_backhoe20・cad_dozer・cad_truck は `kinematic`（16.6節）。ホイールローダーは `dynamic` だけです。`--motion kinematic` は拒否します（運動学的な型のホイールローダーは 4 値の `Action` だけを受けます） |
 | `--tick-ns` | 10000000 | Genesis では 10 ms だけ。ほかの値は拒否します（確かめていないため） |
 
 - 拒否されたときは、終了コード 2 で止まります（domain の拒否と同じ）。
@@ -647,7 +648,7 @@ python3 -m coaria.adapters.ros2.bridge --frontend cpp --mode ros2_lockstep \
 
 ### 13.7 cad_backhoe・cad_dozer・cad_truck（関節の指令のスキーマ）
 
-- `--frontend cpp` は `cad_backhoe`・`cad_backhoe20`・`cad_dozer`・`cad_truck`（`--site-motion kinematic|dynamic`）の `--joint-converter` を受ける。ホストは rclpy のブリッジと同じ `ConvertingBackend` を作る。ホイールローダーの `--joint-converter`（`identity`・`sample_wl_drive`）は、C++ 前段で rclpy と比べていないので拒否する（終了コード 2。`ShmHost` はバックエンドを作る前に拒否する）。
+- `--frontend cpp` は `cad_backhoe`・`cad_backhoe20`・`cad_dozer`・`cad_truck`（`--motion kinematic|dynamic`）の `--joint-converter` を受ける。ホストは rclpy のブリッジと同じ `ConvertingBackend` を作る。ホイールローダーの `--joint-converter`（`identity`・`sample_wl_drive`）は、C++ 前段で rclpy と比べていないので拒否する（終了コード 2。`ShmHost` はバックエンドを作る前に拒否する）。
 - 指令と feedback の長さはスキーマから取る（最大 16 チャンネル、名前は頭に書く）。これらの建機のスキーマは 6〜10 チャンネルで、枠の形は変えていない。
 - `joint_states`: rclpy のブリッジと同じ規則。これらの建機は作業の関節（URDF の名前）の位置と速度。ホストがバックエンドの `joint_state_indices()`（`SiteJointBackend` に足した。`joint_state(obs)` が読む feedback の値の位置）を共有メモリの頭に一度だけ書き、前段は毎回 feedback の値からそのまま詰める（Python を呼ばない）。`joint_state()` はあるが `joint_state_indices()` がないバックエンドは、始める前に拒否する。`joint_state` のない建機は出さない（rclpy と同じ）。
 - 共有メモリの頭の版は 2。版 1 の頭の項目はそのままの位置にあり、その後ろに `joint_states` の表（数、名前、位置と速度の添え字）がある。feedback・指令・要求・返事の区画の位置と大きさは版 1 と同じ。ホストは、表が空でないとき（cad_backhoe・cad_dozer・cad_truck）は版 2、表が空のとき（ホイールローダー）は版 1 を書く（`shm.header_version`）。前段は、版 1 を表が 0 個のときだけ受ける。それ以外の版の違い（版 1 の前段に版 2 の頭、版 1 で表が空でない、未知の版）は、つながずに止まる（前段の終了コード 3、ホストは終了コード 1）。ホイールローダーは表が空（0 個）で、`Feedback.joints` から articulation・boom・bucket を出す。
@@ -659,7 +660,7 @@ python3 -m coaria.adapters.ros2.bridge --frontend cpp --mode ros2_lockstep \
 
 - 環境: `coaria:ros2-mio` と WSL の GPU のオーバーレイ、物理は CPU、Fast DDS、平地、WSL2。`--spin-us 0`。rep ごとに機械と組を順に回し、各組は direct と lockstep を 1 回ずつ（1 回ごとに新しいコンテナ）。
 - CSV: [bench/ros2_bridge_genesis_rtf_site_cpp.csv](bench/ros2_bridge_genesis_rtf_site_cpp.csv)（36 行、`note` は `laneC1-<機械>-<前段>-<クライアント>-r<rep>`）。
-- コマンド（1 回分）: `docker compose -f docker/compose.ros2-mio.yaml -f docker/compose.ros2-mio.wsl.yaml run --rm -T -v <scratch>:/scr mio python3 scripts/bench_ros2_genesis_rtf.py --reps 1 --ticks 3000 --rmw rmw_fastrtps_cpp --model cad_backhoe|cad_dozer --site-motion kinematic --modes direct,lockstep --ticks-per-command 2 --append --out /scr/rtf_cpp_site.csv --note ... [--frontend cpp --spin-us 0 [--client-impl cpp]]`
+- コマンド（1 回分）: `docker compose -f docker/compose.ros2-mio.yaml -f docker/compose.ros2-mio.wsl.yaml run --rm -T -v <scratch>:/scr mio python3 scripts/bench_ros2_genesis_rtf.py --reps 1 --ticks 3000 --rmw rmw_fastrtps_cpp --model cad_backhoe|cad_dozer --motion kinematic --modes direct,lockstep --ticks-per-command 2 --append --out /scr/rtf_cpp_site.csv --note ... [--frontend cpp --spin-us 0 [--client-impl cpp]]`
 
 | 機械（運動学的な型） | 前段 / クライアント | 直接 RTF | lockstep RTF | 低下（rep ごと） | ブリッジの費用 平均 / p99 の差（ms / step） |
 |---|---|---|---|---|---|
@@ -1133,7 +1134,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_backhoe --m
   --mode ros2_lockstep --joint-converter sample_skid_drive
 # ダンプ（動力学的な型）、関節の指令をそのまま（荷台 + 6輪）
 python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_truck --machine truck \
-  --site-motion dynamic --joint-converter identity
+  --motion dynamic --joint-converter identity
 ```
 
 | 機械 | 作業の関節 | 走行の駆動（rad/s） |
@@ -1159,7 +1160,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_truck --mac
 
 ### 16.7 cad_backhoe・cad_dozer・cad_truck の遅れと RTF（各条件 3 回、目安）
 
-`scripts/bench_ros2_bridge.py`（遅れ）と `scripts/bench_ros2_genesis_rtf.py`（RTF）は、`--model cad_backhoe | cad_dozer | cad_truck`、`--site-motion`、`--joint-converter sample_skid_drive`、センサー（`--cameras`・`--lidars`）を受け付ける。計り方はホイールローダーと同じ（遅れ: 指令の publish から、その sequence を受け付けた feedback まで、クライアントの monotonic 時計。RTF: realtime は feedback の stamp、lockstep は pace なし）。
+`scripts/bench_ros2_bridge.py`（遅れ）と `scripts/bench_ros2_genesis_rtf.py`（RTF）は、`--model cad_backhoe | cad_dozer | cad_truck`、`--motion`、`--joint-converter sample_skid_drive`、センサー（`--cameras`・`--lidars`）を受け付ける。計り方はホイールローダーと同じ（遅れ: 指令の publish から、その sequence を受け付けた feedback まで、クライアントの monotonic 時計。RTF: realtime は feedback の stamp、lockstep は pace なし）。
 
 - 試験の信号（調整していない固定の信号。`scripts/bench_site_signals.py`）: 走行 0（その場に止まる）、1 番目の作業の関節を上限の 0.25 倍で 100 指令ごとに符号を反転、2 番目を 50 指令ごと。
 - 環境: `coaria:ros2-mio` と WSL の GPU のオーバーレイ、物理は CPU、Fast DDS、1 本の executor、平地。どの実行も 1 回ずつ新しいコンテナで、各 rep の中で順番を混ぜて実行した。生データ: `docs/bench/ros2_bridge_latency_site.csv`、`docs/bench/ros2_bridge_genesis_rtf_site.csv`。
@@ -1246,7 +1247,7 @@ docker compose -f docker/compose.ros2-mio.yaml -f docker/compose.ros2-mio.wsl.ya
   -v <scratch>:/scr mio \
   python3 scripts/bench_ros2_genesis_rtf.py --reps 3 --ticks 3000 --rmw rmw_fastrtps_cpp \
   --sensor-columns --append --out /scr/rtf.csv --warmup-commands 20 --note <note> \
-  --model cad_backhoe --site-motion kinematic|dynamic --cameras ego --render-mode deferred \
+  --model cad_backhoe --motion kinematic|dynamic --cameras ego --render-mode deferred \
   --modes direct,lockstep,realtime --ticks-per-command 2      # cad_wl: --model cad_wl --cameras ego
 ```
 
@@ -1344,7 +1345,7 @@ docker compose -f docker/compose.ros2-mio.yaml -f docker/compose.ros2-mio.wsl.ya
   -v <scratch>:/scr mio \
   python3 scripts/bench_ros2_genesis_rtf.py --reps 1 --ticks 3000 --rmw rmw_fastrtps_cpp \
   --sensor-columns --append --out /scr/<csv> --warmup-commands 20 --note <note> \
-  --model cad_backhoe --site-motion kinematic|dynamic --cameras ego --camera-res 640x360 \
+  --model cad_backhoe --motion kinematic|dynamic --cameras ego --camera-res 640x360 \
   [--depth-cameras ego] --render-mode deferred|split --modes lockstep,realtime --ticks-per-command 2
 ```
 
@@ -1554,7 +1555,7 @@ docker compose -f docker/compose.ros2-mio.yaml -f docker/compose.ros2-mio.wsl.ya
   -v <scratch>:/scr mio python3 scripts/bench_ros2_genesis_rtf.py \
   --reps 1 --ticks 3000 --rmw rmw_fastrtps_cpp --modes direct,lockstep,realtime --cameras ego \
   --camera-res 640x360 --sensor-columns --append --scenario flat [--depth-cameras ego] \
-  [--model cad_backhoe --site-motion kinematic --joint-converter sample_skid_drive --render-mode deferred] \
+  [--model cad_backhoe --motion kinematic --joint-converter sample_skid_drive --render-mode deferred] \
   --out /scr/<機械>_<depth|nodepth>.csv --note S4-...
 ```
 
@@ -1589,7 +1590,7 @@ ros2 topic pub ─/<ns>/cmd_vel (Twist)──────────┐
 
 | コマンド | すること |
 |---|---|
-| `scripts/ros2_simple_teleop.sh up <model> [ブリッジの引数]` | Genesis のブリッジ（`ros2_realtime`、RTF 1、CPU、機種のサンプルの変換）と中継ノードを裏で起動し、ブリッジの準備ができるまで待ちます。`<model>` は `cad_wl`、`cad_backhoe`、`cad_backhoe20`、`cad_dozer`、`cad_truck`、または `COARIA_MACHINE_DIR=<フォルダ>` を付けて機械パッケージの名前（[extending/tutorial_own_machine.ja.md](extending/tutorial_own_machine.ja.md)）。残りの引数はブリッジに渡します（例: `--site-motion dynamic`、`--scenario flat`、`--grains 0`） |
+| `scripts/ros2_simple_teleop.sh up <model> [ブリッジの引数]` | Genesis のブリッジ（`ros2_realtime`、RTF 1、CPU、機種のサンプルの変換）と中継ノードを裏で起動し、ブリッジの準備ができるまで待ちます。`<model>` は `cad_wl`、`cad_backhoe`、`cad_backhoe20`、`cad_dozer`、`cad_truck`、または `COARIA_MACHINE_DIR=<フォルダ>` を付けて機械パッケージの名前（[extending/tutorial_own_machine.ja.md](extending/tutorial_own_machine.ja.md)）。残りの引数はブリッジに渡します（例: `--motion dynamic`、`--scenario flat`、`--grains 0`） |
 | `scripts/ros2_simple_teleop.sh up --viewer [--wsl-gpu] <model> [ブリッジの引数]` | 同じものを、Genesis のビューアの窓つきで（§19.5） |
 | `scripts/ros2_simple_teleop.sh shell` | ROS を読み込んだ bash。ブリッジと同じネットワークと IPC の名前空間です（`ros2 topic pub`・`echo` 用） |
 | `scripts/ros2_simple_teleop.sh pub <引数>` | そのネットワークで `ros2 topic pub <引数>` を 1 つ実行 |

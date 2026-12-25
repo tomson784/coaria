@@ -31,7 +31,7 @@ Audience: people who improve the T0 terrain, and people who build T1 (local part
 |---|---|---|
 | T0: height field + volume ledger | `HeightfieldTerrain` in `terrain/heightfield.py` (NumPy only) | Implemented. Used by all backends |
 | Bed payload | `VesselLoad` in `terrain/vessel.py` (a small `HeightfieldTerrain`) | Implemented |
-| T1: local particles | `GrainPool` in `backends/genesis_wl.py` (rigid grains, with a cap) | Default for every material with a `GrainSpec`, in genesis_wl and fleet (`grain_pool=0` turns it off). cad_backhoe, cad_backhoe20, cad_dozer, cad_truck: default in `run_site.py`, while `SiteConfig.grain_pool` defaults to 0 |
+| T1: local particles | `GrainPool` in `backends/parts/grain_pool.py` (rigid grains, with a cap) | Default for every material with a `GrainSpec`, in genesis_wl and fleet (`grain_pool=0` turns it off). cad_backhoe, cad_backhoe20, cad_dozer, cad_truck: default in `run_site.py`, while `SiteConfig.grain_pool` defaults to 0 |
 | T2: local MPM | `GenesisParticlePatch` in `backends/genesis_granular.py` (Genesis MPM, or PBD) | Experimental opt-in (`granular="mpm"`, GPU only). The default stays T0 |
 
 - T0 is a model of "the task can be completed". It is not a model of soil mechanics.
@@ -69,16 +69,16 @@ assert isinstance(my_terrain, TerrainModel)  # members exist (signatures are not
 
 | Function | Called from | Rate |
 |---|---|---|
-| `interact(geom, pose, dt)` → `StepReport` | `genesis_wl._terrain_tick`, the `genesis_site` tick, each tool in `genesis_fleet` | Every physics tick (default 100 Hz) |
+| `interact(geom, pose, dt)` → `StepReport` | `genesis_wl._terrain_tick`, the `genesis_site` tick, each tool in `genesis_fleet` (all through `tool_step` in `backends/parts/tool.py`) | Every physics tick (default 100 Hz) |
 | `relax_local(center, half=3.0)` | Same as above. Only on ticks with cutting, pushing, or spillage | Every physics tick |
 | `relax(iterations=2)` | Global relaxation | `terrain_hz` (default 20 Hz) |
-| `heights_at(x, y)`, `height_at`, `support_plane` | Wheel support (`genesis_wl.send_action`), crawler fitting (`genesis_site._place_base`), rock landing | Every physics tick |
+| `heights_at(x, y)`, `height_at`, `support_plane` | Wheel support (`wheel_support_poses` in `backends/parts/wheel_support.py`), crawler fitting (`genesis_site._place_base`), rock landing | Every physics tick |
 | `deposit(x, y, volume, radius)` | Rocks returning to the ground, pouring from a truck bed, conveyor flow falling off | When needed |
 | `add_pile(...)` | Initial piles of a scenario | At `reset` |
 | `fill_polygon` | Payload display (cross-section) | Display rate |
 | `bucket_capacity` | Used inside `interact`. Backends do not call it directly (they receive the capacity in `StepReport.capacity`) | — |
 | `cut_sink`, `spill_sink` | Hooks through which the T1 layer or a truck bed receives part of the cut and spilled volume | From inside `interact` |
-| `blocked`, `depth_filtered`, `surcharge_filtered`, `payload_volume`, `sweep_dir`, `shove_hold`, `shove_blocked`, `blade_v` | Per-tool state. In multi-machine, it is swapped per tool (`genesis_fleet._ToolSlot`). On ticks where a tool is stopped (no pose, and so on), `blocked`, `shove_blocked`, `shove_hold`, and `blade_v` are cleared | Every tool tick |
+| `blocked`, `depth_filtered`, `surcharge_filtered`, `payload_volume`, `sweep_dir`, `shove_hold`, `shove_blocked`, `blade_v` | Per-tool state. In multi-machine, it is swapped per tool (`_ToolSlot` in `backends/parts/tool.py`). On ticks where a tool is stopped (no pose, and so on), `blocked`, `shove_blocked`, `shove_hold`, and `blade_v` are cleared | Every tool tick |
 | `other_blocked` | Cells that other tools using the same terrain are pushing. The global `relax()` excludes them. The backend sets the other tools' `shove_blocked` and resets it to None after the tick (`genesis_fleet`) | Every tool tick |
 
 `StepReport` (return value of `interact`):
@@ -156,7 +156,7 @@ The roadmap order is T0 → T1 → T2. T1 and T2 are decided after measuring the
 - Do not treat the volume held by one particle and the grain size as the same thing.
 - Measure speed while varying the allocated count and the active count separately.
 
-The rigid grain layer (`GrainPool`) lives inside the Genesis backend (`backends/genesis_wl.py`). `terrain/` holds only NumPy parts. If you separate the parts that do not depend on the physics engine (pool management, moving volume in and out of the ledger, return conditions) into `terrain/`, you can test them with NumPy only.
+The rigid grain layer (`GrainPool`) lives with the Genesis backends (`backends/parts/grain_pool.py`). `terrain/` holds only NumPy parts. If you separate the parts that do not depend on the physics engine (pool management, moving volume in and out of the ledger, return conditions) into `terrain/`, you can test them with NumPy only.
 
 ### 4.2 When considering T2 (local MPM)
 

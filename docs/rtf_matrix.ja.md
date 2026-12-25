@@ -107,7 +107,7 @@
 
 | 場面 | 中身 | コマンド（抜粋） | 長さ |
 |---|---|---|---|
-| `cad_wl`（dig） | ホイールローダーの掘削（土）。Genesis の剛体物理＋地形 T0＋剛体粒プール（既定の 60 個、soil は粘着・粘性減衰つき） | `scripts/run_dig.py --model cad_wl --plant cad --material soil --seconds 15 --no-plots` | 15 秒（raytrace は 8 秒） |
+| `cad_wl`（dig） | ホイールローダーの掘削（土）。Genesis の剛体物理＋地形 T0＋剛体粒プール（既定の 60 個、soil は粘着・粘性減衰つき） | `scripts/run_dig.py --machine cad_wl --plant cad --material soil --seconds 15 --no-plots` | 15 秒（raytrace は 8 秒） |
 | `cad_backhoe` | バックホウ（油圧ショベル）の掘削・積込み。既定はプール 60 で、運動学的な型（NumPy）＋地形 T0 にプールのための Genesis のシーンが付く。`--grains 0` の行は**運動学的な型（NumPy）＋地形 T0 だけ**で、カメラがあるときだけ Genesis のシーンを作って描画する | `scripts/run_site.py --machine cad_backhoe --cycles 1 --seconds 20 --grains 0 --render sync` | 要求 20 秒（作業が 17 秒で終わる。実際の長さは CSV の `sim_s`） |
 | `cad_dozer` / `cad_truck` | ブルドーザーの押土 / ダンプ（コンベヤで積む）。`cad_backhoe` と同じ方式 | `scripts/run_site.py --machine cad_dozer ...` など | 要求 20 秒 |
 | `cad_backhoe20` | 20 t 級のバックホウ。`cad_backhoe` と同じ方式 | `scripts/run_site.py --machine cad_backhoe20 --cycles 1 --seconds 20` | 要求 20 秒（運動学的 18.6 秒、動力学的 19.4 秒で終わる） |
@@ -849,7 +849,7 @@ NumPy の行は、5 つの環境変数 `COARIA_TERRAIN_KERNEL`、`COARIA_WHEEL_S
 | [../scripts/rtf_sweep.py](../scripts/rtf_sweep.py) | 掃引のドライバ（条件の一覧・確認・実行・集計） |
 | [../scripts/docs_figures/rtf_matrix.py](../scripts/docs_figures/rtf_matrix.py) | 図1・2 を CSV から描く（Genesis は使わない） |
 
-CSV の列の名前は、記録したときのままです。`rtf_sweep.py` は今、プールの列を `grains`、`grains_req`、`grains_ms`、`grain_stats` の名前で、運動モデルを `motion`（値は `dynamic`）の名前で書き、読むときは新旧どちらの名前も受け付けます。`cmd` の列のコマンドは古いフラグ `--rocks`（今の `--grains`）と `--dynamics physical|kinematic`（今の `--motion dynamic|kinematic`）を使っています。
+CSV の列の名前は、記録したときのままです。`rtf_sweep.py` は今、プールの列を `grains`、`grains_req`、`grains_ms`、`grain_stats` の名前で、運動モデルを `motion`（値は `dynamic`）の名前で書き、読むときは新旧どちらの名前も受け付けます。`cmd` の列のコマンドは古いフラグ `--rocks`（今の `--grains`）、`--dynamics physical|kinematic`（今の `--motion dynamic|kinematic`）、`run_dig.py`・`run_truck_loading.py` の `--model`（今の `--machine`）を使っています。
 
 | 列 | 意味 |
 |---|---|

@@ -12,7 +12,7 @@ mkdir -p "$OUT"
 dig() {  # material tag extra-args...
   local mat=$1 tag=$2; shift 2
   echo "== $mat $tag $*"
-  timeout 1800 $PY scripts/run_dig.py --model cad_wl --material "$mat" --seconds "$SEC" --no-plots \
+  timeout 1800 $PY scripts/run_dig.py --machine cad_wl --material "$mat" --seconds "$SEC" --no-plots \
     $([ "$mat" = coarse_rock ] || echo --grains 0) \
     --out "$OUT" --tag "$tag" "$@" > "$OUT/cad_wl_${mat}_${tag}.log" 2>&1 || echo "FAILED $mat $tag"
 }

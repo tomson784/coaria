@@ -22,6 +22,7 @@ import numpy as np
 
 from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfig
 from coaria.backends.mock_machine import MockMachineBackend
+from coaria.cli_compat import add_renamed_option, check_renamed
 from coaria.core.machine import WHEEL_LOADER_SCHEMA as S
 
 PUBLIC = {"cad_wl"}  # allowlist: local-only descriptions are never published
@@ -31,14 +32,16 @@ IN = [c.name for c in S.inputs]
 OUT = [c.name for c in S.outputs]
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--model", default="cad_wl")
+add_renamed_option(ap, "--machine", "--model", default="cad_wl",
+                   help="wheel loader (formerly --model)")
 ap.add_argument("--device", default="cpu")
 ap.add_argument("--out", default="outputs/machine_response/machine_response_cad_wl.csv")
 args = ap.parse_args()
-if args.model not in PUBLIC:
-    raise SystemExit(f"{args.model} is not a public model: measure one of {sorted(PUBLIC)}")
+check_renamed(ap, args)
+if args.machine not in PUBLIC:
+    raise SystemExit(f"{args.machine} is not a public model: measure one of {sorted(PUBLIC)}")
 
-be = GenesisWheelLoaderBackend(GenesisWLConfig(model=args.model, device=args.device,
+be = GenesisWheelLoaderBackend(GenesisWLConfig(model=args.machine, device=args.device,
                                                control_mode="machine", pile_center=(100.0, 0.0),
                                                grain_pool=0))  # T0 only, comparable
 be.connect()
@@ -205,7 +208,7 @@ with out.open("w", newline="", encoding="utf-8") as f:
     w = csv.DictWriter(f, fieldnames=list(rows[0]))
     w.writeheader()
     w.writerows(rows)
-print(f"model {args.model}, device {args.device}, physics {be.cfg.physics_hz} Hz, "
+print(f"machine {args.machine}, device {args.device}, physics {be.cfg.physics_hz} Hz, "
       f"command every {DT_CMD * 1e3:.0f} ms (valid {VALID_NS / 1e6:.0f} ms); {len(rows)} rows -> {out}")
 print(f"drive model mass (URDF get_mass, also given to the point-mass mock): {be.drive.p.mass:.1f} kg")
 for test, metric, value in summary:

@@ -74,7 +74,7 @@
 4. 動かして確かめる。
 
    ```bash
-   PYTHONPATH=src python scripts/run_dig.py --model <名前> --material soil --cameras side
+   PYTHONPATH=src python scripts/run_dig.py --machine <名前> --material soil --cameras side
    ```
 
 ### 2.2 守ること
@@ -123,11 +123,11 @@
    | `cad` | `cad_models` の名前（4章） |
 
 2. 道具の断面を作る（3.2節）。
-3. 上位の制御を書く（`policies/site_scripts.py`）。入力は `MachineState`（時刻、車体の位置、速度、関節角）だけにする。
+3. 上位の制御を書く（`policies/site_scripts.py`）。入力は `SiteState`（時刻、車体の位置、速度、関節角）だけにする。
 4. シナリオを足す（`backends/site_scenarios.py` の `build_scenario`）。土山・カメラ・初期姿勢を決める。
 5. テストを足す（7章）。`scripts/run_site.py --machine` は名前を `is_site_machine`（`CAD_SITE_MACHINES` と機械パッケージ）で確かめるので、スクリプトの変更は要らない。
 
-注意: `run_site.py` の上位の制御が使う指令 `coaria.backends.genesis_site.MachineCommand`（速度、旋回速度、関節の角速度）は、仮のものです。`coaria.core.machine.MachineCommand`（機械レベルの指令）とは、名前が同じでも別のものです。ROS 2 側からは、関節レベルの指令で動かせます（`site_joint.JOINT_SITE_MACHINES` と機械パッケージ、スキーマは `joint_rate_schema`、ブリッジの `--joint-converter`）。[control_io.ja.md](control_io.ja.md) と [../ros2.ja.md §16](../ros2.ja.md#16-関節レベルの指令と受けた信号からの変換) を見てください。6章のレバー・ペダルのスキーマは任意です。
+注意: `run_site.py` の上位の制御が使う指令 `coaria.robots.site_commands.SiteDriveCommand`（速度、旋回速度、関節の角速度）は、仮のものです。`coaria.core.machine.MachineCommand`（機械レベルの指令）とは別のものです。`coaria.backends.genesis_site` の `MachineCommand`、`JointCommand`、`MachineState` は、`SiteDriveCommand`、`SiteJointCommand`、`SiteState` の非推奨の別名です。ROS 2 側からは、関節レベルの指令で動かせます（`site_joint.JOINT_SITE_MACHINES` と機械パッケージ、スキーマは `joint_rate_schema`、ブリッジの `--joint-converter`）。[control_io.ja.md](control_io.ja.md) と [../ros2.ja.md §16](../ros2.ja.md#16-関節レベルの指令と受けた信号からの変換) を見てください。6章のレバー・ペダルのスキーマは任意です。
 
 ### 3.2 道具の断面（`BucketGeometry`）
 
@@ -295,9 +295,10 @@ Genesis のホイールローダーは `GenesisWLConfig(control_mode="machine")`
 ## 8. デモのスクリプト
 
 - 既存のスクリプトに機種を足すのが簡単です。
-  - ホイールローダー: `scripts/run_dig.py --model`、`scripts/run_truck_loading.py --model`（`MODELS` から自動で選べる）。
+  - ホイールローダー: `scripts/run_dig.py --machine`、`scripts/run_truck_loading.py --machine`（`MODELS` から自動で選べる）。
   - 3章の建機: `scripts/run_site.py --machine`（`CAD_SITE_MACHINES` の名前と機械パッケージを受け付ける）。
   - 複数台: `scripts/run_fleet.py`（`backends/genesis_fleet.py`）。
+- 組み込みの機械の名前と種類は、1 つの表 `coaria.robots.registry.BUILTIN_MACHINES` にあります（`list_machines(kind)`、`machine_kind(name)`。`COARIA_MACHINE_PATH` の機械パッケージは組み込みの機械の後に来ます）。組み込みの機械を足すときは、この表にも足します。`tests/test_machine_registry.py` が `MODELS`・`CAD_SITE_MACHINES` と合っているかを確かめます。
 - 出力は `outputs/`（git 管理外）に出ます。動画や画像をリポジトリに入れるときは、9章を確かめてください。
 
 ---

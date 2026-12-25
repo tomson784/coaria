@@ -222,7 +222,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_backhoe --m
 
 - Topics are under `/<machine>` (here `/backhoe`): `command` (`coaria_msgs/MachineCommand`, `schema_id` = your schema id, e.g. `my_lever/0.1`), `feedback` (`coaria_msgs/MachineFeedback`: joint and drive encoder values; `applied_inputs` in your units), `joint_states` ([../ros2.md](../ros2.md) §16.2).
 - Your node takes `stamp_ns`, `clock_domain` and `epoch` from the latest `feedback`, sets `valid_until_ns` (for example `stamp_ns` + 100 ms), increases `sequence` for every command, and fills `names` and `values` (empty `names`: `values` in schema order and complete). `coaria.adapters.ros2.mapping.command_to_msg` turns a `MachineCommand` into the message.
-- `--site-motion dynamic` selects the dynamic motion model for cad_backhoe, cad_backhoe20, cad_dozer and cad_truck (default `kinematic`). For the wheel loader use `--model cad_wl` with `sample_wl_drive` or your own converter.
+- `--motion dynamic` selects the dynamic motion model for cad_backhoe, cad_backhoe20, cad_dozer and cad_truck (default `kinematic`). The wheel loader runs with `dynamic` only. For the wheel loader use `--model cad_wl` with `sample_wl_drive` or your own converter.
 - `--joint-converter` needs `--backend genesis` and cannot be combined with `--machine-io-profile`. With `--frontend cpp` (experimental) it is accepted for cad_backhoe, cad_backhoe20, cad_dozer and cad_truck only ([../ros2.md](../ros2.md) §16.1).
 
 ### 3.7 Write a unit test

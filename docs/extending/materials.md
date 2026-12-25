@@ -97,7 +97,7 @@ The T0 terrain turns the height field into a volume ledger. The unit of the ledg
 | `fill_resistance` | `_reaction` | During cutting, payload amount × `fill_resistance` is added |
 | `color` | Display of terrain, payload, and rocks (`rendering.shading.terrain_colors` and so on) | Appearance only |
 | `display_stone_diameter` | `backends/wl_visuals.py` (display-only stones on the surface and in the payload, roughness of the payload surface) | Appearance only |
-| `grain`, `porosity` | `backends/genesis_wl.GrainPool` (chapter 4) | Whether a rigid grain pool is created; grain shape, size, density, friction, cohesion; volume of one grain |
+| `grain`, `porosity` | `GrainPool` in `backends/parts/grain_pool.py` (chapter 4) | Whether a rigid grain pool is created; grain shape, size, density, friction, cohesion; volume of one grain |
 
 - The passive earth pressure uses the angle of repose in place of the internal friction angle. The height-field reaction force contains no cohesion (cohesion exists only as bonds between rigid grains, chapter 4).
 - The backend caps the reaction force (`GenesisWLConfig.max_terrain_force`, default 250 kN, assumed).
@@ -181,10 +181,10 @@ PYTHONPATH=src python -m pytest -q tests/test_extension_points.py tests/test_ter
 ### 5.2 Checking in Genesis
 
 ```bash
-PYTHONPATH=src python scripts/run_dig.py --model cad_wl --material gravel_20_40 --cameras side
+PYTHONPATH=src python scripts/run_dig.py --machine cad_wl --material gravel_20_40 --cameras side
 ```
 
-- In `outputs/dig/<model>_<material>/report.json`, look at `max_load_kg` (maximum payload), `volume_rel_error` (volume conservation error), and `rtf`. The time series is in `log.csv` (`payload_kg`, `capacity_m3`, `terrain_force_N`, and so on).
+- In `outputs/dig/<machine>_<material>/report.json`, look at `max_load_kg` (maximum payload), `volume_rel_error` (volume conservation error), and `rtf`. The time series is in `log.csv` (`payload_kg`, `capacity_m3`, `terrain_force_N`, and so on).
 - For materials that use the grain pool, also look at `grain_stats` and `active_rocks` in `log.csv`.
 
 ### 5.3 What to measure when comparing with real material

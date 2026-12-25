@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 
 from coaria.core.contracts import Action, Observation
 from coaria.machines.wheel_loader import ARTICULATION_LIMIT_RAD
+from coaria.robots.registry import WHEEL_LOADER, list_machines
 
 from .mapping import (
     EXCAVATOR_FRONT,
@@ -55,8 +56,8 @@ TICK_NS = 10_000_000  # 100 Hz physics (the verified Genesis rate; the site simu
 KINDS = ("excavator", "wheel_loader")
 EXCAVATOR_MODELS = ("cad_backhoe",)  # assets/models only
 # public model with a known articulation geometry: the CAD export of assets/models (cad_wl;
-# geometry read from its URDF)
-WHEEL_LOADER_MODELS = ("cad_wl",)
+# geometry read from its URDF; the built-in wheel loaders of coaria.robots.registry)
+WHEEL_LOADER_MODELS = list_machines(WHEEL_LOADER)
 WHEEL_LOADER_BACKENDS = ("genesis", "mock")
 SCENARIOS = ("pile", "flat")
 # Wheel loader articulation (steering) angle limit, +/-40 deg, symmetric (the shared COARIA
@@ -239,11 +240,11 @@ class ExcavatorAdapter:
         return rates
 
     def step(self, cmd: Resolved) -> Snapshot:
-        from coaria.backends.genesis_site import MachineCommand
+        from coaria.robots.site_commands import SiteDriveCommand
         sim = self.sim
         q = self._native_q()
         v, w = (0.0, 0.0) if cmd.emg or cmd.drive is None else cmd.drive
-        sim.send(MachineCommand(v=v, yaw_rate=w, joint_rates=self._rates(cmd, q)))
+        sim.send(SiteDriveCommand(v=v, yaw_rate=w, joint_rates=self._rates(cmd, q)))
         sim.step(1)
         dt = self.tick_ns / 1e9
         self._ticks += 1

@@ -24,29 +24,36 @@ from __future__ import annotations
 
 import gc
 import importlib.util
+import warnings
 from typing import Protocol, runtime_checkable
 
 from coaria.core.contracts import Observation
 from coaria.core.machine import MachineCommand, MachineSchema
-from coaria.core.naming import BRIDGE_RENDER_MODE_LEGACY, LEGACY_MOTION, warn_renamed
+from coaria.core.naming import (
+    BRIDGE_RENDER_MODE_LEGACY,
+    LEGACY_MOTION,
+    MOTION_MODELS,
+    warn_renamed,
+)
 from coaria.private_models import check_private_model, is_private, private_models_allowed
+from coaria.robots.registry import DUMP_TRUCK, SITE_KINDS, WHEEL_LOADER, list_machines
 
 BACKENDS = ("mock", "genesis")
-# public wheel loader: from assets/models (cad_wl)
-GENESIS_MODELS = ("cad_wl",)
+# public wheel loader: from assets/models (cad_wl; coaria.robots.registry)
+GENESIS_MODELS = list_machines(WHEEL_LOADER)
 # local-only wheel loaders (local_*, local manifest of coaria.local_models): not public;
 # hosted only with the local opt-in COARIA_ALLOW_PRIVATE_MODELS=1 (coaria.private_models)
 # site machines: joint-level commands only (`--joint-converter`); cameras
-# and LiDAR; = coaria.backends.site_joint.JOINT_SITE_MACHINES
-SITE_JOINT_MODELS = ("cad_backhoe", "cad_backhoe20", "cad_dozer", "cad_truck")
+# and LiDAR; = coaria.backends.site_joint.JOINT_SITE_MACHINES (coaria.robots.registry)
+SITE_JOINT_MODELS = list_machines(SITE_KINDS)
 
 
 def is_site_joint_model(model: str) -> bool:
     """A site machine with joint-level commands: `SITE_JOINT_MODELS` or a machine package on
-    $COARIA_MACHINE_PATH (excavator / dozer / dump truck)."""
+    $COARIA_MACHINE_PATH (excavator / dozer / dump truck / custom)."""
     if model in SITE_JOINT_MODELS:
         return True
-    from coaria.machines.package import SITE_KINDS, find_kind
+    from coaria.machines.package import find_kind
     return find_kind(model, SITE_KINDS) is not None
 
 
@@ -64,11 +71,18 @@ def is_truck_package(model: str) -> bool:
 
 SITE_MOTIONS = ("kinematic", "dynamic")  # motion models of a hosted site machine
 SITE_DYNAMICS = SITE_MOTIONS  # deprecated name (S4); old value "physical" is still accepted
+# motion model the bridge hosts when none is given: the wheel loader (and wheel-loader
+# packages) dynamic, the site machines kinematic (as the site demos)
+WL_DEFAULT_MOTION = "dynamic"
+SITE_DEFAULT_MOTION = "kinematic"
+WL_KINEMATIC_REFUSED = ("the bridge hosts the wheel loader with motion 'dynamic' only (its "
+                        "default): the kinematic wheel loader takes the 4-value Action only, "
+                        "and the bridge sends machine- or joint-level commands")
 GENESIS_TICK_NS = 10_000_000  # Genesis physics dt 10 ms (100 Hz): the verified rate
 # pile in front of the machine (default) | pile moved away | pile + static truck (loading demo)
 SCENARIOS = ("pile", "flat", "truck_loading")
 TRUCK_SCENARIOS = ("truck_loading",)  # scenarios with a truck (`truck`)
-BRIDGE_TRUCKS = ("cad_truck",)  # = coaria.robots.dump_truck.TRUCKS
+BRIDGE_TRUCKS = list_machines(DUMP_TRUCK)  # = coaria.robots.dump_truck.TRUCKS (built in)
 DEFAULT_TRUCK = "cad_truck"
 DEVICES = ("cpu", "gpu")
 FLAT_PILE_CENTER = (100.0, 0.0)  # outside the 24 m x 20 m terrain: flat ground
@@ -190,6 +204,39 @@ def check_genesis_options(tick_ns: int, model: str, material: str, scenario: str
                              "which is not present here (hidden in the ROS containers)")
 
 
+def resolve_motion(model: str, motion: str | None, where: str = "motion") -> str:
+    """The concrete motion model the bridge hosts `model` with. `motion` None = the machine's
+    default (site machines `SITE_DEFAULT_MOTION`, the wheel loader `WL_DEFAULT_MOTION`); the old
+    value "physical" maps to "dynamic". The wheel loader takes "dynamic" only ("kinematic":
+    ValueError `WL_KINEMATIC_REFUSED`); unknown values raise ValueError."""
+    if motion is not None:
+        motion = LEGACY_MOTION.get(motion, motion)
+        if motion not in MOTION_MODELS:
+            raise ValueError(f"{where} must be one of {MOTION_MODELS}, got {motion!r}")
+    if is_site_joint_model(model):
+        return SITE_DEFAULT_MOTION if motion is None else motion
+    if motion == "kinematic":
+        raise ValueError(f"{where}: {WL_KINEMATIC_REFUSED}")
+    return WL_DEFAULT_MOTION
+
+
+def old_motion_ignored(model: str, value: object) -> bool:
+    """True when an old spelling of the motion option (`site_motion` / `site_dynamics`,
+    `--site-motion` / `--site-dynamics`) with `value` is ignored for `model`: as before the
+    rename, the old option applies to the site machines only, so for the wheel loader (cad_wl,
+    wheel-loader machine packages) it is ignored and the wheel loader stays "dynamic". A value
+    that is not a motion model is not ignored (refused as before). The new `motion` keeps the
+    refusal of "kinematic" for the wheel loader (`resolve_motion`)."""
+    known = isinstance(value, str) and (value in MOTION_MODELS or value in LEGACY_MOTION)
+    return known and not is_site_joint_model(model)
+
+
+def old_motion_note(old: str, model: str, new: str = "motion") -> str:
+    """The one note line of an old motion spelling ignored for the wheel loader."""
+    return (f"{old} is ignored for the wheel loader ({model}): it stays {WL_DEFAULT_MOTION} "
+            f"({old} applies to the site machines only; use {new})")
+
+
 def check_hosted_backend(backend: CommandSimBackend) -> None:
     """Apply the model / tick guards to a backend built outside `make_backend` (injected into
     the bridge). A backend with a `cfg.model` (the Genesis wheel loader) must be a public
@@ -209,10 +256,12 @@ def check_hosted_backend(backend: CommandSimBackend) -> None:
 
 __all__ = ["BACKENDS", "BRIDGE_TRUCKS", "DEFAULT_TRUCK", "DEVICES", "GENESIS_MODELS",
            "GENESIS_TICK_NS", "LIDAR_FIELDS", "LIDAR_OBJECTS", "LIDAR_PATTERNS", "MAX_LIDAR_HZ_3D",
-           "SCENARIOS", "SITE_DYNAMICS", "SITE_JOINT_MODELS", "SITE_MOTIONS",
-           "SITE_RENDER_MODES", "TRUCK_SCENARIOS", "WL_RENDER_MODES", "CommandSimBackend",
+           "SCENARIOS", "SITE_DEFAULT_MOTION", "SITE_DYNAMICS", "SITE_JOINT_MODELS",
+           "SITE_MOTIONS", "SITE_RENDER_MODES", "TRUCK_SCENARIOS", "WL_DEFAULT_MOTION",
+           "WL_KINEMATIC_REFUSED", "WL_RENDER_MODES", "CommandSimBackend",
            "bridge_render_mode", "check_genesis_options", "check_hosted_backend",
-           "is_site_joint_model", "is_truck_package", "is_wheel_loader_package", "make_backend", "private_models_allowed", "resolve_truck"]
+           "is_site_joint_model", "is_truck_package", "is_wheel_loader_package", "make_backend",
+           "old_motion_ignored", "old_motion_note", "private_models_allowed", "resolve_motion", "resolve_truck"]
 
 
 _UNSET = object()  # marks an old keyword that was not given
@@ -226,13 +275,14 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
                  depth_cameras: tuple[str, ...] = (),
                  grain_pool: int | None = None,
                  control_mode: str = "machine",
-                 site_motion: str = "kinematic",
+                 motion: str | None = None,
                  lidars: tuple[str, ...] = (), lidar_hz: int = 10,
                  lidar_pattern: str = "generic16",
                  lidar_wait: bool = True, truck: str = "",
                  lidar_fields: str = "xyzi", lidar_objects: str = "off",
                  show_viewer: bool = False,
                  rock_pool: object = _UNSET,
+                 site_motion: object = _UNSET,
                  site_dynamics: object = _UNSET) -> CommandSimBackend:
     """Build (do not connect) a backend. The Genesis options are ignored by "mock".
     `grain_pool` (Genesis): rigid grain pool size, None = material default, 0 = T0 only
@@ -244,11 +294,16 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
     (lockstep, no frame lost), False = skip the camera tick while the worker is busy (realtime).
     `control_mode` (Genesis): "machine" (machine-level schema, default) or "joint" (joint-level
     schema; the bridge puts a `coaria.joint_io` converter in front).
+    `motion` (Genesis, every machine; `resolve_motion`): None (default) = the machine's own
+    default, site machines "kinematic" (as the site demos), the wheel loader "dynamic";
+    "kinematic" / "dynamic" otherwise (old value "physical" accepted). The wheel loader takes
+    "dynamic" only ("kinematic" raises ValueError). `site_motion` and `site_dynamics` are its
+    deprecated old names (DeprecationWarning; more than one of them given: TypeError); as
+    before, they apply to the site machines only: for the wheel loader their value is ignored
+    (it stays "dynamic"; one UserWarning, `old_motion_ignored`).
     A site machine (`SITE_JOINT_MODELS`) is hosted as a
     `coaria.backends.site_joint.SiteJointBackend` (its site scenario: terrain, piles, material
-    crushed stone; `material` / `scenario` do not apply): control mode "joint" only,
-    `site_motion` "kinematic" (default, as the site demos) or "dynamic" (`site_dynamics`:
-    its deprecated old name, old value "physical" accepted); cameras with
+    crushed stone; `material` / `scenario` do not apply): control mode "joint" only; cameras with
     `render_mode` "auto" -> the site's "deferred" with `render_wait` (lockstep, direct) and
     "split" without (realtime), "sync" -> "sync", "deferred" / "split" force that mode
     (`SITE_RENDER_MODES`; "split" only for the site machines; the bridge's
@@ -272,11 +327,18 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
             raise TypeError("make_backend: both 'grain_pool' and 'rock_pool' given")
         warn_renamed("rock_pool", "grain_pool", "make_backend")
         grain_pool = rock_pool  # type: ignore[assignment]
-    if site_dynamics is not _UNSET:
-        if site_motion != "kinematic":
-            raise TypeError("make_backend: both 'site_motion' and 'site_dynamics' given")
-        warn_renamed("site_dynamics", "site_motion", "make_backend")
-        site_motion = site_dynamics  # type: ignore[assignment]
+    olds = [(k, v) for k, v in (("site_motion", site_motion), ("site_dynamics", site_dynamics))
+            if v is not _UNSET]
+    given = (["motion"] if motion is not None else []) + [k for k, _ in olds]
+    if len(given) > 1:
+        raise TypeError(f"make_backend: both {' and '.join(repr(k) for k in given)} given")
+    if olds:
+        warn_renamed(olds[0][0], "motion", "make_backend")
+        if old_motion_ignored(model, olds[0][1]):  # the wheel loader: as before the rename
+            warnings.warn(f"make_backend: {old_motion_note(olds[0][0], model)}", UserWarning,
+                          stacklevel=2)
+        else:
+            motion = olds[0][1]  # type: ignore[assignment]
     render_mode = bridge_render_mode(render_mode, "make_backend: render_mode")
     if control_mode not in ("machine", "joint"):
         raise ValueError("control_mode must be 'machine' or 'joint'")
@@ -303,6 +365,7 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
                                   camera_res=tuple(camera_res), **dkw, **lkw)
     if name == "genesis":
         check_genesis_options(tick_ns, model, material, scenario, device, truck)
+        motion = resolve_motion(model, motion, "make_backend: motion")
         if importlib.util.find_spec("genesis") is None:
             raise RuntimeError("Genesis is not installed in this environment "
                                "(use the coaria:ros2-genesis image, docs/ros2.md §12)")
@@ -318,7 +381,7 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
                    if cameras else {})
             if depth_cameras:
                 ckw["depth_cameras"] = tuple(depth_cameras)
-            return _site_backend(model, control_mode, site_motion, device, seed, grain_pool,
+            return _site_backend(model, control_mode, motion, device, seed, grain_pool,
                                  {**ckw, **lkw, **vkw})
         if cameras and render_mode == "split":  # ("deferred" is GenesisWLConfig's own mode)
             raise ValueError("render_mode 'split' is for the site machines "
@@ -395,7 +458,7 @@ def _site_backend(model: str, control_mode: str, motion: str, device: str, seed:
                          "commands only (--joint-converter)")
     motion = LEGACY_MOTION.get(motion, motion)
     if motion not in SITE_MOTIONS:
-        raise ValueError(f"site_motion must be one of {SITE_MOTIONS}, got {motion!r}")
+        raise ValueError(f"motion must be one of {SITE_MOTIONS}, got {motion!r}")
     from coaria.backends.genesis_site import SiteConfig, SiteSimulator
     from coaria.backends.site_joint import SiteJointBackend
     from coaria.backends.site_scenarios import build_scenario

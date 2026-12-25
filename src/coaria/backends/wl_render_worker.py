@@ -217,7 +217,8 @@ def _worker_main(cfg, conn, height_name: str, height_shape, frame_names: dict,
         t0 = time.perf_counter()
         import genesis as gs
 
-        from coaria.backends.genesis_wl import GrainPool, _disable_marker_xray
+        from coaria.backends.parts.grain_pool import EntityVisibility, GrainPool
+        from coaria.backends.parts.util import _disable_marker_xray
         from coaria.backends.render_setup import quality_of, scene_kwargs, vis_options
         from coaria.backends.wl_visuals import WLVisuals
         from coaria.robots.dump_truck import pose_matrix
@@ -248,7 +249,6 @@ def _worker_main(cfg, conn, height_name: str, height_shape, frame_names: dict,
         scene.build()
         solver = scene.sim.rigid_solver
         rock_links = np.array([e.base_link.idx for e in rocks.entities]) if rocks else None
-        from coaria.backends.genesis_wl import EntityVisibility
         rock_vis = EntityVisibility(scene, rocks.entities) \
             if rocks is not None and cfg.hide_parked_grains else None
         vis.setup()

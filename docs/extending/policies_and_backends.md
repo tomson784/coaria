@@ -40,7 +40,7 @@ The policy (the part that decides the next command from observations; `Policy` i
   - The `stamp` of a command is the time of the observation it was based on.
   - A command is valid only when `stamp.ns <= now.ns < valid_until_ns` and the domain and epoch match.
   - `sequence` increases monotonically.
-- cad_backhoe, cad_backhoe20, cad_dozer, cad_truck and machine packages take joint-level commands through `SiteJointBackend` (`backends/site_joint.py`). `genesis_site.MachineCommand`, used by the policies of `run_site.py`, is provisional and is none of the above (machines.md §3.1).
+- cad_backhoe, cad_backhoe20, cad_dozer, cad_truck and machine packages take joint-level commands through `SiteJointBackend` (`backends/site_joint.py`). `SiteDriveCommand` (`robots/site_commands.py`), used by the policies of `run_site.py`, is provisional and is none of the above (machines.md §3.1).
 
 A schematic of where the commands on the two layers flow from and to.
 
@@ -103,7 +103,7 @@ The models to follow are `policies/wheel_loader_dig.py` (dig sequence) and `poli
   - Quantities computed from your own past inputs (dead reckoning and the like).
 - **What you must not use:** the backend's `ground_truth()` (exact payload amount, true position, terrain height field, rock positions, and so on), and internal state such as `backend.terrain`. They are not available on a real machine.
 - Reading ground truth for evaluation or recording is done outside the policy (on the script side). `scripts/run_dig.py` is an example.
-- The policies of `run_site.py` (`policies/site_scripts.py`) receive only `MachineState` (time, body position and heading, velocity, joint angles). The body position is assumed to come from GNSS.
+- The policies of `run_site.py` (`policies/site_scripts.py`) receive only `SiteState` (time, body position and heading, velocity, joint angles). The body position is assumed to come from GNSS.
 
 ### 2.3 Output rules
 

@@ -8,11 +8,11 @@ import pytest
 pytest.importorskip("numpy")
 pytest.importorskip("trimesh")
 
-from coaria.backends.genesis_site import MachineState
 from coaria.core.contracts import ClockDomain, Observation, RobotState, Stamp
 from coaria.policies.site_scripts import DozerPushPolicy, DumpTruckLoadPolicy, DumpTruckScenario
 from coaria.policies.truck_loading import LoaderGeometry, LoadingParams, TruckLoadingPolicy
 from coaria.policies.wheel_loader_dig import DigParams, WheelLoaderDigPolicy
+from coaria.robots.site_commands import SiteState
 from coaria.robots.site_machines import site_machine
 
 PERIOD = 50_000_000  # 20 Hz
@@ -67,8 +67,8 @@ def test_truck_loading_waits_for_the_truck_without_timing_out():
     assert pol.phase == "dump" and [ph for _, ph in pol.timeouts] == ["to_truck"]
 
 
-def _state(t: float, **joints) -> MachineState:
-    return MachineState(t, 0.0, 0.0, 0.0, 0.0, joints)
+def _state(t: float, **joints) -> SiteState:
+    return SiteState(t, 0.0, 0.0, 0.0, 0.0, joints)
 
 
 def test_site_policies_time_out_stuck_phases():

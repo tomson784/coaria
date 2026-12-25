@@ -68,7 +68,7 @@ Rules:
 | Key | Type | Required | Meaning |
 |---|---|---|---|
 | `format` | integer | yes | `1` or `2` (`2` is needed for kind `custom`, §13) |
-| `name` | string | yes | Model name for `--machine` / `--model` / `--truck` |
+| `name` | string | yes | Model name for `--machine` (run scripts), `--model` (ROS bridge) and `--truck` |
 | `kind` | string | yes | `excavator`, `dozer`, `wheel_loader`, `dump_truck` or `custom` (a machine with its own mechanism, §13) |
 | `urdf` | path | yes | The URDF, relative to the package |
 | `note` | string | no | Free text (shown in reports) |

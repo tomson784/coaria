@@ -19,12 +19,12 @@ This document describes the tests of COARIA: what they check, the environments t
 
 ## 1. Overview
 
-- The tests are pytest tests in `tests/`: 158 test files with about 2200 test items after parametrization (2191 in the run of §7; the number depends on the environment).
+- The tests are pytest tests in `tests/`: 168 test files with about 2400 test items after parametrization (2410 in the run of §7; the number depends on the environment).
 - A test that needs something the environment does not have is skipped, not failed (§3). Every test module can be collected in an environment with only the `[dev]` extra.
 - Besides pytest, ruff (lint) and a few check commands are run (§6).
 - Benchmarks (`scripts/bench_*`, `scripts/rtf_sweep.py`) measure performance. They do not pass or fail and are not part of the tests. Their results are in [rtf_matrix.md](rtf_matrix.md).
 
-Last full run (§7): 1960 passed, 231 skipped, 0 failed.
+Last full run (§7): 2179 passed, 231 skipped, 0 failed.
 
 ## 2. Environments and how to run
 
@@ -78,22 +78,22 @@ The ROS 2 tests run in the containers. Without a test file among the arguments (
 
 ## 4. What is tested
 
-The number of items is the count after parametrization, collected in the simulator environment of §2 (2188 in all). `test_ros2_bridge.py`, `test_ros2_tracking.py` and `test_ros2_ext_topics_samples.py` need rclpy at import, so they have 0 items there (one skip each in the run of §7).
+The number of items is the count after parametrization, collected in the simulator environment of §2 (2407 in all). `test_ros2_bridge.py`, `test_ros2_tracking.py` and `test_ros2_ext_topics_samples.py` need rclpy at import, so they have 0 items there (one skip each in the run of §7).
 
 | Area | Files | Items | What is checked | Examples |
 |---|---|---|---|---|
-| Contract and core | 7 | 85 | Action / Observation contract, run loop, Mock, CLI, deprecated names of contract 0.4.0, timing profile, phase timeouts, file writing | `test_contract.py`, `test_cli.py`, `test_naming_compat.py` |
-| Machines and motion | 24 | 240 | Drive models, joint commands (expiry, rejection, holding), kinematic and dynamic models of each CAD machine, dump truck, wheel support, suspension, path following, target tracking, truck loading, contacts, the idle policy (`--policy idle`) | `test_machine_contract.py`, `test_genesis_machine.py`, `test_site_dynamic.py`, `test_dump_truck_physics.py` |
-| Terrain | 6 | 89 | T0 height field, volume ledger (conservation), tool modes, fast paths, truck bed rim, clearance | `test_terrain_t0.py`, `test_terrain_modes.py` |
-| Grains and particles | 18 | 300 | Rigid grain pool, coarse grains, MPM profile, reuse and reset, payload heap, rocks in the bucket | `test_rigid_grain_pool.py`, `test_granular_coarse.py`, `test_payload_heap.py` |
+| Contract and core | 8 | 156 | Action / Observation contract, run loop, Mock, CLI, deprecated names of contract 0.4.0, timing profile, phase timeouts, file writing, import rules and import paths of the shared backend parts | `test_contract.py`, `test_cli.py`, `test_naming_compat.py` |
+| Machines and motion | 25 | 249 | Table of the built-in machines, drive models, joint commands (expiry, rejection, holding), kinematic and dynamic models of each CAD machine, dump truck, wheel support, suspension, path following, target tracking, truck loading, contacts, the idle policy (`--policy idle`) | `test_machine_contract.py`, `test_genesis_machine.py`, `test_site_dynamic.py`, `test_dump_truck_physics.py` |
+| Terrain | 9 | 127 | T0 height field, volume ledger (conservation), tool modes, fast paths, one tool's step on the terrain, material into and out of a truck bed, truck bed rim, clearance | `test_terrain_t0.py`, `test_terrain_modes.py` |
+| Grains and particles | 19 | 327 | Rigid grain pool, grain pool and tool proxies in a scene, coarse grains, MPM profile, reuse and reset, payload heap, rocks in the bucket | `test_rigid_grain_pool.py`, `test_granular_coarse.py`, `test_payload_heap.py` |
 | Sensors | 19 | 274 | Cameras (frames, intrinsics, encoding), depth, LiDAR (height-field ray casting, mesh ray casting for machines and trucks, labels, worker), IMU, sensor suites | `test_lidar_mesh.py`, `test_depth_camera.py`, `test_sensor_suite.py` |
-| Rendering | 14 | 197 | Render axes (`--renderer`, `--quality`), asynchronous and deferred readback, ray tracer meshes, display meshes, tool plates and outlines, split and reused rendering | `test_render_axes.py`, `test_async_render.py`, `test_raytracer.py` |
+| Rendering | 15 | 219 | Render axes (`--renderer`, `--quality`), asynchronous and deferred readback, ray tracer meshes, display meshes, tool plates and outlines, split and reused rendering | `test_render_axes.py`, `test_async_render.py`, `test_raytracer.py` |
 | numba kernels | 7 | 97 | The numba kernels give the same result as the NumPy implementations (bit for bit for terrain), fallback to NumPy, threads, cache | `test_numba_terrain_heightfield.py`, `test_numba_kinematics_fk.py` |
 | Machine packages | 6 | 150 | Package format 1 and 2 (custom kind), the check tool, loading packages, extension points, rules for local models | `test_machine_package.py`, `test_machine_package_custom.py`, `test_private_models_optin.py` |
 | Machine I/O | 11 | 204 | RAW command profiles and schemas, actuators, encoders, calibration, closed loop, CAN encoding | `test_machine_io_profile.py`, `test_machine_io_closed_loop.py`, `test_can_codec.py` |
-| ROS 2 | 32 | 429 | Domain check, bridge, message conversion, sensor buffers, C++ front end, machine I/O nodes, external topic bridge, simple teleop, no ground truth on the policy side | `test_ros2_config.py`, `test_ros2_bridge.py`, `test_gt_isolation.py` |
-| Demos and video tools | 11 | 114 | Demo manifest and automatic checks, gallery, YouTube reel and series, video coverage, RTF sweep tool, provenance | `test_demo_manifest.py`, `test_gallery.py`, `test_youtube_series.py` |
-| Repository rules | 3 | 9 | Every user document exists in both languages with the same headings, relative links point to tracked files, tables of contents are up to date, no commit ids in tracked files | `test_docs_pairing.py`, `test_docs_toc.py`, `test_no_commit_ids.py` |
+| ROS 2 | 32 | 436 | Domain check, bridge, message conversion, sensor buffers, C++ front end, machine I/O nodes, external topic bridge, simple teleop, no ground truth on the policy side | `test_ros2_config.py`, `test_ros2_bridge.py`, `test_gt_isolation.py` |
+| Demos and developer tools | 13 | 135 | Demo manifest and automatic checks, gallery, YouTube reel and series, video coverage, RTF sweep tool, rock benchmark summary, behaviour capture, provenance | `test_demo_manifest.py`, `test_gallery.py`, `test_youtube_series.py` |
+| Repository rules | 4 | 33 | Every user document exists in both languages with the same headings, relative links point to tracked files, tables of contents are up to date, no commit ids in tracked files, page staging and links of the documentation site | `test_docs_pairing.py`, `test_docs_toc.py`, `test_no_commit_ids.py` |
 
 ## 5. Kinds of checks
 
@@ -112,11 +112,12 @@ The number of items is the count after parametrization, collected in the simulat
 | Tables of contents | `python scripts/update_doc_toc.py --check` | The tables of contents are up to date (`--check` changes nothing) |
 | Gallery | `python scripts/make_gallery.py --check` | The gallery pages match their configuration |
 | Machine package | `python -m coaria.machines.check <package> [--run N]` | A package loads, its joints and signs, and with `--run` a short run ([extending/tutorial_own_machine.md](extending/tutorial_own_machine.md)) |
+| Behaviour capture (developer tool) | `scripts/dev_golden.py capture --label <name>`, `scripts/dev_golden.py diff <a> <b>` | Before and after a refactor: short scripted runs (CPU, fixed seed, no LiDAR) recorded per control step and compared field by field (`diff` exits 1 on a difference) |
 | Demo run | `scripts/demo_checks.py` (called by `scripts/demos.py`) | A recorded demo: spills, grains through the tool, the volume ledger. Results are NG or 注意 (look at it) |
 
 ## 7. Results
 
-- Simulator environment of [manual.md](manual.md) §2.1 (GPU and OptiX, no ROS 2 on the host), `pytest -q -rs`: 1960 passed, 231 skipped, 0 failed, 19 min 21 s. Almost all skips are ROS 2 tests that need rclpy. They run in the Docker images (§2).
+- Simulator environment of [manual.md](manual.md) §2.1 (GPU, no OptiX, no ROS 2 on the host), `pytest -q`: 2179 passed, 231 skipped, 0 failed, 10 min 27 s with the files split over four parallel processes. Almost all skips are ROS 2 tests that need rclpy. They run in the Docker images (§2).
 - The CI (`.github/workflows/ci.yml`) runs the `lint`, `core` and `test` jobs on every push to `main` and every pull request to `main`. It has no GPU, Genesis or ROS 2.
 - ROS 2 tests in the Docker images (WSL2, Docker Desktop; the source mounted). "ROS 2 set" means every `tests/test_ros2_*.py` except the external topic bridge files, and `test_target_tracking.py`, `test_truck_loading.py`, `test_camera_info_pinhole.py`, `test_ego_camera.py`, `test_gt_isolation.py`, `test_machine_contract.py`.
 

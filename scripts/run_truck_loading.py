@@ -6,9 +6,9 @@
   PYTHONPATH=src .venv/bin/python scripts/run_truck_loading.py --motion kinematic   # no dynamics
   PYTHONPATH=src .venv/bin/python scripts/run_truck_loading.py --policy idle --viewer --realtime
 
-Outputs in outputs/truck/<model>_<material>[_tag]/: report.json, log.csv, load_<view>.mp4,
+Outputs in outputs/truck/<machine>_<material>[_tag]/: report.json, log.csv, load_<view>.mp4,
 load_grid.mp4, frame_<phase>.png, plot_truck.png. Machines: cad_wl and cad_truck (assets/models),
-or a wheel-loader / dump-truck machine package for --model / --truck (COARIA_MACHINE_PATH or
+or a wheel-loader / dump-truck machine package for --machine / --truck (COARIA_MACHINE_PATH or
 --machine-file; docs/extending/tutorial_own_machine.md). The layout (pile, truck spot, dump
 point) is set for cad_wl and cad_truck; another size may need its own. Policy:
 coaria.policies.truck_loading (dead reckoning).
@@ -33,9 +33,9 @@ from coaria.robots.wheel_loader import MODELS
 from coaria.terrain.protocol import ledger_errors
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--model", default="cad_wl",
-                help="wheel loader: cad_wl (default, assets/models) or a wheel-loader machine "
-                     "package (COARIA_MACHINE_PATH / --machine-file)")
+add_renamed_option(ap, "--machine", "--model", default="cad_wl",
+                   help="wheel loader: cad_wl (default, assets/models) or a wheel-loader machine "
+                        "package (COARIA_MACHINE_PATH / --machine-file; formerly --model)")
 ap.add_argument("--material", default="crushed_stone")
 ap.add_argument("--truck", default="cad_truck",
                 help="dump truck: cad_truck (default, assets/models) or a dump-truck machine "
@@ -92,8 +92,8 @@ add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION, default="dynamic
 args = ap.parse_args()
 check_renamed(ap, args)
 apply_machine_files(ap, args)
-if args.model not in MODELS:
-    ap.error(f"--model {args.model!r}: not a wheel loader (built in: {sorted(MODELS)}; or a "
+if args.machine not in MODELS:
+    ap.error(f"--machine {args.machine!r}: not a wheel loader (built in: {sorted(MODELS)}; or a "
              "wheel-loader machine package)")
 if args.truck not in TRUCKS:
     ap.error(f"--truck {args.truck!r}: not a dump truck (built in: {sorted(TRUCKS)}; or a "
@@ -108,7 +108,7 @@ if args.seconds is None:
 cams = tuple(c for c in args.cameras.split(",") if c)
 w, h = (int(x) for x in args.res.split("x"))
 cfg, params = truck_loading_config(
-    args.model, args.material, args.passes, truck=args.truck, plant=args.plant, cameras=cams, camera_res=(w, h),
+    args.machine, args.material, args.passes, truck=args.truck, plant=args.plant, cameras=cams, camera_res=(w, h),
     show_viewer=args.viewer, scenery=not args.no_scenery, scenery_field=args.field, shadow=not args.no_shadow,
     render_quality=args.quality, renderer=args.renderer,
     render_randomize=args.randomize_camera,
@@ -123,7 +123,7 @@ truck, truck_pose = cfg.truck, cfg.truck_pose
 be = GenesisWheelLoaderBackend(cfg)
 control_hz = 20
 ticks = cfg.physics_hz // control_hz
-name = f"{args.model}_{args.material}" + (f"_{args.tag}" if args.tag else "")
+name = f"{args.machine}_{args.material}" + (f"_{args.tag}" if args.tag else "")
 out = Path(args.out) / name
 out.mkdir(parents=True, exist_ok=True)
 spec = be.spec
@@ -205,6 +205,7 @@ g = be.ground_truth()
 v1 = g.total_volume
 step_wall = np.array([r[cols.index("wall_step_s")] for r in rows])
 report = {
+    "scene": "truck_loading",  # demo scene (scripts/demo_manifest.py scene_of_report)
     "cell": cfg.cell,  # T0 heightfield cell (m)
     "renderer": args.renderer, "quality": args.quality, "quality_set": args.quality_set,
     "field": args.field,
@@ -213,7 +214,9 @@ report = {
     "wheel_suspension": (dataclasses.asdict(be.spec.suspension)
                          if getattr(be, "susp_dofs", None) else None),
     "randomize_camera": args.randomize_camera,
-    "model": args.model, "material": args.material, "passes": args.passes,
+    # machine (formerly "model", still written with the same value for old readers)
+    "machine": args.machine, "model": args.machine, "material": args.material,
+    "passes": args.passes,
     "policy": args.policy,
     "truck": {"spec": truck.name, "pose": truck_pose, "rim_z_m": truck.rim_z,
               "bed_struck_m3": round(truck.bed_volume, 2),
@@ -310,7 +313,7 @@ import matplotlib.pyplot as plt
 d = {c: np.array([r[i] for r in rows], dtype=float) for i, c in enumerate(cols) if c != "phase"}
 ph = [r[1] for r in rows]
 fig, ax = plt.subplots(2, 3, figsize=(17, 9.5))
-fig.suptitle(f"{args.model} loads {args.material} into a {truck.name} dump truck "
+fig.suptitle(f"{args.machine} loads {args.material} into a {truck.name} dump truck "
              f"({args.passes} passes)")
 a = ax[0, 0]
 t0 = be.terrain

@@ -11,13 +11,14 @@ The idle behaviour is a sample, not part of the agreed contract.
 from __future__ import annotations
 
 from coaria.core.contracts import Action, Observation
+from coaria.robots.site_commands import SiteDriveCommand
 
 IDLE_PHASE = "idle"
 
 
 class IdleSitePolicy:
     """Site machines (`coaria.backends.genesis_site`, the fleet's excavator): a zero
-    `MachineCommand` every control step. Same attributes as the demo policies
+    `SiteDriveCommand` every control step. Same attributes as the demo policies
     (`site_scripts._Phased`): phase, phase_t, log [(phase, t)], timeouts."""
 
     def __init__(self) -> None:
@@ -32,11 +33,10 @@ class IdleSitePolicy:
         self._last_t: float | None = None
 
     def act(self, s):
-        from coaria.backends.genesis_site import MachineCommand  # no Genesis import
         if self._last_t is not None:
             self.phase_t += s.t - self._last_t
         self._last_t = s.t
-        return MachineCommand()
+        return SiteDriveCommand()
 
 
 class IdleWheelLoaderPolicy:

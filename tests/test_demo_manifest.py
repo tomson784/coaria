@@ -228,6 +228,11 @@ def test_runs_match_cells_by_their_motion_model():
     assert dm.run_matches(kin, {**r, "motion": "kinematic"}, vc.classify)
     k = {**r, "dynamics": "kinematic"}
     assert dm.run_matches(kin, k, vc.classify) and not dm.run_matches(default, k, vc.classify)
+    # reports since the --machine rename: "machine" + the old "model" and their "scene"; without
+    # "scene" the key-presence rule counts "machine" as site (as before the rename)
+    new = {**r, "machine": "cad_wl", "scene": "dig"}
+    assert dm.run_matches(default, new, vc.classify) and dm.report_motion(new) == "dynamic"
+    assert not dm.run_matches(default, {**r, "machine": "cad_wl"}, vc.classify)
     site = {"machine": "cad_dozer", "material": "crushed_stone", "rock_pool": 0,
             "quality": "fast", "cameras": ["ego", "side"]}
     assert dm.report_motion(site) == "kinematic"
@@ -373,3 +378,61 @@ def test_s4_old_and_new_manifest_keys_together_raise(tmp_path: Path):
         'motion = "kinematic"\ncell = 0.1', 'motion = "kinematic"\ndynamics = "kinematic"\ncell = 0.1', 1))
     with pytest.raises(ValueError, match="both"):
         dm.load(q)
+
+
+def test_scene_of_report_prefers_the_scene_key():
+    """report["scene"] (written by the run scripts) wins over key presence; runs without it
+    (or with an unknown value) keep the old rule."""
+    dig = {"model": "cad_wl", "material": "soil"}
+    assert dm.scene_of_report(dig) == "dig"
+    assert dm.scene_of_report({"machine": "cad_dozer"}) == "site"
+    assert dm.scene_of_report({"model": "cad_wl", "truck": {}}) == "truck_loading"
+    assert dm.scene_of_report({"models": {"loader": "cad_wl"}}) == "fleet"
+    # a dig report that also names its machine stays dig with the key (site without: the
+    # key-presence rule of the reports before the scene key)
+    both = {**dig, "machine": "cad_wl"}
+    assert dm.scene_of_report(both) == "site"
+    assert dm.scene_of_report({**both, "scene": "dig"}) == "dig"
+    assert dm.scene_of_report({"machine": "cad_wl", "truck": {}, "scene": "truck_loading"}
+                              ) == "truck_loading"
+    assert dm.scene_of_report({**both, "scene": "nonsense"}) == "site"
+    assert dm.scene_of_report({"machine": "cad_dozer", "scene": "nonsense"}) == "site"
+    fleet = {"scene": "fleet", "models": {"loader": "cad_wl"}, "machine": "x"}
+    assert dm.scene_of_report(fleet) == "fleet"
+    assert vc.classify(fleet)[0] == "fleet_cad"
+
+
+def test_run_scripts_write_the_scene_of_their_manifest_scene():
+    """Each scene's script writes `"scene": "<scene>"` into its report.json."""
+    m = dm.load()
+    assert set(m["scripts"]) == set(dm.REPORT_SCENES)
+    for scene, sc in m["scripts"].items():
+        text = (dm.REPO / sc["argv"][0]).read_text()
+        assert re.findall(r'^    "scene": "(\w+)",', text, re.MULTILINE) == [scene], \
+            sc["argv"][0]
+
+
+def test_status_canonicalises_with_the_cell_scripts_table(tmp_path: Path):
+    """A flag renamed in one script only (run_dig --model -> --machine): a run recorded with the
+    old spelling and an old report stays ok, as does a new run."""
+    from coaria import cli_compat as cc
+    cell = next(c for c in dm.cells() if c.id == "cad_wl_t0_fast_ego")
+    assert cell.argv[0] == "scripts/run_dig.py" and "--machine" in cell.argv
+    assert "--model" not in cell.argv
+    assert cc.SCRIPT_RENAMED_FLAGS["run_dig.py"] == {"--model": ("--machine", None)}
+    old_argv = ["--model" if a == "--machine" else a for a in cell.argv[1:]]
+    runs = (({"model": "cad_wl"}, old_argv),  # recorded before the rename
+            ({"machine": "cad_wl", "model": "cad_wl"}, list(cell.argv[1:])))
+    for i, (keys, argv) in enumerate(runs):
+        root = tmp_path / str(i)
+        run = root / "a" / "cad_wl_soil"
+        run.mkdir(parents=True)
+        (run / "ego.mp4").write_bytes(b"")
+        rep = {"scene": "dig", **keys, "material": "soil", "dynamic_layer": "t0",
+               "grain_pool_size": 0, "quality": "fast", "cameras": ["ego", "side"],
+               "plant": "cad", "provenance": {"argv": argv}}
+        (run / "report.json").write_text(json.dumps(rep))
+        st = dm.status(root, vc.classify, lambda _r: {"time": dt.datetime(2026, 12, 25),
+                                                       "commit": "abc1234"},
+                       lambda c, a: True, [cell])[0]
+        assert st.state == "ok", (i, st.reasons)

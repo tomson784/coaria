@@ -15,12 +15,13 @@ from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfi
 from coaria.machines.package import add_machine_file_option, apply_machine_files
 
 ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-ap.add_argument("model", nargs="?", default="cad_wl")
+ap.add_argument("machine", nargs="?", default="cad_wl",
+                help="machine: cad_wl (default) or a wheel-loader machine package (--machine-file)")
 add_machine_file_option(ap)
 a = ap.parse_args()
 apply_machine_files(ap, a)
-model = a.model
-b = GenesisWheelLoaderBackend(GenesisWLConfig(model=model, grain_pool=0))
+machine = a.machine
+b = GenesisWheelLoaderBackend(GenesisWLConfig(model=machine, grain_pool=0))
 b.connect()
 r = b.robot
 for boom in np.radians([-15, -10, -5, 0, 5, 10, 20, 30, 45, 60]):
@@ -28,7 +29,7 @@ for boom in np.radians([-15, -10, -5, 0, 5, 10, 20, 30, 45, 60]):
     b._prev_edge = None
     b._update_bucket_state()
     e = b.gt.edge_pos
-    print(f"{model} boom {np.degrees(boom):6.1f} deg  edge x {e[0]:.2f} z {e[2]:.2f}  "
+    print(f"{machine} boom {np.degrees(boom):6.1f} deg  edge x {e[0]:.2f} z {e[2]:.2f}  "
           f"capacity {b.terrain.bucket_capacity(b.spec.bucket, b._bucket_pose()):.2f} m3")
 r.set_dofs_position(np.array([0.0, 0.6]), [b.boom_dof, b.bucket_dof])
 print("curled 0.6 capacity", b.terrain.bucket_capacity(b.spec.bucket, b._bucket_pose()))
