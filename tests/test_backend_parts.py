@@ -24,7 +24,7 @@ HOST_IMPORTS = {
     "truck_scenario": {"genesis_wl"},
     "site_physical": {"site_joint"}, "site_joint": {"site_physical"},  # both ways, in functions
     "site_unit": {"site_joint", "site_physical"},
-    "genesis_site": {"site_physical", "site_joint", "site_unit"}, "site_scenarios": {"genesis_site"},
+    "genesis_site": {"site_physical", "site_unit"}, "site_scenarios": {"genesis_site"},
     "fleet_physical": {"site_physical"},
     "genesis_fleet": {"genesis_site", "site_physical", "fleet_physical"},
 }

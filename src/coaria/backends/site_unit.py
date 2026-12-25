@@ -1,21 +1,24 @@
-"""The unit of the site machine scene (`SiteUnit`): pose, joints, command, simulated body and tool
-pose of ONE excavator, dozer, dump truck or custom machine. `KinematicSiteUnit` (kinematic motion
-model) and `CrawlerUnit` (dynamic excavator, dozer or custom machine) also run its tick.
-`make_site_unit` picks the class.
+"""The unit of the site machine scene (`SiteUnit`): pose, joints, command, simulated body, tool
+pose and tick of ONE excavator, dozer, dump truck or custom machine. `KinematicSiteUnit` is any of
+them in the kinematic motion model; in the dynamic one `CrawlerUnit` is an excavator, dozer or
+custom machine and `TruckUnit` a dump truck. `make_site_unit` picks the class.
 
 The host (`genesis_site.SiteSimulator`) owns the rest: terrain, bed load, conveyor, grains,
 particles, cameras, `scene.step`, the tick. No Genesis import at module level."""
 from __future__ import annotations
 
 import time
+from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from coaria.backends.parts.tool import lift_tool, tool_pose, tool_step
+from coaria.backends.parts.truck_body import cad_truck_wheel_q
 from coaria.backends.parts.util import _np, _rot_x, _rot_y, _rot_z
 from coaria.core.naming import normalize_motion
 from coaria.robots.site_commands import SiteDriveCommand, SiteJointCommand, SiteState
@@ -52,9 +55,10 @@ class SiteGroundTruth:
     ledger_rel_err: float = 0.0
 
 
-class SiteUnit:
-    """State of one site machine and what follows from it alone. A `parts.unit.MachineUnit`:
-    without a tick of its own, the host runs it (the dynamic dump truck)."""
+class SiteUnit(ABC):
+    """State of one site machine and what follows from it alone: the part all its units share."""
+
+    physical = False  # the dynamic motion model: the state is read from a simulated body
 
     # set by `reset`
     t: float  # time of the episode [s]
@@ -70,20 +74,17 @@ class SiteUnit:
     gt: SiteGroundTruth
 
     def __init__(self, cfg: Any, spec: SiteMachineSpec, kin: URDFKinematics, material: Any,
-                 timing: dict[str, float], *, physical: bool = False,
-                 crawler: bool = False) -> None:
-        """`cfg`: a SiteConfig. timing: the host's wall times [s], shared. physical: the dynamic
-        motion model; crawler: ... of any machine but the dump truck."""
+                 timing: dict[str, float]) -> None:
+        """`cfg`: a SiteConfig. timing: the host's wall times [s], shared."""
         self.cfg, self.spec, self.kin, self.material = cfg, spec, kin, material
         self.timing = timing
-        self.physical, self.crawler = physical, crawler
         self.tool_geometry = spec.tool.geometry if spec.tool is not None else None
         self.dt = 1.0 / cfg.physics_hz
         # set by the host: no T0 tool interaction this tick (`interact`)
         self.tool_off: Callable[[], bool] | None = None
         self.vessel: VesselLoad | None = None  # bed load: made and changed by the host
         self.phys: Any = None  # PhysicalSiteCrawler / PhysicalSiteTruck, once the scene has it
-        self._T_phys: np.ndarray | None = None  # base pose of the last `read_body`
+        self._T_phys: np.ndarray | None = None  # base pose of the last `sync`
         self._prev_edge: np.ndarray | None = None  # cutting edge of the last tracked tool pose
 
     def reset(self, terrain: HeightfieldTerrain) -> None:
@@ -103,6 +104,11 @@ class SiteUnit:
         self.gt = SiteGroundTruth()
         self.place_base(terrain)
         self.track_tool()
+
+    @abstractmethod
+    def tick(self, dt: float, t_ns: int, terrain: HeightfieldTerrain) -> None:
+        """Command -> motion or actuator targets, and the tool, if there is one, on the
+        terrain."""
 
     def state(self, conveyor_on: bool = False) -> SiteState:
         roles = {r: self.q[j] for r, j in self.spec.joints.items()}
@@ -277,22 +283,6 @@ class SiteUnit:
                     rates[role] = 0.0 if c.hold else (val - q) / self.dt
         return v, w, rates
 
-    # ------------------------------------------------------------------ simulated body
-    def read_body(self) -> None:
-        """Dynamic machine, after the scene step: state from the simulated body (base pose,
-        speed, bed / joint angles)."""
-        st = self.phys.read(self.t) if self.crawler else self.phys.read()
-        T = st["T"]
-        self._T_phys = T
-        self.x, self.y = float(T[0, 3]), float(T[1, 3])
-        self.yaw, pitch, roll = self.phys.euler(T)
-        self.v, self.w = st["v"], st["w"]
-        if self.crawler:
-            self.q.update(st["q"])
-        else:
-            self.q[self.spec.joints["vessel"]] = st["q_bed"]
-        self.gt.base_z, self.gt.pitch, self.gt.roll = float(T[2, 3]), pitch, roll
-
 
 class KinematicSiteUnit(SiteUnit):
     """Any site machine in the kinematic motion model: it follows its command within the speed
@@ -326,20 +316,32 @@ class KinematicSiteUnit(SiteUnit):
         self.timing["terrain"] += time.perf_counter() - t1
 
 
-class CrawlerUnit(SiteUnit):
-    """A dynamic excavator, dozer or custom machine: a crawler body in the scene
-    (`site_physical.PhysicalSiteCrawler`) follows the command. A `parts.unit.SyncedUnit`: `tick`
-    and `support` before the scene step, `sync` after it."""
+class DynamicSiteUnit(SiteUnit):
+    """A site machine with a simulated body in the scene that follows the command: the part
+    `CrawlerUnit` and `TruckUnit` share. A `parts.unit.SyncedUnit`: `tick` and `support` before
+    the scene step, `sync` after it."""
 
+    physical = True
     scene: Any  # Genesis scene of the body, set by `add_entities`
+
+    @abstractmethod
+    def _make_body(self, params: Any) -> Any:
+        """The body (a class of `site_physical`) with `params`, None = those of the machine."""
+
+    @abstractmethod
+    def support(self, terrain: HeightfieldTerrain) -> None:
+        """Wheel boxes / track plates onto the terrain as it is now: call it after relaxing."""
+
+    @abstractmethod
+    def sync(self) -> None:
+        """After the scene step: base pose, speed and joints from the body."""
 
     def add_entities(self, scene: Any, gs: Any, out_dir: Path, params: Any = None,
                      particles: bool = False) -> None:
-        """Add the body to `scene`. params: CrawlerParams, None = those of the machine.
-        particles: the scene has particles, which the body must not touch."""
-        from coaria.backends.site_physical import PhysicalSiteCrawler
+        """Add the body to `scene`. params: CrawlerParams / PhysicalTruckParams, None = those of
+        the machine. particles: the scene has particles, which the body must not touch."""
         self.scene = scene
-        self.phys = PhysicalSiteCrawler(self, params)
+        self.phys = self._make_body(params)
         self.phys.add_entities(scene, gs, out_dir, particles=particles)
 
     def post_build(self) -> None:
@@ -354,6 +356,37 @@ class CrawlerUnit(SiteUnit):
         self.phys.reset()
         self.sync()
         self.track_tool()
+
+    def _ramp_travel(self, c: SiteDriveCommand, dt: float) -> None:
+        """Travel demand `v_ref`, `w_ref` towards the command, within the limits and ramps of the
+        kinematic machine."""
+        s = self.spec
+        v_t = float(np.clip(c.v, -s.max_speed, s.max_speed))
+        w_t = float(np.clip(c.yaw_rate, -s.max_yaw_rate, s.max_yaw_rate))
+        self.v_ref += float(np.clip(v_t - self.v_ref, -0.8 * dt, 0.8 * dt))
+        self.w_ref += float(np.clip(w_t - self.w_ref, -0.6 * dt, 0.6 * dt))
+
+    def _take_base(self, st: dict) -> None:
+        """Base pose and speeds of the state `st` read from the body."""
+        T = st["T"]
+        self._T_phys = T
+        self.x, self.y = float(T[0, 3]), float(T[1, 3])
+        self.yaw, pitch, roll = self.phys.euler(T)
+        self.v, self.w = st["v"], st["w"]
+        self.gt.base_z, self.gt.pitch, self.gt.roll = float(T[2, 3]), pitch, roll
+
+    def summary(self) -> dict | None:
+        """Actuator, reaction and contact statistics, None before the body exists."""
+        return None if self.phys is None else self.phys.summary()
+
+
+class CrawlerUnit(DynamicSiteUnit):
+    """A dynamic excavator, dozer or custom machine: a crawler body
+    (`site_physical.PhysicalSiteCrawler`) and its tool."""
+
+    def _make_body(self, params: Any) -> Any:
+        from coaria.backends.site_physical import PhysicalSiteCrawler
+        return PhysicalSiteCrawler(self, params)
 
     def tick(self, dt: float, t_ns: int, terrain: HeightfieldTerrain) -> None:
         """Before the scene step: the tool, at its pose of the last step, meets the terrain; its
@@ -372,10 +405,7 @@ class CrawlerUnit(SiteUnit):
             tracks = (float(c.rates.get("track_left", 0.0)),
                       float(c.rates.get("track_right", 0.0)))
         else:
-            v_t = float(np.clip(c.v, -s.max_speed, s.max_speed))
-            w_t = float(np.clip(c.yaw_rate, -s.max_yaw_rate, s.max_yaw_rate))
-            self.v_ref += float(np.clip(v_t - self.v_ref, -0.8 * dt, 0.8 * dt))
-            self.w_ref += float(np.clip(w_t - self.w_ref, -0.6 * dt, 0.6 * dt))
+            self._ramp_travel(c, dt)
             req = c.joint_rates
         rates = np.array([float(np.clip(req.get(r, 0.0), -s.joint_speed[r],
                                         s.joint_speed[r])) for r in ph.roles])
@@ -396,15 +426,12 @@ class CrawlerUnit(SiteUnit):
         self.timing["terrain"] += time.perf_counter() - t1
 
     def support(self, terrain: HeightfieldTerrain) -> None:
-        """Track plates onto the terrain as it is now: call it after relaxing."""
         self.phys.update_support(terrain, self.base_T())
 
     def sync(self) -> None:
-        self.read_body()
-
-    def summary(self) -> dict | None:
-        """Actuator, reaction and contact statistics, None before the body exists."""
-        return None if self.phys is None else self.phys.summary()
+        st = self.phys.read(self.t)
+        self._take_base(st)
+        self.q.update(st["q"])
 
     def work_contact_summary(self) -> dict | None:
         return None if self.phys is None else self.phys.work_contact_summary()
@@ -424,11 +451,76 @@ class CrawlerUnit(SiteUnit):
         return [float(np.mean(tracks))] if layout.steering == "articulated" else list(tracks)
 
 
+class TruckUnit(DynamicSiteUnit):
+    """A dynamic dump truck: wheels, suspension and tipping bed
+    (`site_physical.PhysicalSiteTruck`), the bed load of the host on the bed."""
+
+    def _make_body(self, params: Any) -> Any:
+        from coaria.backends.site_physical import PhysicalSiteTruck
+        return PhysicalSiteTruck(self, params)
+
+    def tick(self, dt: float, t_ns: int, terrain: HeightfieldTerrain) -> None:
+        """Before the scene step: the command becomes wheel speeds and the bed target. There is
+        no tool, `terrain` is not used; nor is `t_ns`: a site command holds until the next
+        `send`. The host advances `t`."""
+        t0 = time.perf_counter()
+        s, c = self.spec, self.cmd
+        lim = s.joint_speed["vessel"]
+        if isinstance(c, SiteJointCommand):  # the wheel speeds as they are
+            from coaria.backends.site_joint import drive_layout
+            lay = drive_layout(self.cfg.machine)
+            omega = np.array([float(c.rates.get(n, 0.0)) for n in lay.names])
+            rate = float(np.clip(c.rates.get(s.joints["vessel"], 0.0), -lim, lim))
+            self.phys.command_wheels(omega, rate, dt)
+        else:
+            self._ramp_travel(c, dt)
+            rate = float(np.clip(c.joint_rates.get("vessel", 0.0), -lim, lim))
+            self.phys.command(self.v_ref, self.w_ref, rate, dt)
+        self.timing["machine"] += time.perf_counter() - t0
+
+    def support(self, terrain: HeightfieldTerrain) -> None:
+        """The bed load as it is now onto the bed, then the wheel boxes onto the terrain."""
+        self.phys.update_payload(self.vessel, self.material.density)
+        self.phys.update_support(terrain)
+
+    def sync(self) -> None:
+        st = self.phys.read()
+        self._take_base(st)
+        self.q[self.spec.joints["vessel"]] = st["q_bed"]
+
+    @cached_property
+    def _wheel_names(self) -> tuple[list[str], list[str]]:
+        """Wheel and suspension joints of the display URDF, in the order of the body's wheels."""
+        from coaria.backends.site_physical import truck_wheel_joints
+        from coaria.robots.wheel_suspension import SUFFIX
+        wheels = truck_wheel_joints(self.cfg.machine)
+        return wheels, [f"{w}{SUFFIX}" for w in wheels]
+
+    def display_q(self) -> dict:
+        """Also the wheel spin and the suspension travel of the body, read now."""
+        q = super().display_q()
+        if self.phys is not None:
+            values, names = cad_truck_wheel_q(self.phys.truck, *self._wheel_names)
+            q.update(zip(names, (float(v) for v in values), strict=True))
+        return q
+
+    def joint_velocity(self) -> dict[str, float]:
+        if self.phys is None:
+            return {}
+        return {self.spec.joints["vessel"]: self.phys.bed_velocity()}
+
+    def drive_velocity(self, layout: DriveLayout) -> list[float]:
+        """Spin [rad/s] of the simulated wheels."""
+        if self.phys is None:
+            return super().drive_velocity(layout)
+        return [float(x) for x in self.phys.wheel_velocity()]
+
+
 def make_site_unit(cfg: Any, spec: SiteMachineSpec, kin: URDFKinematics, material: Any,
                    timing: dict[str, float]) -> SiteUnit:
     """The unit of `cfg.machine` in the motion model `cfg.motion`."""
     if normalize_motion(cfg.motion, "SiteConfig.motion") == "kinematic":
         return KinematicSiteUnit(cfg, spec, kin, material, timing)
     if spec.kind == "dump_truck":
-        return SiteUnit(cfg, spec, kin, material, timing, physical=True)
-    return CrawlerUnit(cfg, spec, kin, material, timing, physical=True, crawler=True)
+        return TruckUnit(cfg, spec, kin, material, timing)
+    return CrawlerUnit(cfg, spec, kin, material, timing)

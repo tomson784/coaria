@@ -59,7 +59,6 @@ from coaria.backends.parts.scene_draw import (
     terrain_tile_meshes,
 )
 from coaria.backends.parts.tool import tool_pose
-from coaria.backends.parts.truck_body import cad_truck_wheel_q
 from coaria.backends.parts.util import (  # noqa: F401 - _rot_* re-exported
     _disable_marker_xray,
     _R_to_quat,
@@ -407,12 +406,7 @@ class SiteSimulator:
         if self.pool is not None:  # hooks on the new terrain (after the build)
             self._pool_attach()
         if self.physical and self._built:
-            if self._crawler:
-                self.unit.restart()
-            else:
-                self._phys.reset()
-                self._phys_sync()
-                self._update_tool()
+            self.unit.restart()
             if self.particles:  # the proxies start at the simulated tool
                 self._T_prev = self._proxy_targets()
         self.v0 = self.total_volume()
@@ -468,7 +462,7 @@ class SiteSimulator:
         thread, at the LiDAR tick; rendering input only, never an observation): "scene" = the
         active rigid grains (spheres), "all" = + the visual meshes of this machine's URDF
         links and the vessel load. The meshes are posed from `q` with
-        the display linkage (`SiteUnit.display_q`, as `_pose_scene` draws
+        the display linkage (`display_q` of the unit, as `_pose_scene` draws
         them; the physical cad_truck from its suspension URDF with the simulated wheel spin and
         suspension travel). None for "off"."""
         from coaria.rendering.lidar_objects import LidarObjects, concat, vessel_field
@@ -479,24 +473,16 @@ class SiteSimulator:
         if mode == "all":
             B = self.base_T()
             lm = getattr(self, "_lidar_meshes", None)
-            truck = self.physical and not self._crawler  # drawn from the _susp URDF
             if lm is None:
                 from coaria.rendering.lidar_mesh import LinkMeshes
                 text = self.spec.urdf_text()
-                if truck:  # as add_entities: a suspension hub above each wheel
+                if self.physical and not self._crawler:  # as `_build`: a suspension hub
+                    # above each wheel
                     from coaria.backends.site_physical import truck_wheel_joints
                     from coaria.robots.wheel_suspension import add_wheel_suspension
                     text = add_wheel_suspension(text, truck_wheel_joints(self.cfg.machine))
                 lm = self._lidar_meshes = LinkMeshes(text)
-            q = self.unit.display_q()
-            if truck and self._phys is not None:  # wheel spin + suspension, as _pose_scene
-                from coaria.backends.site_physical import truck_wheel_joints
-                from coaria.robots.wheel_suspension import SUFFIX
-
-                wj = truck_wheel_joints(self.cfg.machine)
-                wq, wn = cad_truck_wheel_q(self._phys.truck, wj, [f"{w}{SUFFIX}" for w in wj])
-                q.update(zip(wn, (float(v) for v in wq), strict=True))
-            parts.append(LidarObjects(meshes=(lm.world(q, B),)))
+            parts.append(LidarObjects(meshes=(lm.world(self.unit.display_q(), B),)))
             if self.vessel is not None:
                 parts.append(vessel_field(self.vessel, self.vessel_T()))
         pool = self.pool
@@ -546,10 +532,7 @@ class SiteSimulator:
         """One physics tick. record_total=False skips refreshing gt.total_volume (a whole-grid
         sum) on ticks after which nobody reads it; the value seen after the step is the same."""
         if self.physical:
-            if self._crawler:
-                self._tick_crawler(record_total)
-            else:
-                self._tick_physical(record_total)
+            self._tick_dynamic(record_total)
             return
         dt, t = self.dt, self.terrain
         self.unit.tick(dt, self._tick * (1_000_000_000 // self.cfg.physics_hz), t)
@@ -596,66 +579,12 @@ class SiteSimulator:
         # on the ground plane); the particles touch the MeshSet tool proxies only, driven from
         # the simulated tool pose (`_granular_physical_pre` / `_granular_post`)
 
-    def _tick_physical(self, record_total: bool = True) -> None:
-        """One physics tick of the physical dump truck: commands -> terrain / bed load (pose of
-        the last step) -> one scene step -> read the simulated state."""
-        t0 = time.perf_counter()
-        u = self.unit
-        dt, s, c = self.dt, self.spec, self.cmd
-        ph = self._phys
-        lim = s.joint_speed["vessel"]
-        if isinstance(c, SiteJointCommand):  # the wheel speeds as they are
-            from coaria.backends.site_joint import drive_layout
-            lay = drive_layout(self.cfg.machine)
-            omega = np.array([float(c.rates.get(n, 0.0)) for n in lay.names])
-            rate = float(np.clip(c.rates.get(s.joints["vessel"], 0.0), -lim, lim))
-            ph.command_wheels(omega, rate, dt)
-        else:
-            # the same command limits and ramps as the kinematic machine, as wheel / bed targets
-            v_t = float(np.clip(c.v, -s.max_speed, s.max_speed))
-            w_t = float(np.clip(c.yaw_rate, -s.max_yaw_rate, s.max_yaw_rate))
-            u.v_ref += float(np.clip(v_t - u.v_ref, -0.8 * dt, 0.8 * dt))
-            u.w_ref += float(np.clip(w_t - u.w_ref, -0.6 * dt, 0.6 * dt))
-            rate = float(np.clip(c.joint_rates.get("vessel", 0.0), -lim, lim))
-            ph.command(u.v_ref, u.w_ref, rate, dt)
-        self.conveyor_on = bool(c.conveyor_on)
-        t1 = time.perf_counter()
-        t = self.terrain
-        if self.vessel is not None:
-            self._dump_truck_tick(dt)
-            ph.update_payload(self.vessel, self.material.density)
-        if self._tick % max(1, self.cfg.physics_hz // 20) == 0:
-            t.relax(iterations=2)
-        ph.update_support(t)
-        t2 = time.perf_counter()
-        if self.particles:  # lifecycle and proxies at the simulated bed pose
-            self._granular_physical_pre(dt)
-            self.timing["granular"] += time.perf_counter() - t2
-        if self.pool is not None:  # steps the scene (times "physics", "grains")
-            self._pool_tick(dt)
-        else:
-            tp = time.perf_counter()
-            self.scene.step()
-            self.timing["physics"] += time.perf_counter() - tp
-        self._phys_sync()
-        if self.particles:  # 20 Hz refresh at the pose after the step
-            tg = time.perf_counter()
-            self._granular_post(self._proxy_targets())
-            self.timing["granular"] += time.perf_counter() - tg
-        if record_total:
-            self.gt.total_volume = self.total_volume()
-        self._tick += 1
-        self.t += dt
-        self.timing["machine"] += t1 - t0
-        self.timing["terrain"] += t2 - t1
-
-    def _tick_crawler(self, record_total: bool = True) -> None:
-        """One physics tick of a dynamic crawler (any site machine but the dump truck): command
-        and tool (`CrawlerUnit.tick`), relaxing, support plates, one scene step, the state is
-        read back. The fleet steps its shared scene itself between `crawler_pre` and
-        `crawler_post`."""
+    def _tick_dynamic(self, record_total: bool = True) -> None:
+        """One physics tick of a dynamic machine: the unit's tick, bed load, relaxing, support,
+        one scene step, the state is read back. The fleet steps its shared scene itself between
+        `crawler_pre` and `crawler_post`."""
         marks = self.crawler_pre()
-        if self.particles:  # lifecycle and proxies at the simulated tool pose
+        if self.particles:  # lifecycle and proxies at the simulated tool / bed pose
             tg = time.perf_counter()
             self._granular_physical_pre(self.dt)
             self.timing["granular"] += time.perf_counter() - tg
@@ -668,19 +597,23 @@ class SiteSimulator:
         self.crawler_post(record_total, marks)
 
     def crawler_pre(self) -> tuple[float, float]:
-        """The part of a crawler tick before the scene step: the unit's tick, relaxing, support
-        plates. Returns the start and the end of the last two (`crawler_post` adds them to
-        `timing`; the unit adds its own part)."""
+        """The part of a dynamic tick before the scene step: the unit's tick, conveyor and bed
+        load, relaxing, support (which puts the bed load of now on the bed). Returns the start and
+        the end of all but the first (`crawler_post` adds them to `timing`; the unit adds its own
+        part)."""
         dt, t = self.dt, self.terrain
         self.unit.tick(dt, self._tick * (1_000_000_000 // self.cfg.physics_hz), t)
         t1 = time.perf_counter()
+        if self.vessel is not None:  # a dynamic crawler ignores the conveyor command
+            self.conveyor_on = bool(self.cmd.conveyor_on)
+            self._dump_truck_tick(dt)
         if self._tick % max(1, self.cfg.physics_hz // 20) == 0:
             t.relax(iterations=2)
         self.unit.support(t)
         return t1, time.perf_counter()
 
     def crawler_post(self, record_total: bool, marks: tuple[float, float]) -> None:
-        """The part of a crawler tick after the scene step: read the simulated state back."""
+        """The part of a dynamic tick after the scene step: read the simulated state back."""
         t1, t2 = marks
         self.unit.sync()
         if self.particles:  # 20 Hz refresh at the pose after the step
@@ -694,13 +627,13 @@ class SiteSimulator:
         self.timing["terrain"] += t2 - t1
 
     def _phys_sync(self) -> None:
-        """Machine state from the simulated machine (`SiteUnit.read_body`)."""
-        self.unit.read_body()
+        """Machine state from the simulated machine (`sync` of the unit)."""
+        self.unit.sync()
 
     def dynamic_summary(self) -> dict | None:
         """Actuator / reaction statistics of the dynamic machine (None when kinematic); report
         key `dynamic_summary` (was `physical`)."""
-        return self._phys.summary() if self._phys is not None else None
+        return self.unit.summary() if self.physical else None
 
     def physical_summary(self) -> dict | None:
         """Deprecated alias of `dynamic_summary`."""
@@ -837,21 +770,17 @@ class SiteSimulator:
         # particle mode: the display URDF does not fall between the poses (it is never driven)
         umat = ({"material": gs.materials.Rigid(gravity_compensation=1.0)}
                 if self.particles or pool else {})
-        if phys and self._crawler:  # drawn only (Kinematic), posed from the crawler
+        if phys:  # drawn only (Kinematic: no display joint is dynamic), posed from the body
+            if not self._crawler:  # the drawn wheels follow the suspension
+                from coaria.backends.site_physical import truck_wheel_joints
+                from coaria.robots.wheel_suspension import add_wheel_suspension
+                urdf = Path(c.out_dir) / "urdf" / f"{c.machine}_susp.urdf"
+                _write_atomic(urdf, add_wheel_suspension(self.spec.urdf_text(),
+                                                         truck_wheel_joints(c.machine)))
             self.robot = self.scene.add_entity(gs.morphs.URDF(file=str(urdf), fixed=True),
                                                material=gs.materials.Kinematic())
             self.unit.add_entities(self.scene, gs, Path(c.out_dir), c.physical_params,
                                    self.particles)
-        elif phys:  # drawn only (Kinematic: no display joint is dynamic), posed from the truck
-            from coaria.backends.site_physical import PhysicalSiteTruck, truck_wheel_joints
-            from coaria.robots.wheel_suspension import add_wheel_suspension
-            urdf = Path(c.out_dir) / "urdf" / f"{c.machine}_susp.urdf"
-            _write_atomic(urdf, add_wheel_suspension(self.spec.urdf_text(),
-                                                     truck_wheel_joints(c.machine)))
-            self.robot = self.scene.add_entity(gs.morphs.URDF(file=str(urdf), fixed=True),
-                                               material=gs.materials.Kinematic())
-            self._phys = PhysicalSiteTruck(self, c.physical_params)
-            self._phys.add_entities(self.scene, gs, Path(c.out_dir), particles=self.particles)
         else:
             self.robot = self.scene.add_entity(gs.morphs.URDF(file=str(urdf), fixed=True,
                                                               collision=False), **umat)
@@ -874,12 +803,8 @@ class SiteSimulator:
             self._granular_post_build()
         elif pool:
             self._pool_post_build()  # warm-up and scene reset: before the truck is placed
-        if phys and self._crawler:
+        if phys:
             self.unit.post_build()
-        elif phys:
-            self._phys.post_build()
-            self._phys_sync()
-            self._update_tool()
         from coaria.backends import scene_assets as A
         rng = np.random.default_rng(c.seed + 3)
         self.mirror = make_mirror(self.scene, self.quality)
@@ -1076,28 +1001,12 @@ class SiteSimulator:
         Genesis scene (the "vis" part of a camera tick)."""
         q = self.unit.display_q()
         T = self.base_T()
-        if self._crawler:  # Kinematic display entity posed from the physical crawler
-            vals = np.array([q.get(n, 0.0) for n in self._dof_names])
-            self.robot.set_dofs_position(vals, self._dof_idx)
-            self.robot.set_pos(T[:3, 3])
-            self.robot.set_quat(_R_to_quat(T[:3, :3]))
-        elif self.physical:  # Kinematic display entity: wheels and suspension from the truck
-            if not hasattr(self, "_disp_wheels"):
-                from coaria.backends.site_physical import truck_wheel_joints
-                from coaria.robots.wheel_suspension import SUFFIX
-                nm = dict(zip(self._dof_names, self._dof_idx, strict=True))
-                wj = truck_wheel_joints(self.cfg.machine)
-                self._disp_wheels = ([nm[w] for w in wj], [nm[f"{w}{SUFFIX}"] for w in wj])
-            wq, widx = cad_truck_wheel_q(self._phys.truck, *self._disp_wheels)
-            q.update({n: v for n, i in zip(self._dof_names, self._dof_idx, strict=True)
-                      for j, v in zip(widx, wq, strict=True) if i == j})
-            vals = np.array([q.get(n, 0.0) for n in self._dof_names])
-            self.robot.set_dofs_position(vals, self._dof_idx)
+        vals = np.array([q.get(n, 0.0) for n in self._dof_names])
+        self.robot.set_dofs_position(vals, self._dof_idx)
+        if self.physical:  # Kinematic display entity posed from the simulated body
             self.robot.set_pos(T[:3, 3])
             self.robot.set_quat(_R_to_quat(T[:3, :3]))
         else:
-            vals = np.array([q.get(n, 0.0) for n in self._dof_names])
-            self.robot.set_dofs_position(vals, self._dof_idx)
             solver = self.scene.sim.rigid_solver
             solver.set_base_links_pos(T[:3, 3][None], self._base_idx)
             solver.set_base_links_quat(_R_to_quat(T[:3, :3])[None], self._base_idx)

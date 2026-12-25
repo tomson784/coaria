@@ -463,10 +463,12 @@ def test_s4_old_summary_method_names():
     pytest.importorskip("trimesh")
     from coaria.backends.genesis_site import SiteSimulator
     sim = SiteSimulator.__new__(SiteSimulator)
-    sim.unit = SimpleNamespace(phys=None)  # no simulated body
+    sim.physical = False  # no simulated body
     assert sim.dynamic_summary() is None
     with pytest.warns(DeprecationWarning, match="'physical_summary' is deprecated"):
         assert sim.physical_summary() is None
+    sim.physical, sim.unit = True, SimpleNamespace(summary=lambda: {"ticks": 1})
+    assert sim.dynamic_summary() == {"ticks": 1}
 
 
 def test_s4_bench_site_motion_args(capsys):

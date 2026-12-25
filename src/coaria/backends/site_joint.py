@@ -403,12 +403,7 @@ class SiteJointBackend:
     def _joint_velocity(self) -> dict[str, float]:
         """Work-joint velocities by URDF name: the simulated joint encoders (physical) or the
         finite difference of the last tick (kinematic)."""
-        sim = self.sim
-        dq = {**self._dq, **sim.unit.joint_velocity()}
-        ph = sim._phys
-        if ph is not None and not sim._crawler:
-            dq[sim.spec.joints["vessel"]] = ph.bed_velocity()
-        return dq
+        return {**self._dq, **self.sim.unit.joint_velocity()}
 
     def observe(self) -> Observation:
         st = self._stamp()
@@ -651,11 +646,7 @@ class SiteJointBackend:
         return {} if self._lidar is None else self._lidar.stats()
 
     def _drive_velocity(self) -> list[float]:
-        sim, lay = self.sim, self.layout
-        ph = sim._phys
-        if ph is not None and not sim._crawler and lay.steering not in ("none", "articulated"):
-            return [float(x) for x in ph.wheel_velocity()]  # the simulated wheels
-        return sim.unit.drive_velocity(lay)
+        return self.sim.unit.drive_velocity(self.layout)
 
 
 def _twist_fd(T0: np.ndarray, T1: np.ndarray, dt: float) -> tuple[np.ndarray, np.ndarray]:

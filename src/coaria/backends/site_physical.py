@@ -168,7 +168,8 @@ def _quat_wxyz_to_R(q: np.ndarray) -> np.ndarray:
 
 class PhysicalSiteTruck:
     """The physical cad_truck of the site scene: a `parts.truck_body.DumpTruck` (route unused, the
-    site policy drives it) with the tipping bed. Built inside `SiteSimulator._build`."""
+    site policy drives it) with the tipping bed. `sim` is the machine it belongs to: its
+    `site_unit.TruckUnit`."""
 
     def __init__(self, sim, params: PhysicalTruckParams | None = None) -> None:
         from coaria.robots.dump_truck import tipping_bed, truck_spec

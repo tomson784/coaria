@@ -5,8 +5,8 @@ machine. The host owns the rest: terrain, relax schedule, grain pool, particle p
 sensors, `scene.step` and the clock. A unit gets the terrain as an argument and never keeps it.
 
 `MachineUnit` is the shape of every unit class; `ToolUnit`, `BodyUnit` and `SyncedUnit` add to it.
-A class has the methods of the protocols it meets and no other method of this module. It may have
-attributes of a protocol it does not meet. Both are listed per class in tests/test_machine_unit.py.
+A class has the members of the protocols it meets and no other member of this module:
+tests/test_machine_unit.py lists the protocols of every class.
 """
 from __future__ import annotations
 
