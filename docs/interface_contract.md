@@ -111,7 +111,7 @@ For each machine, two files, the **RAW schema (profile)** and the **sensor suite
 
 `privileged` is the pre-0.4 name of `ideal` and is still accepted (mapped to `ideal` with a `DeprecationWarning`).
 
-Even among `ideal` values, some quantities can be measured on a real machine. The "On a real machine" column in the tables below shows how that quantity is obtained on a real machine (measurable, estimated, not available). The measurement methods are proposals and have not been agreed with the real-machine integrator. The multi-machine demo (`FleetSimulator`, `PhysicalLoader.observe`) and `SiteSimulator.state()` (`MachineState`) have no `Capabilities`, but all their values are ideal values (`ideal`).
+Even among `ideal` values, some quantities can be measured on a real machine. The "On a real machine" column in the tables below shows how that quantity is obtained on a real machine (measurable, estimated, not available). The measurement methods are proposals and have not been agreed with the real-machine integrator. The multi-machine demo (`FleetSimulator`, `PhysicalLoader.observe`) and `SiteSimulator.state()` (`SiteState`) have no `Capabilities`, but all their values are ideal values (`ideal`).
 
 **`RobotState` (wheel loader)**
 
@@ -144,7 +144,7 @@ The outputs of the Genesis joint mode (`<model>_joints`) are the joint angles, j
 | `RobotState.vehicle_velocity` | `sim.v` (dynamic: rigid-body velocity of the body; kinematic: integrated velocity) | Measurable (approximate): track or wheel rotation × radius (off by the slip), or GNSS velocity |
 | `RobotState.articulation_angle`, `boom_angle`, `bucket_angle` | Not used (always the default 0). The joint angles of these machines are in `<joint>_position` above | – |
 
-**`MachineState` (`SiteSimulator.state()`, for site scripts)**
+**`SiteState` (`SiteSimulator.state()`, for site scripts)**
 
 | Value | Value in the simulator | On a real machine |
 |---|---|---|

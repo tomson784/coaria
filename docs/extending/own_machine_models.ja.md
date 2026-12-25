@@ -339,7 +339,7 @@ cfg = FleetConfig(excavator="my_backhoe", loader="my_wl", truck="cad_truck", pla
 | 経路 | 使える機械 | 文書 |
 |---|---|---|
 | 目標値 `Action`（Core の契約） | ホイールローダー | [policies_and_backends.ja.md](policies_and_backends.ja.md) |
-| `genesis_site` の暫定の指令（速度、旋回速度、関節の角速度） | ショベル・ブルドーザー・ダンプ | [machines.ja.md](machines.ja.md) 3章 |
+| `genesis_site` の暫定の指令 `SiteDriveCommand`（速度、旋回速度、関節の角速度） | ショベル・ブルドーザー・ダンプ | [machines.ja.md](machines.ja.md) 3章 |
 | 機械レベルの指令と RAW のプロファイル | ホイールローダー（Genesis と ROS 2 ブリッジの `cad_wl`） | [../machine_io.ja.md](../machine_io.ja.md) |
 | 関節レベルの指令（車輪を含む関節ごとの角速度）と、開発者の信号からの変換 | ホイールローダー（Genesis の動力学的な型）、cad_backhoe・cad_backhoe20・cad_dozer・cad_truck と機械パッケージ（動力学的な型と運動学的な型。組み込みの名前は `site_joint.JOINT_SITE_MACHINES` と `drive_layout` にある）、ROS 2 ブリッジの `--joint-converter`（パッケージの変換は `package`） | [../ros2.ja.md](../ros2.ja.md) §16、§16.6 |
 

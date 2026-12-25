@@ -87,6 +87,7 @@ flowchart LR
 | `coaria.policies` | スクリプトの上位の制御（掘削、トラック積込み、バックホウ・ブルドーザー・ダンプトラック） | NumPy |
 | `coaria.rendering` | 描画の設定（レンダラー × 品質）、カメラ画像の後処理、地形の表示色、LiDAR | NumPy（numba は遅延 import。なければ NumPy。JPEG のときだけ PIL） |
 | `coaria.backends` | Mock と Genesis の Backend、描画の組み立て、描画ワーカー | NumPy、trimesh。Genesis・numba と、粒子のパッチの torch は遅延 import |
+| `coaria.backends.parts` | Genesis の Backend が共通に使う部品: `util`（小さな補助関数）、`tool`（道具 1 つと T0 地形のやりとり）、`grain_pool`（剛体粒プール）、`pool_scene`（シーンの中の粒プールと道具の代理）、`scene_draw`（表示用のメッシュ）、`wheel_support`（車輪支持の箱）、`loader_dynamics` / `loader_kinematics`（動力学的な型 / 運動学的な型のホイールローダー）、`truck_body`（ダンプトラックの剛体）、`truck_bed`（荷台の材料の出入り） | NumPy、trimesh。Genesis・numba は遅延 import |
 | `coaria.control` | 目標値の追従（`TargetTracker`: `Action` の4値 → `wheel_loader/0.1` の入力）、短いルール列（`RaiseLowerPolicy`）、作業装置の手順（`FrontSequencer` / `make_sequencer`）、経路の追従（`PurePursuit` / `PathFollowerParams`）。§11.3 | 標準ライブラリのみ |
 | `coaria.adapters` | 外部との接続。ROS 2 の SIM ブリッジと各ノード（`adapters/ros2`、§11.2）。LeRobot は未着手 | ROS なし: `config`、`buffers`、`backend`、`convert`、`camera_encode` / `camera_out`、`topic_map`、`tick_profile`、`shm` / `shm_host`。rclpy と `coaria_msgs`: `mapping` とノード（`bridge`、`tracker`、`planner`、`machine_io/`、`samples/`、`ext_topics/`） |
 | `scripts/` | 実行・計測・校正・動画化の入口 | 各種 |
@@ -114,7 +115,6 @@ flowchart TD
   policies --> core
   policies --> robots
   policies --> machines
-  policies -. site_scripts のみ .-> backends
   robots --> terrain
   robots -. 遅延 import .-> machines
   machines --> core
@@ -135,8 +135,8 @@ flowchart TD
 - `coaria.control` は標準ライブラリだけです（NumPy もなし）。`tests/test_target_tracking.py` が、import 後に torch・genesis・rclpy・numpy が読まれていないことを確かめます。
 - `coaria.adapters.ros2` の ROS なしのモジュール（§2.1 の表）は rclpy を import しません。ROS のない環境でテストできます。
 - Genesis は Backend の中で、使うときに import します。`import coaria` だけでは Genesis は要りません。
-- 例外: `coaria.policies.site_scripts` は、現場のシーン（`genesis_site`）用の暫定の `MachineCommand` / `MachineState`（`coaria.backends.genesis_site` で定義）を import します。このため `genesis_site` のモジュール（Genesis は遅延 import）が読まれます。名前が Core の `MachineCommand` と同じですが、別の型です（暫定のインターフェース）。
-- 例外: 機械パッケージの確認のツール（`coaria.machines.check`、`check_custom`）は、使うときに `backends`、`policies`、`adapters.ros2.samples` などを import します。`robots/clearance.py` は、メッシュの読み込みに `rendering.lidar_objects` を遅延 import します。
+- 現場のシーン用の暫定の指令と状態の型（`SiteDriveCommand`、`SiteJointCommand`、`SiteState`）は `coaria.robots.site_commands`（標準ライブラリのみ）にあります。`coaria.policies.site_scripts` は、`backends` を import せずにこの型を使います。Core の `MachineCommand` とは別の型です。
+- 例外: 機械パッケージの確認のツール（`coaria.machines.check`、`check_custom`）は、使うときに `backends`、`policies`、`adapters.ros2.samples` などを import します。`robots/clearance.py` は、メッシュの読み込みに `rendering.lidar_objects` を遅延 import します。`robots/packaged.py` は、機械パッケージのクローラーの値のために `backends.site_physical` を遅延 import します。
 - ROS 2 は外部の Adapter です。物理ループは publish / spin / 画像変換を待ちません（CLAUDE.md）。
 
 ## 3. 契約
@@ -200,8 +200,8 @@ flowchart TD
 | `mock` | `backends/mock.py` | なし（玩具の状態遷移） | `Action` | なし | なし |
 | `mock_machine` | `backends/mock_machine.py` | なし。駆動モデル（`machines.wheel_loader`）＋質点の速度＋関節角の積分 | `MachineCommand` | なし | なし |
 | `genesis_wl` | `backends/genesis_wl.py` | 既定の動力学的な型（`motion="dynamic"`）は Genesis の剛体（ホイールローダー、車輪支持の箱、剛体粒プール、トラックの箱）。運動学的な型（`motion="kinematic"`）は車体と関節の姿勢を指令から直接置く。実験的な粒子のパッチ（`granular`、[granular_entities.ja.md](granular_entities.ja.md)）もある | `Action`、`MachineCommand`（`control_mode="machine"`、§11.1）、関節の指令（`control_mode="joint"`） | T0 | sync / async（ワーカー） / deferred |
-| `genesis_site` | `backends/genesis_site.py` | 既定の運動学的な型ではなし（Genesis は描画のみで step しない）。動力学的な型（`motion="dynamic"`、`run_site.py --motion dynamic`）では Genesis の剛体（`backends/site_physical.py`） | `genesis_site` の暫定の `MachineCommand`。関節ごとの指令は `backends/site_joint.py` | T0 | sync / deferred / split |
-| `genesis_fleet` | `backends/genesis_fleet.py` | Genesis の剛体: ダンプトラックと、既定の剛体粒プール、両方の道具の非表示の代理（粒とだけ当たる）。バックホウ（油圧ショベル）とホイールローダーは既定で運動学的な型。動力学的な型（`motion="dynamic"`、`run_fleet.py --motion dynamic`）では両方とも Genesis の剛体（`backends/fleet_physical.py`） | バックホウ: `genesis_site` の暫定の `MachineCommand`。ホイールローダー: `Action` | T0（共有）＋剛体粒（`--grains 0` で T0 だけ） | sync / deferred |
+| `genesis_site` | `backends/genesis_site.py` | 既定の運動学的な型ではなし（Genesis は描画のみで step しない）。動力学的な型（`motion="dynamic"`、`run_site.py --motion dynamic`）では Genesis の剛体（`backends/site_physical.py`） | 暫定の `SiteDriveCommand`（`robots/site_commands.py`）。関節ごとの指令（`SiteJointCommand`）は `backends/site_joint.py` | T0 | sync / deferred / split |
+| `genesis_fleet` | `backends/genesis_fleet.py` | Genesis の剛体: ダンプトラックと、既定の剛体粒プール、両方の道具の非表示の代理（粒とだけ当たる）。バックホウ（油圧ショベル）とホイールローダーは既定で運動学的な型。動力学的な型（`motion="dynamic"`、`run_fleet.py --motion dynamic`）では両方とも Genesis の剛体（`backends/fleet_physical.py`） | バックホウ: 暫定の `SiteDriveCommand`。ホイールローダー: `Action` | T0（共有）＋剛体粒（`--grains 0` で T0 だけ） | sync / deferred |
 
 補足:
 
@@ -386,7 +386,7 @@ flowchart LR
   - Docker では `docker/compose.wsl.yaml` が `/usr/lib/wsl` と `/dev/dxg` を渡し、`LD_LIBRARY_PATH=/usr/lib/wsl/lib` と `GALLIUM_DRIVER=d3d12` を設定します。なければ llvmpipe（CPU のソフトウェア描画）になり、大幅に遅くなります（[realtime_performance.ja.md](realtime_performance.ja.md)）。
   - ネイティブ Linux での NVIDIA の EGL は未確認です。
 - カメラは Genesis の debug カメラ（`debug=True`）です。COARIA の地形・積荷・背景は Genesis の debug メッシュ（`scene.draw_debug_mesh`）で、debug カメラにだけ写ります。
-- 描画の側に、Genesis 1.5.0 の内部に頼るモジュールがあります: `backends/` の `marker_inplace`、`prim_cull`、`context_sync`、`gl_context`、`gl_release`、`deferred_readback`、`split_render`、`render_setup` と、`genesis_wl._disable_marker_xray`・`EntityVisibility`。何に頼り、合わないときにどうなるかは [genesis_vs_original.ja.md §4.2](genesis_vs_original.ja.md#42-公開の-api-ではないものgenesis-の振る舞いに頼っているもの) にあります。
+- 描画の側に、Genesis 1.5.0 の内部に頼るモジュールがあります: `backends/` の `marker_inplace`、`prim_cull`、`context_sync`、`gl_context`、`gl_release`、`deferred_readback`、`split_render`、`render_setup` と、`_disable_marker_xray`（`parts/util.py`）・`EntityVisibility`（`parts/grain_pool.py`）。何に頼り、合わないときにどうなるかは [genesis_vs_original.ja.md §4.2](genesis_vs_original.ja.md#42-公開の-api-ではないものgenesis-の振る舞いに頼っているもの) にあります。
 
 ### 8.3 描画の設定（`rendering/quality.py`）
 

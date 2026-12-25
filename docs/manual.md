@@ -94,7 +94,7 @@ numba is also used for kernels in the CPU-heavy parts. When numba cannot be impo
 | Environment variable | Scope | Match with NumPy |
 |---|---|---|
 | `COARIA_TERRAIN_KERNEL` | T0 terrain (`relax` / `relax_local`, column cutting in `interact`, `bucket_capacity`, `fill_polygon`) | Heights and volumes are identical bit for bit. `fill_polygon` (display) within rounding |
-| `COARIA_WHEEL_SUPPORT_KERNEL` | Wheel support boxes (`genesis_wl.wheel_support_poses`; dynamic digging, loading, multi-machine and site dump truck) | `active` and the sampled heights are identical; poses within rounding |
+| `COARIA_WHEEL_SUPPORT_KERNEL` | Wheel support boxes (`wheel_support_poses` in `backends/parts/wheel_support.py`; dynamic digging, loading, multi-machine and site dump truck) | `active` and the sampled heights are identical; poses within rounding |
 | `COARIA_KINEMATICS_KERNEL` | Forward kinematics (`URDFKinematics.link_transform` / `link_transforms` / `link_twist`), holding torques of the dynamic crawlers and truck bed of `run_site.py` (`site_physical.holding_torques`) | Within 1e-12 relative (the test tolerance) |
 | `COARIA_CAMERA_KERNEL` | Camera image post-processing (`CameraModel.process`, presets other than identity). Number of threads: `COARIA_CAMERA_THREADS` (default min(8, available CPUs)) | Within 1 in the uint8 output |
 | `COARIA_PAYLOAD_HEAP_KERNEL` | Shape of the payload heap in the bucket (display only, `payload_heap.heap_surface`) | Within rounding |
@@ -235,7 +235,7 @@ Deprecated aliases (during 0.4.x): `--dynamics physical|kinematic` (`physical` =
 
 | | `dynamic` | `kinematic` |
 |---|---|---|
-| Machine motion | Genesis rigid bodies (wheel-ground contact, joint PD, terrain reaction force applied to the bucket) | The pose (body and joints) is set directly from the same command (`genesis_fleet.KinematicLoader`; no slip, no stalling, no reaction force) |
+| Machine motion | Genesis rigid bodies (wheel-ground contact, joint PD, terrain reaction force applied to the bucket) | The pose (body and joints) is set directly from the same command (`KinematicLoader` in `backends/parts/loader_kinematics.py`; no slip, no stalling, no reaction force) |
 | Terrain reaction force | Fed back to the machine | Computed and logged but not fed back (`terrain_reaction_fed_back: false` in `report.json`) |
 | Rigid grain pool | Grains hit the bucket, wheels and body | Grains hit only the proxy of the bucket plates (MeshSet, same as fleet) |
 | Supported in | `run_dig.py`, `run_truck_loading.py` (default), `run_site.py --machine cad_truck` / `cad_backhoe` / `cad_backhoe20` / `cad_dozer`, `run_fleet.py --models cad` | All four (default of `run_site.py` and `run_fleet.py`) |

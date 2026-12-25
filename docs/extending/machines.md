@@ -123,11 +123,11 @@ A machine package does steps 1 to 4 from its manifest (excavator, bulldozer, dum
    | `cad` | Name in `cad_models` (chapter 4) |
 
 2. Create the tool cross-section (§3.2).
-3. Write a policy (`policies/site_scripts.py`). Use only `MachineState` (time, body position, velocity, joint angles) as input.
+3. Write a policy (`policies/site_scripts.py`). Use only `SiteState` (time, body position, velocity, joint angles) as input.
 4. Add a scenario (`build_scenario` in `backends/site_scenarios.py`). It decides the pile, cameras, and initial pose.
 5. Add tests (chapter 7). `scripts/run_site.py --machine` checks the name with `is_site_machine` (`CAD_SITE_MACHINES` and machine packages), so the script needs no change.
 
-Note: The command used by the policies of `run_site.py`, `coaria.backends.genesis_site.MachineCommand` (speed, yaw rate, joint angular velocities), is provisional. It is a different thing from `coaria.core.machine.MachineCommand` (machine-level command), even though the names are the same. From the ROS 2 side, you can drive these machines with joint-level commands (`site_joint.JOINT_SITE_MACHINES` and machine packages; schema from `joint_rate_schema`; the bridge's `--joint-converter`). See [control_io.md](control_io.md) and [../ros2.md §16](../ros2.md#16-joint-level-commands-and-conversion-from-received-signals). The lever and pedal schema of chapter 6 is optional.
+Note: The command used by the policies of `run_site.py`, `coaria.robots.site_commands.SiteDriveCommand` (speed, yaw rate, joint angular velocities), is provisional. It is a different thing from `coaria.core.machine.MachineCommand` (machine-level command). `MachineCommand`, `JointCommand` and `MachineState` of `coaria.backends.genesis_site` are deprecated aliases of `SiteDriveCommand`, `SiteJointCommand` and `SiteState`. From the ROS 2 side, you can drive these machines with joint-level commands (`site_joint.JOINT_SITE_MACHINES` and machine packages; schema from `joint_rate_schema`; the bridge's `--joint-converter`). See [control_io.md](control_io.md) and [../ros2.md §16](../ros2.md#16-joint-level-commands-and-conversion-from-received-signals). The lever and pedal schema of chapter 6 is optional.
 
 ### 3.2 Tool cross-section (`BucketGeometry`)
 

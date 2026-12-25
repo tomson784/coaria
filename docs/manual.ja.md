@@ -94,7 +94,7 @@ numba は CPU の重い所のカーネルにも使います。numba が import �
 | 環境変数 | 対象 | NumPy との一致 |
 |---|---|---|
 | `COARIA_TERRAIN_KERNEL` | T0 地形（`relax` / `relax_local`、`interact` の列の切り取り、`bucket_capacity`、`fill_polygon`） | 高さ・体積はビット単位で同じ。`fill_polygon`（表示）は丸めの範囲 |
-| `COARIA_WHEEL_SUPPORT_KERNEL` | 車輪の支持の箱（`genesis_wl.wheel_support_poses`、動力学的な掘削・積込み・複数台・現場のダンプ） | `active` と標本の高さは同じ、姿勢は丸めの範囲 |
+| `COARIA_WHEEL_SUPPORT_KERNEL` | 車輪の支持の箱（`backends/parts/wheel_support.py` の `wheel_support_poses`、動力学的な掘削・積込み・複数台・現場のダンプ） | `active` と標本の高さは同じ、姿勢は丸めの範囲 |
 | `COARIA_KINEMATICS_KERNEL` | 順運動学（`URDFKinematics.link_transform` / `link_transforms` / `link_twist`）、`run_site.py` の動力学的なクローラーと荷台の保持トルク（`site_physical.holding_torques`） | 相対 1e-12 以内（試験の許容差） |
 | `COARIA_CAMERA_KERNEL` | カメラ画像の後処理（`CameraModel.process`、identity でないプリセット）。スレッド数は `COARIA_CAMERA_THREADS`（既定 min(8, 使える CPU 数)） | uint8 の出力で 1 以内 |
 | `COARIA_PAYLOAD_HEAP_KERNEL` | バケットの積荷の山の形（表示だけ、`payload_heap.heap_surface`） | 丸めの範囲 |
@@ -235,7 +235,7 @@ $C run --rm coaria python scripts/run_dig.py --field river --quality fast --came
 
 | | `dynamic` | `kinematic` |
 |---|---|---|
-| 機械の動き | Genesis の剛体（車輪と地面の接触、関節の PD、地形の反力をバケットに加える） | 同じ指令から姿勢（車体と関節）を直接決める（`genesis_fleet.KinematicLoader`、滑り・止まり・反力なし） |
+| 機械の動き | Genesis の剛体（車輪と地面の接触、関節の PD、地形の反力をバケットに加える） | 同じ指令から姿勢（車体と関節）を直接決める（`backends/parts/loader_kinematics.py` の `KinematicLoader`、滑り・止まり・反力なし） |
 | 地形の反力 | 機械に返す | 計算してログに残すが返さない（`report.json` の `terrain_reaction_fed_back: false`） |
 | 剛体粒プール | 粒はバケット・車輪・車体に当たる | 粒はバケットの板の代理（MeshSet、fleet と同じ）にだけ当たる |
 | 対応 | `run_dig.py`、`run_truck_loading.py`（既定）、`run_site.py --machine cad_truck`・`cad_backhoe`・`cad_backhoe20`・`cad_dozer`、`run_fleet.py --models cad` | 4 つとも（`run_site.py`・`run_fleet.py` の既定） |

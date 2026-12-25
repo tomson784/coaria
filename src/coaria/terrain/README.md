@@ -9,7 +9,7 @@ reaction force. See docs/algorithms.md §1. Materials `soil`, `crushed_stone` an
 `vessel.py`: load in a dump truck bed (small heightfield in the bed frame).
 `protocol.py`: `TerrainModel` (the members the backends use; a replacement terrain must provide
 them), `ledger_errors` (invariant checks for tests), `validate_material` / `register_material`.
-T1: the rigid grain pool of the Genesis wheel-loader backend (`backends/genesis_wl.GrainPool`,
+T1: the rigid grain pool of the Genesis backends (`backends/parts/grain_pool.py`, `GrainPool`,
 ledgered in `dynamic_volume`) is the default dynamic layer for every material with a
 `Material.grain` (`GrainSpec`: size, porosity, friction, shape, cohesion);
 `grain_pool=0` is the T0-only opt-out. The machines of the site scene (`genesis_site.SITE_POOL_MACHINES`)

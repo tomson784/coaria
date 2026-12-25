@@ -111,7 +111,7 @@
 
 `privileged` は 0.4 より前の `ideal` の名前で、いまも受け付ける（`DeprecationWarning` を出して `ideal` に置き換える）。
 
-`ideal` の値でも、実機で同じ量を測れるものはある。下の表の「実機で」の列は、実機でその量を得る方法（測れる・推定・得られない）を示す。測り方は案で、連携先（実機側）と合意していない。複数台デモ（`FleetSimulator`・`PhysicalLoader.observe`）と `SiteSimulator.state()`（`MachineState`）は `Capabilities` を持たないが、値はどれも理想の値（`ideal`）である。
+`ideal` の値でも、実機で同じ量を測れるものはある。下の表の「実機で」の列は、実機でその量を得る方法（測れる・推定・得られない）を示す。測り方は案で、連携先（実機側）と合意していない。複数台デモ（`FleetSimulator`・`PhysicalLoader.observe`）と `SiteSimulator.state()`（`SiteState`）は `Capabilities` を持たないが、値はどれも理想の値（`ideal`）である。
 
 **`RobotState`（ホイールローダー）**
 
@@ -144,7 +144,7 @@ Genesis の joint モード（`<model>_joints`）の出力は、関節の角度�
 | `RobotState.vehicle_velocity` | `sim.v`（動力学的: 車体の剛体の速度。運動学: 積分した速度） | 測れる（近似）: 履帯・車輪の回転 × 半径（滑りの分ずれる）、または GNSS の速度 |
 | `RobotState.articulation_angle`、`boom_angle`、`bucket_angle` | 使わない（いつも既定の 0）。これらの建機の関節の角度は上の `<joint>_position` にある | – |
 
-**`MachineState`（`SiteSimulator.state()`、現場のスクリプト用）**
+**`SiteState`（`SiteSimulator.state()`、現場のスクリプト用）**
 
 | 値 | シミュレータでの値 | 実機で |
 |---|---|---|

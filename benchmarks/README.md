@@ -33,8 +33,8 @@ docs/rtf_matrix.md §2.1 for the conditions); other hardware has not been measur
   |---|---|---|---|
   | `bench_numba_terrain_heightfield.py` | `interact`, `bucket_capacity`, `relax_local`, `relax`, `fill_polygon` in scripted CAD tool passes (cad_wl / cad_backhoe / cad_dozer) | `COARIA_TERRAIN_KERNEL` (run twice) | `PYTHONPATH=src python benchmarks/bench_numba_terrain_heightfield.py [--reps 3]` |
   | `bench_camera_postprocess.py` | `CameraModel.process` (photo 1280x720 -> 640x360 with depth, balanced 640x360) | `COARIA_CAMERA_KERNEL` (the script runs both; `COARIA_CAMERA_THREADS` for the thread count) | `PYTHONPATH=src python benchmarks/bench_camera_postprocess.py [--n 50] [--kernel both]` |
-  | `bench_numba_payload_heap.py` | `payload_heap.heap_surface` on inputs captured from `wl_visuals.payload_heap` (cad_wl) | `COARIA_PAYLOAD_HEAP_KERNEL` (run twice) | `PYTHONPATH=src python benchmarks/bench_numba_payload_heap.py [--reps 200]` |
-  | `bench_numba_wheel_support.py` | `genesis_wl.wheel_support_poses` (4 wheels, float32 poses); `--scene`: inside a dynamic cad_wl dig (Genesis CPU) | `COARIA_WHEEL_SUPPORT_KERNEL` (the script runs both) | `PYTHONPATH=src python benchmarks/bench_numba_wheel_support.py [--n 20000] [--scene]` |
+  | `bench_numba_payload_heap.py` | `payload_heap.heap_surface` on inputs captured from `payload_heap` in `backends/parts/scene_draw.py` (cad_wl) | `COARIA_PAYLOAD_HEAP_KERNEL` (run twice) | `PYTHONPATH=src python benchmarks/bench_numba_payload_heap.py [--reps 200]` |
+  | `bench_numba_wheel_support.py` | `wheel_support_poses` in `backends/parts/wheel_support.py` (4 wheels, float32 poses); `--scene`: inside a dynamic cad_wl dig (Genesis CPU) | `COARIA_WHEEL_SUPPORT_KERNEL` (the script runs both) | `PYTHONPATH=src python benchmarks/bench_numba_wheel_support.py [--n 20000] [--scene]` |
   | `bench_kinematics_fk.py` | `URDFKinematics.link_transform` / `link_twist`, `site_physical.holding_torques` (cad_backhoe, cad_dozer) | `COARIA_KINEMATICS_KERNEL` (run twice) | `PYTHONPATH=src python benchmarks/bench_kinematics_fk.py [--n 2000]` |
 
   The first numba call of a process compiles the kernels or loads them from numba's cache

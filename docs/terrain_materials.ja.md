@@ -46,7 +46,7 @@
 | 層 | 何か | 計算するもの | 物理エンジン | 台帳（体積の保存） | コード |
 |---|---|---|---|---|---|
 | **T0 高さ場** | 0.1 m 格子の各セルに高さを 1 つ持つ | 切削・積載・押し出し・こぼれ・安息角の緩和・簡易反力 | 使わない（NumPy だけ） | **ただ 1 つの持ち主** | `terrain/heightfield.py:HeightfieldTerrain` |
-| **T1 剛体粒プール**（genesis_wl・fleet・run_site.py の既定） | 凸多面体の剛体（最大 60 個）。土砂は土塊、砕石は角ばった粒、粗い岩は岩 | 落下・転がり・粒どうし/バケット/地面の接触。土砂は粒どうしの粘着と粘性（COARIA が力として加える） | **Genesis の剛体** | 飛んでいる間だけ `dynamic_volume` で持つ | `backends/genesis_wl.py:GrainPool`、`terrain/grain_cohesion.py` |
+| **T1 剛体粒プール**（genesis_wl・fleet・run_site.py の既定） | 凸多面体の剛体（最大 60 個）。土砂は土塊、砕石は角ばった粒、粗い岩は岩 | 落下・転がり・粒どうし/バケット/地面の接触。土砂は粒どうしの粘着と粘性（COARIA が力として加える） | **Genesis の剛体** | 飛んでいる間だけ `dynamic_volume` で持つ | `backends/parts/grain_pool.py:GrainPool`、`terrain/grain_cohesion.py` |
 | **表示だけ** | 地表と積載の岩、コンベヤ上と落下流の岩、背景の山、採石場の壁（fleet では壁・床の高さの場が別に衝突用の地面になる、下記） | なし（見た目だけ） | 使わない（debug mesh） | 関与しない | `backends/wl_visuals.py`、`backends/genesis_site.py:_draw_conveyor_flow`、`backends/scene_assets.py` |
 | 荷台の積荷 | 荷台の座標系の小さな T0 高さ場 | 積込み・緩和・排出 | 使わない（fleet ではトラックの質量に反映） | 地面とは別の台帳 | `terrain/vessel.py:VesselLoad` |
 
@@ -151,7 +151,7 @@ $$
 5. 残りは $\min(dV, \text{capacity} - V_\text{payload})$ を積載に入れ、それでも残る分は `_push_ahead`（§2.5）に回します。外面が押した分（`displaced`）は `_shove` で押し出します。ブレードが主に下向きに、または長さ方向に動いているとき（`_blade_off_axis`）は、残りを `_push_ahead` ではなく `_shove` で置きます（[algorithms.ja.md §1.5](algorithms.ja.md)）。
 6. 積載が容量の 98 % 以上のとき、外面が押し出している間（`displaced`）、その後バケットが 0.05 m/s 未満のまま（`shove_hold`）の間は、足跡の列を `blocked` にし、その列には緩和の流束を流しません（満杯のバケットが占めている場所に土が流れ込み、毎 tick 削られて押し出される循環を防ぐ）。押し出しによる分は、満杯でなければ `shove_blocked` にも入れ、格子全体の `relax()` でも外します。
 
-道具の速度は刃先位置の差分 ÷ dt です（`genesis_wl.py:_update_bucket_state`、`genesis_site.py:SiteSimulator._update_tool`、`genesis_fleet.py:KinematicLoader.tick`）。
+道具の速度は刃先位置の差分 ÷ dt です（`parts/tool.py:tool_pose`。`genesis_wl.py:_update_bucket_state`、`genesis_site.py:SiteSimulator._update_tool`、`parts/loader_kinematics.py:KinematicLoader.tick`、`fleet_physical.py:PhysicalLoader.pre_step` が呼ぶ）。
 
 ![1 回の interact で起こること](images/terrain_materials/column_cut.png)
 
@@ -202,7 +202,7 @@ $$
 - x 方向、y 方向の順に処理します。流束は流れ出す側の $(h - b)$ の半分までに制限し、base より下は掘りません。質量は保存されます。
 - `window` を指定すると流束はその内側だけで動き、`blocked` の列は交換しません。
 - 呼ばれ方:
-  - **局所**（`relax_local`）: 切削・押し出し・こぼれがあった tick に、刃先の ±3 m で最大 12 反復、rate 0.4、段差の超過が 5 mm 未満で打ち切り（`genesis_wl._terrain_tick`、`SiteSimulator._tick_once`、`KinematicLoader.tick`）。
+  - **局所**（`relax_local`）: 切削・押し出し・こぼれがあった tick に、刃先の ±3 m で最大 12 反復、rate 0.4、段差の超過が 5 mm 未満で打ち切り（`parts/tool.py:tool_step`。道具のある機械はどれも tick ごとに呼ぶ）。
   - **全体**（`relax`）: 格子全体を 2 反復、rate 0.25。20 Hz（genesis_wl は `terrain_hz`、site は `physics_hz // 20` tick ごと）。結果は格子の全セルを計算したときと同じですが、計算するのは動きうる範囲だけです（2048 セル以上の格子）。段差が安息角を超える隣り合う 2 セル、または `base` より低いセル（NaN も含む）を探し、そこから掃引の回数（2 反復 × 2 軸 = 4）だけ広げた互いに重ならない窓にだけ緩和をかけます。1 回の掃引で影響が広がるのは 1 セルなので、窓の外は全セルの計算でも変わりません。高さは全セルの計算とビット単位で同じで、返す移動量だけは足す順番が変わるため最後の桁が違うことがあります（相対 1e-16 程度）。
 
 ![安息角緩和の収束形](images/terrain_materials/relax_materials.png)
@@ -240,7 +240,7 @@ T0 高さ場は NumPy の配列で、**Genesis の衝突体ではありません
 
 - **車輪の支持**（`genesis_wl.py:_update_support`、物理の毎 tick）: 非表示の固定の箱（2.0 × 0.8 × 1.0 m）が 4 個あります（`_build`）。車輪ごとに前後 ±0.9 m（9 点）× 横 ±0.25 m（3 点）の高さを取り、横方向の最大を取ってから最小二乗の直線を当て、最も高い列が下に収まるまで持ち上げます（傾きは arctan(±0.9) で制限）。その面を箱の上面にし、山がないとき（h_max ≤ base 平均 + 0.03）は箱を (−120 − 3k, 30, −2) へ退避します。接地と摩擦は Genesis が解きます。`HeightfieldTerrain.support_plane` に同じ処理がありますが、genesis_wl は 4 輪まとめた自前の版を使います。
 - **反力の作用**（`genesis_wl.py:_terrain_tick`）: |F| が 250 kN を超えたら全体を同じ比率で縮め、切削の分は刃先に、重さは profile の頂点の平均（面積の重心ではない）に置いて、力とトルクをバケットのリンクに加えます。
-- **共有の地形**（fleet）: 1 つの高さ場を掘削機とローダーで共有し、`_ToolSlot` が道具ごとに payload・フィルタ・blocked と押し出しの状態（sweep_dir・shove_hold・shove_blocked・blade_v）を入れ替えます（ほかの道具の shove_blocked は `other_blocked` として全体の relax が外します）（`genesis_fleet.py:_ToolSlot.swap_in/swap_out`）。
+- **共有の地形**（fleet）: 1 つの高さ場を掘削機とローダーで共有し、`_ToolSlot` が道具ごとに payload・フィルタ・blocked と押し出しの状態（sweep_dir・shove_hold・shove_blocked・blade_v）を入れ替えます（ほかの道具の shove_blocked は `other_blocked` として全体の relax が外します）（`parts/tool.py:_ToolSlot.swap_in/swap_out`）。
 
 ![車輪の下の支持の箱](images/algorithms/wheel_support_boxes.jpg)
 
@@ -254,7 +254,7 @@ T0 高さ場は NumPy の配列で、**Genesis の衝突体ではありません
 
 ## 4. 剛体粒プール（T1、全材料の既定）
 
-`backends/genesis_wl.py:GrainPool`。**genesis_wl で、`Material.grain` を持つ全材料のときに既定で**作られます（`resolve_grain_pool`）。`grain_pool=0`（`--grains 0`）で T0 だけ、粒子モードでは自動で 0、粒子モードとプールの明示の併用はエラーです。非同期の描画ワーカーも、表示のために同じプールを作ります（`wl_render_worker.py`。解決済みの cfg を受け取る）。
+`backends/parts/grain_pool.py:GrainPool`。**genesis_wl で、`Material.grain` を持つ全材料のときに既定で**作られます（`resolve_grain_pool`）。`grain_pool=0`（`--grains 0`）で T0 だけ、粒子モードでは自動で 0、粒子モードとプールの明示の併用はエラーです。非同期の描画ワーカーも、表示のために同じプールを作ります（`wl_render_worker.py`。解決済みの cfg を受け取る）。
 
 **形と大きさ**（材料ごとの値は §1 の表）
 - `scene_assets.grain_mesh(shape, 100 + k)` で凸包を 6 種類作ります。`angular` は `rock_mesh`（ゆがめた icosphere）、`clod` は `clod_mesh`（ゆがみと平たさが小さい丸い土塊）。
@@ -352,7 +352,7 @@ soil・crushed_stone は剛体の密度を嵩密度 / (1 − porosity) にする
 - 追加: `add`（半径 0.25 m）、`add_segment`（線分上に 12 点、半径 0.15 m）。取り出し: `remove` は全体を同じ比率で減らします。
 - 重心 `centroid`: 高さで重みを付けた x, y と、z = 床 + 0.5·Σd²/Σd。
 - 緩和: genesis_wl は terrain_hz ごとに 3 反復・rate 0.3、fleet は 5 tick ごとに 2 反復・rate 0.3、site のダンプトラックは毎 tick 2 反復・rate 0.3。
-- 荷台への入り方: こぼれのフック（`genesis_wl._spill_sink`、`genesis_fleet.truck_spill_sink`）が、刃先の線を幅方向に 16 点に分け、荷台の上にある点の割合をそのまま荷台へ回します。荷台の近くで外れた分は `side_spill` に数えます（地面へ落ちる）。
+- 荷台への入り方: こぼれのフック（`genesis_wl._spill_sink`、`genesis_fleet.truck_spill_sink`。どちらも `parts/truck_bed.py:spill_into_beds` を呼ぶ）が、刃先の線を幅方向に 16 点に分け、荷台の上にある点の割合をそのまま荷台へ回します。荷台の近くで外れた分は `side_spill` に数えます（地面へ落ちる）。
 - 物理への結合:
   - fleet のダンプ: `DumpTruck.update_payload` が、積荷の質量・重心・慣性を Genesis の `payload` リンクに設定します（50 kg 以上変わったときだけ）。
   - genesis_wl のトラック: 固定の箱（荷台の側壁は衝突体ではない）。積荷の質量は効きません。
@@ -378,12 +378,12 @@ soil・crushed_stone は剛体の密度を嵩密度 / (1 − porosity) にする
 
 **地形のメッシュ**（`wl_visuals._terrain_meshes`、`genesis_site._draw`、`genesis_fleet._render`）
 - `scene_assets.TerrainTiles`: 32 × 32 セル（3.2 m）のタイルに分け、高さが 1e-4 m を超えて変わったタイルだけを作り直します。隣のタイルと縁の頂点を共有します（すき間なし）。LOD はありません。
-- `scene_assets.grid_mesh`: 1 つの四角形を 2 つの三角形にし、`mask` の頂点に触れる四角形だけを残します。呼ぶ側（`wl_visuals._terrain_meshes`、`genesis_site._draw`、`genesis_fleet._render`）が mask = dh > 0.005 m と、z の +0.02 m（床との z-fighting の回避）を与えます。
+- `scene_assets.grid_mesh`: 1 つの四角形を 2 つの三角形にし、`mask` の頂点に触れる四角形だけを残します。呼ぶ側（`parts/scene_draw.py:terrain_tile_meshes`。`wl_visuals._terrain_meshes`、`genesis_site._draw`、`genesis_fleet._render` が使う）が mask = dh > 0.005 m と、z の +0.02 m（床との z-fighting の回避）を与えます。
 - 頂点色 `rendering/shading.py:terrain_colors`: 材料の色 × (0.78 + 0.3·dh/pile_height + noise·amp)。`terrain_detail`（品質 `balanced`・`camera`。どちらのレンダラーでも）のときは、フラクタルノイズ、傾斜による暗化、凹部の陰、初期の高さからの変化（掘り跡）の色を加えます。dh < 0.05 m では床の色に溶かします。
 
 **表示用の石**（`display_stone_diameter` を持つ coarse_rock のときだけ、`wl_visuals.py`、表示だけ。剛体粒プールの有無とは別）
 - 地表の岩 `_terrain_rocks`: 0.2 m 格子にジッタを付けた候補点のうち、h − base 平均 > 0.06 m の点に 12 頂点の岩を置きます。描き直しは 0.2 s に 1 回まで。山の形に追従するだけで、掘っても岩が「取れる」わけではありません。
-- 積載の岩 `_draw_payload`: 積載の断面（`HeightfieldTerrain.fill_polygon`。重力に垂直な自由表面を二分法で求め、あふれる分は三角形の盛り上がり）の表面から 0.12 m 以内の候補点を最大 300 個。断面自体は `prism_mesh` で押し出して 0.96 倍に縮めた表示です。
+- 積載の岩 `_draw_payload`: 積荷の山の上面のうち、壁に接しない自由な面に最大 300 個（自由な面 1 m² あたり 30 個まで）。山は積載の断面（`HeightfieldTerrain.fill_polygon`。重力に垂直な自由表面を二分法で求め、あふれる分は三角形の盛り上がり）から作ります。積荷自体は、この山のメッシュ（`parts/scene_draw.py:payload_heap`、`scene_assets.heap_mesh`）を 0.96 倍に縮めた表示です。
 - 剛体粒（GrainPool）は Genesis のエンティティとしてそのまま描かれます。soil・crushed_stone には表示用の石がないので、土塊・砕石の剛体粒は着地して高さ場に戻ると、なめらかな面の中に急に消えて見えます。crushed_stone の 6〜10 cm の粒は、実際の C-40 の骨材より大きい代表の粒です。
 
 **更新の頻度**: genesis_wl は revision が変わり、かつカメラの tick（camera_hz 20）のとき（viewer やカメラがないときは terrain_hz）。site は camera_hz のとき。非同期描画では高さを SHM で送り、revision が変わったときだけ送ります（`genesis_wl._snapshot`）。
@@ -468,13 +468,13 @@ soil・crushed_stone は剛体の密度を嵩密度 / (1 − porosity) にする
 | 安息角の緩和 | `heightfield.py:relax`、`relax_local` |
 | 反力 | `heightfield.py:_reaction`；作用 `backends/genesis_wl.py:_terrain_tick` |
 | 車輪の支持 | `genesis_wl.py:_update_support`（`heightfield.py:support_plane` は同等の単体版） |
-| 剛体粒 | `genesis_wl.py:GrainPool`（`cut_sink`、`spill_sink`、`update`、`_spawn`、`apply_cohesion`）、`resolve_grain_pool`、`terrain/heightfield.py:GrainSpec`、`terrain/grain_cohesion.py`、`scene_assets.py:grain_mesh` / `rock_mesh` / `clod_mesh` |
-| 荷台 | `terrain/vessel.py:VesselLoad`；フック `genesis_wl.py:_spill_sink`、`genesis_fleet.py:truck_spill_sink`；質量 `genesis_fleet.py:DumpTruck.update_payload` |
+| 剛体粒 | `parts/grain_pool.py:GrainPool`（`cut_sink`、`spill_sink`、`update`、`_spawn`、`apply_cohesion`）、`resolve_grain_pool`、`terrain/heightfield.py:GrainSpec`、`terrain/grain_cohesion.py`、`scene_assets.py:grain_mesh` / `rock_mesh` / `clod_mesh` |
+| 荷台 | `terrain/vessel.py:VesselLoad`；フック `genesis_wl.py:_spill_sink`、`genesis_fleet.py:truck_spill_sink`、`parts/truck_bed.py:spill_into_beds`；質量 `parts/truck_body.py:DumpTruck.update_payload` |
 | コンベヤ | `backends/genesis_site.py:ConveyorConfig`、`_dump_truck_tick`、`landing_point`、`stream_points`、`_draw_conveyor_flow` |
-| 運動学的な型の機械 | `genesis_site.py:SiteSimulator._tick_once`、`_place_base`、`_update_tool`；`genesis_fleet.py:KinematicLoader.tick`、`_place` |
-| 共有の地形 | `genesis_fleet.py:_ToolSlot`、`FleetSimulator.step` |
+| 運動学的な型の機械 | `genesis_site.py:SiteSimulator._tick_once`、`_place_base`、`_update_tool`；`parts/loader_kinematics.py:KinematicLoader.tick`、`_place` |
+| 共有の地形 | `parts/tool.py:_ToolSlot`、`genesis_fleet.py:FleetSimulator.step` |
 | 衝突用の地面 | `genesis_fleet.py:add_quarry_collision`（fleet）、`gs.morphs.Plane`（genesis_wl の `_build`） |
-| 地形の表示 | `scene_assets.py:TerrainTiles`、`grid_mesh`；`rendering/shading.py:terrain_colors`；`wl_visuals.py:_terrain_meshes` |
+| 地形の表示 | `scene_assets.py:TerrainTiles`、`grid_mesh`；`rendering/shading.py:terrain_colors`；`parts/scene_draw.py:terrain_tile_meshes` |
 | 岩の表示 | `wl_visuals.py:_terrain_rocks`、`_draw_payload`；`scene_assets.py:RockInstancer`；`heightfield.py:fill_polygon` |
 | 背景（表示だけ） | `scene_assets.py:field_scenery`、`stockpile` |
 | 背景の場（表示 + fleet の衝突用の地面） | `scene_assets.py:quarry_pit_field`、`river_pit_field`、`field_heights`；`genesis_fleet.py:add_quarry_collision` |

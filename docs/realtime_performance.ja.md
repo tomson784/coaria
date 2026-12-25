@@ -211,7 +211,7 @@ VLAのデータ収集や閉ループ評価では、画像の周期を下げて�
 ### 11.2 並列実行とファイルの書き込み
 
 - 各プロセスは、粒のメッシュ（`<out_dir>/rocks/<prefix>_{k}.obj`。`out_dir` は設定の値で既定は `outputs`、`<prefix>` は粒の形ごとに決まる）と URDF を起動のときに書く。別のプロセスが書きかけのファイルを読むと、壊れたメッシュで剛体ができ、「Invalid constraint forces causing 'nan'」で止まる。
-- そのため、内容が同じなら書かず、違う場合は一時ファイルに書いてから `os.replace` で置き換える（`genesis_wl._write_atomic`、`wheel_loader` と `site_machines` の `urdf_path`。テストは `tests/test_atomic_write.py`）。
+- そのため、内容が同じなら書かず、違う場合は一時ファイルに書いてから `os.replace` で置き換える（`backends/parts/util.py` の `_write_atomic`、`wheel_loader` と `site_machines` の `urdf_path`。テストは `tests/test_atomic_write.py`）。
 
 ### 11.3 待機中の粒の非表示
 

@@ -31,7 +31,7 @@
 |---|---|---|
 | T0: 高さ場 ＋ 体積の台帳 | `terrain/heightfield.py` の `HeightfieldTerrain`（NumPy だけ） | 実装済み。全バックエンドで使う |
 | 荷台の積荷 | `terrain/vessel.py` の `VesselLoad`（小さな `HeightfieldTerrain`） | 実装済み |
-| T1: 局所の粒子 | `backends/genesis_wl.py` の `GrainPool`（剛体の粒、上限つき） | `GrainSpec` を持つすべての材料で既定。genesis_wl と複数台で使う（`grain_pool=0` で使わない）。cad_backhoe・cad_backhoe20・cad_dozer・cad_truck は `run_site.py` では既定で使い、`SiteConfig.grain_pool` の既定は 0 |
+| T1: 局所の粒子 | `backends/parts/grain_pool.py` の `GrainPool`（剛体の粒、上限つき） | `GrainSpec` を持つすべての材料で既定。genesis_wl と複数台で使う（`grain_pool=0` で使わない）。cad_backhoe・cad_backhoe20・cad_dozer・cad_truck は `run_site.py` では既定で使い、`SiteConfig.grain_pool` の既定は 0 |
 | T2: 局所の MPM | `backends/genesis_granular.py` の `GenesisParticlePatch`（Genesis の MPM、または PBD） | 実験的な opt-in（`granular="mpm"`、GPU だけ）。既定は T0 のまま |
 
 - T0 は「作業が成り立つこと」のモデルです。土の力学のモデルではありません。
@@ -69,16 +69,16 @@ assert isinstance(my_terrain, TerrainModel)  # members exist (signatures are not
 
 | 機能 | 呼ぶところ | 周期 |
 |---|---|---|
-| `interact(geom, pose, dt)` → `StepReport` | `genesis_wl._terrain_tick`、`genesis_site` の tick、`genesis_fleet` の各道具 | 物理の tick ごと（既定 100 Hz） |
+| `interact(geom, pose, dt)` → `StepReport` | `genesis_wl._terrain_tick`、`genesis_site` の tick、`genesis_fleet` の各道具（どれも `backends/parts/tool.py` の `tool_step` を通る） | 物理の tick ごと（既定 100 Hz） |
 | `relax_local(center, half=3.0)` | 上と同じ。切削・押し出し・こぼれがあった tick だけ | 物理の tick ごと |
 | `relax(iterations=2)` | 全体の緩和 | `terrain_hz`（既定 20 Hz） |
-| `heights_at(x, y)`、`height_at`、`support_plane` | 車輪の支持（`genesis_wl.send_action`）、クローラーの当てはめ（`genesis_site._place_base`）、岩の着地 | 物理の tick ごと |
+| `heights_at(x, y)`、`height_at`、`support_plane` | 車輪の支持（`backends/parts/wheel_support.py` の `wheel_support_poses`）、クローラーの当てはめ（`genesis_site._place_base`）、岩の着地 | 物理の tick ごと |
 | `deposit(x, y, volume, radius)` | 岩が地面に戻る、荷台から注ぐ、コンベヤの流れが外れる | 必要なとき |
 | `add_pile(...)` | シナリオの初期の山 | `reset` のとき |
 | `fill_polygon` | 積荷の表示（断面） | 表示の周期 |
 | `bucket_capacity` | `interact` の中で使う。バックエンドは直接呼ばない（容量は `StepReport.capacity` で受け取る） | — |
 | `cut_sink`、`spill_sink` | T1 の層・トラックの荷台が、切削とこぼれの一部を受け取るフック | `interact` の中から |
-| `blocked`、`depth_filtered`、`surcharge_filtered`、`payload_volume`、`sweep_dir`、`shove_hold`、`shove_blocked`、`blade_v` | 道具ごとの状態。複数台では道具ごとに入れ替える（`genesis_fleet._ToolSlot`）。道具を止めた tick（姿勢なしなど）では `blocked`・`shove_blocked`・`shove_hold`・`blade_v` を消す | 道具の tick ごと |
+| `blocked`、`depth_filtered`、`surcharge_filtered`、`payload_volume`、`sweep_dir`、`shove_hold`、`shove_blocked`、`blade_v` | 道具ごとの状態。複数台では道具ごとに入れ替える（`backends/parts/tool.py` の `_ToolSlot`）。道具を止めた tick（姿勢なしなど）では `blocked`・`shove_blocked`・`shove_hold`・`blade_v` を消す | 道具の tick ごと |
 | `other_blocked` | 同じ地形を使うほかの道具が押し出し中のセル。全体の `relax()` が外す。バックエンドが、ほかの道具の `shove_blocked` を入れて、tick の後に None に戻す（`genesis_fleet`） | 道具の tick ごと |
 
 `StepReport`（`interact` の戻り値）:
@@ -156,7 +156,7 @@ def sink(volume: float, geom: BucketGeometry, pose: BucketPose) -> float:
 - 1粒子が持つ体積と、粒の大きさを同じものと考えない。
 - 確保した数と動いている数を、別々に変えて速さを測る。
 
-剛体粒の層（`GrainPool`）は Genesis のバックエンド（`backends/genesis_wl.py`）の中にあります。`terrain/` には NumPy だけの部分を置きます。物理エンジンに依存しない部分（プールの管理、台帳の出し入れ、戻す条件）を `terrain/` に分けると、NumPy だけでテストできます。
+剛体粒の層（`GrainPool`）は Genesis のバックエンドの側（`backends/parts/grain_pool.py`）にあります。`terrain/` には NumPy だけの部分を置きます。物理エンジンに依存しない部分（プールの管理、台帳の出し入れ、戻す条件）を `terrain/` に分けると、NumPy だけでテストできます。
 
 ### 4.2 T2（局所の MPM）を考えるとき
 

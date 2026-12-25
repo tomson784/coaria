@@ -39,7 +39,7 @@ Every motion is a rule-based procedure that steps through phases in order. None 
 | Excavator (backhoe; `cad_backhoe`, 20 t class `cad_backhoe20`) | [scripts/run_site.py](../scripts/run_site.py) `--machine` | [`site_scenarios.py`](../src/coaria/backends/site_scenarios.py) (`build_scenario`) | [`ExcavatorDigPolicy`](../src/coaria/policies/site_scripts.py) (`ExcavatorScenario`) | [`SiteSimulator`](../src/coaria/backends/genesis_site.py) (`_tick_once`) | Kinematic motion model by default. With `--motion dynamic` (dynamic motion model, CAD machine types only), a Genesis rigid-body crawler ([`site_physical.py`](../src/coaria/backends/site_physical.py)) |
 | Bulldozer (`cad_dozer`) | Same as above | Same as above | `DozerPushPolicy` (`DozerScenario`) | Same as above | Kinematic motion model by default. With `--motion dynamic` (dynamic motion model), a rigid-body crawler (`cad_dozer` only) |
 | Dump truck + conveyor (`cad_truck`) | Same as above | Same as above | `DumpTruckLoadPolicy` (`DumpTruckScenario`) | Same as above | Kinematic motion model by default. With `--motion dynamic` (dynamic motion model), a rigid-body dump truck (`cad_truck` only) |
-| Multi-machine demo (excavator + wheel loader + two dump trucks) | [scripts/run_fleet.py](../scripts/run_fleet.py) | [`genesis_fleet.py`](../src/coaria/backends/genesis_fleet.py) (`FleetConfig`, `EXCAVATOR_GROUPS`, `FleetSimulator.__init__`) | `ExcavatorDigPolicy`, `TruckLoadingPolicy`, `DumpTruck.tick` for the dump trucks. Dispatch signals in `FleetSimulator.step` | `SiteSimulator`, `KinematicLoader`, `DumpTruck` (all in `genesis_fleet.py`) | Only the dump trucks are Genesis rigid bodies. The others are in the kinematic motion model by default. With `--motion dynamic` (dynamic motion model), the excavator and wheel loader are rigid bodies as well ([`fleet_physical.py`](../src/coaria/backends/fleet_physical.py)) |
+| Multi-machine demo (excavator + wheel loader + two dump trucks) | [scripts/run_fleet.py](../scripts/run_fleet.py) | [`genesis_fleet.py`](../src/coaria/backends/genesis_fleet.py) (`FleetConfig`, `EXCAVATOR_GROUPS`, `FleetSimulator.__init__`) | `ExcavatorDigPolicy`, `TruckLoadingPolicy`, `DumpTruck.tick` for the dump trucks. Dispatch signals in `FleetSimulator.step` | `SiteSimulator` (`genesis_site.py`), `KinematicLoader` (`parts/loader_kinematics.py`), `DumpTruck` (`parts/truck_body.py`) | Only the dump trucks are Genesis rigid bodies. The others are in the kinematic motion model by default. With `--motion dynamic` (dynamic motion model), the excavator and wheel loader are rigid bodies as well ([`fleet_physical.py`](../src/coaria/backends/fleet_physical.py)) |
 | ROS 2 digging and `raise_lower` | `python3 -m coaria.adapters.ros2.planner` / `tracker` / `bridge` ([ros2.md](ros2.md) §7) | The bridge's `--backend`, `--scenario` | `WheelLoaderDigPolicy`, [`RaiseLowerPolicy`](../src/coaria/control/rule_sequence.py). Tracking of the setpoints is [`TargetTracker`](../src/coaria/control/target_tracking.py) | The bridge's backend (`mock` = `MockMachineBackend`, `genesis` = `_apply_machine` of `GenesisWheelLoaderBackend`) | Rigid body with Genesis. The wheels are turned by the drive model's torque |
 
 Other scripts:
@@ -56,21 +56,21 @@ The `run_*.py` demos and the multi-machine demo repeat the following at a contro
 flowchart LR
   A[run_*.py loop] --> B["policy.act(observation)"]
   B -->|"Action (4 values)"| C1["GenesisWheelLoaderBackend<br/>send_action → step"]
-  B -->|genesis_site MachineCommand| C2["SiteSimulator<br/>send → step"]
+  B -->|SiteDriveCommand| C2["SiteSimulator<br/>send → step"]
   C1 --> D1["_apply_action<br/>joints: position control (PD)<br/>wheels: velocity control"]
   D1 --> E1["scene.step<br/>Genesis rigid bodies"]
   C2 --> D2["_tick_once<br/>integrate speed and angular velocity<br/>place on the terrain"]
-  E1 --> F["observe()<br/>Observation / MachineState"]
+  E1 --> F["observe()<br/>Observation / SiteState"]
   D2 --> F
   F --> A
 ```
 
 - Wheel loader (`run_dig.py`, `run_truck_loading.py`): `pol.act(obs)` → `be.send_action(act)` → `be.step(ticks)`. The command is the contract's `Action` (target vehicle speed, target articulation angle, target angular velocities of the boom and bucket).
-- cad_backhoe, cad_backhoe20, cad_dozer, cad_truck (`run_site.py`): `policy.act(st)` → `sim.send(cmd)` → `sim.step(ticks)`. The command is the provisional `genesis_site.MachineCommand` (`v`, `yaw_rate`, `joint_rates`, `conveyor_on` in `genesis_site.py`), not the contract's `Action`. It is a different type from the machine-level `MachineCommand` (`core/machine.py`).
+- cad_backhoe, cad_backhoe20, cad_dozer, cad_truck (`run_site.py`): `policy.act(st)` → `sim.send(cmd)` → `sim.step(ticks)`. The command is the provisional `SiteDriveCommand` (`v`, `yaw_rate`, `joint_rates`, `conveyor_on` in `robots/site_commands.py`), not the contract's `Action`. It is a different type from the machine-level `MachineCommand` (`core/machine.py`).
 - Multi-machine (`run_fleet.py`): the loop only calls `sim.step()`. The policies are called inside `FleetSimulator.step` (§6).
 - Policy inputs are only values that are also available on a real machine.
   - Wheel loader: `Observation.state` (vehicle speed, articulation angle, boom angle, bucket angle) and time.
-  - `run_site.py`: `MachineState` (time, body position and heading (GNSS equivalent), vehicle speed, joint angles).
+  - `run_site.py`: `SiteState` (time, body position and heading (GNSS equivalent), vehicle speed, joint angles).
   - To these, scenario values known before the work are added (positions of the pile, truck and conveyor, machine dimensions).
   - Ground truth of terrain and load (`ground_truth()`) is used only for logging and evaluation.
 
@@ -149,7 +149,7 @@ The path seen from above when loading two passes. It shows the V-shaped reverse,
 
 ![Loading path (from above) and phase durations](images/demo_motion/truck_loading_path.png)
 
-*One run with a loader in the kinematic motion model that does not use Genesis (`genesis_fleet.KinematicLoader`, no slip, `yaw_rate_scale=1`), with the same layout as `truck_scenario.truck_loading_config` (cad_wl, two passes). The truck is only drawn as an outline and is not simulated. ★ is the `dump_goal` of each pass (rear axle stop point); the dashed line is the reach from there to the bucket's cutting edge. The red lines are where 0.15 m or more was cut. The result in Genesis (cad_wl and cad_truck) is [images/plot_truck_cad_wl.jpg](images/plot_truck_cad_wl.jpg). How it was made: `scripts/docs_figures/demo_motion.py truck`.*
+*One run with a loader in the kinematic motion model that does not use Genesis (`KinematicLoader` in `backends/parts/loader_kinematics.py`, no slip, `yaw_rate_scale=1`), with the same layout as `truck_scenario.truck_loading_config` (cad_wl, two passes). The truck is only drawn as an outline and is not simulated. ★ is the `dump_goal` of each pass (rear axle stop point); the dashed line is the reach from there to the bucket's cutting edge. The red lines are where 0.15 m or more was cut. The result in Genesis (cad_wl and cad_truck) is [images/plot_truck_cad_wl.jpg](images/plot_truck_cad_wl.jpg). How it was made: `scripts/docs_figures/demo_motion.py truck`.*
 
 ![Payload in the truck bed seen by the bed camera, and the side of the second-pass dump](images/algorithms/truck_bed_passes.jpg)
 
@@ -263,7 +263,7 @@ PYTHONPATH=src python scripts/run_fleet.py --models cad --grains 0   # no rigid 
 
 Part of the cutting and spillage of the two tools becomes rigid grains (60 shared by default, material from `--material`, default crushed_stone) ([terrain_materials.md §4](terrain_materials.md#4-rigid-grain-pool-t1-default-for-all-materials)). The figures below (the top view and the phase bars) and the telemetry images in §6.1 were taken with the pool enabled. The RTF of the multi-machine demo is in [rtf_matrix.md](rtf_matrix.md) (§3, §4.1 (d), §6).
 
-Everything is in [`genesis_fleet.py`](../src/coaria/backends/genesis_fleet.py).
+The scene is in [`genesis_fleet.py`](../src/coaria/backends/genesis_fleet.py). `KinematicLoader` is in [`parts/loader_kinematics.py`](../src/coaria/backends/parts/loader_kinematics.py), and `DumpTruck` and `TruckRoute` are in [`parts/truck_body.py`](../src/coaria/backends/parts/truck_body.py).
 
 | Machine | Code that decides the motion | Side that executes | Layout |
 |---|---|---|---|

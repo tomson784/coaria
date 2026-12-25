@@ -97,7 +97,7 @@ The T0 terrain turns the height field into a volume ledger. The unit of the ledg
 | `fill_resistance` | `_reaction` | During cutting, payload amount × `fill_resistance` is added |
 | `color` | Display of terrain, payload, and rocks (`rendering.shading.terrain_colors` and so on) | Appearance only |
 | `display_stone_diameter` | `backends/wl_visuals.py` (display-only stones on the surface and in the payload, roughness of the payload surface) | Appearance only |
-| `grain`, `porosity` | `backends/genesis_wl.GrainPool` (chapter 4) | Whether a rigid grain pool is created; grain shape, size, density, friction, cohesion; volume of one grain |
+| `grain`, `porosity` | `GrainPool` in `backends/parts/grain_pool.py` (chapter 4) | Whether a rigid grain pool is created; grain shape, size, density, friction, cohesion; volume of one grain |
 
 - The passive earth pressure uses the angle of repose in place of the internal friction angle. The height-field reaction force contains no cohesion (cohesion exists only as bonds between rigid grains, chapter 4).
 - The backend caps the reaction force (`GenesisWLConfig.max_terrain_force`, default 250 kN, assumed).

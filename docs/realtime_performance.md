@@ -211,7 +211,7 @@ Design: [architecture.md §6](architecture.md#6-processes-and-threads) and [rend
 ### 11.2 Parallel runs and file writes
 
 - Each process writes the grain meshes (`<out_dir>/rocks/<prefix>_{k}.obj`, where `out_dir` is the config value, `outputs` by default, and `<prefix>` depends on the grain shape) and URDF at startup. If another process reads a half-written file, a rigid body is built from a broken mesh and the run stops with "Invalid constraint forces causing 'nan'".
-- Therefore, a file is not written if its content is the same, and if it differs, it is written to a temporary file and then replaced with `os.replace` (`genesis_wl._write_atomic`, `urdf_path` of `wheel_loader` and `site_machines`; tests in `tests/test_atomic_write.py`).
+- Therefore, a file is not written if its content is the same, and if it differs, it is written to a temporary file and then replaced with `os.replace` (`_write_atomic` in `backends/parts/util.py`, `urdf_path` of `wheel_loader` and `site_machines`; tests in `tests/test_atomic_write.py`).
 
 ### 11.3 Hiding parked grains
 
