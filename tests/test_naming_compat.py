@@ -2,12 +2,18 @@
 import argparse
 import dataclasses
 import io
+import os
+import subprocess
+import sys
 import warnings
+from pathlib import Path
 
 import pytest
 
 from coaria import cli_compat as cc
 from coaria.core import naming as N
+
+SRC = Path(__file__).resolve().parents[1] / "src"
 
 
 @N.renamed_fields(old_name=("new_name", {"physical": "dynamic"}))
@@ -267,6 +273,56 @@ def test_s3_module_aliases():
     assert be.grains is None
     with pytest.warns(DeprecationWarning):
         assert be.rocks is None
+
+
+def test_site_command_type_aliases():
+    """The provisional site types: the old names of genesis_site are the same classes (one
+    warning per access); the clash with coaria.core.machine.MachineCommand is gone."""
+    pytest.importorskip("numpy")
+    pytest.importorskip("trimesh")
+    import coaria.backends.genesis_site as G
+    from coaria.core.machine import MachineCommand
+    from coaria.robots import site_commands as C
+    for old, new in (("MachineCommand", "SiteDriveCommand"), ("JointCommand", "SiteJointCommand"),
+                     ("MachineState", "SiteState")):
+        with pytest.warns(DeprecationWarning, match=f"{old}.*{new}") as rec:
+            cls = getattr(G, old)
+        assert len(rec) == 1 and cls is getattr(C, new) and cls.__name__ == new
+        assert cls is not MachineCommand and old not in vars(G)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            assert getattr(G, new) is cls
+    with pytest.warns(DeprecationWarning):
+        from coaria.backends.genesis_site import MachineState
+    assert MachineState is C.SiteState
+
+
+def test_site_modules_use_no_old_names():
+    pytest.importorskip("numpy")
+    pytest.importorskip("trimesh")
+    code = ("import warnings\n"
+            "warnings.filterwarnings('error', '.*is deprecated, use', DeprecationWarning)\n"
+            "import coaria.backends.genesis_fleet, coaria.backends.site_joint\n"
+            "import coaria.backends.site_scenarios, coaria.policies.idle\n"
+            "import coaria.adapters.ros2.ext_topics.machines\n"
+            "coaria.policies.idle.IdleSitePolicy().act(type('S', (), {'t': 0.0})())\n")
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False,
+                       env={**os.environ, "PYTHONPATH": str(SRC)})
+    assert r.returncode == 0, r.stderr
+
+
+def test_no_import_of_the_old_site_type_names():
+    """Imports inside functions too: nothing in src / scripts takes the old names of the site
+    types from genesis_site."""
+    import ast
+    old = {"MachineCommand", "JointCommand", "MachineState"}
+    bad = []
+    for path in sorted([*SRC.rglob("*.py"), *(SRC.parent / "scripts").rglob("*.py")]):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if (isinstance(node, ast.ImportFrom)
+                    and (node.module or "").split(".")[-1] == "genesis_site"):
+                bad += [f"{path}:{node.lineno} {a.name}" for a in node.names if a.name in old]
+    assert not bad
 
 
 def test_s3_make_backend_old_kwarg():

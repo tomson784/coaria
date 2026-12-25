@@ -28,7 +28,7 @@ What is simulated:
   torque-limited work joints (`site_physical.PhysicalSiteCrawler`); the T0 tool reaction is
   applied to the tool link as a resisting force only.
 
-The command interface here (`MachineCommand`, `MachineState`) is provisional and NOT the agreed
+The command interface here (`coaria.robots.site_commands`) is provisional and NOT the agreed
 Action/Observation contract (docs/interface_contract.md covers the wheel loader only).
 """
 from __future__ import annotations
@@ -57,6 +57,7 @@ from coaria.backends.wl_visuals import payload_heap
 from coaria.core.naming import (
     GRAIN_POOL_FIELDS,
     LEGACY_MOTION,
+    module_aliases,
     normalize_motion,
     renamed_fields,
     render_fields,
@@ -66,6 +67,7 @@ from coaria.rendering.ego_camera import ego_pose
 from coaria.rendering.shading import fractal_noise, terrain_tile_colors
 from coaria.robots.camera_mounts import EGO_CAMERA, ego_mount
 from coaria.robots.kinematics import axis_angle
+from coaria.robots.site_commands import SiteDriveCommand, SiteJointCommand, SiteState
 from coaria.robots.site_machines import SiteMachineSpec, site_machine
 from coaria.terrain.heightfield import (
     MATERIALS,
@@ -255,47 +257,6 @@ class SiteConfig:
 
 
 @dataclass
-class MachineCommand:
-    """Provisional site-machine command (not the agreed contract)."""
-    v: float = 0.0  # m/s, forward positive
-    yaw_rate: float = 0.0  # rad/s, left positive
-    joint_rates: dict = field(default_factory=dict)  # role -> rad/s
-    conveyor_on: bool = False
-
-
-@dataclass
-class JointCommand:
-    """Joint-level site command (provisional): angular velocity (rad/s) per
-    joint name of `coaria.backends.site_joint.site_joint_schema` (the work joints by their URDF
-    names, the wheels / track drives). Missing names are 0. A custom machine: the
-    value of each work joint is read by its drive mode (position rad / m, velocity rad/s,
-    torque N m; `rates` keeps its name). The physical machine takes the wheel
-    / track speeds as they are (no yaw-rate feedback); the kinematic machine turns them into
-    travel speed and yaw rate (skid steering, `site_joint.drive_layout`) under its own limits
-    and ramps."""
-    rates: dict = field(default_factory=dict)  # joint name -> rad/s
-    conveyor_on: bool = False  # not a joint (the site conveyor scenes); off by default
-    # no valid command (expired / none yet). Position and torque joints of a custom
-    # machine hold where they are (velocity joints: their rate 0 in `rates` is the hold)
-    hold: bool = False
-
-
-@dataclass
-class MachineState:
-    """Machine-level state for the site scripts: time, base pose, travel speed, joint angles.
-    All IDEAL simulator values (privileged, sim-only): the pose is the exact base
-    pose, not a GNSS fix (no noise, latency or antenna offset), and the speed and joint angles
-    are exact. No terrain / payload ground truth."""
-    t: float
-    x: float
-    y: float
-    yaw: float
-    v: float
-    joints: dict
-    conveyor_on: bool = False
-
-
-@dataclass
 class SiteGroundTruth:
     payload_volume: float = 0.0
     vessel_volume: float = 0.0
@@ -405,7 +366,7 @@ class SiteSimulator:
             self._validate_granular()
 
     # ------------------------------------------------------------------ state
-    def reset(self) -> MachineState:
+    def reset(self) -> SiteState:
         c = self.cfg
         t = HeightfieldTerrain(c.terrain_size[0], c.terrain_size[1], c.cell, c.terrain_origin,
                                self.material)
@@ -420,7 +381,7 @@ class SiteSimulator:
         self.q = {j.name: 0.0 for j in self.kin.joints.values() if j.type != "fixed"}
         for role, val in c.init_joints.items():
             self.q[self.spec.joints[role]] = float(val)
-        self.cmd = MachineCommand()
+        self.cmd = SiteDriveCommand()
         self.gt = SiteGroundTruth()
         self.vessel = None
         if self.spec.kind == "dump_truck":
@@ -487,9 +448,9 @@ class SiteSimulator:
             v += self.vessel.volume
         return v
 
-    def state(self) -> MachineState:
+    def state(self) -> SiteState:
         roles = {r: self.q[j] for r, j in self.spec.joints.items()}
-        return MachineState(self.t, self.x, self.y, self.yaw, self.v, roles, self.conveyor_on)
+        return SiteState(self.t, self.x, self.y, self.yaw, self.v, roles, self.conveyor_on)
 
     def base_T(self) -> np.ndarray:
         if self.physical and self._T_phys is not None:  # the simulated chassis
@@ -559,8 +520,8 @@ class SiteSimulator:
         return OverlayTerrainView(self.terrain, self.patch)
 
     # ------------------------------------------------------------------ stepping
-    def send(self, cmd: MachineCommand | JointCommand) -> None:
-        if isinstance(cmd, JointCommand):
+    def send(self, cmd: SiteDriveCommand | SiteJointCommand) -> None:
+        if isinstance(cmd, SiteJointCommand):
             from coaria.backends.site_joint import drive_layout
             drive_layout(self.cfg.machine)  # raises for machines without joint commands
             self.check_joint_modes()
@@ -587,9 +548,9 @@ class SiteSimulator:
 
     def _travel_and_rates(self) -> tuple[float, float, dict]:
         """Travel speed / yaw-rate demand and work-joint rates by role of the current command
-        (a JointCommand: the wheel / track speeds as skid steering, `site_joint.drive_layout`)."""
+        (a SiteJointCommand: the wheel / track speeds as skid steering, `site_joint.drive_layout`)."""
         c = self.cmd
-        if not isinstance(c, JointCommand):
+        if not isinstance(c, SiteJointCommand):
             return c.v, c.yaw_rate, c.joint_rates
         from coaria.backends.site_joint import drive_layout, drive_travel
         v, w = drive_travel(drive_layout(self.cfg.machine), c.rates, self.q)
@@ -602,7 +563,7 @@ class SiteSimulator:
                     rates[role] = 0.0 if c.hold else (val - q) / self.dt
         return v, w, rates
 
-    def step(self, ticks: int) -> MachineState:
+    def step(self, ticks: int) -> SiteState:
         if (self.particles or self.n_grains or self.physical) and not self._built:
             self._build()  # particle mode / grain pool / physical: the scene is stepped every tick
         for k in range(ticks):
@@ -713,7 +674,7 @@ class SiteSimulator:
         dt, s, c = self.dt, self.spec, self.cmd
         ph = self._phys
         lim = s.joint_speed["vessel"]
-        if isinstance(c, JointCommand):  # the wheel speeds as they are
+        if isinstance(c, SiteJointCommand):  # the wheel speeds as they are
             from coaria.backends.site_joint import drive_layout
             lay = drive_layout(self.cfg.machine)
             omega = np.array([float(c.rates.get(n, 0.0)) for n in lay.names])
@@ -793,7 +754,7 @@ class SiteSimulator:
         t0 = time.perf_counter()
         dt, s, c = self.dt, self.spec, self.cmd
         ph = self._phys
-        joint = isinstance(c, JointCommand)
+        joint = isinstance(c, SiteJointCommand)
         custom = joint and s.kind == "custom"
         if custom:  # per-joint drive modes, the locomotion type's drives
             values = np.array([float(c.rates.get(s.joints[r], 0.0)) for r in ph.roles])
@@ -2232,3 +2193,10 @@ def granular_profile_kwargs(machine: str, profile, name: str | None = None) -> d
 
 def axis_rotation(axis, angle) -> np.ndarray:  # re-export for policies / tests
     return axis_angle(np.asarray(axis, float), angle)
+
+
+# The provisional site types were renamed (`MachineCommand` clashed with coaria.core.machine): the
+# old names still import, with a DeprecationWarning.
+__getattr__ = module_aliases(globals(), {"MachineCommand": "SiteDriveCommand",
+                                         "JointCommand": "SiteJointCommand",
+                                         "MachineState": "SiteState"})

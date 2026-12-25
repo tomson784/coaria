@@ -191,15 +191,16 @@ def test_converter_fallback_must_be_the_joint_fallback(sample_path):
 
 def test_kinematic_model_rejects_torque_joints(sample_path):
     pytest.importorskip("trimesh")
-    from coaria.backends.genesis_site import JointCommand, SiteSimulator
+    from coaria.backends.genesis_site import SiteSimulator
     from coaria.backends.site_joint import SiteJointBackend
     from coaria.backends.site_scenarios import build_scenario
+    from coaria.robots.site_commands import SiteJointCommand
     cfg, _ = build_scenario(NAME, device="cpu")
     sim = SiteSimulator(cfg)
     with pytest.raises(ValueError, match=r"take torque commands.*--motion dynamic"):
         SiteJointBackend(sim)
     with pytest.raises(ValueError, match="take torque commands"):
-        sim.send(JointCommand({"side_dump_joint": 100.0}))
+        sim.send(SiteJointCommand({"side_dump_joint": 100.0}))
 
 
 def _kin_backend(monkeypatch, tmp_path):

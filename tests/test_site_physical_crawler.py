@@ -16,7 +16,7 @@ import pytest
 np = pytest.importorskip("numpy")
 pytest.importorskip("trimesh")
 
-from coaria.backends.genesis_site import MachineState, SiteSimulator
+from coaria.backends.genesis_site import SiteSimulator
 from coaria.backends.site_physical import (
     PHYSICAL_CRAWLERS,
     YawRateFeedback,
@@ -33,6 +33,7 @@ from coaria.backends.site_physical import (
 from coaria.backends.site_scenarios import build_scenario
 from coaria.policies.site_scripts import DozerPushPolicy, DozerScenario
 from coaria.robots.kinematics import URDFKinematics
+from coaria.robots.site_commands import SiteState
 from coaria.robots.site_machines import site_machine
 from coaria.terrain.heightfield import MATERIALS, HeightfieldTerrain, StepReport
 
@@ -246,7 +247,7 @@ def test_tool_reaction_keeps_the_payload_weight_and_clamps():
 def _push(pol, v, seconds, x=3.0, t0=0.0):
     out = None
     for k in range(int(seconds * 20)):
-        s = MachineState(t0 + k * 0.05, x, 0.0, 0.0, v, {"lift": 0.05, "tilt": 0.0})
+        s = SiteState(t0 + k * 0.05, x, 0.0, 0.0, v, {"lift": 0.05, "tilt": 0.0})
         out = pol.act(s)
     return out
 

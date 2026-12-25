@@ -1,10 +1,10 @@
 """Scripted demonstration controllers for the site machines (excavator, dozer, dump truck).
 
-Inputs are the site `MachineState`: time, base pose, travel speed, joint angles (ideal
+Inputs are the site `SiteState`: time, base pose, travel speed, joint angles (ideal
 simulator values, sim-only: the pose is the exact base pose, not a GNSS fix),
 plus the machine's own kinematic model and scenario knowledge given at construction (where
 the pile / conveyor / dump spot is). No terrain or payload ground truth.
-Outputs are the provisional `MachineCommand` (rate commands), not the agreed contract.
+Outputs are the provisional `SiteDriveCommand` (rate commands), not the agreed contract.
 """
 from __future__ import annotations
 
@@ -12,8 +12,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from coaria.backends.genesis_site import MachineCommand, MachineState
 from coaria.core.naming import module_aliases
+from coaria.robots.site_commands import SiteDriveCommand, SiteState
 from coaria.robots.site_machines import SiteMachineSpec
 
 
@@ -48,7 +48,7 @@ class _Phased:
         self.phase_t = 0.0
         self.log.append((ph, round(t, 2)))
 
-    def _tick(self, s: MachineState) -> float:
+    def _tick(self, s: SiteState) -> float:
         dt = 0.0 if self._last_t is None else s.t - self._last_t
         self._last_t = s.t
         self.phase_t += dt
@@ -141,7 +141,7 @@ class ExcavatorDigPolicy(_Phased):
     - swing gate: the swing is held (rate 0) while the current pose swung `CLEAR_LOOKAHEAD` rad
       further would meet the truck; boom / arm / bucket go on towards their target.
     The truck pose is planned in the base frame at the first state; it follows the machine's own
-    base pose (`MachineState` x, y, yaw) when the base moves (a physical crawler slides / yaws
+    base pose (`SiteState` x, y, yaw) when the base moves (a physical crawler slides / yaws
     under the swing reaction), never the truck's live pose.
     The dump phase keeps its pose (checked offline, tests/test_excavator_truck_clearance.py).
     penetrate / dig / curl track without the gates while the swing is within `CLEAR_NEAR` of
@@ -179,18 +179,18 @@ class ExcavatorDigPolicy(_Phased):
         slope = max(sc.pile_radius - sc.pile_top_radius, 1e-6)
         return sc.pile_height * float(np.clip((sc.pile_radius - d) / slope, 0.0, 1.0))
 
-    def _q_now(self, s: MachineState) -> np.ndarray:
+    def _q_now(self, s: SiteState) -> np.ndarray:
         return np.array([s.joints["boom"], s.joints["arm"], s.joints["bucket"]])
 
-    def _track(self, s: MachineState, q_t: np.ndarray, swing_t: float,
-               gain: float = 2.5) -> MachineCommand:
+    def _track(self, s: SiteState, q_t: np.ndarray, swing_t: float,
+               gain: float = 2.5) -> SiteDriveCommand:
         rates = gain * (q_t - self._q_now(s))
         sw = gain * _wrap(swing_t - s.joints["swing"])
-        return MachineCommand(joint_rates={"boom": rates[0], "arm": rates[1],
-                                           "bucket": rates[2], "swing": sw})
+        return SiteDriveCommand(joint_rates={"boom": rates[0], "arm": rates[1],
+                                             "bucket": rates[2], "swing": sw})
 
     # -- truck clearance (sc.truck set)
-    def _base_motion(self, s: MachineState) -> None:
+    def _base_motion(self, s: SiteState) -> None:
         """The truck of the site plan is in the base frame at the first state seen; follow the
         machine's own base pose since then (a physical crawler slides / yaws a little)."""
         if self._base0 is None:
@@ -211,7 +211,7 @@ class ExcavatorDigPolicy(_Phased):
         n = max(2, int(abs(err) / self.CLEAR_STEP) + 2)
         return sw + err * np.linspace(0.0, 1.0, n)
 
-    def _via(self, s: MachineState, sw_t: float) -> np.ndarray:
+    def _via(self, s: SiteState, sw_t: float) -> np.ndarray:
         """Via pose of this phase (cached): bucket pin at the dump height (then 0.2 / 0.4 x size
         higher), the reach from dump_r inwards in 0.1 x size steps, bucket curled, the first that
         is clear over the swing range from now to `sw_t`; else the least deep one."""
@@ -240,8 +240,8 @@ class ExcavatorDigPolicy(_Phased):
         self._via_cache[key] = best if best is not None else q0
         return self._via_cache[key]
 
-    def _track_clear(self, s: MachineState, q_t: np.ndarray, swing_t: float,
-                     gain: float = 2.5, keep_target: bool = False) -> MachineCommand:
+    def _track_clear(self, s: SiteState, q_t: np.ndarray, swing_t: float,
+                     gain: float = 2.5, keep_target: bool = False) -> SiteDriveCommand:
         """`_track` with the truck gates (class doc)."""
         sw = s.joints["swing"]
         q = self._q_now(s)
@@ -261,8 +261,8 @@ class ExcavatorDigPolicy(_Phased):
                 self.clear_stats["swing_hold_ticks"] += 1
         return self._track(s, q_go, sw_go, gain)
 
-    def _track_low(self, s: MachineState, q_t: np.ndarray, swing_t: float,
-                   gain: float = 2.5) -> MachineCommand:
+    def _track_low(self, s: SiteState, q_t: np.ndarray, swing_t: float,
+                   gain: float = 2.5) -> SiteDriveCommand:
         """penetrate / dig / curl: `_track`, or `_track_clear` while the swing is farther than
         `CLEAR_NEAR` from its target (truck set; class doc)."""
         if self.clear is not None and abs(_wrap(swing_t - s.joints["swing"])) > self.CLEAR_NEAR:
@@ -270,11 +270,11 @@ class ExcavatorDigPolicy(_Phased):
             return self._track_clear(s, q_t, swing_t, gain)
         return self._track(s, q_t, swing_t, gain)
 
-    def _close(self, s: MachineState, q_t: np.ndarray, swing_t: float, tol=0.04) -> bool:
+    def _close(self, s: SiteState, q_t: np.ndarray, swing_t: float, tol=0.04) -> bool:
         return bool(np.all(np.abs(self._q_now(s) - q_t) < tol)
                     and abs(_wrap(swing_t - s.joints["swing"])) < tol)
 
-    def act(self, s: MachineState) -> MachineCommand:
+    def act(self, s: SiteState) -> SiteDriveCommand:
         self._tick(s)
         sc = self.sc
         k = sc.size
@@ -334,7 +334,7 @@ class ExcavatorDigPolicy(_Phased):
             if self._close(s, q_t, 0.0, 0.05) or self._late(s.t):
                 self._goto("done", s.t)
             return track(s, q_t, 0.0)
-        return MachineCommand()
+        return SiteDriveCommand()
 
 
 # ---------------------------------------------------------------------------- dozer
@@ -368,7 +368,7 @@ class DozerPushPolicy(_Phased):
         self.stall_retries: list[tuple[float, float]] = []  # (time, raise_offset after it)
         self._slow_t = 0.0
 
-    def _heading(self, s: MachineState, target_yaw: float, direction: float = 1.0) -> float:
+    def _heading(self, s: SiteState, target_yaw: float, direction: float = 1.0) -> float:
         # keep the lane: heading + lateral error correction (pure pursuit-like). The lateral
         # velocity is v*sin(yaw), so when reversing (direction -1) the yaw that steers back to
         # the lane has the opposite sign.
@@ -376,7 +376,7 @@ class DozerPushPolicy(_Phased):
         return float(np.clip(2.0 * _wrap(target_yaw - s.yaw) - 0.4 * e_y * direction
                              * np.sign(np.cos(s.yaw)), -0.3, 0.3))
 
-    def _stall_rule(self, s: MachineState, dt: float) -> float:
+    def _stall_rule(self, s: SiteState, dt: float) -> float:
         """Blade target of the push with the stall rule (physical dozer only)."""
         sc = self.sc
         if s.v < sc.stall_speed and self.phase_t > 2.0:
@@ -390,7 +390,7 @@ class DozerPushPolicy(_Phased):
                 self.stall_retries.append((round(s.t, 2), round(self.raise_offset, 3)))
         return sc.blade_down - self.raise_offset
 
-    def act(self, s: MachineState) -> MachineCommand:
+    def act(self, s: SiteState) -> SiteDriveCommand:
         dt = self._tick(s)
         sc = self.sc
         lift = s.joints["lift"]
@@ -405,26 +405,26 @@ class DozerPushPolicy(_Phased):
             if abs(sc.blade_down - lift) < 0.01 or self._late(s.t):
                 self._goto("push", s.t)
             v = 0.5 if s.x < x0 else 0.0
-            return MachineCommand(v=v, yaw_rate=self._heading(s, 0.0),
-                                  joint_rates={"lift": rate})
+            return SiteDriveCommand(v=v, yaw_rate=self._heading(s, 0.0),
+                                    joint_rates={"lift": rate})
         if ph == "push":
             down = self._stall_rule(s, dt) if sc.stall_retry else sc.blade_down
             if s.x >= x1 or self._late(s.t):
                 self._goto("raise", s.t)
-            return MachineCommand(v=sc.push_speed, yaw_rate=self._heading(s, 0.0),
-                                  joint_rates={"lift": 2.0 * (down - lift)})
+            return SiteDriveCommand(v=sc.push_speed, yaw_rate=self._heading(s, 0.0),
+                                    joint_rates={"lift": 2.0 * (down - lift)})
         if ph == "raise":
             if abs(sc.blade_up - lift) < 0.02 or self._late(s.t):
                 self._goto("reverse", s.t)
-            return MachineCommand(v=0.0, joint_rates={"lift": 2.0 * (sc.blade_up - lift)})
+            return SiteDriveCommand(v=0.0, joint_rates={"lift": 2.0 * (sc.blade_up - lift)})
         if ph == "reverse":
             if s.x <= x0 - 1.0 or self._late(s.t):
                 self.k += 1
                 self._goto("lower" if self.k < len(sc.passes) else "done", s.t)
-            return MachineCommand(v=sc.return_speed,
-                                  yaw_rate=self._heading(s, 0.0, float(np.sign(sc.return_speed))),
-                                  joint_rates={"lift": 2.0 * (sc.blade_up - lift)})
-        return MachineCommand(joint_rates={"lift": 2.0 * (sc.blade_up - lift)})
+            return SiteDriveCommand(v=sc.return_speed,
+                                    yaw_rate=self._heading(s, 0.0, float(np.sign(sc.return_speed))),
+                                    joint_rates={"lift": 2.0 * (sc.blade_up - lift)})
+        return SiteDriveCommand(joint_rates={"lift": 2.0 * (sc.blade_up - lift)})
 
 
 # ---------------------------------------------------------------------------- dump truck
@@ -446,12 +446,12 @@ class DumpTruckLoadPolicy(_Phased):
         super().__init__()
         self.spec, self.sc = spec, sc
 
-    def _goto_x(self, s: MachineState, x_t: float, vmax: float) -> tuple[float, bool]:
+    def _goto_x(self, s: SiteState, x_t: float, vmax: float) -> tuple[float, bool]:
         e = x_t - s.x
         v = float(np.clip(0.8 * e, -vmax, vmax))
         return v, abs(e) < 0.05 and abs(s.v) < 0.05
 
-    def act(self, s: MachineState) -> MachineCommand:
+    def act(self, s: SiteState) -> SiteDriveCommand:
         self._tick(s)
         sc = self.sc
         ves = s.joints["vessel"]
@@ -464,37 +464,37 @@ class DumpTruckLoadPolicy(_Phased):
             v, ok = self._goto_x(s, sc.load_x, sc.speed)
             if ok or self._late(s.t):
                 self._goto("load", s.t)
-            return MachineCommand(v=v, yaw_rate=yaw_cmd)
+            return SiteDriveCommand(v=v, yaw_rate=yaw_cmd)
         if ph == "load":
             x_t = sc.load_x + sc.creep * np.sin(2 * np.pi * self.phase_t / 8.0)
             v, _ = self._goto_x(s, x_t, 0.4)
             if self.phase_t >= sc.load_time:
                 self._goto("settle", s.t)
-            return MachineCommand(v=v, yaw_rate=yaw_cmd, conveyor_on=True)
+            return SiteDriveCommand(v=v, yaw_rate=yaw_cmd, conveyor_on=True)
         if ph == "settle":  # wait for the stream in flight to land
             if self.phase_t > 1.5:
                 self._goto("haul", s.t)
             v, _ = self._goto_x(s, sc.load_x, 0.4)
-            return MachineCommand(v=v, yaw_rate=yaw_cmd)
+            return SiteDriveCommand(v=v, yaw_rate=yaw_cmd)
         if ph == "haul":
             v, ok = self._goto_x(s, sc.dump_x, sc.speed)
             if ok or self._late(s.t):
                 self._goto("tip", s.t)
-            return MachineCommand(v=v, yaw_rate=yaw_cmd)
+            return SiteDriveCommand(v=v, yaw_rate=yaw_cmd)
         if ph == "tip":
             if self.phase_t > 9.0:
                 self._goto("lower", s.t)
-            return MachineCommand(joint_rates={"vessel": 2.0 * (sc.tip - ves)})
+            return SiteDriveCommand(joint_rates={"vessel": 2.0 * (sc.tip - ves)})
         if ph == "lower":
             if abs(ves) < 0.01 or self._late(s.t):
                 self._goto("drive_off", s.t)
-            return MachineCommand(joint_rates={"vessel": 2.0 * (0.0 - ves)})
+            return SiteDriveCommand(joint_rates={"vessel": 2.0 * (0.0 - ves)})
         if ph == "drive_off":
             v, ok = self._goto_x(s, sc.dump_x + 4.0, sc.speed)
             if ok or self._late(s.t):
                 self._goto("done", s.t)
-            return MachineCommand(v=v, yaw_rate=yaw_cmd)
-        return MachineCommand()
+            return SiteDriveCommand(v=v, yaw_rate=yaw_cmd)
+        return SiteDriveCommand()
 
 
 # Contract 0.4.0 renames (S2): the old names still import, with a DeprecationWarning.

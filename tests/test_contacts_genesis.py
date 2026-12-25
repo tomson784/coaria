@@ -136,12 +136,12 @@ def _truck_depth_checker(sim, truck):
 def _drive(sim, policy_rates, seconds, check):
     """Step `seconds` at 100 Hz, rates from policy_rates(state) every 0.05 s; check() every
     tick. Returns the states."""
-    from coaria.backends.genesis_site import MachineCommand
+    from coaria.robots.site_commands import SiteDriveCommand
     out = []
     st = sim.state()
     for k in range(int(seconds * 100)):
         if k % 5 == 0:
-            sim.send(MachineCommand(joint_rates=policy_rates(st)))
+            sim.send(SiteDriveCommand(joint_rates=policy_rates(st)))
         st = sim.step(1)
         out.append((st.t, st.x, st.y, st.yaw, sim.gt.pitch, sim.gt.roll,
                     *(st.joints[r] for r in ("swing", "boom", "arm", "bucket"))))

@@ -86,6 +86,7 @@ from coaria.core.machine import (
 )
 from coaria.rendering.depth_image import depth_sensor_frame
 from coaria.robots.camera_mounts import EGO_CAMERA
+from coaria.robots.site_commands import SiteJointCommand
 
 JOINT_SITE_MACHINES = ("cad_backhoe", "cad_backhoe20", "cad_dozer", "cad_truck")
 # machine package without [dynamic]: track drive = roller speed of this radius (m),
@@ -255,8 +256,6 @@ class SiteJointBackend:
     privileged views (ground truth, terrain: evaluation only)."""
 
     def __init__(self, sim) -> None:
-        from coaria.backends.genesis_site import JointCommand
-        self._JointCommand = JointCommand
         self.sim = sim
         self.machine = sim.cfg.machine
         self.layout = drive_layout(self.machine)
@@ -378,8 +377,8 @@ class SiteJointBackend:
             q0 = {j: self.sim.q[j] for j in self.work_joints}
             kin = not self.sim.physical
             T0 = self.sim.base_T() if kin else None
-            self.sim.send(self._JointCommand(dict(zip(names, self._applied, strict=True)),
-                                             hold=hold))
+            self.sim.send(SiteJointCommand(dict(zip(names, self._applied, strict=True)),
+                                           hold=hold))
             t0 = time.perf_counter()
             self.sim.step(1)
             self._dq = {j: (self.sim.q[j] - q0[j]) / self.sim.dt for j in self.work_joints}

@@ -240,11 +240,11 @@ class ExcavatorAdapter:
         return rates
 
     def step(self, cmd: Resolved) -> Snapshot:
-        from coaria.backends.genesis_site import MachineCommand
+        from coaria.robots.site_commands import SiteDriveCommand
         sim = self.sim
         q = self._native_q()
         v, w = (0.0, 0.0) if cmd.emg or cmd.drive is None else cmd.drive
-        sim.send(MachineCommand(v=v, yaw_rate=w, joint_rates=self._rates(cmd, q)))
+        sim.send(SiteDriveCommand(v=v, yaw_rate=w, joint_rates=self._rates(cmd, q)))
         sim.step(1)
         dt = self.tick_ns / 1e9
         self._ticks += 1

@@ -18,13 +18,12 @@ REPO = Path(__file__).resolve().parents[1]
 
 
 def test_idle_site_policy_commands_nothing_and_never_ends():
-    pytest.importorskip("numpy")
-    from coaria.backends.genesis_site import MachineCommand, MachineState
+    from coaria.robots.site_commands import SiteDriveCommand, SiteState
     pol = IdleSitePolicy()
     for k in range(200):
-        cmd = pol.act(MachineState(t=0.05 * k, x=1.0, y=2.0, yaw=0.3, v=0.0,
+        cmd = pol.act(SiteState(t=0.05 * k, x=1.0, y=2.0, yaw=0.3, v=0.0,
                                    joints={"boom": 0.4, "arm": -0.6}))
-        assert cmd == MachineCommand()  # v, yaw_rate 0, no joint rates, conveyor off
+        assert cmd == SiteDriveCommand()  # v, yaw_rate 0, no joint rates, conveyor off
     assert pol.phase == "idle" and pol.phase_t == pytest.approx(9.95)
     assert pol.log == [("idle", 0.0)] and pol.timeouts == [] and pol.cycle == 0
 
