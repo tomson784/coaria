@@ -91,6 +91,53 @@ def test_labels_missing_partial_and_skipped(tmp_path):
     assert only == {"s": None} and dg.exit_code("a", "b", only, root=tmp_path) == 0
 
 
+def test_summary_reports_phases_and_loads(tmp_path, capsys):
+    def tick(phase, bed, active, spawned):
+        return {"phase": phase, "terrain": {"payload_volume": 0.5},
+                "truck_load": {"volume": bed},
+                "grains": {"active": active, "stats": {"spawned": spawned}}}
+    dg.write_json(tmp_path / "a" / "s.json", {
+        "scenario": "s", "status": "captured",
+        "ticks": [tick("dig", 0.0, 3, 5), tick("dump", 4.0, 0, 9), tick("dump", 3.5, 0, 9)]})
+    r = dg.summary("a", root=tmp_path)["s"]
+    assert r["phases"] == ["dig", "dump"] and r["steps"] == 3
+    assert r["max"] == {"payload": 0.5, "bed": 4.0, "grains": 3, "spawned": 9}
+    assert r["end"]["bed"] == 3.5
+    assert "bed 4/3.5" in capsys.readouterr().out
+
+
+def test_summary_lists_only_drawn_meshes(tmp_path):
+    draw = {"meshes": {"payload": [["m", "T"]], "payload_rocks": [None], "truck_load": [None],
+                       "tile_0": [["m", None]]}, "frames": {"side": "f"}}
+    later = {"meshes": {"truck_load": [None, ["m", "T"]]}, "frames": {"side": "g"}}
+    ticks = [{"phase": "dig", "terrain": {"payload_volume": 0.0}, "draw": d}
+             for d in (draw, later)]
+    dg.write_json(tmp_path / "a" / "s.json", {"status": "captured", "ticks": ticks,
+                                              "gl": {"renderer": "llvmpipe"}})
+    assert dg.summary("a", root=tmp_path)["s"]["drawn"] == ["payload", "truck_load"]
+
+
+def test_summary_of_an_unknown_scenario(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(dg, "GOLDEN", tmp_path)
+    dg.write_json(tmp_path / "a" / "s.json", {"status": "captured", "ticks": []})
+    assert dg.main(["summary", "a", "--only", "s,nope"]) == 2
+    assert "nope" in capsys.readouterr().err
+
+
+def test_site_joint_scenario_covers_expiry(tmp_path, monkeypatch):
+    pytest.importorskip("numpy")
+    pytest.importorskip("trimesh")
+    monkeypatch.setattr(dg, "GOLDEN", tmp_path)
+    name = "site_cad_backhoe_kinematic_joint"
+    a, b = dg.run_scenario(name, ticks=112), dg.run_scenario(name, ticks=112)
+    assert a["status"] == "captured", a.get("reason")
+    assert a["needs_scene"] is False and dg.diff_scenario(a, b) is None
+    holds = [t["cmd"]["hold"] for t in a["ticks"]]
+    assert holds[0] and not holds[5] and not holds[89] and holds[100] and not holds[111]
+    states = [t["obs"]["machine"]["command_state"] for t in a["ticks"]]
+    assert len({states[0], states[5], states[100]}) == 3  # none yet, active, expired
+
+
 def test_capture_refuses_an_existing_label(tmp_path):
     dg.write_json(tmp_path / "old" / "x.json", {"status": "captured"})
     with pytest.raises(SystemExit):
