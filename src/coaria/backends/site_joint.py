@@ -660,20 +660,15 @@ class SiteJointBackend:
     def _drive_velocity(self) -> list[float]:
         sim, lay = self.sim, self.layout
         ph = sim._phys
-        if lay.steering == "none":
-            return []
-        if lay.steering == "articulated":  # the rollers / the travel speed as one wheel speed
-            if ph is not None and sim._crawler:
-                return [float(np.mean(ph.track_velocity()))]
-            return [sim.v / lay.radius]
-        if ph is not None and sim._crawler:
-            return list(ph.track_velocity())
-        if ph is not None:
-            return [float(x) for x in ph.wheel_velocity()]
-        # kinematic: the drive speeds of the travel speed / yaw rate (no slip)
-        half = sim.w * lay.track / 2
-        side = {"left": (sim.v - half) / lay.radius, "right": (sim.v + half) / lay.radius}
-        return [side[s] for s in lay.sides]
+        if ph is not None and lay.steering != "none":  # the simulated rollers / wheels
+            if sim._crawler:
+                tracks = ph.track_velocity()
+                # articulated: the rollers as one wheel speed
+                return [float(np.mean(tracks))] if lay.steering == "articulated" \
+                    else list(tracks)
+            if lay.steering != "articulated":
+                return [float(x) for x in ph.wheel_velocity()]
+        return sim.unit.drive_velocity(lay)
 
 
 def _twist_fd(T0: np.ndarray, T1: np.ndarray, dt: float) -> tuple[np.ndarray, np.ndarray]:

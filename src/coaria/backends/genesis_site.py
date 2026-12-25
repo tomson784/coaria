@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import time
 import warnings
+import weakref
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -78,7 +79,7 @@ from coaria.backends.render_setup import (
     scene_kwargs,
     vis_options,
 )
-from coaria.backends.site_unit import SiteGroundTruth, SiteUnit
+from coaria.backends.site_unit import SiteGroundTruth, make_site_unit
 from coaria.core.naming import (
     GRAIN_POOL_FIELDS,
     LEGACY_MOTION,
@@ -366,8 +367,9 @@ class SiteSimulator:
         self._init_physical()
         self._init_granular()
         self._init_pool()
-        self.unit = SiteUnit(self.cfg, self.spec, self.kin, self.material,
-                             physical=self.physical, crawler=self._crawler)
+        self.unit = make_site_unit(self.cfg, self.spec, self.kin, self.material, self.timing)
+        off = weakref.WeakMethod(self._t0_tool_suppressed)  # weak: the unit does not hold its host
+        self.unit.tool_off = lambda: off()()
         self.reset()
         if self.particles:
             self._validate_granular()
@@ -547,36 +549,10 @@ class SiteSimulator:
             else:
                 self._tick_physical(record_total)
             return
-        t0 = time.perf_counter()
-        dt, s, c = self.dt, self.spec, self.cmd
-        v_c, w_c, joint_rates = self.unit.travel_and_rates()
-        # travel: speed / yaw-rate limits and a 0.8 m/s^2, 0.6 rad/s^2 ramp
-        v_t = float(np.clip(v_c, -s.max_speed, s.max_speed))
-        w_t = float(np.clip(w_c, -s.max_yaw_rate, s.max_yaw_rate))
-        self.v += float(np.clip(v_t - self.v, -0.8 * dt, 0.8 * dt))
-        self.w += float(np.clip(w_t - self.w, -0.6 * dt, 0.6 * dt))
-        self.yaw += self.w * dt
-        self.x += self.v * np.cos(self.yaw) * dt
-        self.y += self.v * np.sin(self.yaw) * dt
-        for role, rate in joint_rates.items():
-            name = s.joints[role]
-            lim = s.joint_speed[role]
-            lo, hi = self.kin.limits(name)
-            self.q[name] = float(np.clip(self.q[name] + np.clip(rate, -lim, lim) * dt, lo, hi))
-        self.conveyor_on = bool(c.conveyor_on)
-        self._place_base()
-        pose = self._update_tool()
+        dt, t = self.dt, self.terrain
+        self.unit.tick(dt, self._tick * (1_000_000_000 // self.cfg.physics_hz), t)
+        self.conveyor_on = bool(self.cmd.conveyor_on)
         t1 = time.perf_counter()
-        t = self.terrain
-        if pose is None or self._t0_tool_suppressed():
-            # particle mode: inside an active patch region the particles are the material; no
-            # T0 tool this tick, so no cells it occupies for the whole-grid relax below
-            lift_tool(t)
-            if pose is not None:
-                self.gt.last = StepReport()
-        else:
-            self.gt.last = tool_step(t, s.tool.geometry, pose, self.gt.tool_edge, dt)
-            self.gt.payload_volume = t.payload_volume
         if self.vessel is not None:
             self._dump_truck_tick(dt)
         if self._tick % max(1, self.cfg.physics_hz // 20) == 0:
@@ -591,8 +567,7 @@ class SiteSimulator:
             self.gt.total_volume = self.total_volume()
         self._tick += 1
         self.t += dt
-        self.timing["machine"] += t1 - t0
-        self.timing["terrain"] += t2 - t1
+        self.timing["terrain"] += t2 - t1  # the unit added its own part
 
     # ------------------------------------------------------------------ physical
     def _init_physical(self) -> None:

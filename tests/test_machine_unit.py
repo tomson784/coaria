@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 import inspect
 import pkgutil
+import weakref
 from types import SimpleNamespace
 
 import pytest
@@ -24,11 +25,12 @@ from coaria.backends.parts.loader_dynamics import (
     LoaderDofs,
 )
 from coaria.backends.parts.loader_kinematics import KinematicLoader, KinematicLoaderConfig
-from coaria.backends.site_unit import SiteUnit
+from coaria.backends.site_unit import KinematicSiteUnit, SiteUnit
 from coaria.core.contracts import Action, ClockDomain, Stamp
 from coaria.core.machine import WHEEL_LOADER_SCHEMA
 from coaria.machines.wheel_loader import WheelLoaderDrive
 from coaria.robots.cad_models import CAD_MODELS
+from coaria.robots.site_commands import SiteDriveCommand
 from coaria.robots.wheel_loader import MODELS
 from coaria.terrain.heightfield import MATERIALS, HeightfieldTerrain
 
@@ -38,10 +40,12 @@ UNITS = {
     KinematicLoader: {U.MachineUnit, U.ToolUnit},
     DynamicLoader: {U.MachineUnit, U.BodyUnit},  # its host runs the tool
     PhysicalLoader: set(PROTOCOLS),
-    SiteUnit: {U.MachineUnit},  # its host runs the tick, for both motion models
+    SiteUnit: {U.MachineUnit},  # its host runs the tick of the dynamic motion model
+    KinematicSiteUnit: {U.MachineUnit, U.ToolUnit},
 }
 # unit class -> attributes of other protocols it has all the same
-MORE_ATTRIBUTES = {SiteUnit: {"q", "v"}}  # joints and speed, which the tick of its host moves
+# SiteUnit: the state that the tick of its host moves
+MORE_ATTRIBUTES = {SiteUnit: {"q", "v", "edge", "last"}}
 
 
 def _needs_cad_wl():
@@ -75,12 +79,17 @@ def _site(out_dir, machine="cad_backhoe", **kw):
 
 
 def _site_unit(out_dir):
-    return _site(out_dir).unit
+    return _site(out_dir, motion="dynamic").unit
+
+
+def _kinematic_site_unit(out_dir):
+    return _site(out_dir, motion="kinematic").unit
 
 
 # unit class -> an instance without a scene
 MAKE = {KinematicLoader: _loader, DynamicLoader: _dynamic_loader,
-        PhysicalLoader: _physical_loader, SiteUnit: _site_unit}
+        PhysicalLoader: _physical_loader, SiteUnit: _site_unit,
+        KinematicSiteUnit: _kinematic_site_unit}
 
 
 def _methods(proto) -> dict:
@@ -501,7 +510,8 @@ def test_site_scene_shares_its_state_with_the_unit(machine, motion, tmp_path):
         return (sim.unit is u and sim.gt is u.gt and sim.vessel is u.vessel and sim.q is u.q
                 and sim.cmd is u.cmd and sim.spec is u.spec and sim.kin is u.kin
                 and sim.cfg is u.cfg and sim.material is u.material and sim.dt == u.dt)
-    assert type(u) is SiteUnit and shared()
+    assert type(u) is (KinematicSiteUnit if motion == "kinematic" else SiteUnit) and shared()
+    assert sim.timing is u.timing
     assert u.physical is sim.physical is (motion == "dynamic")
     assert u.crawler is sim._crawler is (motion == "dynamic" and machine != "cad_truck")
     assert (sim.vessel is None) == (machine != "cad_truck")
@@ -575,6 +585,55 @@ def test_site_unit_drawing_does_not_track_the_edge(tmp_path):
     assert np.all(u.track_tool(track_velocity=False).velocity == 0) and u._prev_edge is edge
     np.testing.assert_allclose(u.track_tool().velocity, [0.01 / u.dt, 0, 0], atol=1e-9)
     assert u._prev_edge is not edge
+
+
+def test_kinematic_site_unit_asks_once_per_tick_whether_its_tool_is_off(tmp_path):
+    """After the tool pose of the tick is known: the answer depends on the new edge and may be
+    counted."""
+    sim = _site(tmp_path, "cad_dozer")
+    u, t, edges, off, dug = sim.unit, sim.terrain, [], [False], []
+    interact = t.interact
+    t.interact = lambda *a: (dug.append(len(edges)), interact(*a))[1]
+
+    def tool_off():
+        edges.append(u.edge.copy())
+        return off[0]
+    u.tool_off = tool_off
+    sim.send(SiteDriveCommand(v=1.0))
+    for k in range(3):
+        off[0] = k == 1
+        last = u.last
+        sim.step(1)
+        assert len(edges) == k + 1
+        want = u.tool_T() @ [u.tool_geometry.edge_xz[0], 0.0, u.tool_geometry.edge_xz[1], 1.0]
+        np.testing.assert_allclose(edges[k], want[:3], atol=1e-12)
+        assert u.last is sim.gt.last is not last  # a new report every tick, also while off
+    assert dug == [1, 3]  # asked before, and no interaction while off
+    assert np.linalg.norm(edges[2] - edges[0]) > 0
+    truck = _site(tmp_path, "cad_truck")
+    truck.unit.tool_off = lambda: pytest.fail("asked without a tool")
+    last = truck.gt.last
+    truck.step(2)
+    assert truck.gt.last is last
+
+
+def test_kinematic_site_unit_leaves_clock_and_relaxing_to_the_host(monkeypatch, tmp_path):
+    sim = _site(tmp_path)
+    u, t = sim.unit, sim.terrain
+    monkeypatch.setattr(t, "relax", lambda **k: pytest.fail("relaxed by the unit"))
+    u.send(SiteDriveCommand(v=1.0, conveyor_on=True))
+    timing = dict(sim.timing)
+    u.tick(u.dt, 0, t)
+    assert (u.t, sim._tick, sim.conveyor_on) == (0.0, 0, False) and u.x > sim.cfg.start[0]
+    assert {k for k in timing if sim.timing[k] != timing[k]} == {"machine", "terrain"}
+
+
+def test_site_unit_does_not_keep_its_host_alive(tmp_path):
+    sim = _site(tmp_path)
+    sim.step(1)
+    host, u = weakref.ref(sim), sim.unit
+    del sim
+    assert host() is None and u.edge.any()
 
 
 def test_fleet_reset_keeps_the_last_body_pose_of_the_excavator(monkeypatch, tmp_path):
