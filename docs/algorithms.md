@@ -152,7 +152,7 @@ A full bucket takes nothing in, so no split is made (all cut material goes to `_
 - Part above the outline (because T0 takes whole columns): it rests on the face that closes that column from above. If that face is the opening, it falls inside; if it is the top plate or the back, it is pushed out.
 - Each column is split by a ratio weighted by the lengths of the two parts. Opening face: edges whose both ends are within $\max(0.02\ \text{m},\ 3\%)$ of the segment from the cutting edge to the lip.
 - When $|v| < 0.05$ m/s, the direction from the last time the speed was at least that (`sweep_dir`, per-tool state, also updated on ticks without cutting) is used (a pull that is about to stop is still a pull). On the first tick, when there is no direction, no split is made. Rotation (crowd) is not considered (only the cutting-edge velocity is known).
-- While pushing out, and while the bucket then stays below 0.05 m/s (`shove_hold`), the cells under the bucket are excluded from `relax_local` (`blocked`), as when the bucket is full. Without this, the pushed berm collapses back under the bucket and "cut and push out" repeats. The global `relax()` (called at 20 Hz by site and the wheel loader) excludes only the part caused by pushing (`shove_blocked`) and the part from other tools on the same terrain (`other_blocked`, set by genesis_fleet). It does not exclude the `blocked` cells of a full bucket, because the pile collapsing onto the bucket makes a heaped load when scooping (excluding them reduces the load). A full bucket does not push out (above), so `shove_blocked` is not set either.
+- While pushing out, and while the bucket then stays below 0.05 m/s (`shove_hold`), the cells under the bucket are excluded from `relax_local` (`blocked`), as when the bucket is full. Without this, the pushed berm collapses back under the bucket and "cut and push out" repeats. The global `relax()` (called at 20 Hz by site, the wheel loader and genesis_fleet) excludes only the part caused by pushing (`shove_blocked`) and the part from other tools on the same terrain (`other_blocked`, set by genesis_fleet). It does not exclude the `blocked` cells of a full bucket, because the pile collapsing onto the bucket makes a heaped load when scooping (excluding them reduces the load). A full bucket does not push out (above), so `shove_blocked` is not set either.
 - The blade (`push`) does not split (material hits it from outside the front face). However, when it moves at 0.05 m/s or more mainly downward (horizontal component less than 0.3 of the speed, while descending), or when it moves more than 60° away from the front-face normal (lengthwise), material is placed by `_shove` instead of `_push_ahead` (`_blade_off_axis`). This is because `_push_ahead` assumes that the cutting edge is perpendicular to the motion. At the end of a pass, when the blade leaves while rising, material is placed in front. The check uses the cutting-edge velocity smoothed with a time constant of 0.2 s (`BLADE_V_TAU`, provisional) (`blade_v`, per-tool state). With the raw velocity, sideways sway from contact of the cad_dozer in the dynamic motion model would enter the check and place the pushed soil sideways.
 
 ### 1.6 Pushing (blade load)
@@ -316,7 +316,7 @@ $$
 
 ## 3. Wheel support
 
-Location: `genesis_wl._update_support` (computed by `wheel_support_poses` in `backends/parts/wheel_support.py`; also runs as a numba kernel; `active` and the sample heights match NumPy, and the poses match within rounding; `COARIA_WHEEL_SUPPORT_KERNEL=numpy` selects NumPy).
+Location: `LoaderBody.support` in `backends/parts/loader_dynamics.py` (computed by `wheel_support_poses` in `backends/parts/wheel_support.py`; also runs as a numba kernel; `active` and the sample heights match NumPy, and the poses match within rounding; `COARIA_WHEEL_SUPPORT_KERNEL=numpy` selects NumPy).
 
 The pile is not a Genesis collider. Instead, one fixed box is placed per wheel and moved on every physics tick so that its top face matches the support surface under the wheel.
 
@@ -421,7 +421,7 @@ $$
 
 ## 6. Excavator, bulldozer and dump truck (kinematic and dynamic motion models)
 
-Location: `src/coaria/backends/genesis_site.py`.
+Location: `src/coaria/backends/site_unit.py` (the machine), `src/coaria/backends/genesis_site.py` (terrain, bed payload, conveyor, scene).
 
 By default (`motion="kinematic"`, kinematic motion model), the machines are moved kinematically instead of being solved by physics, to keep RTF ≥ 1. Genesis is used only for rendering, and physics is not stepped for the machines. When the rigid grain pool (§2) or the particle mode ([granular_entities.md](granular_entities.md)) is used, the scene is stepped for the grains or particles (the machines stay kinematic). The CAD machines also have the dynamic motion model (end of this section).
 
@@ -785,7 +785,7 @@ Figure: five bucket pin targets (×) on the pull-in path of cad_backhoe (assets/
 
 - One terrain is shared by an excavator, a wheel loader and two dump trucks. The per-tool state is swapped with `_ToolSlot`.
 - The wheel loader is a `KinematicLoader` and moves with the same articulated-vehicle equations as §9.2 ($\kappa = 1$, because there is no slip). It moves with the contract `Observation` / `Action`, so `TruckLoadingPolicy` runs as is. The body is placed on the highest ground under the rear and front axles (pitch only). This is the kinematic motion model (default).
-- In the dynamic motion model (`FleetConfig.motion="dynamic"`, `--motion dynamic`), the excavator is `site_physical.PhysicalSiteCrawler` (the cad_backhoe roller crawler of §6) and the wheel loader is `fleet_physical.PhysicalLoader` (the physical wheel loader of `genesis_wl`); both are solved by physics in the shared scene. Commands, terrain interaction and the tool reactions that oppose motion are set before the scene step, and the state is read after it. The dump trucks are rigid bodies in both motion models.
+- In the dynamic motion model (`FleetConfig.motion="dynamic"`, `--motion dynamic`), the excavator is a `site_unit.CrawlerUnit` with the body `site_physical.PhysicalSiteCrawler` (the cad_backhoe roller crawler of §6) and the wheel loader is `fleet_physical.PhysicalLoader` (the physical wheel loader of `genesis_wl`); both are solved by physics in the shared scene. Commands, terrain interaction and the tool reactions that oppose motion are set before the scene step, and the state is read after it. The dump trucks are rigid bodies in both motion models.
 - Dispatch signals (assuming machine-to-machine communication; they do not feed ground truth to the policies):
   - `ExcavatorDigPolicy.dump_ready`: waits holding the scooped soil until dump truck A stops.
   - `TruckLoadingPolicy.truck_ready`: stops 6 m short of the truck until dump truck B stops.
@@ -829,9 +829,9 @@ $$
 
 ### 11.1 Machine-level drive of the Genesis wheel loader
 
-Location: `_apply_machine` and `_apply_wheels` in `backends/genesis_wl.py`. Used only when `control_mode="machine"`.
+Location: `DynamicLoader.apply_machine` and `_apply_wheels` in `backends/parts/loader_dynamics.py`. Used only when `control_mode="machine"`.
 
-- **Input selection**: if there is a valid command, its value (`ACTIVE`). On expiry, the schema `fallback` (brake 1, forward/reverse lever neutral) and `EXPIRED`. This is a simulation convention.
+- **Input selection** (`_take_command` in `backends/genesis_wl.py`): if there is a valid command, its value (`ACTIVE`). On expiry, the schema `fallback` (brake 1, forward/reverse lever neutral) and `EXPIRED`. This is a simulation convention.
 - **Quantities passed to the drive model** (`WheelLoaderDrive.update` of §7):
   - Vehicle speed $v = r\,\bar\omega$ (mean of the 4 wheel rotation speeds × wheel radius).
   - Joint load $\ell_c = |\tau_c| / \tau_{\text{lim},c}$. $\tau_c$ is Genesis `get_dofs_control_force` (the control force of the previous tick).

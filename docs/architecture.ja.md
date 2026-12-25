@@ -78,7 +78,7 @@ flowchart LR
 
 | パッケージ | 役割 | 外部ライブラリ |
 |---|---|---|
-| `coaria.core` | 契約の型（`Stamp`、`Observation`、`Action`、`MachineSchema` / `MachineCommand` / `MachineFeedback`、関節の指令の `JointDrive` / `JOINT_MODES`）、機械 I/O のプロファイル（`machine_io.py`: `ActuationProfile`）、センサーセット（`sensors.py`）、改名した名前と非推奨の別名（`naming.py`）、プロトコル（`RobotBackend`、`SimulationBackend`、`Policy`）、設定、直接実行のループ | 標準ライブラリのみ（NumPy もなし） |
+| `coaria.core` | 契約の型（`Stamp`、`Observation`、`Action`、`MachineSchema` / `MachineCommand` / `MachineFeedback`、関節の指令の `JointDrive` / `JOINT_MODES`）、機械 I/O のプロファイル（`machine_io.py`: `ActuationProfile`）、センサーセット（`sensors.py`）、改名した名前と非推奨の別名（`naming.py`）、プロトコル（`RobotBackend`、`SimulationBackend`、`CommandSimBackend`、`Policy`）、設定、直接実行のループ | 標準ライブラリのみ（NumPy もなし） |
 | `coaria.machines` | 機械レベルの駆動モデル（`wheel_loader.py`: エンジン・油圧・走行）、機械 I/O の名前（`wheel_loader_io.py`、`site_machine_io.py`）、機械パッケージ（`package.py`: `$COARIA_MACHINE_PATH`、種類 `custom` も）、機械パッケージの確認のツール（`check.py`、`check_custom.py`） | 標準ライブラリのみ。確認のツール（`python -m coaria.machines.check`）だけ NumPy |
 | `coaria.joint_io` | 関節レベルの指令への変換（`ConvertingBackend`。ROS 2 の `--joint-converter`） | 標準ライブラリのみ |
 | `coaria.machine_io` | 機械 I/O: RAW のプロファイル、センサーセットのシミュレーション、`MachineIoBackend`（[machine_io.ja.md](machine_io.ja.md)） | 標準ライブラリのみ（ファイルの読み込みだけ PyYAML を遅延 import） |
@@ -87,7 +87,7 @@ flowchart LR
 | `coaria.policies` | スクリプトの上位の制御（掘削、トラック積込み、バックホウ・ブルドーザー・ダンプトラック） | NumPy |
 | `coaria.rendering` | 描画の設定（レンダラー × 品質）、カメラ画像の後処理、地形の表示色、LiDAR | NumPy（numba は遅延 import。なければ NumPy。JPEG のときだけ PIL） |
 | `coaria.backends` | Mock と Genesis の Backend、描画の組み立て、描画ワーカー | NumPy、trimesh。Genesis・numba と、粒子のパッチの torch は遅延 import |
-| `coaria.backends.parts` | Genesis の Backend が共通に使う部品: `util`（小さな補助関数）、`tool`（道具 1 つと T0 地形のやりとり）、`grain_pool`（剛体粒プール）、`pool_scene`（シーンの中の粒プールと道具の代理）、`scene_draw`（表示用のメッシュ）、`wheel_support`（車輪支持の箱）、`loader_dynamics` / `loader_kinematics`（動力学的な型 / 運動学的な型のホイールローダー）、`truck_body`（ダンプトラックの剛体）、`truck_bed`（荷台の材料の出入り） | NumPy、trimesh。Genesis・numba は遅延 import |
+| `coaria.backends.parts` | Genesis の Backend が共通に使う部品: `util`（小さな補助関数）、`unit`（機械のユニットのプロトコル、§4）、`tool`（道具 1 つと T0 地形のやりとり）、`grain_pool`（剛体粒プール）、`pool_scene`（シーンの中の粒プールと道具の代理）、`scene_draw`（表示用のメッシュ）、`wheel_support`（車輪支持の箱）、`loader_dynamics` / `loader_kinematics`（動力学的な型 / 運動学的な型のホイールローダー）、`truck_body`（ダンプトラックの剛体）、`truck_bed`（荷台の材料の出入り） | NumPy、trimesh。Genesis・numba は遅延 import |
 | `coaria.control` | 目標値の追従（`TargetTracker`: `Action` の4値 → `wheel_loader/0.1` の入力）、短いルール列（`RaiseLowerPolicy`）、作業装置の手順（`FrontSequencer` / `make_sequencer`）、経路の追従（`PurePursuit` / `PathFollowerParams`）。§11.3 | 標準ライブラリのみ |
 | `coaria.adapters` | 外部との接続。ROS 2 の SIM ブリッジと各ノード（`adapters/ros2`、§11.2）。LeRobot は未着手 | ROS なし: `config`、`buffers`、`backend`、`convert`、`camera_encode` / `camera_out`、`topic_map`、`tick_profile`、`shm` / `shm_host`。rclpy と `coaria_msgs`: `mapping` とノード（`bridge`、`tracker`、`planner`、`machine_io/`、`samples/`、`ext_topics/`） |
 | `scripts/` | 実行・計測・校正・動画化の入口 | 各種 |
@@ -189,7 +189,7 @@ flowchart TD
 ### 3.4 Ground Truth の分離
 
 - 上位の制御に渡すのは `Observation` だけです。実機で得られない真値（正確な土量、地形、真の姿勢）は入れません。
-- 真値は Backend ごとの `GroundTruth`（`genesis_wl.GroundTruth`、`genesis_site.SiteGroundTruth`）で、`ground_truth()` から取り出します。用途はログ、評価、プロットです。
+- 真値は Backend ごとの `GroundTruth`（`genesis_wl.GroundTruth`、`site_unit.SiteGroundTruth`）で、`ground_truth()` から取り出します。用途はログ、評価、プロットです。
 - 上位の制御が使う「シナリオの既知値」（土山の位置、トラックの位置、掘削時のブーム角の校正値など）は、作業前に分かる計画として構築時に渡します。毎ステップの真値ではありません。
 - 描画で使う深度は、空とかすみを描くためだけに使い、`Observation` には入れません。
 
@@ -201,11 +201,15 @@ flowchart TD
 | `mock_machine` | `backends/mock_machine.py` | なし。駆動モデル（`machines.wheel_loader`）＋質点の速度＋関節角の積分 | `MachineCommand` | なし | なし |
 | `genesis_wl` | `backends/genesis_wl.py` | 既定の動力学的な型（`motion="dynamic"`）は Genesis の剛体（ホイールローダー、車輪支持の箱、剛体粒プール、トラックの箱）。運動学的な型（`motion="kinematic"`）は車体と関節の姿勢を指令から直接置く。実験的な粒子のパッチ（`granular`、[granular_entities.ja.md](granular_entities.ja.md)）もある | `Action`、`MachineCommand`（`control_mode="machine"`、§11.1）、関節の指令（`control_mode="joint"`） | T0 | sync / async（ワーカー） / deferred |
 | `genesis_site` | `backends/genesis_site.py` | 既定の運動学的な型ではなし（Genesis は描画のみで step しない）。動力学的な型（`motion="dynamic"`、`run_site.py --motion dynamic`）では Genesis の剛体（`backends/site_physical.py`） | 暫定の `SiteDriveCommand`（`robots/site_commands.py`）。関節ごとの指令（`SiteJointCommand`）は `backends/site_joint.py` | T0 | sync / deferred / split |
-| `genesis_fleet` | `backends/genesis_fleet.py` | Genesis の剛体: ダンプトラックと、既定の剛体粒プール、両方の道具の非表示の代理（粒とだけ当たる）。バックホウ（油圧ショベル）とホイールローダーは既定で運動学的な型。動力学的な型（`motion="dynamic"`、`run_fleet.py --motion dynamic`）では両方とも Genesis の剛体（`backends/fleet_physical.py`） | バックホウ: 暫定の `SiteDriveCommand`。ホイールローダー: `Action` | T0（共有）＋剛体粒（`--grains 0` で T0 だけ） | sync / deferred |
+| `genesis_fleet` | `backends/genesis_fleet.py` | Genesis の剛体: ダンプトラックと、既定の剛体粒プール、両方の道具の非表示の代理（粒とだけ当たる）。バックホウ（油圧ショベル）とホイールローダーは既定で運動学的な型。動力学的な型（`motion="dynamic"`、`run_fleet.py --motion dynamic`）では両方とも Genesis の剛体（バックホウは `backends/site_physical.py`、ホイールローダーは `backends/fleet_physical.py`） | バックホウ: 暫定の `SiteDriveCommand`。ホイールローダー: `Action` | T0（共有）＋剛体粒（`--grains 0` で T0 だけ） | sync / deferred |
 
 補足:
 
 - `genesis_wl` は `RobotBackend` / `SimulationBackend` のプロトコルを満たします（`connect`、`disconnect`、`observe`、`send_action`、`reset`、`step`）。`genesis_site` と `genesis_fleet` はデモ用のシミュレータで、このプロトコルの形ではありません（`SiteSimulator.send/step`、`FleetSimulator.step`）。
+- 機械のユニット: ユニット（`backends/parts/unit.py`）は機械 1 台を受け持ち、その姿勢、関節、指令の目標、道具の姿勢と、動力学的な型ではシミュレーションの剛体を持ちます。残り（地形、粒、粒子、荷台の荷、センサー、`scene.step`、時計）はホスト（`GenesisWheelLoaderBackend`、`SiteSimulator`、`FleetSimulator`）が持ち、地形をユニットに渡します。
+  - `genesis_wl`: `KinematicLoader` か `DynamicLoader`（`parts/loader_kinematics.py`、`parts/loader_dynamics.py`）。
+  - `genesis_site`: `KinematicSiteUnit`、`CrawlerUnit`、`TruckUnit` のどれか。`make_site_unit`（`backends/site_unit.py`）が選びます。
+  - `genesis_fleet`: バックホウは `make_site_unit` で作り、ホイールローダーは `KinematicLoader` か `PhysicalLoader`（`backends/fleet_physical.py`）です。ダンプトラックはユニットではありません（`parts/truck_body.py` の `DumpTruck`）。
 - 機種:
   - ホイールローダー: `cad_wl`（assets/models）。手元の機械モデル（配布しないモデル。Docker ではフォルダを `COARIA_LOCAL_ASSETS` で指定）も使えます（[machine_io.ja.md](machine_io.ja.md) §11）。
   - 現場のシーン（`genesis_site`）の機械: `cad_backhoe` / `cad_dozer` / `cad_truck`、20t の `cad_backhoe20`（MJCF から変換）。運動学的な型と動力学的な型の扱いは [algorithms.ja.md §6](algorithms.ja.md#6-バックホウブルドーザーダンプトラック運動学的な型と動力学的な型)。
@@ -256,7 +260,7 @@ flowchart TD
 
 最後の tick の後、非同期なら届いたフレームを受け取り（`poll`）、`observe()` を返します。
 
-- 指令の適用（`_apply_action`）:
+- 指令の適用（`_apply_action`。中身はユニットの `DynamicLoader.apply_action`）:
   - 屈曲: 目標角へ、`steer_rate`（0.5 rad/s）以内で目標を動かす。
   - ブーム・バケット: 目標の角速度を積分して位置目標にする。目標は関節から 0.1 rad より先へ行かない（ワインドアップ防止）。
   - 関節は Genesis の位置制御（PD）。車輪は速度制御で、目標を 1.5 m/s² で傾斜させる。車輪のトルクの上限は `tractive_force / 4 × r`。
@@ -490,7 +494,7 @@ flowchart LR
   - `"machine"` では `send_command(cmd)` で受けます。検証は Mock と同じ `validate_command`（スキーマ、時刻領域・epoch、期限、sequence の増加）です。
   - モードと違う入口（`"machine"` での `send_action`、`"action"` での `send_command`）は `RuntimeError` です。
   - `Observation.machine` に `MachineFeedback` が入るのは `"machine"` のときだけです。
-- 1 物理 tick の `_apply_machine`:
+- 1 物理 tick の `_apply_machine`（駆動モデル、`_apply_wheels`、関節の目標はユニットの `DynamicLoader.apply_machine`）:
 
 ```mermaid
 flowchart TD
@@ -513,7 +517,7 @@ flowchart TD
 |---|---|---|
 | `config.py` | SIM の domain の確認、`BridgeConfig`、`BridgeMode`（`ros2_realtime` / `ros2_lockstep`） | なし |
 | `buffers.py` | `LatestSlot`（最新優先、置き換えを数える）、`CommandFifo`（上限つき、満杯は拒否） | なし |
-| `backend.py` | `CommandSimBackend` の型、`make_backend`（`mock`、`genesis`。Genesis は `cad_wl`、現場の機械 `SITE_JOINT_MODELS`（関節の指令）、機械パッケージ、手元の機械モデル（opt-in）。刻み 10 ms だけ、遅延 import） | なし |
+| `backend.py` | `make_backend`: ブリッジに載せる `CommandSimBackend`（`core/interfaces.py`）を作る（`mock`、`genesis`。Genesis は `cad_wl`、`SITE_JOINT_MODELS` の機械（関節の指令）、機械パッケージ、手元の機械モデル（opt-in）。刻み 10 ms だけ、遅延 import） | なし |
 | `convert.py` | 受けた指令のメッセージ → `MachineCommand`（rclpy のブリッジと共有メモリのホストで共通） | なし |
 | `camera_out.py`、`camera_encode.py` | 物理のスレッドから executor へのカメラ・LiDAR の受け渡し、画像の圧縮（`--camera-transport`） | なし |
 | `sensor_convert.py` | カメラ・LiDAR のメッセージの変換 | 配置の関数はなし。メッセージは遅延 import |

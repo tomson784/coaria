@@ -189,7 +189,7 @@ be.disconnect()
 - `send_command(cmd)` を足し、`validate_command(cmd, schema, now, last_sequence)` を通す。
 - `step` の中で、指令が有効ならその値、無ければ `schema.fallback_inputs()` を駆動モデルに入れる。
 - `observe` で `Observation.machine` に `MachineFeedback`（出力の値、`command_state`、最後の sequence、効いている入力）を入れる。
-- ROS 2 の SIM ブリッジ（M3、[../ros2.ja.md](../ros2.ja.md)）は、`CommandSimBackend`（`connect`、`disconnect`、`observe`、`send_command`、`step`、`schema`、`tick_ns`）を満たすバックエンドを載せます。`make_backend`（`adapters/ros2/backend.py`）が、`MockMachineBackend`（`mock`）、`GenesisWheelLoaderBackend`（`genesis`）、cad_backhoe・cad_backhoe20・cad_dozer・cad_truck と機械パッケージでは `SiteJointBackend` を作ります。
+- ROS 2 の SIM ブリッジ（M3、[../ros2.ja.md](../ros2.ja.md)）は、`CommandSimBackend`（`core/interfaces.py`。`connect`、`disconnect`、`observe`、`send_command`、`step`、`schema`、`tick_ns`）を満たすバックエンドを載せます。`make_backend`（`adapters/ros2/backend.py`）が、`MockMachineBackend`（`mock`）、`GenesisWheelLoaderBackend`（`genesis`）、cad_backhoe・cad_backhoe20・cad_dozer・cad_truck と機械パッケージでは `SiteJointBackend` を作ります。
 
 ### 3.4 Genesis を使うとき
 

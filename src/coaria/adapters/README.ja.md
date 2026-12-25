@@ -6,7 +6,7 @@
 
 ## ROS 2（`ros2/`、docs/ros2.ja.md）
 
-- `config.py`、`buffers.py`、`backend.py`: ROS を使いません（SIM domain の確認、最新優先のスロットと lockstep の FIFO、`CommandSimBackend` のプロトコル、`make_backend`）。ROS なしでホストでテストします。
+- `config.py`、`buffers.py`、`backend.py`: ROS を使いません（SIM domain の確認、最新優先のスロットと lockstep の FIFO、`coaria.core.interfaces.CommandSimBackend` を作る `make_backend`）。ROS なしでホストでテストします。
 - `mapping.py`: `coaria.core.machine` <-> `coaria_msgs`（ビルドしたメッセージが要ります）。
 - `bridge.py`: SIM ブリッジのノード。`python3 -m coaria.adapters.ros2.bridge`。`MockMachineBackend` か Genesis（`--backend genesis`。ビューアーなし、既定は CPU（`--device gpu` も可）、10 ms の tick だけ）を動かします。Genesis のモデル: 公開のホイールローダー cad_wl（機械レベルの指令）、または cad_backhoe / cad_backhoe20 / cad_dozer / cad_truck（関節レベルの指令）。`backend.py` の `GENESIS_MODELS` と `SITE_JOINT_MODELS` を参照してください。カメラ、深度画像、LiDAR は opt-in です。モードは `ros2_realtime` と `ros2_lockstep` です。`bridge_status`（診断）を publish します。バックエンドの失敗はログに書いて報告し、黙って捨てません。どのトピックにも真値（Ground Truth）を出しません。
 - `tracker.py`: `TrackerNode`。`python3 -m coaria.adapters.ros2.tracker`。目標（`/<machine>/target`、スキーマ `wheel_loader_target/0.1`）-> `coaria.control.TargetTracker` -> `/<machine>/command`。Realtime（トピックか、同じプロセスの上位の制御）か lockstep（ブリッジの `step` サービスを動かす）。

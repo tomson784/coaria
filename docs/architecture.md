@@ -78,7 +78,7 @@ flowchart LR
 
 | Package | Role | External libraries |
 |---|---|---|
-| `coaria.core` | Contract types (`Stamp`, `Observation`, `Action`, `MachineSchema` / `MachineCommand` / `MachineFeedback`, `JointDrive` / `JOINT_MODES` of joint commands), machine I/O profiles (`machine_io.py`: `ActuationProfile`), sensor suites (`sensors.py`), renamed names and their deprecated aliases (`naming.py`), protocols (`RobotBackend`, `SimulationBackend`, `Policy`), configuration, direct-run loop | Standard library only (no NumPy either) |
+| `coaria.core` | Contract types (`Stamp`, `Observation`, `Action`, `MachineSchema` / `MachineCommand` / `MachineFeedback`, `JointDrive` / `JOINT_MODES` of joint commands), machine I/O profiles (`machine_io.py`: `ActuationProfile`), sensor suites (`sensors.py`), renamed names and their deprecated aliases (`naming.py`), protocols (`RobotBackend`, `SimulationBackend`, `CommandSimBackend`, `Policy`), configuration, direct-run loop | Standard library only (no NumPy either) |
 | `coaria.machines` | Machine-level drive models (`wheel_loader.py`: engine, hydraulics, traction), machine I/O names (`wheel_loader_io.py`, `site_machine_io.py`), machine packages (`package.py`: `$COARIA_MACHINE_PATH`, kind `custom` included), the machine-package check tool (`check.py`, `check_custom.py`) | Standard library only. Only the check tool (`python -m coaria.machines.check`) uses NumPy |
 | `coaria.joint_io` | Conversion into joint-level commands (`ConvertingBackend`; ROS 2 `--joint-converter`) | Standard library only |
 | `coaria.machine_io` | Machine I/O: RAW profiles, simulation of sensor suites, `MachineIoBackend` ([machine_io.md](machine_io.md)) | Standard library only (PyYAML lazily imported only by the file loader) |
@@ -87,7 +87,7 @@ flowchart LR
 | `coaria.policies` | Scripted policies (digging, truck loading, excavator, bulldozer, dump truck) | NumPy |
 | `coaria.rendering` | Render settings (renderer × quality), camera image post-processing, terrain display colors, LiDAR | NumPy (numba lazily imported; NumPy without it. PIL only for JPEG) |
 | `coaria.backends` | Mock and Genesis Backends, rendering setup, render worker | NumPy, trimesh. Genesis, numba and the particle patch's torch are lazily imported |
-| `coaria.backends.parts` | Parts shared by the Genesis Backends: `util` (small helpers), `tool` (one tool's interaction with the T0 terrain), `grain_pool` (rigid grain pool), `pool_scene` (grain pool and tool proxies in a scene), `scene_draw` (display meshes), `wheel_support` (wheel support boxes), `loader_dynamics` / `loader_kinematics` (dynamic / kinematic wheel loader), `truck_body` (dump truck rigid body), `truck_bed` (material into and out of a truck bed) | NumPy, trimesh. Genesis and numba are lazily imported |
+| `coaria.backends.parts` | Parts shared by the Genesis Backends: `util` (small helpers), `unit` (protocols of a machine unit, §4), `tool` (one tool's interaction with the T0 terrain), `grain_pool` (rigid grain pool), `pool_scene` (grain pool and tool proxies in a scene), `scene_draw` (display meshes), `wheel_support` (wheel support boxes), `loader_dynamics` / `loader_kinematics` (dynamic / kinematic wheel loader), `truck_body` (dump truck rigid body), `truck_bed` (material into and out of a truck bed) | NumPy, trimesh. Genesis and numba are lazily imported |
 | `coaria.control` | Setpoint tracking (`TargetTracker`: the 4 `Action` values → `wheel_loader/0.1` inputs), short rule sequences (`RaiseLowerPolicy`), implement sequences (`FrontSequencer` / `make_sequencer`), path following (`PurePursuit` / `PathFollowerParams`). §11.3 | Standard library only |
 | `coaria.adapters` | Connections to the outside. ROS 2 SIM bridge and nodes (`adapters/ros2`, §11.2). LeRobot not started | ROS-free: `config`, `buffers`, `backend`, `convert`, `camera_encode` / `camera_out`, `topic_map`, `tick_profile`, `shm` / `shm_host`. rclpy and `coaria_msgs`: `mapping` and the nodes (`bridge`, `tracker`, `planner`, `machine_io/`, `samples/`, `ext_topics/`) |
 | `scripts/` | Entry points for running, measurement, calibration and video making | Various |
@@ -189,7 +189,7 @@ On expiry:
 ### 3.4 Separating ground truth
 
 - Only `Observation` is passed to the policy. Ground truth that is not available on a real machine (exact soil volume, terrain, true pose) is not included.
-- Ground truth is in each Backend's `GroundTruth` (`genesis_wl.GroundTruth`, `genesis_site.SiteGroundTruth`) and is read with `ground_truth()`. It is used for logs, evaluation and plots.
+- Ground truth is in each Backend's `GroundTruth` (`genesis_wl.GroundTruth`, `site_unit.SiteGroundTruth`) and is read with `ground_truth()`. It is used for logs, evaluation and plots.
 - "Known scenario values" used by policies (pile position, truck position, calibrated boom angle for digging, and so on) are passed at construction time as a plan that is known before the work. They are not per-step ground truth.
 - The depth used in rendering is used only to draw the sky and haze, and is not put into `Observation`.
 
@@ -201,11 +201,15 @@ On expiry:
 | `mock_machine` | `backends/mock_machine.py` | None. Drive model (`machines.wheel_loader`) + point-mass velocity + integration of joint angles | `MachineCommand` | None | None |
 | `genesis_wl` | `backends/genesis_wl.py` | The default dynamic variant (`motion="dynamic"`): Genesis rigid bodies (wheel loader, wheel support boxes, grain pool, truck box). The kinematic variant (`motion="kinematic"`) sets the body and joint poses directly from the commands. There is also an experimental particle patch (`granular`, [granular_entities.md](granular_entities.md)) | `Action`, `MachineCommand` (`control_mode="machine"`, §11.1), joint commands (`control_mode="joint"`) | T0 | sync / async (worker) / deferred |
 | `genesis_site` | `backends/genesis_site.py` | None in the default kinematic variant (Genesis only renders and does not step). In the dynamic variant (`motion="dynamic"`, `run_site.py --motion dynamic`), Genesis rigid bodies (`backends/site_physical.py`) | Provisional `SiteDriveCommand` (`robots/site_commands.py`). Per-joint commands (`SiteJointCommand`) in `backends/site_joint.py` | T0 | sync / deferred / split |
-| `genesis_fleet` | `backends/genesis_fleet.py` | Genesis rigid bodies: dump trucks, the default rigid grain pool, and hidden proxies of both tools (they collide only with grains). The excavator (backhoe) and the wheel loader use the kinematic variant by default. In the dynamic variant (`motion="dynamic"`, `run_fleet.py --motion dynamic`), both are Genesis rigid bodies (`backends/fleet_physical.py`) | Excavator: provisional `SiteDriveCommand`. Wheel loader: `Action` | T0 (shared) + rigid grains (`--grains 0` for T0 only) | sync / deferred |
+| `genesis_fleet` | `backends/genesis_fleet.py` | Genesis rigid bodies: dump trucks, the default rigid grain pool, and hidden proxies of both tools (they collide only with grains). The excavator (backhoe) and the wheel loader use the kinematic variant by default. In the dynamic variant (`motion="dynamic"`, `run_fleet.py --motion dynamic`), both are Genesis rigid bodies (excavator: `backends/site_physical.py`, wheel loader: `backends/fleet_physical.py`) | Excavator: provisional `SiteDriveCommand`. Wheel loader: `Action` | T0 (shared) + rigid grains (`--grains 0` for T0 only) | sync / deferred |
 
 Notes:
 
 - `genesis_wl` satisfies the `RobotBackend` / `SimulationBackend` protocols (`connect`, `disconnect`, `observe`, `send_action`, `reset`, `step`). `genesis_site` and `genesis_fleet` are demo simulators and do not have the form of these protocols (`SiteSimulator.send/step`, `FleetSimulator.step`).
+- Machine units: a unit (`backends/parts/unit.py`) holds one machine: its pose, joints, command targets, tool pose and, in the dynamic variant, its simulated body. The host (`GenesisWheelLoaderBackend`, `SiteSimulator`, `FleetSimulator`) holds the rest (terrain, grains, particles, bed load, sensors, `scene.step`, clock) and passes the terrain to the unit.
+  - `genesis_wl`: `KinematicLoader` or `DynamicLoader` (`parts/loader_kinematics.py`, `parts/loader_dynamics.py`).
+  - `genesis_site`: `KinematicSiteUnit`, `CrawlerUnit` or `TruckUnit`, chosen by `make_site_unit` (`backends/site_unit.py`).
+  - `genesis_fleet`: the excavator from `make_site_unit`, the wheel loader as `KinematicLoader` or `PhysicalLoader` (`backends/fleet_physical.py`). Its dump trucks are not units (`DumpTruck` in `parts/truck_body.py`).
 - Machine types:
   - Wheel loader: `cad_wl` (assets/models). Your own local machine models (models that are not distributed; in Docker the folder is set with `COARIA_LOCAL_ASSETS`) can also be used ([machine_io.md](machine_io.md) §11).
   - Machines of the site scene (`genesis_site`): `cad_backhoe` / `cad_dozer` / `cad_truck`, and the 20 t `cad_backhoe20` (converted from MJCF). Both motion models are described in [algorithms.md §6](algorithms.md#6-excavator-bulldozer-and-dump-truck-kinematic-and-dynamic-motion-models).
@@ -256,7 +260,7 @@ flowchart TD
 
 After the last tick, in async mode the arrived frame is received (`poll`), and `observe()` is returned.
 
-- Applying the command (`_apply_action`):
+- Applying the command (`_apply_action`; the work is in the unit, `DynamicLoader.apply_action`):
   - Articulation: moves the target toward the target angle, within `steer_rate` (0.5 rad/s).
   - Boom and bucket: integrates the target angular velocity into a position target. The target does not go more than 0.1 rad beyond the joint (anti-windup).
   - Joints use Genesis position control (PD). Wheels use velocity control, and the target is ramped at 1.5 m/s². The wheel torque limit is `tractive_force / 4 × r`.
@@ -490,7 +494,7 @@ Usage is in [manual.md](manual.md) §4. Where the policies, phases and driving t
   - In `"machine"`, commands are received with `send_command(cmd)`. Validation is the same `validate_command` as Mock (schema, clock domain and epoch, expiry, increasing sequence).
   - An entry point that does not match the mode (`send_action` in `"machine"`, `send_command` in `"action"`) raises `RuntimeError`.
   - `Observation.machine` contains `MachineFeedback` only in `"machine"`.
-- `_apply_machine` in one physics tick:
+- `_apply_machine` in one physics tick (the drive model, `_apply_wheels` and the joint targets are in the unit, `DynamicLoader.apply_machine`):
 
 ```mermaid
 flowchart TD
@@ -513,7 +517,7 @@ flowchart TD
 |---|---|---|
 | `config.py` | SIM domain check, `BridgeConfig`, `BridgeMode` (`ros2_realtime` / `ros2_lockstep`) | No |
 | `buffers.py` | `LatestSlot` (newest first, counts replacements), `CommandFifo` (bounded, rejects when full) | No |
-| `backend.py` | `CommandSimBackend` type, `make_backend` (`mock`, `genesis`; Genesis hosts `cad_wl`, the site machines `SITE_JOINT_MODELS` (joint commands), machine packages and your own local machine models (opt-in); only with a 10 ms step, lazy import) | No |
+| `backend.py` | `make_backend`: builds the `CommandSimBackend` (`core/interfaces.py`) that the bridge hosts (`mock`, `genesis`; Genesis hosts `cad_wl`, the machines of `SITE_JOINT_MODELS` (joint commands), machine packages and your own local machine models (opt-in); only with a 10 ms step, lazy import) | No |
 | `convert.py` | Received command message → `MachineCommand` (shared by the rclpy bridge and the shared-memory host) | No |
 | `camera_out.py`, `camera_encode.py` | Hand-over of camera frames and LiDAR clouds from the physics thread to the executor, image compression (`--camera-transport`) | No |
 | `sensor_convert.py` | Camera and LiDAR message conversions | No for the layout helpers; messages lazily imported |

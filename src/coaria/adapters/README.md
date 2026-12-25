@@ -8,7 +8,8 @@ Adapters connect COARIA to third-party frameworks. Core (`coaria.core`, `machine
 ## ROS 2 (`ros2/`, docs/ros2.md)
 
 - `config.py`, `buffers.py`, `backend.py`: ROS-free (SIM domain guard, latest-wins slot and
-  lockstep FIFO, the `CommandSimBackend` protocol, `make_backend`). Tested on the host without ROS.
+  lockstep FIFO, `make_backend`, which builds a `coaria.core.interfaces.CommandSimBackend`).
+  Tested on the host without ROS.
 - `mapping.py`: `coaria.core.machine` <-> `coaria_msgs` (needs the built messages).
 - `bridge.py`: SIM bridge node, `python3 -m coaria.adapters.ros2.bridge`. Hosts
   `MockMachineBackend` or Genesis (`--backend genesis`: no viewer, CPU by default

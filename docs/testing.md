@@ -112,7 +112,7 @@ The number of items is the count after parametrization, collected in the simulat
 | Tables of contents | `python scripts/update_doc_toc.py --check` | The tables of contents are up to date (`--check` changes nothing) |
 | Gallery | `python scripts/make_gallery.py --check` | The gallery pages match their configuration |
 | Machine package | `python -m coaria.machines.check <package> [--run N]` | A package loads, its joints and signs, and with `--run` a short run ([extending/tutorial_own_machine.md](extending/tutorial_own_machine.md)) |
-| Behaviour capture (developer tool) | `scripts/dev_golden.py capture --label <name>`, `scripts/dev_golden.py diff <a> <b>` | Before and after a refactor: short scripted runs (CPU, fixed seed, no LiDAR) recorded per control step and compared field by field (`diff` exits 1 on a difference) |
+| Behaviour capture (developer tool) | `scripts/dev_golden.py capture --label <name>`, `scripts/dev_golden.py diff <a> <b>` | Before and after a refactor: short scripted runs (CPU, fixed seed), recorded per control step without the LiDAR scans and compared field by field (`diff` exits 1 on a difference) |
 | Demo run | `scripts/demo_checks.py` (called by `scripts/demos.py`) | A recorded demo: spills, grains through the tool, the volume ledger. Results are NG or 注意 (look at it) |
 
 ## 7. Results

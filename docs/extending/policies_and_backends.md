@@ -189,7 +189,7 @@ This example prints `ACTIVE` and the vehicle speed. The vehicle speed comes from
 - Add `send_command(cmd)` and pass the command through `validate_command(cmd, schema, now, last_sequence)`.
 - In `step`, feed the drive model with the command's values if the command is valid, and with `schema.fallback_inputs()` otherwise.
 - In `observe`, put `MachineFeedback` (output values, `command_state`, last sequence, inputs in effect) into `Observation.machine`.
-- The ROS 2 SIM bridge (M3, [../ros2.md](../ros2.md)) hosts a backend that satisfies `CommandSimBackend` (`connect`, `disconnect`, `observe`, `send_command`, `step`, `schema`, `tick_ns`). `make_backend` (`adapters/ros2/backend.py`) builds `MockMachineBackend` (`mock`), `GenesisWheelLoaderBackend` (`genesis`) or, for cad_backhoe, cad_backhoe20, cad_dozer, cad_truck and machine packages, `SiteJointBackend`.
+- The ROS 2 SIM bridge (M3, [../ros2.md](../ros2.md)) hosts a backend that satisfies `CommandSimBackend` (`core/interfaces.py`; `connect`, `disconnect`, `observe`, `send_command`, `step`, `schema`, `tick_ns`). `make_backend` (`adapters/ros2/backend.py`) builds `MockMachineBackend` (`mock`), `GenesisWheelLoaderBackend` (`genesis`) or, for cad_backhoe, cad_backhoe20, cad_dozer, cad_truck and machine packages, `SiteJointBackend`.
 
 ### 3.4 When using Genesis
 

@@ -72,7 +72,7 @@ assert isinstance(my_terrain, TerrainModel)  # members exist (signatures are not
 | `interact(geom, pose, dt)` → `StepReport` | `genesis_wl._terrain_tick`, the `genesis_site` tick, each tool in `genesis_fleet` (all through `tool_step` in `backends/parts/tool.py`) | Every physics tick (default 100 Hz) |
 | `relax_local(center, half=3.0)` | Same as above. Only on ticks with cutting, pushing, or spillage | Every physics tick |
 | `relax(iterations=2)` | Global relaxation | `terrain_hz` (default 20 Hz) |
-| `heights_at(x, y)`, `height_at`, `support_plane` | Wheel support (`wheel_support_poses` in `backends/parts/wheel_support.py`), crawler fitting (`genesis_site._place_base`), rock landing | Every physics tick |
+| `heights_at(x, y)`, `height_at`, `support_plane` | Wheel support (`wheel_support_poses` in `backends/parts/wheel_support.py`), crawler fitting (`site_unit.SiteUnit.place_base`), rock landing | Every physics tick |
 | `deposit(x, y, volume, radius)` | Rocks returning to the ground, pouring from a truck bed, conveyor flow falling off | When needed |
 | `add_pile(...)` | Initial piles of a scenario | At `reset` |
 | `fill_polygon` | Payload display (cross-section) | Display rate |
