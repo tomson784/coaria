@@ -1,7 +1,16 @@
-"""Per-tool interaction state on a terrain shared by several tools. No Genesis import."""
+"""One tool on the T0 terrain, the same step for every machine: pose and edge velocity of the
+tool (`tool_pose`), its terrain interaction (`tool_step`) and its state on a terrain shared by
+several tools (`_ToolSlot`). No Genesis import.
+
+The caller keeps the edge of its last tracked pose (`prev_edge`) and decides when it restarts
+from None, and it applies the reaction in the returned StepReport itself."""
 from __future__ import annotations
 
-from coaria.terrain.heightfield import HeightfieldTerrain
+import numpy as np
+
+from coaria.terrain.heightfield import BucketGeometry, BucketPose, HeightfieldTerrain, StepReport
+
+LOCAL_RELAX_HALF = 3.0  # m, half width of the window relaxed around the edge after a change
 
 
 class _ToolSlot:
@@ -42,3 +51,39 @@ class _ToolSlot:
         t.blade_v = None
         t.shove_hold = False
         t.shove_blocked = None
+
+
+def tool_pose(geom: BucketGeometry, origin: np.ndarray, rotation: np.ndarray,
+              prev_edge: np.ndarray | None, dt: float) -> tuple[BucketPose, np.ndarray]:
+    """(pose, edge) of a tool link at `origin` / `rotation` (world; link axes = columns).
+
+    `edge` is the middle of the cutting edge; the pose's velocity is its change since
+    `prev_edge` over `dt`, 0 without one (`prev_edge` None)."""
+    edge = origin + rotation @ np.array([geom.edge_xz[0], 0.0, geom.edge_xz[1]])
+    vel = np.zeros(3) if prev_edge is None else (edge - prev_edge) / dt
+    return BucketPose(origin, rotation, vel), edge
+
+
+def tool_step(terrain: HeightfieldTerrain, geom: BucketGeometry, pose: BucketPose,
+              edge: np.ndarray, dt: float, slot: _ToolSlot | None = None) -> StepReport:
+    """One tick of a tool on the terrain: cut / fill / spill, then, if that moved material, the
+    slopes around `edge` back to the angle of repose.
+
+    `slot`: this tool's state on a shared terrain, swapped in for the call only. None: the
+    terrain already holds this tool's state (its only tool, or the caller swapped it in)."""
+    if slot is not None:
+        slot.swap_in(terrain)
+    rep = terrain.interact(geom, pose, dt)
+    if rep.cut_volume > 0 or rep.pushed > 0 or rep.spilled > 0:
+        terrain.relax_local(edge, half=LOCAL_RELAX_HALF)
+    if slot is not None:
+        slot.swap_out(terrain)
+    return rep
+
+
+def lift_tool(terrain: HeightfieldTerrain) -> None:
+    """A tick without T0 interaction of the tool whose state the terrain holds: it occupies no
+    cells for the relaxation, and a blade's velocity low-pass restarts when it is back. Its
+    payload, resistance filters and last sweep direction stay."""
+    terrain.blocked, terrain.shove_blocked, terrain.shove_hold = None, None, False
+    terrain.blade_v = None

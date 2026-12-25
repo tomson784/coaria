@@ -36,7 +36,7 @@ from coaria.backends.parts.loader_dynamics import (
     configure_action_actuators,
 )
 from coaria.backends.parts.loader_kinematics import KinematicLoaderConfig
-from coaria.backends.parts.tool import _ToolSlot
+from coaria.backends.parts.tool import _ToolSlot, tool_pose, tool_step
 from coaria.backends.parts.util import _np, _quat_to_R
 from coaria.backends.parts.wheel_support import warm_up_wheel_support, wheel_support_poses
 from coaria.backends.site_physical import GRAVITY, REACTION_CLAMP_W, tool_reaction
@@ -187,17 +187,9 @@ class PhysicalLoader:
             self.spec.wheel_radius)
         g = self.spec.bucket
         T = self._T_bucket
-        R, o = T[:3, :3], T[:3, 3]
-        edge = o + R @ np.array([g.edge_xz[0], 0.0, g.edge_xz[1]])
-        vel = np.zeros(3) if self._prev_edge is None else (edge - self._prev_edge) / dt
+        pose, edge = tool_pose(g, T[:3, 3], T[:3, :3], self._prev_edge, dt)
         self._prev_edge = self.edge = edge
-        pose = BucketPose(o, R, vel)
-        self.slot.swap_in(terrain)
-        rep = terrain.interact(g, pose, dt)
-        if rep.cut_volume > 0 or rep.pushed > 0 or rep.spilled > 0:
-            terrain.relax_local(edge, half=3.0)
-        self.slot.swap_out(terrain)
-        self.last = rep
+        self.last = rep = tool_step(terrain, g, pose, edge, dt, slot=self.slot)
         self._reaction(rep, pose, edge, dt)
         self._update_support(terrain)
 

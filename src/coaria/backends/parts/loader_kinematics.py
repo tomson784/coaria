@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from coaria.backends.parts.grain_pool import _inside_profile
-from coaria.backends.parts.tool import _ToolSlot
+from coaria.backends.parts.tool import _ToolSlot, tool_pose, tool_step
 from coaria.backends.parts.util import _np, _rot_y, _rot_z
 from coaria.core.contracts import Action, Observation, RobotState, Stamp
 from coaria.machines.wheel_loader import ARTICULATION_LIMIT_RAD
@@ -87,19 +87,11 @@ class KinematicLoader:
     def tick(self, dt: float, t_ns: int, terrain: HeightfieldTerrain) -> None:
         """`advance` the machine, then the bucket's terrain interaction at the new pose."""
         self.advance(dt, t_ns, terrain)
-        s = self.spec
-        g = s.bucket
-        T = self.link_T(s.bucket_link)
-        R, o = T[:3, :3], T[:3, 3]
-        edge = o + R @ np.array([g.edge_xz[0], 0.0, g.edge_xz[1]])
-        vel = np.zeros(3) if self._prev_edge is None else (edge - self._prev_edge) / dt
+        g = self.spec.bucket
+        T = self.link_T(self.spec.bucket_link)
+        pose, edge = tool_pose(g, T[:3, 3], T[:3, :3], self._prev_edge, dt)
         self._prev_edge = self.edge = edge
-        self.slot.swap_in(terrain)
-        rep = terrain.interact(g, BucketPose(o, R, vel), dt)
-        if rep.cut_volume > 0 or rep.pushed > 0 or rep.spilled > 0:
-            terrain.relax_local(edge, half=3.0)
-        self.slot.swap_out(terrain)
-        self.last = rep
+        self.last = tool_step(terrain, g, pose, edge, dt, slot=self.slot)
 
     def advance(self, dt: float, t_ns: int, terrain: HeightfieldTerrain) -> None:
         """Integrate the Action valid at `t_ns` over dt (pose and joints) and place the axles on

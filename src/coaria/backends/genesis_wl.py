@@ -99,6 +99,7 @@ from coaria.backends.parts.loader_kinematics import (
     _calm_pose,
     carry_grains,
 )
+from coaria.backends.parts.tool import tool_pose, tool_step
 from coaria.backends.parts.util import (  # noqa: F401 - re-exported
     _disable_marker_xray,
     _np,
@@ -1554,13 +1555,10 @@ class GenesisWheelLoaderBackend:
         return self.motion_summary()
 
     def _update_bucket_state(self) -> BucketPose:
-        pose = self._bucket_pose()
-        e = self.spec.bucket.edge_xz
-        edge = pose.origin + pose.rotation @ np.array([e[0], 0.0, e[1]])
-        dt = 1.0 / self.cfg.physics_hz
-        pose.velocity = np.zeros(3) if self._prev_edge is None else (edge - self._prev_edge) / dt
-        self._prev_edge = edge
-        self.gt.edge_pos = edge
+        p = self._bucket_pose()
+        pose, edge = tool_pose(self.spec.bucket, p.origin, p.rotation, self._prev_edge,
+                               1.0 / self.cfg.physics_hz)
+        self._prev_edge = self.gt.edge_pos = edge
         return pose
 
     def _update_support(self) -> None:
@@ -1587,10 +1585,7 @@ class GenesisWheelLoaderBackend:
             t_g = time.perf_counter()
             self._granular_tick(pose, dt, relax)
             self.timing["granular"] += time.perf_counter() - t_g
-        rep = t.interact(self.spec.bucket, pose, dt)
-        if rep.cut_volume > 0 or rep.pushed > 0 or rep.spilled > 0:
-            # keep slopes near the bucket at the angle of repose every tick
-            t.relax_local(self.gt.edge_pos, half=3.0)
+        rep = tool_step(t, self.spec.bucket, pose, self.gt.edge_pos, dt)
         if relax:
             t.relax(iterations=2)
             if self.truck_load is not None and self.truck_load.volume > 0:

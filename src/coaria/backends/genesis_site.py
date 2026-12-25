@@ -48,6 +48,7 @@ from coaria.backends.parts.grain_pool import (
     resolve_pool_size,
 )
 from coaria.backends.parts.loader_kinematics import POOL_JUMP_SPEED, _calm_pose
+from coaria.backends.parts.tool import lift_tool, tool_pose, tool_step
 from coaria.backends.parts.truck_body import cad_truck_wheel_q
 from coaria.backends.parts.util import (
     _disable_marker_xray,
@@ -611,15 +612,11 @@ class SiteSimulator:
         if pose is None or self._t0_tool_suppressed():
             # particle mode: inside an active patch region the particles are the material; no
             # T0 tool this tick, so no cells it occupies for the whole-grid relax below
-            t.blocked, t.shove_blocked, t.shove_hold = None, None, False
-            t.blade_v = None  # restarts the low-pass when the tool is back
+            lift_tool(t)
             if pose is not None:
                 self.gt.last = StepReport()
         else:
-            rep = t.interact(s.tool.geometry, pose, dt)
-            if rep.cut_volume > 0 or rep.pushed > 0 or rep.spilled > 0:
-                t.relax_local(self.gt.tool_edge, half=3.0)
-            self.gt.last = rep
+            self.gt.last = tool_step(t, s.tool.geometry, pose, self.gt.tool_edge, dt)
             self.gt.payload_volume = t.payload_volume
         if self.vessel is not None:
             self._dump_truck_tick(dt)
@@ -777,12 +774,9 @@ class SiteSimulator:
             # material (as the kinematic tick); no T0 reaction there, and no cells the T0 tool
             # occupies for the whole-grid relax
             rep = StepReport()
-            t.blocked, t.shove_blocked, t.shove_hold = None, None, False
-            t.blade_v = None  # restarts the low-pass when the tool is back
+            lift_tool(t)
         else:
-            rep = t.interact(s.tool.geometry, pose, dt)
-            if rep.cut_volume > 0 or rep.pushed > 0 or rep.spilled > 0:
-                t.relax_local(self.gt.tool_edge, half=3.0)
+            rep = tool_step(t, s.tool.geometry, pose, self.gt.tool_edge, dt)
             self.gt.payload_volume = t.payload_volume
         self.gt.last = rep
         ph.reaction(rep, pose, self.gt.tool_edge, dt)
@@ -875,18 +869,12 @@ class SiteSimulator:
         if s.tool is None:
             return None
         T = self.link_T(s.tool.link)
-        R, o = T[:3, :3], T[:3, 3]
-        g = s.tool.geometry
-        edge = o + R @ np.array([g.edge_xz[0], 0.0, g.edge_xz[1]])
-        if not track_velocity:
-            self.gt.tool_pos, self.gt.tool_edge = o, edge
-            return BucketPose(o, R, np.zeros(3))
-        prev = getattr(self, "_prev_edge", None)
-        vel = np.zeros(3) if prev is None else (edge - prev) / self.dt
-        self._prev_edge = edge
-        self.gt.tool_pos = o
-        self.gt.tool_edge = edge
-        return BucketPose(o, R, vel)
+        prev = getattr(self, "_prev_edge", None) if track_velocity else None
+        pose, edge = tool_pose(s.tool.geometry, T[:3, 3], T[:3, :3], prev, self.dt)
+        if track_velocity:
+            self._prev_edge = edge
+        self.gt.tool_pos, self.gt.tool_edge = pose.origin, edge
+        return pose
 
     # ------------------------------------------------------------------ dump truck / conveyor
     def vessel_T(self) -> np.ndarray:
@@ -2109,12 +2097,9 @@ class SiteSimulator:
         s = self.spec
         if s.kind == "excavator":  # the dozer blade and the truck hold no grains
             T = self.link_T(s.tool.link)
-            R, org = T[:3, :3], T[:3, 3]
             g = s.tool.geometry
-            edge = org + R @ np.array([g.edge_xz[0], 0.0, g.edge_xz[1]])
-            vel = np.zeros(3) if self._tool_prev is None else (edge - self._tool_prev) / dt
-            self._tool_prev = edge
-            tools[0] = (g, BucketPose(org, R, vel))
+            pose, self._tool_prev = tool_pose(g, T[:3, 3], T[:3, :3], self._tool_prev, dt)
+            tools[0] = (g, pose)
         self.pool.update_tools(tools, dt)
         lg = self.pool_log
         for name, px in self.proxies.items():

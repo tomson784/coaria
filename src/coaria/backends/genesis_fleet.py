@@ -67,7 +67,7 @@ from coaria.backends.parts.loader_kinematics import (
     _calm_pose,
     carry_grains,
 )
-from coaria.backends.parts.tool import _ToolSlot
+from coaria.backends.parts.tool import _ToolSlot, tool_pose
 from coaria.backends.parts.truck_body import (
     CAD_TRUCK_WHEELS,
     DumpTruck,
@@ -1198,14 +1198,11 @@ class FleetSimulator:
         tools = {}
         for name, o in POOL_OWNERS.items():
             T = self._tool_T(name)
-            R, org = T[:3, :3], T[:3, 3]
             geom = self._tool_geom(name)
             # cutting-edge velocity, as genesis_wl and the terrain hooks give the pool
-            edge = org + R @ np.array([geom.edge_xz[0], 0.0, geom.edge_xz[1]])
-            prev = self._tool_prev.get(name)
-            vel = np.zeros(3) if prev is None else (edge - prev) / dt
-            self._tool_prev[name] = edge
-            tools[o] = (geom, BucketPose(org, R, vel))
+            pose, self._tool_prev[name] = tool_pose(geom, T[:3, 3], T[:3, :3],
+                                                    self._tool_prev.get(name), dt)
+            tools[o] = (geom, pose)
         self.pool.update_tools(tools, dt)
         lg = self.pool_log
         for name, px in self.proxies.items():
