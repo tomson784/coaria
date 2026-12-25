@@ -307,6 +307,7 @@ Keys of the file:
 | `[run]` | `policy`, `seconds` | `demo` or `idle`, episode length (s) | `--policy`, `--seconds` |
 | | `device` | `cpu`, `gpu`. Not in `truck_loading` | `--device` |
 
+- The ROS bridge takes the same files with `--config` ([ros2.md](ros2.md) §12.1).
 - Output folder, camera names and all other options are those of the started script (§4.1 to 4.4). Without `cameras` no video is written.
 - Paths in a file are relative to that file. Paths in typed arguments are relative to the current folder.
 - `args` takes options that have no key of their own. `--out` and `--tag` are typed arguments only.

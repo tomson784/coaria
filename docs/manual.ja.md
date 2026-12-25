@@ -307,6 +307,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 | `[run]` | `policy`、`seconds` | `demo` か `idle`、長さ（s） | `--policy`、`--seconds` |
 | | `device` | `cpu`、`gpu`。`truck_loading` では使えない | `--device` |
 
+- ROS のブリッジも `--config` で同じファイルを読みます（[ros2.ja.md](ros2.ja.md) §12.1）。
 - 出力先・カメラ名・ほかのオプションは、起動するスクリプトと同じです（4.1〜4.4節）。`cameras` を書かなければ動画は出ません。
 - ファイルの中のパスは、そのファイルからの相対パスです。打った引数のパスは、今いるフォルダからの相対パスです。
 - `args` には、専用のキーがないオプションを書きます。`--out` と `--tag` は引数でだけ指定できます。
