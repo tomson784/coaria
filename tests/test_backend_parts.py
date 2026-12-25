@@ -45,7 +45,8 @@ RE_EXPORTS = {
                           "_WS_S_DEFAULT"),
         "loader_dynamics": ("LoaderDofs", "bind_loader", "configure_action_actuators",
                             "apply_action_targets", "ACTION_ARM_KP", "ACTION_ARM_KV",
-                            "ACTION_WHEEL_KV", "ACTION_ARM_FORCE")},
+                            "ACTION_WHEEL_KV", "ACTION_ARM_FORCE", "WHEEL_HOLD_KV",
+                            "WHEEL_HOLD_OMEGA")},
     "genesis_fleet": {
         "tool": ("_ToolSlot",),
         "truck_body": ("DumpTruck", "TruckRoute", "CAD_TRUCK_WHEELS", "cad_truck_wheel_q"),

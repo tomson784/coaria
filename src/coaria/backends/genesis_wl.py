@@ -87,6 +87,9 @@ from coaria.backends.parts.loader_dynamics import (  # noqa: F401 - re-exported
     ACTION_ARM_KP,
     ACTION_ARM_KV,
     ACTION_WHEEL_KV,
+    WHEEL_HOLD_KV,
+    WHEEL_HOLD_OMEGA,
+    DynamicLoader,
     LoaderDofs,
     apply_action_targets,
     bind_loader,
@@ -152,10 +155,7 @@ from coaria.core.naming import (
     render_fields,
     warn_renamed,
 )
-from coaria.machines.wheel_loader import (
-    WheelLoaderDrive,
-    WheelLoaderDriveParams,
-)
+from coaria.machines.wheel_loader import WheelLoaderDrive, WheelLoaderDriveParams
 from coaria.robots.camera_mounts import EGO_CAMERA, ego_mount
 from coaria.robots.dump_truck import DumpTruckSpec, pose_matrix
 from coaria.robots.wheel_loader import MODELS, WheelLoaderSpec
@@ -174,8 +174,6 @@ __all__ = ["CAMERA_PRESETS", "GenesisWLConfig", "GenesisWheelLoaderBackend", "Gr
 
 CONTROL_MODES = ("action", "machine", "joint")  # "joint": joint-level commands
 MOTIONS = MOTION_MODELS  # ("kinematic", "dynamic")
-WHEEL_HOLD_KV = 1e6  # N m s/rad, machine mode: brake hold at standstill (implicit in Genesis)
-WHEEL_HOLD_OMEGA = 0.2  # rad/s below which a wheel the brake can stop is held
 
 
 @render_fields()  # renderer + render_quality, old presets photo / raytrace
@@ -609,8 +607,10 @@ class GenesisWheelLoaderBackend:
         self.joint_schema = joint_schema(self.spec, self.cfg)
         self.schema = self.joint_schema if self.control_mode == "joint" else WHEEL_LOADER_SCHEMA
         self.drive = WheelLoaderDrive(self.cfg.drive_params)
+        self.unit: KinematicLoader | DynamicLoader  # the machine
+        if not self.kinematic:
+            self.unit = DynamicLoader(self.spec, self.cfg, self.drive)
         self._reset_machine()
-        self.unit: KinematicLoader | None = None  # the machine (motion "kinematic")
         self.proxy = None  # bucket proxy for the grains (kinematic with a pool)
         if self.kinematic:
             c = self.cfg
@@ -620,7 +620,7 @@ class GenesisWheelLoaderBackend:
                 Path(c.out_dir))
             self.timing["machine"] = 0.0  # kinematic integration and axle placement
             self.proxy_log = {"tool_jumps": 0, "carried": 0}
-        self._kin = self.unit  # the same object
+        self._kin = self.unit if self.kinematic else None
 
     def _init_granular(self) -> None:
         """Validate the experimental entity-version options before any build."""
@@ -770,6 +770,8 @@ class GenesisWheelLoaderBackend:
                 self.patches.append(self.scene.add_entity(
                     gs.morphs.Box(pos=(-120.0 - 3 * k, 30.0, -2.0), size=(2.0, 0.8, 1.0),
                                   fixed=True, visualization=False), **rigid(needs_coup=False)))
+        if not self.kinematic:
+            self.unit.attach(self.scene, self.robot, urdf, self.patches)
         if (n_rocks or self.particles) and self.kinematic:
             # the grains / particles hit a MeshSet proxy of the bucket plates (genesis_fleet's
             # way; particles too)
@@ -816,7 +818,7 @@ class GenesisWheelLoaderBackend:
         if self.kinematic:
             self._kinematic_post_build()
         else:
-            self._physical_post_build(urdf)
+            self._physical_post_build()
         if self._lidar is not None and self._lidar.objects != "off":
             self._lidar_objects_setup(urdf)
         self.patch_links = np.array([e.base_link.idx for e in self.patches], dtype=int)
@@ -841,9 +843,12 @@ class GenesisWheelLoaderBackend:
         if self.proxy is not None:
             self.proxy.post_build()
 
-    def _physical_post_build(self, urdf: Path) -> None:
-        r = self.robot
-        d = self._dofs = bind_loader(r, self.spec, urdf)
+    def _physical_post_build(self) -> None:
+        u = self.unit
+        u.post_build()
+        self.drive = u.drive  # the same object
+        u.configure(self.control_mode)
+        d = u.d
         self.wheel_dofs = d.wheel_dofs
         self.steer_dof, self.boom_dof, self.bucket_dof = d.steer_dof, d.boom_dof, d.bucket_dof
         self.arm_dofs = d.arm_dofs
@@ -851,10 +856,6 @@ class GenesisWheelLoaderBackend:
         self.wheel_links = d.wheel_links
         self.arm_lo, self.arm_hi = d.arm_lo, d.arm_hi
         self.susp_dofs = d.susp_dofs
-        if self.cfg.drive_params is None:  # provisional drive parameters with this model's mass
-            self.drive = WheelLoaderDrive(replace(WheelLoaderDriveParams(),
-                                                  mass=float(_np(r.get_mass()))))
-        self._configure_actuators()
 
     def _warmup(self) -> None:
         """Trigger lazy kernel compilation of rock/patch contacts during build, not mid-run.
@@ -881,31 +882,6 @@ class GenesisWheelLoaderBackend:
 
     def _setup_visuals(self) -> None:
         self.vis.setup()
-
-    def _configure_actuators(self) -> None:
-        """Gains and force ranges of the driven dofs for the current control mode. Only the wheel,
-        articulation, boom and bucket dofs are driven; suspension (`*_susp`, spring-damper) and
-        URDF mimic joints (Genesis equality constraints) are left passive in both modes."""
-        r = self.robot
-        n = len(self.wheel_dofs)
-        r.set_dofs_kp(np.array(ACTION_ARM_KP), self.arm_dofs)
-        r.set_dofs_kv(np.array(ACTION_ARM_KV), self.arm_dofs)
-        if self.control_mode in ("machine", "joint"):
-            # hydraulic force limit at relief pressure (provisional, drive model parameters)
-            e = self.drive.p.effort_limit
-            eff = np.array([e["steering"], e["boom"], e["bucket"]], float)
-            r.set_dofs_force_range(-eff, eff, self.arm_dofs)
-            if self.control_mode == "joint":
-                # wheel spin demands: velocity mode, the action mode's gain and torque range
-                t = self.cfg.tractive_force / 4 * self.spec.wheel_radius
-                r.set_dofs_kv(np.full(n, ACTION_WHEEL_KV), self.wheel_dofs)
-                r.set_dofs_force_range(np.full(n, -t), np.full(n, t), self.wheel_dofs)
-                return
-            # stiff hold for the brake at standstill (velocity mode, see _apply_wheels)
-            r.set_dofs_kv(np.full(n, WHEEL_HOLD_KV), self.wheel_dofs)
-            return
-        configure_action_actuators(r, self._dofs,
-                                   self.cfg.tractive_force / 4 * self.spec.wheel_radius)
 
     # ------------------------------------------------------------------ contract
     def connect(self) -> None:
@@ -970,15 +946,13 @@ class GenesisWheelLoaderBackend:
             self.gt.truck_side_spill = 0.0
             self.gt.truck_rim_overflow = 0.0
         self.terrain = t
+        self.unit.reset(t)
         if self.kinematic:
-            self.unit.reset(t)
             self.unit.place(t)  # axles on the ground of the new episode
             self._T_prev = self._bucket_T()
             self.proxy_log = {"tool_jumps": 0, "carried": 0}
             if self.proxy is not None:
                 self.proxy.drive(self._T_prev, self._T_prev, 1.0 / c.physics_hz)
-        self._targets = np.zeros(3)  # steer, boom, bucket position targets
-        self._wheel_target = 0.0
         self._prev_edge = None
         if self.patch is not None:
             self.patch.reset()
@@ -1039,10 +1013,8 @@ class GenesisWheelLoaderBackend:
         self._action = None
         self._reset_machine()
         if self._built:
-            q = _np(self.robot.get_dofs_position())
-            self._targets = q[self.arm_dofs].astype(float).copy()
-            self._wheel_target = 0.0
-            self._configure_actuators()
+            self.unit.hold_here()
+            self.unit.configure(mode)
 
     def _reset_machine(self) -> None:
         self._cmd: MachineCommand | None = None
@@ -1050,10 +1022,23 @@ class GenesisWheelLoaderBackend:
         self._cmd_state = CommandState.NO_COMMAND
         self._applied = self.schema.fallback_inputs()
         self.drive.reset()
-        self._m_targets: np.ndarray | None = None  # articulation, boom, bucket position targets
-        self._m_latched = np.zeros(3, bool)
-        self._wheel_speed = 0.0  # m/s from the mean wheel spin (transmission output)
-        self._wheel_omega: np.ndarray | None = None  # wheel spin at the last tick (rad/s)
+        if not self.kinematic:
+            self.unit.release_commands()
+
+    @property
+    def _wheel_speed(self) -> float:
+        """m/s from the mean wheel spin (0 with the kinematic motion)."""
+        return getattr(self.unit, "wheel_speed", 0.0)
+
+    @property
+    def _wheel_omega(self) -> np.ndarray | None:
+        """Wheel spin at the last machine-mode tick (rad/s)."""
+        return getattr(self.unit, "wheel_omega", None)
+
+    @property
+    def _patch_active(self) -> bool:
+        """A support box carries a wheel."""
+        return getattr(self.unit, "support_on", False)
 
     def send_command(self, cmd: MachineCommand) -> None:
         """Machine-level command in control_mode "machine", joint-level command
@@ -1320,84 +1305,29 @@ class GenesisWheelLoaderBackend:
                 "z": lk.pos[2], "yaw": yaw, "v": v, "yaw_rate": lk.ang_vel[2]}
 
     def _apply_action(self, a: Action | None, dt: float) -> None:
-        # wheel speed from the mean wheel spin, as in the machine / joint modes (the
-        # `sensor_taps().wheel_surface_speed` source). Not part of `obs.state`.
-        dq = _np(self.robot.get_dofs_velocity())
-        self._wheel_speed = float(np.mean(dq[self.wheel_dofs])) * self.spec.wheel_radius
-        self._wheel_target, self.targets_log = apply_action_targets(
-            self.robot, a, dt, self.cfg, self._dofs, self._targets, self._wheel_target,
-            self.spec.wheel_radius)
+        self.targets_log = self.unit.apply_action(a, dt)
 
     def _apply_machine(self, dt: float) -> None:
-        """One control tick of the machine-level path: command or fallback -> drive model ->
-        wheel torques and implement rate targets with effort limits."""
-        cmd = self._cmd
-        if cmd is not None and cmd.valid_at(self._stamp()):
-            self._applied, self._cmd_state = cmd.values, CommandState.ACTIVE
-        else:
-            if cmd is not None:  # expired: apply the schema fallback (simulation convention)
-                self._cmd_state = CommandState.EXPIRED
-                self._cmd = None
-            self._applied = self.schema.fallback_inputs()
-        r = self.robot
-        q = _np(r.get_dofs_position())
-        dq = _np(r.get_dofs_velocity())
-        self._wheel_speed = float(np.mean(dq[self.wheel_dofs])) * self.spec.wheel_radius
-        # joint loads for the pump pressure estimate: |control effort| / effort limit (last step)
-        loads = {}
-        f = r.get_dofs_control_force(self.arm_dofs)
-        if f is not None:
-            f = np.abs(_np(f))
-            e = self.drive.p.effort_limit
-            loads = {c: float(f[i]) / e[c] for i, c in enumerate(("steering", "boom", "bucket"))}
-        out = self.drive.update(self._applied, dt, self._wheel_speed, loads)
-        self._apply_wheels(out, dq[self.wheel_dofs])
-        rates = np.array([out.articulation_rate, out.boom_rate, out.bucket_rate])
-        tg = self._track_arm_rates(rates, q, dt)
-        self.targets_log = np.array([self._wheel_speed, tg[0], tg[1], tg[2]])
-
-    def _track_arm_rates(self, rates: np.ndarray, q: np.ndarray, dt: float) -> np.ndarray:
-        """Articulation / boom / bucket rate demands (rad/s) -> position targets with the
-        effort limit capping the force ("machine" and "joint" modes). Integrates the rates
-        (cylinder with a check valve: holds where it is when the spool is closed). Returns the
-        targets."""
-        actual = q[self.arm_dofs].astype(float)
-        if self._m_targets is None:
-            self._m_targets = actual.copy()
-        tg = self._m_targets
-        idle = rates == 0.0
-        tg[idle & ~self._m_latched] = actual[idle & ~self._m_latched]
-        self._m_latched = idle
-        tg += rates * dt
-        tg[:] = np.clip(tg, self.arm_lo, self.arm_hi)
-        # anti wind-up: the target leads the joint by at most the error that saturates the force
-        lead = self._lead
-        tg[:] = np.clip(tg, actual - lead, actual + lead)
-        self.robot.control_dofs_position_velocity(tg.copy(), rates, self.arm_dofs)
-        return tg
+        """One control tick of the machine-level path."""
+        self._take_command()
+        self.targets_log = self.unit.apply_machine(self._applied, dt)
 
     def _apply_joint(self, dt: float) -> None:
-        """One control tick of the joint-level path: command or fallback (all 0:
-        wheels stopped, work joints held; simulation convention) ->
-        wheel spin velocity targets and work-joint rate tracking."""
+        """One control tick of the joint-level path."""
+        self._take_command()
+        self.targets_log = self.unit.apply_joint(self._applied, dt)
+
+    def _take_command(self) -> None:
+        """Inputs of this tick (`_applied`): the valid command, else the schema's fallback
+        (simulation convention; joint mode: all 0, wheels stopped and work joints held)."""
         cmd = self._cmd
         if cmd is not None and cmd.valid_at(self._stamp()):
             self._applied, self._cmd_state = cmd.values, CommandState.ACTIVE
         else:
-            if cmd is not None:
+            if cmd is not None:  # expired
                 self._cmd_state = CommandState.EXPIRED
                 self._cmd = None
             self._applied = self.schema.fallback_inputs()
-        r = self.robot
-        q = _np(r.get_dofs_position())
-        dq = _np(r.get_dofs_velocity())
-        v = np.asarray(self._applied, float)
-        rates, omega = v[:3], v[3:]  # joint_schema order: articulation, boom, bucket, wheels
-        self._wheel_speed = float(np.mean(dq[self.wheel_dofs])) * self.spec.wheel_radius
-        r.control_dofs_velocity(omega.copy(), self.wheel_dofs)
-        tg = self._track_arm_rates(rates, q, dt)
-        self.targets_log = np.array([float(np.mean(omega)) * self.spec.wheel_radius,
-                                     tg[0], tg[1], tg[2]])
 
     def _joint_feedback(self, q: np.ndarray) -> MachineFeedback:
         """Joint and wheel encoder values (`joint_schema` outputs; no ground truth)."""
@@ -1413,37 +1343,6 @@ class GenesisWheelLoaderBackend:
             values[S.output_index(f"{name}_velocity")] = float(dq[d])
         return MachineFeedback(self._stamp(), S.id, tuple(values), self._cmd_state,
                                self._cmd_sequence, tuple(self._applied))
-
-    @property
-    def _lead(self) -> np.ndarray:
-        e = self.drive.p.effort_limit
-        eff = np.array([e["steering"], e["boom"], e["bucket"]], float)
-        return eff / np.array([2e6, 2e7, 5e6]) + 0.01
-
-    def _apply_wheels(self, out, omega: np.ndarray) -> None:
-        """Wheel torques: tractive force split evenly; service / parking brake and rolling
-        resistance oppose the wheel spin. A spinning wheel gets an explicit torque (force mode,
-        no added implicit damping); a wheel the brake can stop is held in velocity mode toward
-        zero with its torque range [drive - resist, drive + resist] (Coulomb-like hold)."""
-        r = self.robot
-        n = len(self.wheel_dofs)
-        rw = self.spec.wheel_radius
-        t_drive = out.tractive_force / n * rw
-        t_res = (out.brake_force + out.rolling_force) / n * rw
-        r.set_dofs_force_range(np.full(n, t_drive - t_res), np.full(n, t_drive + t_res),
-                               self.wheel_dofs)
-        # hold also when the spin reversed since the last tick (an explicit brake torque
-        # overshot zero, e.g. a lightly loaded wheel)
-        prev = self._wheel_omega if self._wheel_omega is not None else omega
-        reversed_ = np.sign(omega) * np.sign(prev) < 0
-        hold = ((np.abs(omega) < WHEEL_HOLD_OMEGA) | reversed_) & (abs(t_drive) <= t_res)
-        self._wheel_omega = omega.copy()
-        idx = np.asarray(self.wheel_dofs)
-        if hold.any():
-            r.control_dofs_velocity(np.zeros(int(hold.sum())), idx[hold])
-        if (~hold).any():
-            torque = t_drive - t_res * np.sign(omega[~hold])
-            r.control_dofs_force(torque, idx[~hold])
 
     def _bucket_pose(self) -> BucketPose:
         if self.kinematic:
@@ -1516,39 +1415,20 @@ class GenesisWheelLoaderBackend:
             ClashMonitor,
             body_clash_boxes,
             link_clash_boxes,
-            merged_link_poses,
         )
         if self.cfg.truck is None:
             return
-        s = self.spec
-        urdf = s.urdf_path(Path(self.cfg.out_dir) / "urdf")
-        from coaria.robots.kinematics import URDFKinematics
-        kin = URDFKinematics(urdf)
-        work = (s.bucket_link, kin.joints[s.boom_joint].child)
+        s, u = self.spec, self.unit
+        urdf = u.urdf
+        work = (s.bucket_link, u.kin.joints[s.boom_joint].child)
         lb = link_clash_boxes(urdf, work, spacing=0.04)
         body = body_clash_boxes(urdf, work)
         self.clash = ClashMonitor()
         self.timing.setdefault("clash", 0.0)
-        if self.kinematic:
-            link_T = self.unit.link_T
-        else:
-            def has(n: str) -> bool:
-                try:
-                    self.robot.get_link(n)
-                except Exception:  # noqa: BLE001 - Genesis raises its own exception type
-                    return False
-                return True
-            anchors = merged_link_poses(kin, dict.fromkeys((*lb.links, *body.links)), has)
-            links = {n: (self.robot.get_link(a), off) for n, (a, off) in anchors.items()}
-
-            def link_T(n: str) -> np.ndarray:
-                lk, off = links[n]
-                T = np.eye(4)
-                T[:3, :3] = _quat_to_R(_np(lk.get_quat()).reshape(-1)[:4])
-                T[:3, 3] = _np(lk.get_pos()).reshape(-1)[:3]
-                return T @ off
-        self.clash.add_machine("loader", lb, link_T)
-        self.clash.add_body("loader", body, link_T)
+        if not self.kinematic:
+            u.resolve_links((*lb.links, *body.links))
+        self.clash.add_machine("loader", lb, u.link_T)
+        self.clash.add_body("loader", body, u.link_T)
         self.clash.add_truck("truck", self.cfg.truck, lambda: self.truck_T)
 
     def machine_contacts(self) -> dict | None:
@@ -1582,21 +1462,13 @@ class GenesisWheelLoaderBackend:
         return pose
 
     def _update_support(self) -> None:
-        """Move each wheel's support box so its top face is the heightfield under the wheel.
-
-        Batched: one read of the wheel poses and one write of the four box poses per tick."""
+        """The wheel support boxes onto the terrain under the wheels, and their top heights
+        (ground truth)."""
         if not self.patches:
             return
-        solver = self.scene.sim.rigid_solver
-        pos = _np(solver.get_links_pos(self.wheel_links))
-        quat = _np(solver.get_links_quat(self.wheel_links))
-        active, a, center, q = wheel_support_poses(self.terrain, pos, quat)
-        self.gt.wheel_support_h = np.where(active, a, 0.0)
-        if not active.any() and not getattr(self, "_patch_active", False):
-            return
-        self._patch_active = bool(active.any())
-        solver.set_base_links_pos(center, self.patch_links)
-        solver.set_base_links_quat(q, self.patch_links)
+        u = self.unit
+        u.support(self.terrain)
+        self.gt.wheel_support_h = np.where(u.support_active, u.support_h, 0.0)
 
     def _terrain_tick(self, dt: float, relax: bool) -> BucketPose:
         t = self.terrain
@@ -1944,11 +1816,7 @@ class GenesisWheelLoaderBackend:
                                  "(the mount is not static in rear_body)")
             return np.asarray(t["rear_offset"], dtype=float)
         if self._lidar_rear_off is None:
-            if self.unit is not None:
-                kin = self.unit.kin
-            else:
-                from coaria.robots.kinematics import URDFKinematics
-                kin = URDFKinematics(self.spec.urdf_path(Path(self.cfg.out_dir) / "urdf"))
+            kin = self.unit.kin
             pos = [kin.link_transform(kin.joints[j].child, {})[:3, 3]
                    for j in self.spec.wheel_joints[:2]]
             off = np.mean(pos, axis=0)

@@ -1,27 +1,42 @@
-"""Dynamic wheel loader: dof binding of the URDF entity and the action-mode actuators and
-targets, shared by the wheel-loader backend and the fleet.
+"""Dynamic wheel loader: dof binding of the URDF entity, the action-mode actuators and targets
+(shared by the wheel-loader backend and the fleet), the simulated machine of a scene
+(`LoaderBody`) and the unit of the wheel-loader backend (`DynamicLoader`).
 
-No Genesis import: the functions work on the entity handed in.
+No Genesis import: the code works on the scene and the entities handed in.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from abc import ABC, abstractmethod
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, replace
+from functools import cached_property
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
-from coaria.backends.parts.util import _np
+from coaria.backends.parts.util import _np, _quat_to_R
+from coaria.backends.parts.wheel_support import wheel_support_poses
 from coaria.core.contracts import Action
-from coaria.machines.wheel_loader import ARTICULATION_LIMIT_RAD
+from coaria.machines.wheel_loader import (
+    ARTICULATION_LIMIT_RAD,
+    DriveOutput,
+    WheelLoaderDrive,
+    WheelLoaderDriveParams,
+)
+from coaria.robots.kinematics import URDFKinematics
 from coaria.robots.wheel_loader import WheelLoaderSpec
 from coaria.robots.wheel_suspension import SUFFIX as SUSP_SUFFIX
 from coaria.robots.wheel_suspension import spring as susp_spring
+from coaria.terrain.heightfield import HeightfieldTerrain
 
 # action mode: stiff position PD of articulation, boom, bucket; wheel velocity gain
 ACTION_ARM_KP = (2e6, 2e7, 5e6)
 ACTION_ARM_KV = (2e5, 2e6, 5e5)
 ACTION_WHEEL_KV = 4e4
 ACTION_ARM_FORCE = 1e7  # N m, both directions (no actuator limit in practice)
+WHEEL_HOLD_KV = 1e6  # N m s/rad, machine mode: brake hold at standstill (implicit in Genesis)
+WHEEL_HOLD_OMEGA = 0.2  # rad/s below which a wheel the brake can stop is held
 
 
 @dataclass
@@ -105,3 +120,279 @@ def apply_action_targets(r, a: Action | None, dt: float, lim, d: LoaderDofs,
     r.control_dofs_velocity(np.full(len(d.wheel_dofs), wheel_target / wheel_radius),
                             d.wheel_dofs)
     return wheel_target, np.array([wheel_target, tg[0], tg[1], tg[2]])
+
+
+def _pose_of(x) -> np.ndarray:
+    """4x4 world pose of a Genesis entity or link."""
+    T = np.eye(4)
+    T[:3, :3] = _quat_to_R(_np(x.get_quat()).reshape(-1)[:4])
+    T[:3, 3] = _np(x.get_pos()).reshape(-1)[:3]
+    return T
+
+
+class LoaderBody(ABC):
+    """A wheel loader simulated in a scene: its URDF entity and one support box per wheel. Link
+    poses are read from the simulation at every call.
+
+    `cfg`: model limits of the Action (max_speed, steer_rate, boom_rate, bucket_rate).
+    `d`: dof / link indices (`bind_loader`), set by `post_build`.
+    `support_active`, `support_h`: per wheel, whether its box carries it and the top height of
+    the box, of the last `support` call (None before the first one)."""
+
+    def __init__(self, spec: WheelLoaderSpec, cfg: Any, out_dir: Path) -> None:
+        self.spec = spec
+        self.cfg = cfg
+        self.out_dir = Path(out_dir)
+        self.tool_geometry = spec.bucket
+        self.scene: Any = None
+        self.entity: Any = None
+        self.supports: list = []
+        self.support_links = np.zeros(0, int)
+        self.d: LoaderDofs | None = None
+        self.support_on = False  # a box carries a wheel; not cleared by a reset
+        self.support_active: np.ndarray | None = None
+        self.support_h: np.ndarray | None = None
+        self.targets = np.zeros(3)  # articulation, boom, bucket position targets (action mode)
+        self.wheel_target = 0.0  # m/s, ramped wheel-speed target (action mode)
+        self._anchors: dict[str, tuple[Any, np.ndarray]] = {}
+
+    @cached_property
+    def urdf(self) -> Path:
+        """URDF with the machine's own bucket geometry (the simulated one may have a hollow
+        bucket); written at the first use."""
+        return self.spec.urdf_path(self.out_dir / "urdf")
+
+    @cached_property
+    def kin(self) -> URDFKinematics:
+        """Kinematics of `urdf`, read at the first use."""
+        return URDFKinematics(self.urdf)
+
+    @abstractmethod
+    def post_build(self) -> None:
+        """Bind the built entities."""
+
+    def reset(self, terrain: HeightfieldTerrain | None = None) -> None:
+        """Action-mode targets to 0. `terrain` is not used."""
+        self.targets = np.zeros(3)
+        self.wheel_target = 0.0
+
+    # -- poses
+    def base_T(self) -> np.ndarray:
+        """4x4 world pose of the base link."""
+        return _pose_of(self.entity)
+
+    def tool_T(self) -> np.ndarray:
+        """4x4 world pose of the bucket link."""
+        return self.link_T(self.spec.bucket_link)
+
+    def resolve_links(self, links: Iterable[str]) -> None:
+        """Look up the simulated link of each URDF link. For one Genesis merged into its parent
+        (a fixed joint): that parent and the fixed offset (`merged_link_poses`)."""
+        from coaria.robots.clearance import merged_link_poses
+
+        def has(n: str) -> bool:
+            try:
+                self.entity.get_link(n)
+            except Exception:  # noqa: BLE001 - Genesis raises its own exception type
+                return False
+            return True
+        for n, (a, off) in merged_link_poses(self.kin, dict.fromkeys(links), has).items():
+            self._anchors[n] = (self.entity.get_link(a), off)
+
+    def link_T(self, link: str) -> np.ndarray:
+        """4x4 world pose of a URDF link (`resolve_links`)."""
+        if link not in self._anchors:
+            self.resolve_links((link,))
+        lk, off = self._anchors[link]
+        return _pose_of(lk) @ off
+
+    # -- every tick
+    def apply_action(self, a: Action | None, dt: float) -> np.ndarray:
+        """Action mode, one physics tick (`apply_action_targets`). Returns the logged targets."""
+        self.wheel_target, log = apply_action_targets(
+            self.entity, a, dt, self.cfg, self.d, self.targets, self.wheel_target,
+            self.spec.wheel_radius)
+        return log
+
+    def support(self, terrain: HeightfieldTerrain) -> None:
+        """Move each wheel's support box so its top face is the heightfield under the wheel.
+
+        Batched: one read of the wheel poses and one write of the box poses per tick."""
+        if not self.supports:
+            return
+        solver = self.scene.sim.rigid_solver
+        pos = _np(solver.get_links_pos(self.d.wheel_links))
+        quat = _np(solver.get_links_quat(self.d.wheel_links))
+        active, self.support_h, center, q = wheel_support_poses(terrain, pos, quat)
+        self.support_active = active
+        if not active.any() and not self.support_on:
+            return
+        self.support_on = bool(active.any())
+        solver.set_base_links_pos(center, self.support_links)
+        solver.set_base_links_quat(q, self.support_links)
+
+
+class DynamicLoader(LoaderBody):
+    """The simulated machine of the wheel-loader backend, driven by an Action, by machine-level
+    inputs through the drive model or by joint rates (`configure` sets the actuators of the
+    mode). The host runs the bucket on the terrain. A `parts.unit.BodyUnit`.
+
+    `cfg`: the backend's config (rates, tractive_force, drive_params).
+    `drive`: drive model of the machine mode; without `cfg.drive_params`, `post_build` replaces
+    it by one with this model's mass."""
+
+    def __init__(self, spec: WheelLoaderSpec, cfg: Any, drive: WheelLoaderDrive) -> None:
+        super().__init__(spec, cfg, Path(cfg.out_dir))
+        self.drive = drive
+        self.release_commands()
+
+    # -- build
+    def attach(self, scene, entity, urdf: Path, supports: list) -> None:
+        """Before the scene build: the machine's entity, the URDF it was made from and its wheel
+        support boxes (none: the wheels have the ground plane only)."""
+        self.scene, self.entity, self.supports = scene, entity, supports
+        self._urdf_sim = urdf
+
+    def post_build(self) -> None:
+        """Bind the entities; a drive model with the mass of the built machine."""
+        self.d = bind_loader(self.entity, self.spec, self._urdf_sim)
+        self.support_links = np.array([b.base_link.idx for b in self.supports], dtype=int)
+        if self.cfg.drive_params is None:  # provisional drive parameters with this model's mass
+            self.drive = WheelLoaderDrive(replace(WheelLoaderDriveParams(),
+                                                  mass=float(_np(self.entity.get_mass()))))
+
+    def configure(self, mode: str) -> None:
+        """Gains and force ranges of the driven dofs for control mode `mode` ("action",
+        "machine", "joint"). Only the wheel, articulation, boom and bucket dofs are driven;
+        suspension (`*_susp`, spring-damper) and URDF mimic joints (Genesis equality
+        constraints) are left passive in every mode."""
+        r, d = self.entity, self.d
+        n = len(d.wheel_dofs)
+        torque = self.cfg.tractive_force / 4 * self.spec.wheel_radius
+        r.set_dofs_kp(np.array(ACTION_ARM_KP), d.arm_dofs)
+        r.set_dofs_kv(np.array(ACTION_ARM_KV), d.arm_dofs)
+        if mode == "action":
+            configure_action_actuators(r, d, torque)
+            return
+        # hydraulic force limit at relief pressure (provisional, drive model parameters)
+        eff = self._effort_limit()
+        r.set_dofs_force_range(-eff, eff, d.arm_dofs)
+        if mode == "joint":
+            # wheel spin demands: velocity mode, the action mode's gain and torque range
+            r.set_dofs_kv(np.full(n, ACTION_WHEEL_KV), d.wheel_dofs)
+            r.set_dofs_force_range(np.full(n, -torque), np.full(n, torque), d.wheel_dofs)
+        else:  # stiff hold for the brake at standstill (velocity mode, see _apply_wheels)
+            r.set_dofs_kv(np.full(n, WHEEL_HOLD_KV), d.wheel_dofs)
+
+    # -- resets
+    def release_commands(self) -> None:
+        """Forget the state of the machine and joint modes. No simulation access."""
+        self.m_targets: np.ndarray | None = None  # articulation, boom, bucket position targets
+        self.m_latched = np.zeros(3, bool)
+        self.wheel_speed = 0.0  # m/s from the mean wheel spin (transmission output); a
+        # sensor-model input (`sensor_taps().wheel_surface_speed`), not part of `obs.state`
+        self.wheel_omega: np.ndarray | None = None  # wheel spin at the last tick (rad/s)
+
+    def reset(self, terrain: HeightfieldTerrain | None = None) -> None:
+        """Targets to 0 and `release_commands`. No simulation access; `terrain` is not used."""
+        super().reset(terrain)
+        self.release_commands()
+
+    def hold_here(self) -> None:
+        """Action-mode targets: the joints where they are now, the wheels stopped."""
+        q = _np(self.entity.get_dofs_position())
+        self.targets = q[self.d.arm_dofs].astype(float).copy()
+        self.wheel_target = 0.0
+
+    # -- every tick: command -> actuator targets; each returns the logged targets
+    def apply_action(self, a: Action | None, dt: float) -> np.ndarray:
+        """Action mode (`LoaderBody.apply_action`); also measures `wheel_speed`, as the other
+        modes do."""
+        self._measure_wheels(_np(self.entity.get_dofs_velocity()))
+        return super().apply_action(a, dt)
+
+    def apply_machine(self, values: Sequence[float], dt: float) -> np.ndarray:
+        """Machine-level inputs (WHEEL_LOADER_SCHEMA) -> drive model -> wheel torques and
+        implement rate targets with effort limits."""
+        r, d = self.entity, self.d
+        q = _np(r.get_dofs_position())
+        dq = _np(r.get_dofs_velocity())
+        self._measure_wheels(dq)
+        # joint loads for the pump pressure estimate: |control effort| / effort limit (last step)
+        loads = {}
+        f = r.get_dofs_control_force(d.arm_dofs)
+        if f is not None:
+            f = np.abs(_np(f))
+            e = self.drive.p.effort_limit
+            loads = {c: float(f[i]) / e[c] for i, c in enumerate(("steering", "boom", "bucket"))}
+        out = self.drive.update(values, dt, self.wheel_speed, loads)
+        self._apply_wheels(out, dq[d.wheel_dofs])
+        rates = np.array([out.articulation_rate, out.boom_rate, out.bucket_rate])
+        tg = self._track_arm_rates(rates, q, dt)
+        return np.array([self.wheel_speed, tg[0], tg[1], tg[2]])
+
+    def apply_joint(self, values: Sequence[float], dt: float) -> np.ndarray:
+        """Joint-level inputs (articulation, boom, bucket, wheels; rad/s) -> wheel spin velocity
+        targets and work-joint rate tracking."""
+        r, d = self.entity, self.d
+        q = _np(r.get_dofs_position())
+        dq = _np(r.get_dofs_velocity())
+        v = np.asarray(values, float)
+        rates, omega = v[:3], v[3:]
+        self._measure_wheels(dq)
+        r.control_dofs_velocity(omega.copy(), d.wheel_dofs)
+        tg = self._track_arm_rates(rates, q, dt)
+        return np.array([float(np.mean(omega)) * self.spec.wheel_radius, tg[0], tg[1], tg[2]])
+
+    def _measure_wheels(self, dq: np.ndarray) -> None:
+        self.wheel_speed = float(np.mean(dq[self.d.wheel_dofs])) * self.spec.wheel_radius
+
+    def _effort_limit(self) -> np.ndarray:
+        """N m, articulation / boom / bucket."""
+        e = self.drive.p.effort_limit
+        return np.array([e["steering"], e["boom"], e["bucket"]], float)
+
+    def _track_arm_rates(self, rates: np.ndarray, q: np.ndarray, dt: float) -> np.ndarray:
+        """Articulation / boom / bucket rate demands (rad/s) -> position targets with the
+        effort limit capping the force ("machine" and "joint" modes). Integrates the rates
+        (cylinder with a check valve: holds where it is when the spool is closed). Returns the
+        targets."""
+        r, d = self.entity, self.d
+        actual = q[d.arm_dofs].astype(float)
+        if self.m_targets is None:
+            self.m_targets = actual.copy()
+        tg = self.m_targets
+        idle = rates == 0.0
+        tg[idle & ~self.m_latched] = actual[idle & ~self.m_latched]
+        self.m_latched = idle
+        tg += rates * dt
+        tg[:] = np.clip(tg, d.arm_lo, d.arm_hi)
+        # anti wind-up: the target leads the joint by at most the error that saturates the force
+        lead = self._effort_limit() / np.array(ACTION_ARM_KP) + 0.01
+        tg[:] = np.clip(tg, actual - lead, actual + lead)
+        r.control_dofs_position_velocity(tg.copy(), rates, d.arm_dofs)
+        return tg
+
+    def _apply_wheels(self, out: DriveOutput, omega: np.ndarray) -> None:
+        """Wheel torques: tractive force split evenly; service / parking brake and rolling
+        resistance oppose the wheel spin. A spinning wheel gets an explicit torque (force mode,
+        no added implicit damping); a wheel the brake can stop is held in velocity mode toward
+        zero with its torque range [drive - resist, drive + resist] (Coulomb-like hold)."""
+        r, dofs = self.entity, self.d.wheel_dofs
+        n = len(dofs)
+        rw = self.spec.wheel_radius
+        t_drive = out.tractive_force / n * rw
+        t_res = (out.brake_force + out.rolling_force) / n * rw
+        r.set_dofs_force_range(np.full(n, t_drive - t_res), np.full(n, t_drive + t_res), dofs)
+        # hold also when the spin reversed since the last tick (an explicit brake torque
+        # overshot zero, e.g. a lightly loaded wheel)
+        prev = self.wheel_omega if self.wheel_omega is not None else omega
+        reversed_ = np.sign(omega) * np.sign(prev) < 0
+        hold = ((np.abs(omega) < WHEEL_HOLD_OMEGA) | reversed_) & (abs(t_drive) <= t_res)
+        self.wheel_omega = omega.copy()
+        idx = np.asarray(dofs)
+        if hold.any():
+            r.control_dofs_velocity(np.zeros(int(hold.sum())), idx[hold])
+        if (~hold).any():
+            torque = t_drive - t_res * np.sign(omega[~hold])
+            r.control_dofs_force(torque, idx[~hold])

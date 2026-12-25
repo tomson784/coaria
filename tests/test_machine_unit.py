@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 import inspect
 import pkgutil
+from types import SimpleNamespace
 
 import pytest
 
@@ -13,14 +14,26 @@ pytest.importorskip("trimesh")
 
 import coaria.backends
 from coaria.backends.parts import unit as U
+from coaria.backends.parts.loader_dynamics import (
+    ACTION_ARM_KP,
+    ACTION_ARM_KV,
+    ACTION_WHEEL_KV,
+    WHEEL_HOLD_KV,
+    DynamicLoader,
+    LoaderDofs,
+)
 from coaria.backends.parts.loader_kinematics import KinematicLoader, KinematicLoaderConfig
+from coaria.core.machine import WHEEL_LOADER_SCHEMA
+from coaria.machines.wheel_loader import WheelLoaderDrive
 from coaria.robots.cad_models import CAD_MODELS
+from coaria.robots.wheel_loader import MODELS
 from coaria.terrain.heightfield import MATERIALS, HeightfieldTerrain
 
 PROTOCOLS = (U.MachineUnit, U.ToolUnit, U.BodyUnit, U.SyncedUnit)
 # unit class -> the protocols it meets, exactly
 UNITS = {
     KinematicLoader: {U.MachineUnit, U.ToolUnit},
+    DynamicLoader: {U.MachineUnit, U.BodyUnit},  # its host runs the tool
 }
 
 
@@ -34,7 +47,15 @@ def _loader(out_dir):
     return KinematicLoader(KinematicLoaderConfig(model="cad_wl"), MATERIALS["soil"], out_dir)
 
 
-MAKE = {KinematicLoader: _loader}  # unit class -> an instance without a scene
+def _dynamic_loader(out_dir):
+    _needs_cad_wl()
+    from coaria.backends.genesis_wl import GenesisWLConfig
+    return DynamicLoader(MODELS["cad_wl"], GenesisWLConfig(out_dir=str(out_dir)),
+                         WheelLoaderDrive())
+
+
+# unit class -> an instance without a scene
+MAKE = {KinematicLoader: _loader, DynamicLoader: _dynamic_loader}
 
 
 def _methods(proto) -> dict:
@@ -85,10 +106,12 @@ def test_unit_has_the_attributes_of_its_row(cls, tmp_path):
 
 
 def test_every_unit_class_has_a_row():
+    """Abstract bases are no unit classes."""
     found = set()
     for m in pkgutil.walk_packages(coaria.backends.__path__, "coaria.backends."):
         mod = importlib.import_module(m.name)
         found |= {c for c in vars(mod).values() if inspect.isclass(c) and c not in PROTOCOLS
+                  and not inspect.isabstract(c)
                   and c.__module__ == m.name and _has_methods(c, U.MachineUnit)}
     assert found == set(UNITS) == set(MAKE)
 
@@ -105,12 +128,141 @@ def test_kinematic_loader_tool_and_axle_placement(tmp_path):
     assert (u.base_z, u.pitch) == (u.spec.wheel_radius, 0.0)
 
 
+class _Sim:
+    """Entity and rigid solver of a dynamic loader without a scene: 4 wheel links, 7 dofs
+    (articulation, boom, bucket, wheels). Logs the box poses and force ranges written and keeps
+    the gains (nan: not written)."""
+
+    def __init__(self, x: float):
+        self.x, self.boxes, self.effort = x, [], []
+        self.kp, self.kv = np.full(7, np.nan), np.full(7, np.nan)
+        self.q, self.dq = np.array([0.1, -0.2, 0.3, 0, 0, 0, 0]), np.arange(7.0)
+
+    def get_links_pos(self, links):
+        return np.array([[self.x + k, 0.0, 0.7] for k in range(4)], np.float32)
+
+    def get_links_quat(self, links):
+        return np.tile(np.array([0.7071, -0.7071, 0, 0], np.float32), (4, 1))
+
+    def set_base_links_pos(self, pos, links):
+        self.boxes.append(pos.copy())
+
+    def set_base_links_quat(self, q, links):
+        pass
+
+    def get_dofs_position(self):
+        return self.q
+
+    def get_dofs_velocity(self):
+        return self.dq
+
+    def get_dofs_control_force(self, dofs):
+        return None
+
+    def set_dofs_kp(self, kp, dofs):
+        self.kp[dofs] = kp
+
+    def set_dofs_kv(self, kv, dofs):
+        self.kv[dofs] = kv
+
+    def set_dofs_force_range(self, lo, hi, dofs):
+        self.effort.append((np.asarray(hi).tolist(), list(dofs)))
+
+    def __getattr__(self, name):  # the other actuator writes
+        if name.startswith(("control_dofs_", "set_dofs_")):
+            return lambda *a: None
+        raise AttributeError(name)
+
+
+def _dynamic_with_sim(out_dir, x: float):
+    u, sim = _dynamic_loader(out_dir), _Sim(x)
+    u.scene = SimpleNamespace(sim=SimpleNamespace(rigid_solver=sim))
+    u.entity, u.supports, u.support_links = sim, [object()] * 4, np.arange(4)
+    u.d = LoaderDofs([3, 4, 5, 6], 0, 1, 2, [0, 1, 2], 9, [1, 2, 3, 4], np.full(3, -1.0),
+                     np.full(3, 1.0), [])
+    return u, sim
+
+
+def test_dynamic_loader_support_boxes(tmp_path):
+    u, sim = _dynamic_with_sim(tmp_path, 100.0)
+    t = HeightfieldTerrain(24.0, 20.0, 0.1, (-4.0, -10.0), MATERIALS["soil"])
+    t.add_pile((13.0, 0.0), 4.5, 2.2, 0.8, 3.0)
+    u.support(t)  # off the pile: the boxes are parked already and are not written
+    assert not u.support_active.any() and u.support_h.shape == (4,) and not u.support_on
+    assert sim.boxes == []
+    sim.x = 10.0
+    u.support(t)
+    assert u.support_active.any() and u.support_on and len(sim.boxes) == 1
+    u.reset(t)
+    assert u.support_on  # the boxes are still where they were
+    sim.x = 100.0
+    u.support(t)  # back to the parking spots, once
+    u.support(t)
+    assert not u.support_on and len(sim.boxes) == 2
+    assert (sim.boxes[1][:, 0] < -100).all()
+    u.supports, u.support_active = [], None
+    u.support(t)
+    assert u.support_active is None
+
+
+def test_dynamic_loader_reset_release_and_hold_differ(tmp_path):
+    u, _sim = _dynamic_with_sim(tmp_path, 0.0)
+
+    def run():
+        u.targets, u.wheel_target = np.ones(3), 2.0
+        u.apply_machine(WHEEL_LOADER_SCHEMA.fallback_inputs(), 0.01)
+        assert u.m_targets is not None and u.wheel_omega is not None
+        assert u.wheel_speed == 4.5 * u.spec.wheel_radius
+
+    def released():
+        return (u.m_targets is None and not u.m_latched.any() and u.wheel_speed == 0.0
+                and u.wheel_omega is None)
+    run()
+    u.release_commands()
+    assert released() and u.targets.tolist() == [1, 1, 1] and u.wheel_target == 2.0
+    run()
+    u.hold_here()
+    assert not released() and u.targets.tolist() == [0.1, -0.2, 0.3] and u.wheel_target == 0.0
+    run()
+    u.reset()
+    assert released() and u.targets.tolist() == [0, 0, 0] and u.wheel_target == 0.0
+
+
+def test_dynamic_loader_actuators_of_each_control_mode(tmp_path):
+    u, sim = _dynamic_with_sim(tmp_path, 0.0)
+    e = u.drive.p.effort_limit
+    arm = [e["steering"], e["boom"], e["bucket"]]
+    wheels = ([u.cfg.tractive_force / 4 * u.spec.wheel_radius] * 4, [3, 4, 5, 6])
+    for mode, want, wheel_kv in (
+            ("action", [wheels, ([1e7] * 3, [0, 1, 2])], ACTION_WHEEL_KV),
+            ("machine", [(arm, [0, 1, 2])], WHEEL_HOLD_KV),
+            ("joint", [(arm, [0, 1, 2]), wheels], ACTION_WHEEL_KV)):
+        sim.effort.clear()
+        sim.kp[:] = sim.kv[:] = np.nan
+        u.configure(mode)
+        assert sim.effort == want, mode
+        np.testing.assert_array_equal(sim.kp, [*ACTION_ARM_KP, *[np.nan] * 4], mode)
+        np.testing.assert_array_equal(sim.kv, [*ACTION_ARM_KV, *[wheel_kv] * 4], mode)
+
+
+def test_wheel_loader_scene_makes_the_unit_of_the_dynamic_motion(tmp_path):
+    _needs_cad_wl()
+    from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfig
+    be = GenesisWheelLoaderBackend(GenesisWLConfig(motion="dynamic", out_dir=str(tmp_path)))
+    assert type(be.unit) is DynamicLoader and be._kin is None
+    assert be.unit.spec is be.spec and be.unit.cfg is be.cfg and be.unit.drive is be.drive
+    assert (be._wheel_speed, be._wheel_omega, be._patch_active) == (0.0, None, False)
+    assert not hasattr(be, "arm_lo")  # only after the build
+    assert not list(tmp_path.iterdir())  # the URDF is written at its first use
+
+
 def test_wheel_loader_scene_makes_the_unit_of_the_kinematic_motion(tmp_path):
     _needs_cad_wl()
     from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfig
     be = GenesisWheelLoaderBackend(GenesisWLConfig(motion="kinematic", out_dir=str(tmp_path)))
     assert type(be.unit) is KinematicLoader and be._kin is be.unit
     assert be.unit.spec is be.spec
+    assert (be._wheel_speed, be._wheel_omega, be._patch_active) == (0.0, None, False)
 
 
 def test_wheel_loader_scene_keeps_its_unit(tmp_path):
@@ -128,5 +280,46 @@ def test_wheel_loader_scene_keeps_its_unit(tmp_path):
         be.reset()
         assert be.unit is be._kin is u
         np.testing.assert_array_equal(be._bucket_pose().origin, u.tool_T()[:3, 3])
+    finally:
+        be.disconnect()
+
+
+def test_dynamic_wheel_loader_scene_shares_its_state_with_the_unit(tmp_path):
+    _needs_cad_wl()
+    pytest.importorskip("genesis")
+    pytest.importorskip("torch")
+    from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfig
+    be = GenesisWheelLoaderBackend(GenesisWLConfig(
+        motion="dynamic", control_mode="machine", grain_pool=0, scenery=False,
+        pile_center=(8.0, 0.0), out_dir=str(tmp_path)))
+    u = be.unit
+
+    def shared():
+        return (be.unit is u and be.drive is u.drive and be.robot is u.entity
+                and be.patches is u.supports and be.patch_links.tolist() == u.support_links.tolist()
+                and be.arm_lo is u.d.arm_lo and be.wheel_links is u.d.wheel_links)
+    be.connect()
+    try:
+        assert shared()
+        obs, on = be.observe(), False
+        for k in range(60):
+            be.send_command(be.schema.command(obs.stamp, obs.stamp.ns + 100_000_000, k,
+                                              accelerator=1.0, direction=1.0))
+            obs = be.step(5)
+            on |= u.support_on
+            assert be._patch_active is u.support_on
+        assert on and be._wheel_speed == u.wheel_speed > 0.1
+        assert be._wheel_omega is u.wheel_omega and u.wheel_omega.shape == (4,)
+        np.testing.assert_array_equal(
+            be.ground_truth().wheel_support_h, np.where(u.support_active, u.support_h, 0.0))
+        pos, R = be.base_pose()
+        np.testing.assert_array_equal(u.base_T()[:3, 3], pos)
+        np.testing.assert_array_equal(u.base_T()[:3, :3], R)
+        p = be._bucket_pose()
+        np.testing.assert_array_equal(u.tool_T()[:3, 3], p.origin)
+        np.testing.assert_array_equal(u.tool_T()[:3, :3], p.rotation)
+        be.reset()
+        assert shared()
+        assert (be._wheel_speed, be._wheel_omega) == (0.0, None)
     finally:
         be.disconnect()
