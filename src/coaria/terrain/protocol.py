@@ -12,6 +12,8 @@
   (the async render worker is a separate interpreter and looks the name up again); permanent
   materials belong in `heightfield.MATERIALS`.
 
+The digging force has its own extension point: `resistance.DiggingResistance`.
+
 Pure Python + NumPy. No simulator imports.
 """
 from __future__ import annotations
@@ -32,6 +34,7 @@ from coaria.terrain.heightfield import (
     Material,
     StepReport,
 )
+from coaria.terrain.resistance import PHI_MAX_DEG, SoilStrength
 
 # callable(volume m^3, tool geometry, tool pose) -> volume taken by a particle layer (m^3)
 Sink = Callable[[float, BucketGeometry, BucketPose], float]
@@ -50,7 +53,8 @@ class TerrainModel(Protocol):
     redraw or resend only on a new revision. `blocked`, `depth_filtered`, `surcharge_filtered`
     and `payload_volume` are per-tool state that the fleet backend swaps in and out when several
     tools share one terrain (backends.parts.tool._ToolSlot); so are HeightfieldTerrain.sweep_dir,
-    shove_hold, shove_blocked and blade_v (not part of this protocol).
+    shove_hold, shove_blocked, blade_v, resistance_state and last_resistance (not part of this
+    protocol).
     """
 
     cell: float
@@ -160,6 +164,8 @@ def validate_material(m: Material) -> None:
             raise ValueError(f"{m.name}: display_stone_diameter must be (min, max) with 0 < min <= max")
     if m.grain is not None:
         validate_grain(m.name, m.grain)
+    if m.strength is not None:
+        validate_strength(m.name, m.strength)
 
 
 def validate_grain(name: str, g: GrainSpec) -> None:
@@ -196,6 +202,22 @@ def validate_grain(name: str, g: GrainSpec) -> None:
         raise ValueError(f"{name}: grain cohesion_range must be in (0, min diameter] m")
 
 
+def validate_strength(name: str, s: SoilStrength) -> None:
+    """Raise ValueError for a shear strength the wedge resistance cannot use."""
+    if not isinstance(s, SoilStrength):
+        raise TypeError(f"{name}: strength must be a SoilStrength")
+    for key in ("friction_deg", "tool_friction_deg", "cohesion", "adhesion", "edge_factor"):
+        v = getattr(s, key)
+        if not (isinstance(v, (int, float)) and isfinite(v) and v >= 0):
+            raise ValueError(f"{name}: strength {key} must be a finite number >= 0")
+    if s.friction_deg > PHI_MAX_DEG:
+        raise ValueError(f"{name}: strength friction_deg must be <= {PHI_MAX_DEG:g}")
+    if s.tool_friction_deg > s.friction_deg:
+        raise ValueError(f"{name}: strength tool_friction_deg must be <= friction_deg")
+    if s.adhesion > s.cohesion:
+        raise ValueError(f"{name}: strength adhesion must be <= cohesion")
+
+
 def register_material(m: Material, *, replace: bool = False) -> Material:
     """Validate `m` and add it to `MATERIALS` under `m.name` (this process only).
 
@@ -210,4 +232,4 @@ def register_material(m: Material, *, replace: bool = False) -> Material:
 
 
 __all__ = ["Sink", "TerrainModel", "ledger_errors", "register_material", "validate_grain",
-           "validate_material"]
+           "validate_material", "validate_strength"]
