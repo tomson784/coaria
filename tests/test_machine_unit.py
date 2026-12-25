@@ -5,8 +5,11 @@ from __future__ import annotations
 import importlib
 import inspect
 import pkgutil
+import sys
 import weakref
+from dataclasses import replace
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -25,12 +28,12 @@ from coaria.backends.parts.loader_dynamics import (
     LoaderDofs,
 )
 from coaria.backends.parts.loader_kinematics import KinematicLoader, KinematicLoaderConfig
-from coaria.backends.site_unit import KinematicSiteUnit, SiteUnit
+from coaria.backends.site_unit import CrawlerUnit, KinematicSiteUnit, SiteUnit
 from coaria.core.contracts import Action, ClockDomain, Stamp
 from coaria.core.machine import WHEEL_LOADER_SCHEMA
 from coaria.machines.wheel_loader import WheelLoaderDrive
 from coaria.robots.cad_models import CAD_MODELS
-from coaria.robots.site_commands import SiteDriveCommand
+from coaria.robots.site_commands import SiteDriveCommand, SiteJointCommand
 from coaria.robots.wheel_loader import MODELS
 from coaria.terrain.heightfield import MATERIALS, HeightfieldTerrain
 
@@ -40,8 +43,9 @@ UNITS = {
     KinematicLoader: {U.MachineUnit, U.ToolUnit},
     DynamicLoader: {U.MachineUnit, U.BodyUnit},  # its host runs the tool
     PhysicalLoader: set(PROTOCOLS),
-    SiteUnit: {U.MachineUnit},  # its host runs the tick of the dynamic motion model
+    SiteUnit: {U.MachineUnit},  # its host runs the tick of the dynamic dump truck
     KinematicSiteUnit: {U.MachineUnit, U.ToolUnit},
+    CrawlerUnit: set(PROTOCOLS),
 }
 # unit class -> attributes of other protocols it has all the same
 # SiteUnit: the state that the tick of its host moves
@@ -79,6 +83,10 @@ def _site(out_dir, machine="cad_backhoe", **kw):
 
 
 def _site_unit(out_dir):
+    return _site(out_dir, "cad_truck", motion="dynamic").unit
+
+
+def _crawler_unit(out_dir):
     return _site(out_dir, motion="dynamic").unit
 
 
@@ -89,7 +97,7 @@ def _kinematic_site_unit(out_dir):
 # unit class -> an instance without a scene
 MAKE = {KinematicLoader: _loader, DynamicLoader: _dynamic_loader,
         PhysicalLoader: _physical_loader, SiteUnit: _site_unit,
-        KinematicSiteUnit: _kinematic_site_unit}
+        KinematicSiteUnit: _kinematic_site_unit, CrawlerUnit: _crawler_unit}
 
 
 def _methods(proto) -> dict:
@@ -510,7 +518,8 @@ def test_site_scene_shares_its_state_with_the_unit(machine, motion, tmp_path):
         return (sim.unit is u and sim.gt is u.gt and sim.vessel is u.vessel and sim.q is u.q
                 and sim.cmd is u.cmd and sim.spec is u.spec and sim.kin is u.kin
                 and sim.cfg is u.cfg and sim.material is u.material and sim.dt == u.dt)
-    assert type(u) is (KinematicSiteUnit if motion == "kinematic" else SiteUnit) and shared()
+    assert type(u) is (KinematicSiteUnit if motion == "kinematic" else
+                       SiteUnit if machine == "cad_truck" else CrawlerUnit) and shared()
     assert sim.timing is u.timing
     assert u.physical is sim.physical is (motion == "dynamic")
     assert u.crawler is sim._crawler is (motion == "dynamic" and machine != "cad_truck")
@@ -564,7 +573,7 @@ def test_site_unit_reset_keeps_the_last_edge_and_the_last_body_pose(monkeypatch,
     u = sim.unit
     assert prev == [None] and u._T_phys is None
     u.phys = _SiteBody(dict(u.q))
-    u.read_body()
+    u.sync()
     u.track_tool()
     T, edge = u.base_T(), u._prev_edge
     assert T[0, 3] == u.x == 2.0
@@ -574,7 +583,7 @@ def test_site_unit_reset_keeps_the_last_edge_and_the_last_body_pose(monkeypatch,
     np.testing.assert_array_equal(u.base_T(), T)  # until the body is read again
     np.testing.assert_array_equal(u._prev_edge, edge)  # the tool is where the body is
     assert u.x == sim.cfg.start[0] == 0.0
-    u.read_body()
+    u.sync()
     assert u.base_T()[0, 3] == u.x == 4.0
 
 
@@ -626,6 +635,170 @@ def test_kinematic_site_unit_leaves_clock_and_relaxing_to_the_host(monkeypatch, 
     u.tick(u.dt, 0, t)
     assert (u.t, sim._tick, sim.conveyor_on) == (0.0, 0, False) and u.x > sim.cfg.start[0]
     assert {k for k in timing if sim.timing[k] != timing[k]} == {"machine", "terrain"}
+
+
+class _Crawler(_SiteBody):
+    """Records what the unit asks of its body, and the terrain relaxing and the scene step."""
+
+    def __init__(self, u, log):
+        super().__init__(dict(u.q))
+        self.log, self.roles = log, list(u.spec.joints)
+        self.driven = [u.spec.joints[r] for r in self.roles]
+        for name in ("reaction", "command", "command_tracks", "update_support", "reset",
+                     "post_build"):
+            setattr(self, name, lambda *a, name=name: log.append((name, a)))
+
+    def read(self, t):
+        self.log.append(("read", (t,)))
+        return super().read(t)
+
+    def joint_velocity(self):
+        return np.arange(len(self.driven), dtype=np.float32)
+
+    def track_velocity(self):
+        return 1.0, 3.0
+
+    def summary(self):
+        return {"ticks": 1}
+
+    def work_contact_summary(self):
+        return {"ticks": 2}
+
+
+def test_dynamic_crawler_tick_order(monkeypatch, tmp_path):
+    sim = _site(tmp_path, motion="dynamic")
+    u, t, log = sim.unit, sim.terrain, []
+    u.phys, sim._built = _Crawler(u, log), True
+    sim.scene = SimpleNamespace(step=lambda: log.append(("step", ())))
+    interact, relax = t.interact, t.relax
+    monkeypatch.setattr(t, "interact", lambda *a: (log.append(("dig", a)), interact(*a))[1])
+    monkeypatch.setattr(t, "relax", lambda **k: (log.append(("relax", ())), relax(**k))[1])
+    tick = ["dig", "reaction", "command", "relax", "update_support", "step", "read"]
+    sim.send(SiteDriveCommand(v=0.5, conveyor_on=True))
+    sim.step(1)
+    assert [n for n, _ in log] == tick
+    calls = dict(log)
+    rep, _pose, edge, dt = calls["reaction"]
+    assert rep is u.last and edge is u.edge and dt == u.dt
+    assert calls["command"][0] == u.v_ref == pytest.approx(0.8 * u.dt)
+    assert calls["read"] == (0.0,) and u.t == u.dt  # the host advances the clock after it
+    assert not sim.conveyor_on  # there is no bed to feed
+    log.clear()
+    sim.step(1)
+    assert [n for n, _ in log] == [n for n in tick if n != "relax"]  # relaxing is at 20 Hz
+    log.clear()
+    sim.send(SiteJointCommand({"track_left": 1.0, "track_right": 2.0}))
+    v_ref = u.v_ref
+    sim.step(1)
+    assert dict(log)["command_tracks"][:2] == (1.0, 2.0) and u.v_ref == v_ref
+
+
+def test_dynamic_crawler_wall_time_split(monkeypatch, tmp_path):
+    """`timing` with a clock that only the work itself moves: each part by its own power of two."""
+    from coaria.backends import genesis_site, site_unit
+    sim = _site(tmp_path, motion="dynamic")
+    u, t, now = sim.unit, sim.terrain, [0.0]
+
+    def takes(obj, name, seconds, f=lambda *a, **k: None):
+        def timed(*a, **k):
+            now[0] += seconds
+            return f(*a, **k)
+        monkeypatch.setattr(obj, name, timed)
+    u.phys = body = _Crawler(u, [])
+    sim.scene = SimpleNamespace(step=None)
+    clock = SimpleNamespace(perf_counter=lambda: now[0])
+    monkeypatch.setattr(genesis_site, "time", clock)
+    monkeypatch.setattr(site_unit, "time", clock)
+    takes(site_unit, "tool_pose", 1.0, site_unit.tool_pose)
+    takes(t, "interact", 2.0, t.interact)
+    takes(body, "reaction", 4.0)
+    takes(body, "command", 8.0)
+    takes(t, "relax", 16.0)
+    takes(body, "update_support", 32.0)
+    takes(sim.scene, "step", 64.0)
+    takes(body, "read", 128.0, body.read)
+    before = dict(sim.timing)
+    sim._tick_once()
+    assert now[0] == 255.0  # every part ran once
+    spent = {k: v - before[k] for k, v in sim.timing.items() if v != before[k]}
+    assert spent == {"machine": 1.0, "terrain": 2.0 + 4.0 + 8.0 + 16.0 + 32.0, "physics": 64.0}
+
+
+@pytest.mark.parametrize("own", [True, False])
+def test_dynamic_crawler_body_gets_the_parameters_of_the_config(own, monkeypatch, tmp_path):
+    """SiteConfig.physical_params through the scene build, None: those of the machine. The build
+    stops at the body, the Genesis calls before it are mocked."""
+    from coaria.backends import genesis_site, site_physical
+
+    class Reached(Exception):
+        pass
+
+    def add_entities(self, scene, gs, out_dir, particles=False):
+        raise Reached
+    default = site_physical.crawler_params("cad_backhoe")
+    params = replace(default, n_rollers=default.n_rollers + 2) if own else None
+    sim = _site(tmp_path, motion="dynamic", physical_params=params)
+    monkeypatch.setitem(sys.modules, "genesis", MagicMock())
+    monkeypatch.setattr(genesis_site, "_disable_marker_xray", lambda: None)
+    monkeypatch.setattr(genesis_site, "vis_options", lambda q: None)
+    monkeypatch.setattr(genesis_site, "scene_kwargs", lambda q: {})
+    monkeypatch.setattr(site_physical.PhysicalSiteCrawler, "add_entities", add_entities)
+    with pytest.raises(Reached):
+        sim._build()
+    assert sim.unit.phys.sim is sim.unit and sim.unit.scene is sim.scene
+    assert sim.unit.phys.p is params if own else sim.unit.phys.p == default
+
+
+def test_crawler_unit_asks_once_per_tick_whether_its_tool_is_off(tmp_path):
+    u = _crawler_unit(tmp_path)
+    t = HeightfieldTerrain(18.0, 18.0, 0.2, (-6.0, -9.0), MATERIALS["soil"])
+    log, asked = [], []
+    u.phys = _Crawler(u, log)
+    u.tool_off = lambda: (asked.append(u.edge), True)[1]
+    t.interact = lambda *a: pytest.fail("dug while off")
+    u.tick(u.dt, 0, t)
+    assert len(asked) == 1 and asked[0] is u.edge
+    assert [n for n, _ in log] == ["reaction", "command"]
+    assert log[0][1][0] is u.last and u.last.cut_volume == 0.0
+
+
+def test_crawler_unit_start_and_restart_track_the_tool_of_the_body(monkeypatch, tmp_path):
+    u = _crawler_unit(tmp_path)
+    log = []
+    u.phys = _Crawler(u, log)
+    for start, first in ((u.post_build, "post_build"), (u.restart, "reset")):
+        log.clear()
+        prev = _edges_of_site_unit(monkeypatch)
+        start()
+        assert [n for n, _ in log] == [first, "read"] and len(prev) == 1
+        np.testing.assert_array_equal(u._prev_edge, u.edge)
+        np.testing.assert_allclose(
+            u.edge, (u.tool_T() @ [u.tool_geometry.edge_xz[0], 0.0,
+                                   u.tool_geometry.edge_xz[1], 1.0])[:3], atol=1e-12)
+        monkeypatch.undo()
+
+
+def test_site_unit_velocities_and_summaries_come_from_the_body(tmp_path):
+    lay = SimpleNamespace(steering="skid", radius=0.5, track=2.0, sides=("left", "right"))
+    art = SimpleNamespace(steering="articulated", radius=0.5)
+    none = SimpleNamespace(steering="none")
+    for u in (_crawler_unit(tmp_path), _kinematic_site_unit(tmp_path)):  # no body
+        u.v, u.w = 1.0, 0.5
+        assert u.joint_velocity() == {} and u.base_twist() is None
+        assert u.drive_velocity(lay) == [1.0, 3.0] and u.drive_velocity(art) == [2.0]
+        assert u.work_contact_summary() is None
+    u = _crawler_unit(tmp_path)
+    assert u.summary() is None
+    u.phys = ph = _Crawler(u, [])
+    ph.entity = SimpleNamespace(get_vel=lambda: np.ones((1, 3), np.float32),
+                                get_ang=lambda: np.zeros((1, 3), np.float32))
+    assert u.joint_velocity() == {j: float(k) for k, j in enumerate(ph.driven)}
+    v, w = u.base_twist()
+    assert (v.shape, v.dtype, w.shape) == ((3,), float, (3,)) and v.all() and not w.any()
+    u.v = 0.0  # the rollers of the body, not the travel speed
+    assert u.drive_velocity(lay) == [1.0, 3.0] and u.drive_velocity(art) == [2.0]
+    assert u.drive_velocity(none) == []
+    assert (u.summary(), u.work_contact_summary()) == ({"ticks": 1}, {"ticks": 2})
 
 
 def test_site_unit_does_not_keep_its_host_alive(tmp_path):

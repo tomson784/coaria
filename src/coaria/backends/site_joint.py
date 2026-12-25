@@ -68,7 +68,6 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from coaria.backends.parts.util import _np
 from coaria.core.contracts import (
     Capabilities,
     ClockDomain,
@@ -405,11 +404,9 @@ class SiteJointBackend:
         """Work-joint velocities by URDF name: the simulated joint encoders (physical) or the
         finite difference of the last tick (kinematic)."""
         sim = self.sim
-        dq = dict(self._dq)
+        dq = {**self._dq, **sim.unit.joint_velocity()}
         ph = sim._phys
-        if ph is not None and sim._crawler:  # the simulated joint encoders
-            dq.update(zip(ph.driven, (float(x) for x in ph.joint_velocity()), strict=True))
-        elif ph is not None:
+        if ph is not None and not sim._crawler:
             dq[sim.spec.joints["vessel"]] = ph.bed_velocity()
         return dq
 
@@ -439,12 +436,8 @@ class SiteJointBackend:
     sensor_machine = property(lambda self: self.machine)  # SensorSuite.machine it serves
 
     def _base_twist(self) -> tuple[np.ndarray, np.ndarray]:
-        ph = self.sim._phys
-        if ph is None:
-            return self._base_v, self._base_w
-        e = ph.entity  # the simulated chassis: velocity of the base link origin, world frame
-        return (_np(e.get_vel()).astype(float).reshape(3),
-                _np(e.get_ang()).astype(float).reshape(3))
+        twist = self.sim.unit.base_twist()  # of the simulated body, None without one
+        return (self._base_v, self._base_w) if twist is None else twist
 
     def sensor_taps(self):
         """PRIVILEGED link, joint and drive states for the machine I/O sensor models (see
@@ -660,14 +653,8 @@ class SiteJointBackend:
     def _drive_velocity(self) -> list[float]:
         sim, lay = self.sim, self.layout
         ph = sim._phys
-        if ph is not None and lay.steering != "none":  # the simulated rollers / wheels
-            if sim._crawler:
-                tracks = ph.track_velocity()
-                # articulated: the rollers as one wheel speed
-                return [float(np.mean(tracks))] if lay.steering == "articulated" \
-                    else list(tracks)
-            if lay.steering != "articulated":
-                return [float(x) for x in ph.wheel_velocity()]
+        if ph is not None and not sim._crawler and lay.steering not in ("none", "articulated"):
+            return [float(x) for x in ph.wheel_velocity()]  # the simulated wheels
         return sim.unit.drive_velocity(lay)
 
 

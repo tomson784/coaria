@@ -904,9 +904,10 @@ def tool_reaction(rep, edge: np.ndarray, centroid: np.ndarray, origin: np.ndarra
 
 
 class PhysicalSiteCrawler:
-    """The physical cad_backhoe / cad_dozer of the site scene. Built inside
-    `SiteSimulator._build`; the site's command limits, the terrain, the grain pool and the
-    display stay the simulator's."""
+    """The simulated body of a dynamic excavator, dozer or custom machine. `sim` is the machine
+    it belongs to: its `site_unit.CrawlerUnit` (the fleet: its excavator's `SiteSimulator`).
+    The command limits are the unit's; the terrain, the grain pool and the display are the
+    scene host's."""
 
     def __init__(self, sim, params: CrawlerParams | None = None) -> None:
         self.sim = sim

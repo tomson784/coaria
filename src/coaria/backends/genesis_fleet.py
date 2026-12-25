@@ -616,7 +616,7 @@ class FleetSimulator:
         self.loader.tick(self.dt, self.t_ns, self.terrain)
         self._hook(None)
 
-    def _physical_pre(self) -> tuple[float, float, float]:
+    def _physical_pre(self) -> tuple[float, float]:
         """Physical excavator and loader, before the scene step: each tool meets
         the shared terrain at its pose of the last step with its slot swapped in (the
         excavator's tick relaxes the whole grid every 5 ticks, as the kinematic one), the

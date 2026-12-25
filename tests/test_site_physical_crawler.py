@@ -386,7 +386,7 @@ def test_reset_after_a_run_starts_without_a_false_edge_velocity(machine, tmp_pat
                             out_dir=str(tmp_path))
     sim = SiteSimulator(cfg)
     speeds = []
-    track = sim._update_tool
+    track = sim.unit.track_tool
 
     def recorded(track_velocity=True):
         pose = track(track_velocity)
@@ -402,6 +402,6 @@ def test_reset_after_a_run_starts_without_a_false_edge_velocity(machine, tmp_pat
     assert np.linalg.norm(sim.gt.tool_edge - start) > 0.1  # the tool is somewhere else now
     sim.reset()
     assert np.allclose(sim.gt.tool_edge, start, atol=0.02)
-    sim._update_tool = recorded
+    sim.unit.track_tool = recorded
     sim.step(5)
     assert len(speeds) == 5 and max(speeds) < 0.5  # m/s

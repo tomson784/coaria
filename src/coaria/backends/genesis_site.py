@@ -58,7 +58,7 @@ from coaria.backends.parts.scene_draw import (
     payload_mesh,
     terrain_tile_meshes,
 )
-from coaria.backends.parts.tool import lift_tool, tool_pose, tool_step
+from coaria.backends.parts.tool import tool_pose
 from coaria.backends.parts.truck_body import cad_truck_wheel_q
 from coaria.backends.parts.util import (  # noqa: F401 - _rot_* re-exported
     _disable_marker_xray,
@@ -99,7 +99,6 @@ from coaria.terrain.heightfield import (
     MATERIALS,
     BucketPose,
     HeightfieldTerrain,
-    StepReport,
 )
 from coaria.terrain.vessel import VesselLoad
 
@@ -408,9 +407,12 @@ class SiteSimulator:
         if self.pool is not None:  # hooks on the new terrain (after the build)
             self._pool_attach()
         if self.physical and self._built:
-            self._phys.reset()
-            self._phys_sync()
-            self._update_tool()  # the next edge velocity counts from the reset pose
+            if self._crawler:
+                self.unit.restart()
+            else:
+                self._phys.reset()
+                self._phys_sync()
+                self._update_tool()
             if self.particles:  # the proxies start at the simulated tool
                 self._T_prev = self._proxy_targets()
         self.v0 = self.total_volume()
@@ -648,12 +650,10 @@ class SiteSimulator:
         self.timing["terrain"] += t2 - t1
 
     def _tick_crawler(self, record_total: bool = True) -> None:
-        """One physics tick of a physical crawler (cad_backhoe, cad_dozer): the
-        tool pose of the last step meets the T0 terrain (as the kinematic path), its reaction is
-        applied to the tool link as a resisting force, the rollers / joint PD targets are set
-        (holding-torque feed-forward incl. that reaction), the plates follow the terrain, one
-        scene step, the state is read back. The fleet steps its shared scene
-        itself between `crawler_pre` and `crawler_post`."""
+        """One physics tick of a dynamic crawler (any site machine but the dump truck): command
+        and tool (`CrawlerUnit.tick`), relaxing, support plates, one scene step, the state is
+        read back. The fleet steps its shared scene itself between `crawler_pre` and
+        `crawler_post`."""
         marks = self.crawler_pre()
         if self.particles:  # lifecycle and proxies at the simulated tool pose
             tg = time.perf_counter()
@@ -667,63 +667,22 @@ class SiteSimulator:
             self.timing["physics"] += time.perf_counter() - tp
         self.crawler_post(record_total, marks)
 
-    def crawler_pre(self) -> tuple[float, float, float]:
-        """The part of a crawler tick before the scene step (commands, terrain interaction at the
-        tool pose of the last step, tool reaction, support plates); returns the timing marks."""
-        t0 = time.perf_counter()
-        u = self.unit
-        dt, s, c = self.dt, self.spec, self.cmd
-        ph = self._phys
-        joint = isinstance(c, SiteJointCommand)
-        custom = joint and s.kind == "custom"
-        if custom:  # per-joint drive modes, the locomotion type's drives
-            values = np.array([float(c.rates.get(s.joints[r], 0.0)) for r in ph.roles])
-            req = {}
-        elif joint:  # track drive speeds as they are, no yaw-rate feedback
-            req = {r: c.rates.get(s.joints[r], 0.0) for r in ph.roles}
-            tracks = (float(c.rates.get("track_left", 0.0)),
-                      float(c.rates.get("track_right", 0.0)))
-        else:
-            v_t = float(np.clip(c.v, -s.max_speed, s.max_speed))
-            w_t = float(np.clip(c.yaw_rate, -s.max_yaw_rate, s.max_yaw_rate))
-            u.v_ref += float(np.clip(v_t - u.v_ref, -0.8 * dt, 0.8 * dt))
-            u.w_ref += float(np.clip(w_t - u.w_ref, -0.6 * dt, 0.6 * dt))
-            req = c.joint_rates
-        rates = np.array([float(np.clip(req.get(r, 0.0), -s.joint_speed[r],
-                                        s.joint_speed[r])) for r in ph.roles])
-        pose = self._update_tool()
+    def crawler_pre(self) -> tuple[float, float]:
+        """The part of a crawler tick before the scene step: the unit's tick, relaxing, support
+        plates. Returns the start and the end of the last two (`crawler_post` adds them to
+        `timing`; the unit adds its own part)."""
+        dt, t = self.dt, self.terrain
+        self.unit.tick(dt, self._tick * (1_000_000_000 // self.cfg.physics_hz), t)
         t1 = time.perf_counter()
-        t = self.terrain
-        if self._t0_tool_suppressed():
-            # particle mode: inside an active patch region the particles are the
-            # material (as the kinematic tick); no T0 reaction there, and no cells the T0 tool
-            # occupies for the whole-grid relax
-            rep = StepReport()
-            lift_tool(t)
-        else:
-            rep = tool_step(t, s.tool.geometry, pose, self.gt.tool_edge, dt)
-            self.gt.payload_volume = t.payload_volume
-        self.gt.last = rep
-        ph.reaction(rep, pose, self.gt.tool_edge, dt)
-        if custom:
-            from coaria.backends.site_joint import drive_layout
-            ph.command_drive(drive_layout(self.cfg.machine), c.rates, values, c.hold, self.w,
-                             dt)
-        elif joint:
-            ph.command_tracks(*tracks, rates, dt)
-        else:
-            ph.command(u.v_ref, u.w_ref, self.w, rates, dt)
         if self._tick % max(1, self.cfg.physics_hz // 20) == 0:
             t.relax(iterations=2)
-        ph.update_support(t, self.base_T())
-        t2 = time.perf_counter()
-        return t0, t1, t2
+        self.unit.support(t)
+        return t1, time.perf_counter()
 
-    def crawler_post(self, record_total: bool, marks: tuple[float, float, float]) -> None:
+    def crawler_post(self, record_total: bool, marks: tuple[float, float]) -> None:
         """The part of a crawler tick after the scene step: read the simulated state back."""
-        t0, t1, t2 = marks
-        dt = self.dt
-        self._phys_sync()
+        t1, t2 = marks
+        self.unit.sync()
         if self.particles:  # 20 Hz refresh at the pose after the step
             tg = time.perf_counter()
             self._granular_post(self._proxy_targets())
@@ -731,8 +690,7 @@ class SiteSimulator:
         if record_total:
             self.gt.total_volume = self.total_volume()
         self._tick += 1
-        self.t += dt
-        self.timing["machine"] += t1 - t0
+        self.t += self.dt
         self.timing["terrain"] += t2 - t1
 
     def _phys_sync(self) -> None:
@@ -752,8 +710,7 @@ class SiteSimulator:
     def work_contact_summary(self) -> dict | None:
         """Physics contacts on the physical crawler's work-link colliders (None otherwise;
         docs/contacts.md)."""
-        f = getattr(self._phys, "work_contact_summary", None)
-        return f() if f is not None else None
+        return self.unit.work_contact_summary()
 
     def _place_base(self) -> None:
         self.unit.place_base(self.terrain)
@@ -881,11 +838,10 @@ class SiteSimulator:
         umat = ({"material": gs.materials.Rigid(gravity_compensation=1.0)}
                 if self.particles or pool else {})
         if phys and self._crawler:  # drawn only (Kinematic), posed from the crawler
-            from coaria.backends.site_physical import PhysicalSiteCrawler
             self.robot = self.scene.add_entity(gs.morphs.URDF(file=str(urdf), fixed=True),
                                                material=gs.materials.Kinematic())
-            self._phys = PhysicalSiteCrawler(self, c.physical_params)
-            self._phys.add_entities(self.scene, gs, Path(c.out_dir), particles=self.particles)
+            self.unit.add_entities(self.scene, gs, Path(c.out_dir), c.physical_params,
+                                   self.particles)
         elif phys:  # drawn only (Kinematic: no display joint is dynamic), posed from the truck
             from coaria.backends.site_physical import PhysicalSiteTruck, truck_wheel_joints
             from coaria.robots.wheel_suspension import add_wheel_suspension
@@ -918,7 +874,9 @@ class SiteSimulator:
             self._granular_post_build()
         elif pool:
             self._pool_post_build()  # warm-up and scene reset: before the truck is placed
-        if phys:
+        if phys and self._crawler:
+            self.unit.post_build()
+        elif phys:
             self._phys.post_build()
             self._phys_sync()
             self._update_tool()
