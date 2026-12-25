@@ -112,6 +112,30 @@ def check_report(r: dict, limits: dict | None = None) -> list[tuple[str, str]]:
             msg = (f"{pair}: 作業機の衝突形状が荷台・車体の箱に入った 深さ {d:.3f} m、"
                    f"{p['contact_ticks']} tick{where}")
             out.append((lv, msg))
+        # bodies (body / truck, machine / machine, truck / truck): 注意 only (no measured limit)
+        bo = mc.get("bodies")
+        if isinstance(bo, dict):
+            for kind, label in (("pairs", "車体が荷台・車体の箱に入った"),
+                                ("trucks", "トラックどうしの箱が重なった")):
+                for pair, p in (bo.get(kind) or {}).items():
+                    d = _num(p.get("max_depth_m")) if isinstance(p, dict) else None
+                    if d is None or d <= 0 or not (p.get("contact_ticks") or 0):
+                        continue
+                    w = p.get("worst") or {}
+                    parts = w.get("parts") or [w.get("link"), w.get("part")]
+                    where = f"（{parts[0]} → {parts[1]}、{w.get('t')} s）" if w else ""
+                    msg = f"{pair}: {label} 深さ {d:.3f} m、{p['contact_ticks']} tick{where}"
+                    out.append(("注意", msg))
+            for pair, p in (bo.get("machines") or {}).items():
+                if not isinstance(p, dict) or not (p.get("near_ticks") or 0):
+                    continue
+                w = p.get("worst") or {}
+                lk = w.get("links") or ["?", "?"]
+                g = _num(p.get("min_gap_m")) or 0.0
+                msg = (f"{pair}: 機械どうしの衝突形状が {bo.get('near_m', 0.08)} m より"
+                       f"近づいた（接触の疑い）最小 {g:.3f} m、{p['near_ticks']} tick"
+                       f"（{lk[0]} ↔ {lk[1]}、{w.get('t')} s）")
+                out.append(("注意", msg))
         # physical: the physics engine reported contact forces on the excavator's work-link
         # colliders (they meet only trucks / other machines): the machine hit something
         ph = mc.get("physics")

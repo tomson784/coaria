@@ -841,18 +841,27 @@ class FleetSimulator:
         """Report-only clash monitor (both dynamics, docs/contacts.md): the excavator's work
         links (bucket / arm / boom of its CAD collision geometry) and the loader's bucket / boom
         against every truck's part boxes (its collision boxes: frame, hollow bed, cab),
-        per physics tick (`machine_contacts`)."""
-        from coaria.robots.clearance import ClashMonitor, link_clash_boxes, work_links
+        per physics tick (`machine_contacts`); and their bodies (every other link with
+        collision geometry) against the trucks, the two machines against each other and the
+        trucks against each other (`machine_contacts` "bodies")."""
+        from coaria.robots.clearance import (
+            ClashMonitor,
+            body_clash_boxes,
+            link_clash_boxes,
+            work_links,
+        )
         self.clash = ClashMonitor()
         ex = self.exc.spec
-        self.clash.add_machine("excavator", link_clash_boxes(
-            ex.urdf_text(), work_links(ex.name, ("bucket_link", "arm_link", "boom_link")),
-            spacing=0.04), self.exc.link_T)
+        ework = work_links(ex.name, ("bucket_link", "arm_link", "boom_link"))
+        self.clash.add_machine("excavator", link_clash_boxes(ex.urdf_text(), ework, spacing=0.04),
+                               self.exc.link_T)
+        self.clash.add_body("excavator", body_clash_boxes(ex.urdf_text(), ework), self.exc.link_T)
         ls = self.loader.spec
         lurdf = ls.urdf_path(self.out / "urdf")
-        self.clash.add_machine("loader", link_clash_boxes(
-            lurdf, (ls.bucket_link, self.loader.kin.joints[ls.boom_joint].child), spacing=0.04),
-            self.loader.link_T)
+        lwork = (ls.bucket_link, self.loader.kin.joints[ls.boom_joint].child)
+        self.clash.add_machine("loader", link_clash_boxes(lurdf, lwork, spacing=0.04),
+                               self.loader.link_T)
+        self.clash.add_body("loader", body_clash_boxes(lurdf, lwork), self.loader.link_T)
         for tr in self.trucks:
             self.clash.add_truck(tr.name, tr.spec, lambda tr=tr: tr.T)
 

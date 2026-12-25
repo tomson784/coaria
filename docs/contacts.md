@@ -93,8 +93,13 @@ Cost: the bucket is raised above the rim over the pile before swinging, so the s
 
 - Part boxes: chassis (up to the floor), tailgate, front wall, left and right side walls, cab and the bed floor plate (`truck_part_boxes(floor=True)`). These are the same boxes as the collision boxes of the truck in the dynamic motion model (`truck_collision_boxes`). The planning (§2) does not use the floor plate (the top of the chassis is at the floor height). The loading truck in `run_truck_loading.py` is fixed boxes (chassis, cab, 4 walls, `truck_walls`), not `truck_urdf`, so the floor plate is not one of its physical boxes. However, the floor plate fits almost entirely inside the chassis box (for cad_truck it sticks out only about 5 mm to the left and right).
 - Pairs that are far apart are skipped: if the gap (lower bound) between the boxes is g m, the pair is not checked for g / 12 m/s (the relative speed between a work tool and a truck does not exceed 12 m/s). In the multi-machine run in the kinematic motion model, 9130 pair checks in 10675 ticks.
+- Bodies (`machine_contacts.bodies`): every link with a collision shape besides the work tool (excavator: lower and upper body; wheel loader: front and rear frames and the wheels) is compared through points on its surface at 0.08 m spacing (the wheel cylinders also get points on their surface) and boxes fitted to them. These are counted apart from the work-tool results (`pairs`) and timed apart (`ms_per_tick`).
+  - Body and truck (`bodies.pairs`): the same 2 stages as the work tool. The depth of a point inside a part box is the contact depth.
+  - Machine and machine (`bodies.machines`, work tool and body of both): only for pairs whose boxes overlap when enlarged by 0.08 m, the smallest distance between the points of the two machines. Closer than 0.08 m is a "suspected contact" (`near_ticks`, `min_gap_m`). Points on two surfaces do not give a depth, so no depth is reported.
+  - Truck and truck (`bodies.trucks`): the depth on the separating axes between the part boxes. The part boxes are the collision boxes themselves, so this is the contact depth. The wheels are not among the part boxes.
+  - In the multi-machine run in the kinematic motion model, the body monitor takes about 0.19 ms per tick (the work tool about 0.20 ms).
 - In the multi-machine scene in the dynamic motion model, `machine_contacts.physics` records the contact force that the physics engine produced on the excavator's work-tool collision shapes (`get_links_net_contact_force`, every tick): the number of ticks and events above 1 N, the maximum force, the link and the time. The work-tool collision shapes only hit trucks and other machines (§5), so any force means contact between machines.
-- `scripts/demo_checks.py`: a point depth above 0.05 m is NG, above 0 is a warning (`machine_contact_m` in `configs/demos/manifest.toml`). A box overlap alone does not trigger either. `physics.ticks` > 0 is NG.
+- `scripts/demo_checks.py`: a point depth above 0.05 m is NG, above 0 is a warning (`machine_contact_m` in `configs/demos/manifest.toml`). A box overlap alone does not trigger either. `physics.ticks` > 0 is NG. Body (`bodies`) contacts and suspected contacts are only warnings until a limit is set from measurements.
 
 ## 4. Measured (one run each)
 
@@ -112,6 +117,13 @@ GPU runs use `--grains 0 --quality fast --cameras excavator,ego_excavator` (mult
 - Body shift: how much the standing excavator of the dynamic motion model moves from the swing reaction. The planning follows the own machine's pose (§2).
 - In the multi-machine `--grains 0` runs, neither the excavator's work tool nor the payload touches the collision shapes inside the bed (the work tool stays above the bed by planning, and the payload is not a collision shape). In the run with the grain pool, 2 grains reached truck A's bed (one run).
 - On the site cad_truck, the grains pushed out over the rear edge while tipping (`_pour_grains`) touch the underside shape of the bed (the underside of the floor plate is 0.10 m below the floor height).
+- Body monitor (`bodies`): default settings of `run_fleet.py` and `run_truck_loading.py` (no cameras, default grain pool), GPU. Body, machine-to-machine and truck-to-truck: 0 contact ticks, 0 suspected-contact ticks. Box overlap alone (not a contact): `loader/truck_b` 263 ticks (kinematic motion model) and 332 ticks (dynamic motion model).
+
+| Run | RTF (with body monitor) | RTF (without) | Body monitor |
+|---|---|---|---|
+| Multi-machine, kinematic motion model | 1.91 / 2.04 / 2.04 (3 runs) | 2.08 / 2.03 / 2.10 (3 runs) | 0.18 to 0.19 ms/tick |
+| Multi-machine, dynamic motion model | 1.44 | 1.49 | 0.23 ms/tick |
+| Loading (cad_wl, dynamic motion model) | 3.62 | 3.66 | 0.11 ms/tick |
 
 ### Loading (`run_truck_loading.py --model cad_wl --truck cad_truck --quality fast --cameras truck_side`)
 
