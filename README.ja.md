@@ -145,7 +145,7 @@ python scripts/run_fleet.py --models cad --cameras overview,excavator,loader,fol
 ```
 
 - `[sim]` は numba（0.68.1）も入れます。LiDAR が機械とトラックのメッシュに当てる光線計算（`lidar_objects` が `scene` / `all` のとき）に使います。numba がないときは NumPy で計算します。1 回のスキャンが遅くなり、警告が 1 回出ます。地形、車輪の支持、運動学、カメラ画像の後処理、積荷の山の表示の CPU カーネルにも使います（NumPy の代わりの実装があり、`COARIA_*_KERNEL=numpy` でそちらを使います）。
-- 結果は `outputs/<デモ>/...`（`outputs/dig`、`outputs/truck`、`outputs/site`、`outputs/fleet`）に出ます。`report.json`、`log.csv`、動画、グラフ。`outputs/` は git の管理外で、デモの動画はリポジトリに入っていません。
+- 結果は `outputs/<デモ>/...`（`outputs/dig`、`outputs/truck`、`outputs/site`、`outputs/fleet`）に出ます。`config.toml`、`report.json`、`log.csv`、動画、グラフ。`outputs/` は git の管理外で、デモの動画はリポジトリに入っていません。
 - 手元の機械モデル（配布しないモデル。URDF などの description パッケージ）は、git の対象外のマニフェストで登録できます（[assets/README.ja.md](assets/README.ja.md)）。
 
 ### 3. Docker

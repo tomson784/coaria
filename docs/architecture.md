@@ -467,10 +467,10 @@ Usage is in [manual.md](manual.md) §4. Where the policies, phases and driving t
 
 | Path | Contents | Created by |
 |---|---|---|
-| `outputs/dig/<machine>_<material>[_tag]/` | `report.json`, `log.csv`, `dig_<view>.mp4`, `dig_grid.mp4`, `frame_*.png`, plots | `run_dig.py` |
-| `outputs/truck/<machine>_<material>[_tag]/` | `report.json`, `log.csv`, `load_<view>.mp4`, `load_grid.mp4`, `frame_<phase>.png`, `plot_truck.png` | `run_truck_loading.py` |
-| `outputs/site/<machine>[_tag]/` | `report.json`, `log.csv`, `site_<view>.mp4`, `site_grid.mp4`, `frame_<phase>.png`, `plot_site.png` | `run_site.py` |
-| `outputs/fleet[/<tag>]/` | `report.json`, `log.csv`, `fleet_<view>.mp4`, `fleet_grid.mp4`, `frame_<t>s.png`, with `--telemetry` also `telemetry.csv`, `telemetry_meta.json` | `run_fleet.py` |
+| `outputs/dig/<machine>_<material>[_tag]/` | `config.toml`, `report.json`, `log.csv`, `dig_<view>.mp4`, `dig_grid.mp4`, `frame_*.png`, plots | `run_dig.py` |
+| `outputs/truck/<machine>_<material>[_tag]/` | `config.toml`, `report.json`, `log.csv`, `load_<view>.mp4`, `load_grid.mp4`, `frame_<phase>.png`, `plot_truck.png` | `run_truck_loading.py` |
+| `outputs/site/<machine>[_tag]/` | `config.toml`, `report.json`, `log.csv`, `site_<view>.mp4`, `site_grid.mp4`, `frame_<phase>.png`, `plot_site.png` | `run_site.py` |
+| `outputs/fleet[/<tag>]/` | `config.toml`, `report.json`, `log.csv`, `fleet_<view>.mp4`, `fleet_grid.mp4`, `frame_<t>s.png`, with `--telemetry` also `telemetry.csv`, `telemetry_meta.json` | `run_fleet.py` |
 | `outputs/machine_check/<name>/` | `check.png` (side views and the tool section) | `python -m coaria.machines.check` |
 | `outputs/urdf/` | Generated and expanded URDFs (such as `*_susp.urdf` with suspension) | `WheelLoaderSpec.urdf_path` and others |
 | `outputs/rocks/` | Rock meshes (OBJ) | `GrainPool` |

@@ -287,7 +287,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 | 節 | キー | 意味 | 引数 |
 |---|---|---|---|
 | 最上位 | `format` | 必須。`"coaria.sim/0.1"` | – |
-| | `machine_files` | 機械パッケージ（マニフェストかフォルダー）のリスト。`fleet` では使えない | `--machine-file` |
+| | `machine_files` | 機械パッケージ（マニフェストかフォルダ）のリスト。`fleet` では使えない | `--machine-file` |
 | | `args` | 起動するスクリプトのほかのオプションのリスト。例: `["--substeps", "4"]` | – |
 | `[world]` | `layout` | 必須。上の表 | – |
 | | `field` | `pit`、`river` | `--field` |
@@ -308,13 +308,28 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 | | `device` | `cpu`、`gpu`。`truck_loading` では使えない | `--device` |
 
 - 出力先・カメラ名・ほかのオプションは、起動するスクリプトと同じです（4.1〜4.4節）。`cameras` を書かなければ動画は出ません。
-- ファイルの中のパスは、そのファイルからの相対パスです。打った引数のパスは、今いるフォルダーからの相対パスです。
+- ファイルの中のパスは、そのファイルからの相対パスです。打った引数のパスは、今いるフォルダからの相対パスです。
 - `args` には、専用のキーがないオプションを書きます。`--out` と `--tag` は引数でだけ指定できます。
 - ファイルに書けるのは今の名前だけです。オプションと値の古い名前は、打った引数でだけ使えます。
 - `--machine` と `--truck` は、その機械のモデルを変えます。`name` は変わりません。スクリプトは、変えたあとの機械で選びます。変えたあとの機械が使わないキー（`demo` など）がファイルにあると、起動せずに止まります。そのキーを消してください。
 - 打った `--renderer` とファイルの `quality`（またはその逆）が組み合わせられないときは、ファイルの値を使わず、そのことを 1 行で表示します。
 - `particles` があるときに `--granular` や `--granular-psize` などを打つとエラーになります。その値はプロファイルが決めるためです。`--particle-budget` は、プロファイルに `budget` がなければ使えます。`--granular-config ""` でプロファイルを外せます。
 - `grains` と `seconds` は、引数で自動に戻せません。`args` に書いたオン・オフのオプションも、引数では切れません。ファイルを書き換えてください。
+
+#### 実行をもう一度行う（`config.toml`）
+
+4 つのスクリプトは、どの実行でも出力フォルダに `config.toml` を書きます。ファイルなしで起動したときも書きます。そこから同じ実行を起動できます。
+
+```bash
+PYTHONPATH=src python scripts/simulate.py outputs/dig/cad_wl_soil/config.toml --tag repeat
+```
+
+- 中身は、入力のファイルと打った引数で決めた値です。配置・機械・`material`・`motion` はいつも書きます。書かれていないキーは、決めなかったものです。自動の値は、起動のたびに選び直します。引数で一部を変えたときも同じです。
+- 専用のキーがないオプションは `args` に入ります。`--out` と `--tag` は書きません。打たなければ、既定の出力先に出て、そこにある前の結果を上書きします。
+- オプションと値の古い名前は、今の名前で書きます。パスは絶対パスです。使った機械パッケージのマニフェストは `machine_files` に入ります。`COARIA_MACHINE_PATH` で渡したものも入ります。
+- 入力のファイルが出力フォルダの中にあると、何も書かずに止まります。`--tag` か `--out` で別のフォルダにしてください。それ以外の実行では、ほかの結果と同じように `config.toml` を上書きします。
+- ファイルに書けない値（例: `--seconds inf`）は書かず、そのことを 1 行で表示します。
+- もう一度行うときは、同じコミットを使ってください。機械パッケージと粒子のプロファイルは、パスだけを書きます。中身はコピーしません。`motion = "dynamic"` の実行は、毎回まったく同じ数値にはなりません。
 
 ### 何もしないモード（`--policy idle`）
 
@@ -431,7 +446,7 @@ approach（山へ前進）→ crowd → curl（巻き込み）→ reverse_turn�
 |---|---|
 | ![](images/truck_to_truck_cad_wl.jpg) | ![](images/truck_dump_cad_wl.jpg) |
 
-- 出力は `outputs/truck/<machine>_<material>[_<tag>]/` に出ます。中身は `load_grid.mp4`、`load_<視点>.mp4`、`frame_<工程>.png`、`plot_truck.png`、`report.json`、`log.csv`、`truck_bed_final.npy`（荷台の積荷の高さ）です。
+- 出力は `outputs/truck/<machine>_<material>[_<tag>]/` に出ます。中身は `load_grid.mp4`、`load_<視点>.mp4`、`frame_<工程>.png`、`plot_truck.png`、`config.toml`、`report.json`、`log.csv`、`truck_bed_final.npy`（荷台の積荷の高さ）です。
 - `report.json` のトラック用の主な項目（ほかの項目は 9.2節）:
   - `truck_load_m3` / `truck_load_kg`: 荷台の積載量。
   - `truck_load_fraction_of_nominal`: 公称積載量に対する割合。
@@ -451,7 +466,7 @@ PYTHONPATH=src python scripts/run_site.py --machine cad_dozer --cameras side,cha
 PYTHONPATH=src python scripts/run_site.py --machine cad_truck --cameras side,front,chase,overview
 ```
 
-出力は `outputs/site/<machine>[_<tag>]/` に出ます。中身は `site_grid.mp4`、`site_<視点>.mp4`、`frame_<工程>.png`、`plot_site.png`、`report.json`、`log.csv` です。
+出力は `outputs/site/<machine>[_<tag>]/` に出ます。中身は `site_grid.mp4`、`site_<視点>.mp4`、`frame_<工程>.png`、`plot_site.png`、`config.toml`、`report.json`、`log.csv` です。
 
 | オプション | 既定 | 説明 |
 |---|---|---|
@@ -525,7 +540,7 @@ PYTHONPATH=src python scripts/run_fleet.py --cameras overview,excavator,loader,f
 
 バックホウとホイールローダーは、既定では運動学的な型で、衝突しません。`--motion dynamic`（`--models cad` だけ）では剛体として動きます（4章の表の下）。
 
-出力は `outputs/fleet/`（`--tag` があればその下のフォルダ）に出ます。中身は `fleet_grid.mp4`、`fleet_<視点>.mp4`、`frame_<時刻>s.png`、`report.json`（ダンプごとの積載量、出発時刻、体積の収支）、`log.csv` です。
+出力は `outputs/fleet/`（`--tag` があればその下のフォルダ）に出ます。中身は `fleet_grid.mp4`、`fleet_<視点>.mp4`、`frame_<時刻>s.png`、`config.toml`、`report.json`（ダンプごとの積載量、出発時刻、体積の収支）、`log.csv` です。
 
 ---
 
@@ -1011,6 +1026,7 @@ ta, tb = sim.trucks                            # DumpTruck: phase, load.volume, 
 
 | ファイル | 内容 |
 |---|---|
+| `config.toml` | この実行で決めた設定。`scripts/simulate.py` で、そこから同じ実行を起動できる（4章） |
 | `report.json` | 設定、RTF、時間の内訳、積載量、体積の収支、バージョン、品質プリセット、画像の後処理の値 |
 | `log.csv` | 制御周期ごとの状態・指令・目標・積載・力・時間の内訳（列名は1行目） |
 | `dig_<視点>.mp4`, `dig_grid.mp4` | カメラごとの動画と、並べた動画 |
@@ -1043,6 +1059,7 @@ ta, tb = sim.trucks                            # DumpTruck: phase, load.volume, 
 | `timing_s.clash` | 接触の監視にかかった時間（`timing_s` の内訳の 1 つ） |
 | `dynamic_summary.excavator.base_drift_max_m` など | 複数台・現場の動力学的なショベル: 開始の姿勢からの車体のずれの最大（m、`base_yaw_drift_max_deg`）と作業具の物理の接触（`work_contacts`） |
 | `max_load_kg`（`run_dig.py`）、`max_payload_m3` / `max_vessel_m3`（`run_site.py`）、`truck_load_m3` など（`run_truck_loading.py`、4.2節） | 積載量（未校正） |
+| `config` | `file` と `sha256`: 入力のファイル（なければ null）。`particles_sha256`: 粒子のプロファイル（なければ null）。`settings`: `config.toml` の中身 |
 | `versions` | パッケージのバージョン |
 
 ### 9.3 動画の整理

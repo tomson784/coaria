@@ -174,8 +174,8 @@ python scripts/run_fleet.py --models cad --cameras overview,excavator,loader,fol
   and by CPU kernels of the terrain, wheel support, kinematics, camera image post-processing and payload
   heap display (NumPy fallbacks; `COARIA_*_KERNEL=numpy` forces them).
 - Results go to `outputs/<demo>/...` (`outputs/dig`, `outputs/truck`, `outputs/site`,
-  `outputs/fleet`): `report.json`, `log.csv`, videos and plots. `outputs/` is not tracked and demo
-  videos are not part of the repository.
+  `outputs/fleet`): `config.toml`, `report.json`, `log.csv`, videos and plots. `outputs/` is not
+  tracked and demo videos are not part of the repository.
 - Local-only machine descriptions that are not shipped can be registered through a gitignored
   manifest ([assets/README.md](assets/README.md)).
 

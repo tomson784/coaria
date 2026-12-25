@@ -316,6 +316,21 @@ Keys of the file:
 - With `particles`, typed options such as `--granular` or `--granular-psize` are an error, because the profile sets them. `--particle-budget` can be used if the profile has no `budget`. `--granular-config ""` drops the profile.
 - `grains` and `seconds` cannot be set back to automatic by an argument, and an on/off option in `args` cannot be switched off by one. Edit the file for that.
 
+#### Repeating a run (`config.toml`)
+
+Every run of the four scripts writes `config.toml` into its output folder, also when it was started without a file. A run can be started again from it:
+
+```bash
+PYTHONPATH=src python scripts/simulate.py outputs/dig/cad_wl_soil/config.toml --tag repeat
+```
+
+- The file holds what the input file and the typed arguments set, and always the layout, the machines, `material` and `motion`. A key that is not in it was not set. Automatic values are therefore chosen again, also after a change by argument.
+- Options without a key are in `args`. `--out` and `--tag` are not in the file: unless you type them, a repeat goes to the default output folder and overwrites earlier results there.
+- Old names of options and values are written as the current names. Paths are absolute. The manifests of the machine packages that the run used are in `machine_files`, also when they came from `COARIA_MACHINE_PATH`.
+- If the input file lies in the output folder, the script stops before it writes anything. Give another folder with `--tag` or `--out`. Any other run overwrites `config.toml` like the other results.
+- A value that a file cannot hold (for example `--seconds inf`) is left out, and one line says so.
+- Use the same commit for a repeat. Machine packages and particle profiles are referenced, not copied. Runs with `motion = "dynamic"` do not give exactly the same numbers each time.
+
 ### Idle mode (`--policy idle`)
 
 In all four scripts, `--policy idle` gives a scene in which the machines appear in the field and do nothing (the default is `--policy demo`, the demo motion). The scene layout (pile, initial machine poses, cameras) is the same as in the demo (only the dump truck positions of `run_fleet.py` differ, see below); only the policy is replaced by `coaria.policies.idle`.
@@ -431,7 +446,7 @@ approach (drive forward to the pile) → crowd → curl (scoop up) → reverse_t
 |---|---|
 | ![](images/truck_to_truck_cad_wl.jpg) | ![](images/truck_dump_cad_wl.jpg) |
 
-- The output goes to `outputs/truck/<machine>_<material>[_<tag>]/`. It contains `load_grid.mp4`, `load_<view>.mp4`, `frame_<phase>.png`, `plot_truck.png`, `report.json`, `log.csv` and `truck_bed_final.npy` (height of the payload in the bed).
+- The output goes to `outputs/truck/<machine>_<material>[_<tag>]/`. It contains `load_grid.mp4`, `load_<view>.mp4`, `frame_<phase>.png`, `plot_truck.png`, `config.toml`, `report.json`, `log.csv` and `truck_bed_final.npy` (height of the payload in the bed).
 - Main fields of `report.json` for the truck (other fields in §9.2):
   - `truck_load_m3` / `truck_load_kg`: loaded amount in the bed.
   - `truck_load_fraction_of_nominal`: fraction of the nominal payload.
@@ -451,7 +466,7 @@ PYTHONPATH=src python scripts/run_site.py --machine cad_dozer --cameras side,cha
 PYTHONPATH=src python scripts/run_site.py --machine cad_truck --cameras side,front,chase,overview
 ```
 
-The output goes to `outputs/site/<machine>[_<tag>]/`. It contains `site_grid.mp4`, `site_<view>.mp4`, `frame_<phase>.png`, `plot_site.png`, `report.json` and `log.csv`.
+The output goes to `outputs/site/<machine>[_<tag>]/`. It contains `site_grid.mp4`, `site_<view>.mp4`, `frame_<phase>.png`, `plot_site.png`, `config.toml`, `report.json` and `log.csv`.
 
 | Option | Default | Description |
 |---|---|---|
@@ -525,7 +540,7 @@ The dump trucks are rigid bodies.
 
 The excavator and the wheel loader use the kinematic motion model by default and do not collide. With `--motion dynamic` (only `--models cad`) they move as rigid bodies (below the table in §4).
 
-The output goes to `outputs/fleet/` (with `--tag`, a subfolder). It contains `fleet_grid.mp4`, `fleet_<view>.mp4`, `frame_<time>s.png`, `report.json` (loaded amount of each dump truck, departure times, volume balance) and `log.csv`.
+The output goes to `outputs/fleet/` (with `--tag`, a subfolder). It contains `fleet_grid.mp4`, `fleet_<view>.mp4`, `frame_<time>s.png`, `config.toml`, `report.json` (loaded amount of each dump truck, departure times, volume balance) and `log.csv`.
 
 ---
 
@@ -1011,6 +1026,7 @@ ta, tb = sim.trucks                            # DumpTruck: phase, load.volume, 
 
 | File | Contents |
 |---|---|
+| `config.toml` | What was set for this run. `scripts/simulate.py` can start the run again from it (§4) |
 | `report.json` | Settings, RTF, time breakdown, loaded amount, volume balance, versions, quality preset, image post-processing values |
 | `log.csv` | State, command, target, load, force and time breakdown per control period (column names in the first row) |
 | `dig_<view>.mp4`, `dig_grid.mp4` | Video per camera and a tiled video |
@@ -1043,6 +1059,7 @@ ta, tb = sim.trucks                            # DumpTruck: phase, load.volume, 
 | `timing_s.clash` | Time spent on the contact monitor (one item of the `timing_s` breakdown) |
 | `dynamic_summary.excavator.base_drift_max_m` and others | Dynamic excavator in multi-machine and site: maximum drift of the body from the start pose (m, `base_yaw_drift_max_deg`) and physical contacts of the work tool (`work_contacts`) |
 | `max_load_kg` (`run_dig.py`), `max_payload_m3` / `max_vessel_m3` (`run_site.py`), `truck_load_m3` and others (`run_truck_loading.py`, §4.2) | Loaded amount (not calibrated) |
+| `config` | `file` and `sha256`: the input file (null without one). `particles_sha256`: the particle profile (null without one). `settings`: the content of `config.toml` |
 | `versions` | Package versions |
 
 ### 9.3 Organizing videos
