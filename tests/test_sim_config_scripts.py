@@ -96,6 +96,8 @@ def _as_arguments(path: Path) -> tuple[str, list[str], set[str]]:
 @pytest.mark.parametrize("path", SHIPPED, ids=lambda p: p.stem)
 def test_shipped_file_equals_the_same_arguments(monkeypatch, tmp_path, path):
     script, argv, dests = _as_arguments(path)
+    if script == S.FLEET:
+        pytest.importorskip("genesis")  # the fleet builds its scene in the constructor
     got = _run(monkeypatch, tmp_path, script, "--config", str(path))
     assert got == _run(monkeypatch, tmp_path, script, *argv)
     plain = _run(monkeypatch, tmp_path, script)

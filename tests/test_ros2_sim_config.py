@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+pytest.importorskip("numpy")
+
 from coaria import sim_config as S
 from coaria.adapters.ros2.config import BridgeConfig, BridgeMode
 from coaria.machines import package as P
@@ -54,7 +56,6 @@ class _Stub(types.ModuleType):
 
 @pytest.fixture
 def bridge(monkeypatch):
-    pytest.importorskip("numpy")
     monkeypatch.setenv(P.ENV_VAR, "")  # also restores what a test registers
     monkeypatch.setenv("ROS_DOMAIN_ID", "42")
     monkeypatch.setenv("ROS_AUTOMATIC_DISCOVERY_RANGE", "LOCALHOST")
