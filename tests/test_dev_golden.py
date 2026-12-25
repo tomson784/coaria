@@ -194,3 +194,97 @@ def test_drawing_scenarios_cover_machines_motions_and_render_modes():
     modes = {(dg.SCENARIOS[n][0].__name__, kw.get("render", "sync")) for n, kw in draws.items()}
     assert {("run_site", "deferred"), ("run_site", "split"), ("run_wl", "deferred"),
             ("run_wl", "async"), ("run_fleet", "deferred")} <= modes
+
+
+def test_reset_scenario_runs_two_episodes(tmp_path, monkeypatch, capsys):
+    pytest.importorskip("numpy")
+    pytest.importorskip("trimesh")
+    monkeypatch.setattr(dg, "GOLDEN", tmp_path)
+    name = "site_cad_dozer_kinematic_reset"
+    a, b = dg.run_scenario(name, ticks=8), dg.run_scenario(name, ticks=8)
+    assert a["status"] == "captured", a.get("reason")
+    assert dg.diff_scenario(a, b) is None
+    assert [(t["episode"], t["k"]) for t in a["ticks"]] == [(e, k) for e in (0, 1)
+                                                            for k in range(8)]
+    (r,) = a["resets"]
+    last = {k: v for k, v in a["ticks"][7].items() if k in r["before"]}
+    assert dg.diff_record(last, r["before"]) == []
+    assert r["before"]["state"]["t"] > 0.0 and r["after"]["state"]["t"] == 0.0
+    assert r["after"]["q"] == a["init"]["q"] and r["after"]["terrain"] == a["init"]["terrain"]
+    b = copy.deepcopy(a)
+    b["resets"][0]["after"]["state"]["x"] += 1e-12  # the reset record is compared
+    assert dg.diff_scenario(a, b)["where"] == "final"
+    dg.write_json(tmp_path / "x" / f"{name}.json", a)
+    assert len(dg.summary("x", root=tmp_path)[name]["resets"]) == 1
+    assert "reset 1 at: payload" in capsys.readouterr().out
+
+
+def test_single_episode_scenarios_keep_their_record_format(two_runs):
+    a, _ = two_runs
+    assert "resets" not in a and set(a["final"]) == {"pool", "dynamic"}
+    assert set(a["ticks"][0]) == {"k", "phase", "state", "gt", "q", "base_T", "terrain",
+                                  "vessel", "total_volume", "cmd"}
+
+
+def test_custom_machine_kinematic_joint_scenario(tmp_path, monkeypatch):
+    pytest.importorskip("numpy")
+    pytest.importorskip("trimesh")
+    from coaria.machines.package import ENV_VAR
+    monkeypatch.setattr(dg, "GOLDEN", tmp_path)
+    monkeypatch.delenv(ENV_VAR, raising=False)
+    a = dg.run_scenario("site_pkg_sample_mucking_loader_kinematic_joint", ticks=112)
+    assert a["status"] == "captured", a.get("reason")
+    assert dg.os.environ.get(ENV_VAR) is None  # the temporary package is off the path again
+    q = [t["q"] for t in a["ticks"]]
+    for j in ("articulation_joint", "side_dump_joint"):  # position joints: move, then hold
+        assert q[30][j] > q[4][j]
+        assert q[99][j] == q[105][j]
+    assert [a["ticks"][k]["cmd"]["hold"] for k in (30, 105)] == [False, True]
+
+
+def test_joint_taps_scenario_records_the_links(tmp_path, monkeypatch):
+    pytest.importorskip("numpy")
+    pytest.importorskip("trimesh")
+    monkeypatch.setattr(dg, "GOLDEN", tmp_path)
+    a = dg.run_scenario("site_cad_backhoe_kinematic_joint_taps", ticks=8)
+    assert a["status"] == "captured", a.get("reason")
+    assert a["init"]["taps"]["links"] and "taps" not in dg.run_scenario(
+        "site_cad_backhoe_kinematic_joint", ticks=1)["ticks"][0]
+    assert a["ticks"][7]["taps"] != a["ticks"][6]["taps"]
+
+
+def test_an_unknown_record_is_refused():
+    r = dg.RECORDS
+    dg._check_record(r, r)
+    with pytest.raises(ValueError, match="nope"):
+        dg._check_record(("nope",), r)
+
+
+def test_mode_switch_inputs_cover_every_mode_with_a_pause():
+    got = [dg._mode_switch_inputs(k, 35) for k in range(140)]
+    first = {}
+    for k, (seg, mode, _) in enumerate(got):
+        first.setdefault((seg, mode), k)
+    assert first == {(0, "machine"): 0, (1, "joint"): 35, (2, "action"): 70, (3, "machine"): 105}
+    assert [k for k, (_, _, u) in enumerate(got) if u is None] == [35, 36, 37, 70, 71, 72,
+                                                                   105, 106, 107]
+
+
+def test_telemetry_wall_columns_are_left_out():
+    pytest.importorskip("numpy")
+    from coaria.backends.fleet_telemetry import COLUMNS
+    left = {c for c in COLUMNS if dg._wall_column(c)}
+    assert left == {"wall_step_s", "dt_physics_s", "dt_trucks_s", "dt_exc_terrain_s",
+                    "dt_vis_s", "dt_render_s", "telemetry_tick_s", "telemetry_s", "encode_s",
+                    "rtf_step", "rtf_1s", "rtf_cum", "rtf_physics_only"}
+    assert dg.ser({"ms_per_tick": 1.0, "ticks": 2}) == {"ticks": 2}
+
+
+def test_new_scenarios_cover_the_states_added_for():
+    S = {n: kw for n, (_, kw, _, _) in dg.SCENARIOS.items()}
+    resets = {n for n, kw in S.items() if kw.get("episodes", 1) > 1}
+    assert resets == {n for n in S if n.endswith("_reset")} and len(resets) == 7
+    assert [n for n, kw in S.items() if kw.get("prepare")] == ["wl_dynamic_machine_prepared"]
+    assert {n for n in S if "taps" in S[n].get("record", ())} == {
+        n for n in S if n.endswith("_taps")}
+    assert S["fleet_dynamic_no_pool"]["grains"] == 0
