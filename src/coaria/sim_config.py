@@ -6,10 +6,14 @@ their options with `parse_with_config`. The order is: default of the script < fi
 argument. An omitted key is an argument that was not given, so the scripts keep their defaults
 and derived values; this module does not repeat them.
 
-`KEYS` is the one table of the file keys: value type, option of the scripts and the scripts that
-have it. The allowed values of a key come from the option itself, without the old names. An option
-without a key can be given in the list `args` of the file. Paths in a file are relative to the
-file.
+The ROS bridge (`python3 -m coaria.adapters.ros2.bridge --config FILE`) takes the same files with
+the same order (`parse_with_config` with `BRIDGE`): the machine that receives the commands gives
+`--model` and its name the topic namespace `--machine`, and the layout gives the scenario.
+
+`KEYS` is the one table of the file keys: value type, option of the scripts, the scripts that
+have it and option of the bridge. The allowed values of a key come from the option itself,
+without the old names. An option without a key can be given in the list `args` of the file. Paths
+in a file are relative to the file.
 
 `save_config` writes `config.toml` into the output folder of a run: what the file and the typed
 arguments set, in the same format, so the run can be started again from it.
@@ -37,9 +41,9 @@ from coaria.core.naming import RENDER_QUALITY_LEGACY, RENDERER_QUALITIES
 from coaria.machines.package import PackageError, add_machine_file, find, packages
 from coaria.robots import registry
 
-__all__ = ["CONFIG_NAME", "FORMAT", "KEYS", "LAYOUTS", "MATERIALS", "ConfigError", "Key",
-           "SimFile", "add_config_options", "fail", "file_errors", "parse_with_config", "read",
-           "save_config", "script_for"]
+__all__ = ["BRIDGE", "CONFIG_NAME", "FORMAT", "KEYS", "LAYOUTS", "MATERIALS", "ConfigError",
+           "Key", "SimFile", "add_config_options", "fail", "file_errors", "is_setting_error",
+           "not_in_bridge", "parse_with_config", "read", "save_config", "script_for"]
 
 FORMAT = "coaria.sim/0.1"
 CONFIG_NAME = "config.toml"  # the file that every run writes into its output folder
@@ -49,6 +53,8 @@ MATERIALS = ("soil", "crushed_stone", "coarse_rock")
 
 DIG, SITE, TRUCK, FLEET = ("run_dig.py", "run_site.py", "run_truck_loading.py", "run_fleet.py")
 ALL = (DIG, SITE, TRUCK, FLEET)
+BRIDGE = "bridge"  # the ROS bridge, as the `script` of `parse_with_config`
+SKIPPED, REFUSED = "skipped", "refused"  # `Key.bridge` of a key without an option of the bridge
 # the fleet scene fixes names and models
 FLEET_MACHINES = {"excavator": "cad_backhoe", "loader": "cad_wl", "truck_a": "cad_truck",
                   "truck_b": "cad_truck"}
@@ -67,6 +73,10 @@ class _Invalid(ValueError):
     """The reason of an error, before the file name is put in front."""
 
 
+def _dest(option: str) -> str:
+    return option[2:].replace("-", "_")
+
+
 @dataclass(frozen=True)
 class Key:
     """One file key. `section` "" = top level, "demo" = the `demo` table of a machine."""
@@ -77,10 +87,11 @@ class Key:
     scripts: tuple[str, ...] = ALL
     inverted: bool = False  # the option switches the key off
     minimum: float | None = None  # smallest value; a "number" with minimum 0 must be above it
+    bridge: str = ""  # option of the ROS bridge ("" = `option`), SKIPPED or REFUSED
 
     @property
     def dest(self) -> str:
-        return self.option[2:].replace("-", "_")
+        return _dest(self.option)
 
     @property
     def label(self) -> str:
@@ -95,19 +106,19 @@ KEYS: tuple[Key, ...] = (
     Key("world", "scenery", "boolean", "--no-scenery", inverted=True),
     Key("world", "plant", "string", "--plant", (DIG, TRUCK)),
     Key("world", "material", "string", "--material"),
-    Key("demo", "cycles", "integer", "--cycles", (SITE, FLEET), minimum=0),
-    Key("demo", "passes", "integer", "--passes", (TRUCK, FLEET), minimum=0),
+    Key("demo", "cycles", "integer", "--cycles", (SITE, FLEET), minimum=0, bridge=SKIPPED),
+    Key("demo", "passes", "integer", "--passes", (TRUCK, FLEET), minimum=0, bridge=SKIPPED),
     Key("method", "motion", "string", "--motion"),
     Key("method", "cell", "number", "--cell", minimum=0),
     Key("method", "grains", "integer", "--grains", minimum=0),
-    Key("method", "particles", "path", "--granular-config", (DIG, SITE, FLEET)),
+    Key("method", "particles", "path", "--granular-config", (DIG, SITE, FLEET), bridge=REFUSED),
     Key("render", "cameras", "names", "--cameras"),
-    Key("render", "resolution", "size", "--res"),
+    Key("render", "resolution", "size", "--res", bridge="--camera-res"),
     Key("render", "camera_hz", "integer", "--camera-hz", (DIG, SITE, TRUCK), minimum=1),
     Key("render", "renderer", "string", "--renderer"),
-    Key("render", "quality", "string", "--quality"),
-    Key("run", "policy", "string", "--policy"),
-    Key("run", "seconds", "number", "--seconds", minimum=0.05),
+    Key("render", "quality", "string", "--quality", bridge="--render-quality"),
+    Key("run", "policy", "string", "--policy", bridge=SKIPPED),
+    Key("run", "seconds", "number", "--seconds", minimum=0.05, bridge=SKIPPED),
     Key("run", "device", "string", "--device", (DIG, SITE, FLEET)),
 )
 SECTIONS = ("world", "method", "render", "run")
@@ -130,6 +141,10 @@ class SimFile:
     values: dict[Key, Any]  # without `demo`
     args: tuple[str, ...]
     sha256: str = ""  # of the bytes that were read
+
+    def get(self, label: str) -> Any:
+        """The value of a key (for example "method.motion"), None if the file does not set it."""
+        return next((v for k, v in self.values.items() if k.label == label), None)
 
     def error(self, message: str) -> ConfigError:
         return ConfigError(f"{self.path}: {message}")
@@ -313,10 +328,13 @@ def _count(kinds: Sequence[str]) -> str:
                      for k in dict.fromkeys(kinds))
 
 
-def _resolve(sim: SimFile, machine: str | None, truck: str | None
-             ) -> tuple[str, dict[str, str]]:
-    """(script, machine options {dest: model}) with the typed --machine / --truck applied.
-    Also checks that the script uses every key of the file."""
+def _resolve(sim: SimFile, machine: str | None, truck: str | None,
+             bridge: bool = False) -> tuple[str, dict[str, str]]:
+    """(script, machine options {dest: model}) with the typed machine (`--machine`, for the ROS
+    bridge `--model`) and --truck applied. Also checks that the script uses every key of the
+    file. The bridge skips `demo`, so there a typed machine does not have to fit it."""
+    machine_option = "--model" if bridge else "--machine"
+    check_demo = True
     kinds = [_kind_or_error(m["model"], f"machines[{i}].model")
              for i, m in enumerate(sim.machines)]
     model = sim.machines[0]["model"]
@@ -325,8 +343,9 @@ def _resolve(sim: SimFile, machine: str | None, truck: str | None
         if len(kinds) != 1:
             raise _Invalid(f"layout single_machine needs one machine (got: {_count(kinds)})")
         if machine is not None:
-            model, kinds = machine, [_kind_or_error(machine, "--machine")]
+            model, kinds = machine, [_kind_or_error(machine, machine_option)]
             remedy = "; remove it from the file"
+            check_demo = not bridge
         script = DIG if kinds[0] == registry.WHEEL_LOADER else SITE
         models = {"machine": model}
         where = f"for {model} in layout single_machine"
@@ -338,10 +357,11 @@ def _resolve(sim: SimFile, machine: str | None, truck: str | None
         if sorted(kinds) != sorted((registry.WHEEL_LOADER, registry.DUMP_TRUCK)):
             raise _Invalid("layout truck_loading needs one wheel loader and one dump truck "
                            f"(got: {_count(kinds)})")
-        for dest, kind, typed in (("machine", registry.WHEEL_LOADER, machine),
-                                  ("truck", registry.DUMP_TRUCK, truck)):
-            if typed is not None and _kind_or_error(typed, f"--{dest}") != kind:
-                raise _Invalid(f"layout truck_loading: --{dest} {typed!r} is not a "
+        for dest, option, kind, typed in (
+                ("machine", machine_option, registry.WHEEL_LOADER, machine),
+                ("truck", "--truck", registry.DUMP_TRUCK, truck)):
+            if typed is not None and _kind_or_error(typed, option) != kind:
+                raise _Invalid(f"layout truck_loading: {option} {typed!r} is not a "
                                f"{kind.replace('_', ' ')}")
             models[dest] = typed or sim.machines[kinds.index(kind)]["model"]
     if sim.layout == "fleet":
@@ -355,7 +375,7 @@ def _resolve(sim: SimFile, machine: str | None, truck: str | None
         if script not in key.scripts:
             raise _Invalid(f"{key.label} is not used {where}{remedy}")
     for i, (m, kind) in enumerate(zip(sim.machines, kinds, strict=True)):
-        for key in m["demo"]:
+        for key in m["demo"] if check_demo else ():
             if script not in key.scripts or _DEMO_KINDS[key.name] != kind:
                 shown = model if sim.layout == "single_machine" else m["model"]
                 raise _Invalid(f"machines[{i}].demo.{key.name} is not used for {shown} in "
@@ -376,12 +396,12 @@ def _register(sim: SimFile, typed: Sequence[str]) -> None:
     packages()  # a broken $COARIA_MACHINE_PATH is an error here, not a missing machine
 
 
-def _open(path: str, machine: str | None, truck: str | None, machine_files: Sequence[str]
-          ) -> tuple[SimFile, str, dict[str, str]]:
+def _open(path: str, machine: str | None, truck: str | None, machine_files: Sequence[str],
+          bridge: bool = False) -> tuple[SimFile, str, dict[str, str]]:
     sim = read(path)
     try:
         _register(sim, machine_files)
-        script, models = _resolve(sim, machine, truck)
+        script, models = _resolve(sim, machine, truck, bridge)
     except ValueError as e:  # PackageError is one
         raise sim.error(str(e)) from e
     return sim, script, models
@@ -430,6 +450,11 @@ def _add_scenery(ap: argparse.ArgumentParser) -> None:
     ap.add_argument("--scenery", dest="no_scenery", action="store_false",
                     default=argparse.SUPPRESS,
                     help="draw the scenery (default; overrides scenery = false of the file)")
+    # abbreviations of the bridge's --scenario that --scenery would make ambiguous
+    options = ap._option_string_actions
+    if "--scenario" in options:
+        for short in ("--sc", "--sce", "--scen"):
+            options.setdefault(short, options["--scenario"])
 
 
 def _given(ap: argparse.ArgumentParser, argv: Sequence[str]) -> dict[str, Any]:
@@ -477,61 +502,124 @@ def _file_args(ap: argparse.ArgumentParser, sim: SimFile) -> dict[str, Any]:
     return given
 
 
-def _choices(ap: argparse.ArgumentParser, key: Key) -> tuple[str, ...]:
+def _choices(ap: argparse.ArgumentParser, option: str) -> tuple[str, ...]:
     """Allowed values of the option without its old names (() = any)."""
-    action = next(a for a in ap._actions if key.option in a.option_strings)
+    action = next(a for a in ap._actions if option in a.option_strings)
     old = set(getattr(action, "_coaria_value_map", None) or {})
     if hasattr(action, "_coaria_render"):
         old |= set(RENDER_QUALITY_LEGACY)
     if action.choices is None:
-        return MATERIALS if key.dest == "material" else ()
+        return MATERIALS if option == "--material" else ()
     return tuple(c for c in action.choices if c not in old)
 
 
-def _drop_render_conflict(sim: SimFile, values: dict[str, Any], typed: dict[str, Any]) -> None:
-    """A typed --renderer or --quality that excludes the file's other value drops that value."""
-    renderer, quality = typed.get("renderer"), typed.get("quality")
+def _drop_render_conflict(sim: SimFile, values: dict[str, Any], typed: dict[str, Any],
+                          option: str) -> None:
+    """A typed --renderer or quality (`option`) that excludes the file's other value drops that
+    value."""
+    dest = _dest(option)
+    renderer, quality = typed.get("renderer"), typed.get(dest)
     implied, look = RENDER_QUALITY_LEGACY.get(quality, (None, quality))
     drop = used = None
-    if renderer and not quality and "quality" in values:
-        if values["quality"] not in RENDERER_QUALITIES[renderer]:
-            drop, used = "quality", f"--renderer {renderer}"
+    if renderer and not quality and dest in values:
+        if values[dest] not in RENDERER_QUALITIES[renderer]:
+            drop, used = dest, f"--renderer {renderer}"
     elif quality and not renderer and "renderer" in values:
         have = values["renderer"]
         if implied not in (None, have) or look not in RENDERER_QUALITIES[have]:
-            drop, used = "renderer", f"--quality {quality}"
+            drop, used = "renderer", f"{option} {quality}"
     if drop:
-        print(f"{sim.path}: render.{drop} = {_show(values.pop(drop))} is not used with {used}",
+        label = "render.quality" if drop == dest else "render.renderer"
+        print(f"{sim.path}: {label} = {_show(values.pop(drop))} is not used with {used}",
               file=sys.stderr)
+
+
+def _key_values(ap: argparse.ArgumentParser, sim: SimFile, typed: dict[str, Any],
+                bridge: bool = False) -> dict[str, Any]:
+    """The values of the file keys (dest -> value) for the options of a run script or of the ROS
+    bridge, with the checks that need the options."""
+    items = [(k, v, k.label) for k, v in sim.values.items()]
+    items += [(k, v, f"machines[{i}].demo.{k.name}")
+              for i, m in enumerate(sim.machines) for k, v in m["demo"].items()]
+    values: dict[str, Any] = {}
+    for key, v, label in items:
+        option = (key.bridge if bridge else "") or key.option
+        if option == REFUSED:
+            raise _Invalid(f"{label} cannot be used with the ROS bridge; remove it from the file")
+        if option == SKIPPED:
+            continue
+        choices = _choices(ap, option)
+        if choices and v not in choices:
+            raise _Invalid(f"{label} = {_show(v)}: choose from {', '.join(choices)}")
+        values[_dest(option)] = v
+    quality = "--render-quality" if bridge else "--quality"
+    r, q = values.get("renderer"), values.get(_dest(quality))
+    if r and q and q not in RENDERER_QUALITIES[r]:
+        raise _Invalid(f"render.quality = {_show(q)} cannot be combined with "
+                       f"render.renderer = {_show(r)} (choose from "
+                       f"{', '.join(RENDERER_QUALITIES[r])})")
+    _drop_render_conflict(sim, values, typed, quality)
+    material = typed.get("material", MATERIALS[0])
+    if material not in MATERIALS:
+        raise _Invalid(f"--material {material!r}: choose from {', '.join(MATERIALS)}")
+    return values
+
+
+def _bridge_values(ap: argparse.ArgumentParser, path: str, typed: dict[str, Any]
+                   ) -> tuple[SimFile, dict[str, Any]]:
+    """`_file_values` for the ROS bridge. Its --model is the machine and its --machine the topic
+    namespace. `apply_material` tells it that the material was set, for the machines that
+    otherwise keep the material of their scene."""
+    sim, script, models = _open(path, typed.get("model"), typed.get("truck"),
+                                typed.get("machine_file", []), bridge=True)
+    try:
+        if script == FLEET:
+            raise _Invalid("layout fleet cannot be used with the ROS bridge (one machine per "
+                           "bridge)")
+        values = _key_values(ap, sim, typed, bridge=True)
+        host = 0  # the machine that receives the commands
+        if script == TRUCK:
+            kinds = [_kind(m["model"]) for m in sim.machines]
+            host = kinds.index(registry.WHEEL_LOADER)
+            values["scenario"] = "truck_loading"
+            if typed.get("scenario", "truck_loading") == "truck_loading":
+                values["truck"] = models["truck"]
+            else:
+                print(f"{path}: machines[{1 - host}] ({sim.machines[1 - host]['name']}) is not "
+                      f"used with --scenario {typed['scenario']}", file=sys.stderr)
+        name = sim.machines[host]["name"]
+        if "machine" not in typed and (name[0].isdigit() or not name.strip("_")):
+            raise _Invalid(f"machines[{host}].name {name!r} cannot be a ROS namespace (it must "
+                           "start with a letter); type another one with --machine")
+        values |= {"model": models["machine"], "machine": name}
+        if "material" in values or "material" in typed:
+            values["apply_material"] = True
+    except ValueError as e:
+        raise sim.error(str(e)) from e
+    return sim, values
+
+
+def not_in_bridge(sim: SimFile) -> list[str]:
+    """What the file sets for the built-in demo and the run scripts only (skipped by the
+    bridge)."""
+    out = [k.label for k in sim.values if k.bridge == SKIPPED]
+    out += [f"machines[{i}].demo.{k.name}" for i, m in enumerate(sim.machines)
+            for k in m["demo"] if k.bridge == SKIPPED]
+    return out + ([f"args {_show(list(sim.args))}"] if sim.args else [])
 
 
 def _file_values(ap: argparse.ArgumentParser, script: str, path: str, typed: dict[str, Any]
                  ) -> tuple[SimFile, dict[str, Any]]:
     """The file and the defaults that it sets (dest -> value)."""
+    if script == BRIDGE:
+        return _bridge_values(ap, path, typed)
     sim, needed, models = _open(path, typed.get("machine"), typed.get("truck"),
                                 typed.get("machine_file", []))
     try:
         if needed != script:
             raise _Invalid(f"this file starts {needed}, not {script} (start it with "
                            "scripts/simulate.py)")
-        items = [(k, v, k.label) for k, v in sim.values.items()]
-        items += [(k, v, f"machines[{i}].demo.{k.name}")
-                  for i, m in enumerate(sim.machines) for k, v in m["demo"].items()]
-        values: dict[str, Any] = {}
-        for key, v, label in items:
-            choices = _choices(ap, key)
-            if choices and v not in choices:
-                raise _Invalid(f"{label} = {_show(v)}: choose from {', '.join(choices)}")
-            values[key.dest] = v
-        r, q = values.get("renderer"), values.get("quality")
-        if r and q and q not in RENDERER_QUALITIES[r]:
-            raise _Invalid(f"render.quality = {_show(q)} cannot be combined with "
-                           f"render.renderer = {_show(r)} (choose from "
-                           f"{', '.join(RENDERER_QUALITIES[r])})")
-        _drop_render_conflict(sim, values, typed)
-        material = typed.get("material", MATERIALS[0])
-        if material not in MATERIALS:
-            raise _Invalid(f"--material {material!r}: choose from {', '.join(MATERIALS)}")
+        values = _key_values(ap, sim, typed)
         extra = _file_args(ap, sim)
         if "granular_config" in values:
             profile = (None if "granular_config" in typed
@@ -567,11 +655,13 @@ def _load_profile(path: str) -> Any:
 
 def parse_with_config(ap: argparse.ArgumentParser, script: str,
                       argv: Sequence[str] | None = None) -> argparse.Namespace:
-    """`ap.parse_args(argv)` of the run script `script`, with the values of `--config FILE` under
-    the typed options. Without `--config` it is `ap.parse_args(argv)`. The caller goes on as after
-    `parse_args` (`check_renamed`, ...). The parser keeps what was set, for `save_config`."""
+    """`ap.parse_args(argv)` of the run script `script` (or `BRIDGE`), with the values of
+    `--config FILE` under the typed options. Without `--config` it is `ap.parse_args(argv)`. The
+    caller goes on as after `parse_args` (`check_renamed`, ...). The parser keeps what was set,
+    for `save_config`."""
     argv = sys.argv[1:] if argv is None else list(argv)
-    if any(a.partition("=")[0] == "--config" for a in argv):
+    flags = [a.partition("=")[0] for a in argv]
+    if any(f.startswith(_IN_FULL["--config"]) and "--config".startswith(f) for f in flags):
         _add_scenery(ap)
     ns = ap.parse_args(argv)
     _reset(ap)  # the record of old spellings: only the last parse counts
@@ -776,6 +866,13 @@ def fail(error: object) -> NoReturn:
     raise SystemExit(2)
 
 
+def is_setting_error(error: BaseException | None) -> bool:
+    """Whether the simulators raise such an error for settings that do not fit."""
+    # GenesisException (an Exception): by name, this module does not import Genesis
+    return (isinstance(error, (ValueError, RuntimeError))
+            or type(error).__name__ == "GenesisException")
+
+
 class file_errors:
     """`with file_errors(args):` around code that checks the settings or builds the scene. With
     `--config`, a conflict found there ends the script with one line that has the file name.
@@ -788,9 +885,7 @@ class file_errors:
         pass
 
     def __exit__(self, kind: object, error: BaseException | None, tb: object) -> None:
-        # GenesisException (an Exception): by name, this module does not import Genesis
-        if not self.config or not (isinstance(error, (ValueError, RuntimeError))
-                                   or type(error).__name__ == "GenesisException"):
+        if not self.config or not is_setting_error(error):
             return
         # simulate.py hands over "--config FILE" and then the typed arguments
         typed = " (with the typed arguments)" if len(sys.argv) > 3 else ""
