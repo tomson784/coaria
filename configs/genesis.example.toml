@@ -1,4 +1,5 @@
-# Design example only. Starter rejects this backend explicitly.
+# Design example only: `coaria run` accepts the mock backend only and refuses this file.
+# Files that start the simulator are in configs/sim/ (scripts/simulate.py).
 [run]
 backend = "genesis"
 physics_hz = 100

@@ -40,6 +40,7 @@ from coaria.machines.package import add_machine_file_option, apply_machine_files
 from coaria.provenance import run_provenance
 from coaria.robots.registry import SITE_KINDS, builtin_kind, list_machines
 from coaria.robots.site_machines import is_site_machine, site_machine
+from coaria.sim_config import add_config_options, file_errors, parse_with_config
 from coaria.terrain.heightfield import MATERIALS
 
 ap = argparse.ArgumentParser()
@@ -130,7 +131,8 @@ add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION, default="kinemat
                         "torque-limited joints, tool reaction fed back; the other machines: "
                         "error). Combines with --granular mpm (cad_backhoe / "
                         "cad_dozer / cad_truck). Formerly --dynamics physical|kinematic")
-args = ap.parse_args()
+add_config_options(ap)
+args = parse_with_config(ap, "run_site.py")
 check_renamed(ap, args)
 apply_machine_files(ap, args)
 if not is_site_machine(args.machine):
@@ -161,23 +163,33 @@ if args.granular_config:
     from coaria.backends.genesis_site import granular_profile_kwargs
     from coaria.terrain.granular_profile import load_profile
     try:
-        gkw.update(granular_profile_kwargs(args.machine, load_profile(args.granular_config)))
+        with file_errors(args):
+            gkw.update(granular_profile_kwargs(args.machine, load_profile(args.granular_config)))
     except (ValueError, TypeError, ImportError) as e:
         ap.error(f"--granular-config: {e}")
 try:
-    cfg, policy = build_scenario(args.machine, cycles=args.cycles, cameras=cams, camera_res=(w, h),
-                                 scenery=not args.no_scenery, scenery_field=args.field, show_viewer=args.viewer,
-                                 shadow=not args.no_shadow, camera_hz=args.camera_hz,
-                                 render_quality=args.quality, renderer=args.renderer,
-                                 render_randomize=args.randomize_camera,
-                                 render_overrides=args.quality_set,
-                                 render_mode=args.render,
-                                 granular_scene=args.granular_scene,
-                                 granular_substeps=args.granular_substeps,
-                                 granular_vis=args.granular_vis,
-                                 granular_show_proxy=args.granular_show_proxy, device=args.device,
-                                 **gkw)
-    sim = SiteSimulator(cfg)
+    with file_errors(args):
+        cfg, policy = build_scenario(args.machine, cycles=args.cycles,
+                                     cameras=cams, camera_res=(w, h),
+                                     scenery=not args.no_scenery, scenery_field=args.field,
+                                     show_viewer=args.viewer,
+                                     shadow=not args.no_shadow, camera_hz=args.camera_hz,
+                                     render_quality=args.quality, renderer=args.renderer,
+                                     render_randomize=args.randomize_camera,
+                                     render_overrides=args.quality_set,
+                                     render_mode=args.render,
+                                     granular_scene=args.granular_scene,
+                                     granular_substeps=args.granular_substeps,
+                                     granular_vis=args.granular_vis,
+                                     granular_show_proxy=args.granular_show_proxy,
+                                     device=args.device,
+                                     **gkw)
+        sim = SiteSimulator(cfg)
+        if args.config:  # without a file the names are checked when the scene is built
+            names = [*cfg.camera_fixed, "chase", "closeup", "cab", "orbit", "ego"]
+            for c in cams:
+                if c not in names:
+                    raise ValueError(f"unknown camera {c!r} (choose from {', '.join(names)})")
 except ValueError as e:  # invalid particle-mode options: a CLI error, not a traceback
     ap.error(str(e))
 if args.policy == "idle":  # the scenario's layout stays (piles, start pose); no demo motion
@@ -211,7 +223,8 @@ st = sim.state()
 prev = dict(sim.timing)
 t_build = time.perf_counter()
 if cams or args.viewer or particles or sim.n_grains or physical:
-    sim._build()
+    with file_errors(args):
+        sim._build()
 t_build = time.perf_counter() - t_build
 max_late = 0.0
 start = time.perf_counter()

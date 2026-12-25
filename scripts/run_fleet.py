@@ -25,6 +25,7 @@ from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
 from coaria.cli_compat import add_renamed_option, add_render_options, check_renamed
 from coaria.core.naming import LEGACY_MOTION
 from coaria.provenance import run_provenance
+from coaria.sim_config import add_config_options, file_errors, parse_with_config
 from coaria.terrain.protocol import ledger_errors
 
 ap = argparse.ArgumentParser()
@@ -86,7 +87,8 @@ add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION, default="kinemat
                         "dynamic = roller-crawler backhoe and genesis_wl's dynamic wheel "
                         "loader in the same scene (CAD models only; also with --granular-config). "
                         "Formerly --dynamics physical|kinematic")
-args = ap.parse_args()
+add_config_options(ap)
+args = parse_with_config(ap, "run_fleet.py")
 check_renamed(ap, args)
 if args.render is None:  # default: deferred (RTF first, frames one render late)
     args.render = "deferred"
@@ -114,18 +116,21 @@ if args.granular_config:
 
     from coaria.terrain.granular_profile import load_profile
     try:
-        cfg = _replace(cfg, granular=load_profile(args.granular_config))
+        with file_errors(args):
+            cfg = _replace(cfg, granular=load_profile(args.granular_config))
     except (ValueError, TypeError, ImportError) as e:
         ap.error(f"--granular-config: {e}")
 t_build = time.perf_counter()
 try:
-    sim = FleetSimulator(cfg)
+    with file_errors(args):
+        sim = FleetSimulator(cfg)
 except ValueError as e:  # invalid particle / pool options: a CLI error, not a traceback
     if not args.granular_config and args.grains is None:
         raise
     ap.error(str(e))
 if cams:
-    sim._render()  # build the scene and warm up (not timed)
+    with file_errors(args):
+        sim._render()  # build the scene and warm up (not timed)
 t_build = time.perf_counter() - t_build
 rho = sim.material.density
 np.save(out / "height_initial.npy", sim.terrain.height.copy())

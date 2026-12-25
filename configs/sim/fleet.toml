@@ -1,0 +1,36 @@
+# An excavator and a wheel loader load two dump trucks.
+# Start: python scripts/simulate.py configs/sim/fleet.toml   (keys: docs/manual.md)
+format = "coaria.sim/0.1"
+
+[world]
+layout   = "fleet"           # fixed: these four names and models
+field    = "pit"             # pit | river
+material = "crushed_stone"
+
+[[machines]]
+name  = "excavator"
+model = "cad_backhoe"
+demo  = { cycles = 6 }       # dig cycles into truck_a
+
+[[machines]]
+name  = "loader"
+model = "cad_wl"
+demo  = { passes = 2 }       # bucket loads into truck_b
+
+[[machines]]
+name  = "truck_a"
+model = "cad_truck"
+
+[[machines]]
+name  = "truck_b"
+model = "cad_truck"
+
+[method]
+motion = "kinematic"         # dynamic | kinematic
+cell   = 0.2                 # m; the default of this layout, chosen for RTF
+
+[render]
+cameras = ["overview", "ego_excavator", "ego_loader"]
+
+[run]
+policy = "demo"              # demo | idle

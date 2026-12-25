@@ -30,6 +30,7 @@ from coaria.machines.package import add_machine_file_option, apply_machine_files
 from coaria.provenance import run_provenance
 from coaria.robots.dump_truck import TRUCKS
 from coaria.robots.wheel_loader import MODELS
+from coaria.sim_config import add_config_options, file_errors, parse_with_config
 from coaria.terrain.protocol import ledger_errors
 
 ap = argparse.ArgumentParser()
@@ -89,7 +90,8 @@ add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION, default="dynamic
                    help="motion model: dynamic = Genesis rigid-body wheel loader "
                         "(default); kinematic = pose set directly from the same commands, terrain "
                         "reaction not fed back (formerly --dynamics physical|kinematic)")
-args = ap.parse_args()
+add_config_options(ap)
+args = parse_with_config(ap, "run_truck_loading.py")
 check_renamed(ap, args)
 apply_machine_files(ap, args)
 if args.machine not in MODELS:
@@ -120,7 +122,8 @@ cfg, params = truck_loading_config(
 if args.no_truck_walls:
     cfg = dataclasses.replace(cfg, truck_walls=False)
 truck, truck_pose = cfg.truck, cfg.truck_pose
-be = GenesisWheelLoaderBackend(cfg)
+with file_errors(args):
+    be = GenesisWheelLoaderBackend(cfg)
 control_hz = 20
 ticks = cfg.physics_hz // control_hz
 name = f"{args.machine}_{args.material}" + (f"_{args.tag}" if args.tag else "")
@@ -135,7 +138,8 @@ if idle:
     pol = IdleWheelLoaderPolicy(ticks * be.tick_ns)
 
 t_build = time.perf_counter()
-be.connect()
+with file_errors(args):
+    be.connect()
 t_build = time.perf_counter() - t_build
 obs = be.reset()
 pol.reset()
