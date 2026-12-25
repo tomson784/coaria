@@ -671,8 +671,8 @@ class SiteSimulator:
         # the simulated tool pose (`_granular_physical_pre` / `_granular_post`)
 
     def _tick_physical(self, record_total: bool = True) -> None:
-        """One physics tick of the physical machine: commands -> terrain / dump truck (pose of the
-        last step) -> one scene step -> read the simulated state."""
+        """One physics tick of the physical dump truck: commands -> terrain / bed load (pose of
+        the last step) -> one scene step -> read the simulated state."""
         t0 = time.perf_counter()
         dt, s, c = self.dt, self.spec, self.cmd
         ph = self._phys
@@ -692,17 +692,8 @@ class SiteSimulator:
             rate = float(np.clip(c.joint_rates.get("vessel", 0.0), -lim, lim))
             ph.command(self._v_ref, self._w_ref, rate, dt)
         self.conveyor_on = bool(c.conveyor_on)
-        pose = self._update_tool()
         t1 = time.perf_counter()
         t = self.terrain
-        if pose is not None:  # (no tool on cad_truck) the reaction resists, never pushes
-            from coaria.backends.site_physical import GRAVITY, dissipative_reaction
-            rep = t.interact(s.tool.geometry, pose, dt)
-            f = dissipative_reaction(rep.force, pose.velocity, ph.mass, dt,
-                                     ph.p.reaction_clamp_w * ph.mass * GRAVITY)
-            ph.reaction_max = max(ph.reaction_max, float(np.linalg.norm(f)))
-            self.gt.last = rep
-            self.gt.payload_volume = t.payload_volume
         if self.vessel is not None:
             self._dump_truck_tick(dt)
             ph.update_payload(self.vessel, self.material.density)
