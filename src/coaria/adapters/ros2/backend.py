@@ -1,7 +1,7 @@
 """Backends the SIM bridge can host (ROS-free).
 
 The bridge needs a simulation backend that accepts machine-level commands:
-`CommandSimBackend`. `make_backend` builds
+`coaria.core.interfaces.CommandSimBackend` (also importable from here). `make_backend` builds
 - "mock": `MockMachineBackend` (no physics engine, any tick; `cameras`: synthetic frames;
   `lidars`: synthetic clouds of the flat ground).
 - "genesis": `GenesisWheelLoaderBackend` with `control_mode="machine"`,
@@ -25,10 +25,9 @@ from __future__ import annotations
 import gc
 import importlib.util
 import warnings
-from typing import Any, Protocol, runtime_checkable
+from typing import Any
 
-from coaria.core.contracts import Observation
-from coaria.core.machine import MachineCommand, MachineSchema
+from coaria.core.interfaces import CommandSimBackend
 from coaria.core.naming import (
     BRIDGE_RENDER_MODE_LEGACY,
     LEGACY_MOTION,
@@ -140,18 +139,6 @@ def freeze_gc_after_connect() -> bool:
 def unfreeze_gc() -> None:
     """Undo `freeze_gc_after_connect` (when it returned True)."""
     gc.unfreeze()
-
-
-@runtime_checkable
-class CommandSimBackend(Protocol):
-    schema: MachineSchema
-    tick_ns: int
-
-    def connect(self) -> None: ...
-    def disconnect(self) -> None: ...
-    def observe(self) -> Observation: ...
-    def send_command(self, cmd: MachineCommand) -> None: ...  # raises ValueError if rejected
-    def step(self, ticks: int = 1) -> Observation: ...
 
 
 def resolve_truck(scenario: str, truck: str = "") -> str:

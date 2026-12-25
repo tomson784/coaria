@@ -291,7 +291,7 @@ class SiteJointBackend:
                                         objects=c.lidar_objects)
         self._reset_state()
 
-    # --- bridge hosting (coaria.adapters.ros2: CommandSimBackend) ---------------------------
+    # --- bridge hosting (coaria.core.interfaces: CommandSimBackend) -------------------------
     control_mode = "joint"
     is_site_machine = True  # the bridge publishes no wheel-loader joint_states for it
 
