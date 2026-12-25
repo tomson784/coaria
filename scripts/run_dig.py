@@ -22,7 +22,12 @@ from pathlib import Path
 import numpy as np
 
 from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfig, dynamic_layer
-from coaria.cli_compat import add_renamed_option, add_render_options, check_renamed
+from coaria.cli_compat import (
+    add_renamed_option,
+    add_render_options,
+    camera_resolution,
+    check_renamed,
+)
 from coaria.core.naming import LEGACY_MOTION
 from coaria.machines.package import add_machine_file_option, apply_machine_files
 from coaria.policies.wheel_loader_dig import DigParams, WheelLoaderDigPolicy
@@ -139,7 +144,7 @@ if args.seconds is None:
     args.seconds = 30.0 if args.policy == "idle" else 40.0
 
 cams = tuple(c for c in args.cameras.split(",") if c)
-w, h = (int(x) for x in args.res.split("x"))
+w, h = camera_resolution(ap, args.res)
 with file_errors(args, "--granular-region: "):
     region = (tuple(float(v) for v in args.granular_region.split(","))
               if args.granular_region else None)

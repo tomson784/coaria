@@ -23,7 +23,12 @@ from pathlib import Path
 import numpy as np
 
 from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
-from coaria.cli_compat import add_renamed_option, add_render_options, check_renamed
+from coaria.cli_compat import (
+    add_renamed_option,
+    add_render_options,
+    camera_resolution,
+    check_renamed,
+)
 from coaria.core.naming import LEGACY_MOTION
 from coaria.provenance import run_provenance
 from coaria.sim_config import add_config_options, file_errors, parse_with_config, save_config
@@ -97,7 +102,7 @@ if args.seconds is None:
     args.seconds = 30.0 if args.policy == "idle" else 150.0
 
 cams = tuple(c for c in args.cameras.split(",") if c)
-w, h = (int(x) for x in args.res.split("x"))
+w, h = camera_resolution(ap, args.res)
 out = Path(args.out) / args.tag if args.tag else Path(args.out)
 out.mkdir(parents=True, exist_ok=True)
 cfg = FleetConfig(cameras=cams, camera_res=(w, h), excavator_cycles=args.cycles,

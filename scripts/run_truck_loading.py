@@ -25,7 +25,12 @@ import numpy as np
 
 from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, dynamic_layer
 from coaria.backends.truck_scenario import make_policy, truck_loading_config
-from coaria.cli_compat import add_renamed_option, add_render_options, check_renamed
+from coaria.cli_compat import (
+    add_renamed_option,
+    add_render_options,
+    camera_resolution,
+    check_renamed,
+)
 from coaria.core.naming import LEGACY_MOTION
 from coaria.machines.package import add_machine_file_option, apply_machine_files
 from coaria.provenance import run_provenance
@@ -109,7 +114,7 @@ if args.seconds is None:
     args.seconds = 30.0 if args.policy == "idle" else 160.0
 
 cams = tuple(c for c in args.cameras.split(",") if c)
-w, h = (int(x) for x in args.res.split("x"))
+w, h = camera_resolution(ap, args.res)
 cfg, params = truck_loading_config(
     args.machine, args.material, args.passes, truck=args.truck, plant=args.plant, cameras=cams, camera_res=(w, h),
     show_viewer=args.viewer, scenery=not args.no_scenery, scenery_field=args.field, shadow=not args.no_shadow,

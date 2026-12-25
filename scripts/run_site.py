@@ -35,7 +35,12 @@ import numpy as np
 
 from coaria.backends.genesis_site import SiteSimulator
 from coaria.backends.site_scenarios import build_scenario
-from coaria.cli_compat import add_renamed_option, add_render_options, check_renamed
+from coaria.cli_compat import (
+    add_renamed_option,
+    add_render_options,
+    camera_resolution,
+    check_renamed,
+)
 from coaria.core.naming import LEGACY_MOTION
 from coaria.machines.package import add_machine_file_option, apply_machine_files
 from coaria.provenance import run_provenance
@@ -149,7 +154,7 @@ if args.seconds is None:
                     else 180.0 if args.motion == "dynamic" else 90.0)
 
 cams = tuple(c for c in args.cameras.split(",") if c)
-w, h = (int(x) for x in args.res.split("x"))
+w, h = camera_resolution(ap, args.res)
 spec = site_machine(args.machine)
 gkw = {"material": args.material, "grain_pool": args.grains,
        "grain_cohesion": args.grain_cohesion, "granular": args.granular, "particle_budget": args.particle_budget,

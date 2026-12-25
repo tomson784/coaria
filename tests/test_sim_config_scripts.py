@@ -427,3 +427,24 @@ def test_simulate_hands_over_to_the_script():
     assert r.returncode == 0, r.stderr
     assert r.stdout.startswith("usage: run_site.py") and "--scenery" in r.stdout
     assert "--config FILE" not in r.stdout  # internal
+
+
+@pytest.mark.parametrize("script", S.ALL)
+@pytest.mark.parametrize("value", ["640", "640x", "axb", "1x2x3"])
+def test_unreadable_resolution_is_a_usage_error(monkeypatch, tmp_path, capsys, script, value):
+    path = str(ROOT / "scripts" / script)
+    monkeypatch.setattr(sys, "argv", [path, "--res", value, "--out", str(tmp_path / "out")])
+    with pytest.raises(SystemExit) as e:
+        runpy.run_path(path, run_name="__main__")
+    err = capsys.readouterr().err
+    assert e.value.code == 2
+    assert f"--res {value!r}: use WIDTHxHEIGHT in pixels" in err
+    assert not (tmp_path / "out").exists()
+
+
+def test_unknown_camera_lists_the_fixed_views(monkeypatch, tmp_path, capsys):
+    path = _file(tmp_path, "truck_loading", LAYOUTS["truck_loading"],
+                 '[render]\ncameras = ["nope"]')
+    err = _exit(monkeypatch, tmp_path, capsys, path)
+    names = err.split("choose from ")[1].strip().split(", ")
+    assert {"truck_side", "bed", "ego"} <= set(names) and len(names) == len(set(names))
