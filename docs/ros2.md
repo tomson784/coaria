@@ -412,7 +412,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_wl --scenar
 | `--device` | `cpu` | `cpu`. `gpu` can also be chosen, but this image has no CUDA torch (not verified) |
 | `--seed` | 0 | Genesis random seed |
 | `--motion` | machine default | Motion model: `kinematic` or `dynamic`. Unset: `dynamic` for the wheel loader, `kinematic` for cad_backhoe, cad_backhoe20, cad_dozer and cad_truck (§16.6). The wheel loader takes `dynamic` only: `--motion kinematic` is rejected (the kinematic wheel loader takes the 4-value `Action` only) |
-| `--resistance` | `simple` | Digging resistance model: `simple`, or `wedge` (kinematic motion model only). `wedge` is refused for the wheel loader, which is always dynamic here. The parts of the force are not published. The same option exists in `shm_host` (`--frontend cpp`) |
+| `--resistance` | `simple` | Digging resistance model: `simple`, or `wedge`. In the kinematic motion model the force of `wedge` is only logged. In the dynamic motion model `wedge` is available only for a single `cad_backhoe`, where it acts on the machine. `wedge` is refused for the wheel loader, which is always dynamic here. The parts of the force are not published. The same option exists in `shm_host` (`--frontend cpp`) |
 | `--field`, `--no-scenery` | `pit`, scenery drawn | Background field (`pit`, `river`); do not draw the scenery |
 | `--plant` | `field` | Wheel loaders only: `field` (the plant of the field) or `cad` (the conveyor of `assets/models`) |
 | `--cell` | 0.1 | Terrain grid (m) |
