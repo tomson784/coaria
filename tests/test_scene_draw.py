@@ -51,8 +51,9 @@ def _load(depth=0.6):
 
 @pytest.fixture
 def drawn(monkeypatch):
-    """(key, mesh, T) of every debug mesh drawn or removed."""
+    """(key, mesh, T) of every debug mesh drawn or removed. The drawn robots stay where they are."""
     log = []
+    monkeypatch.setattr(genesis_fleet, "pose_entities", lambda poses: None)
 
     def replace(scene, dbg, poses, key, mesh, T=None):
         log.append((key, mesh, T))
@@ -242,7 +243,7 @@ def _fleet():
         exc_slot=slot(0.0), exc_robot=None, wl_robot=None, pool=None, cams={}, pipe=None,
         trucks=[SimpleNamespace(name="truck_a", T=_T(3.0), load=_load())], _truck_ents={},
         _truck_mesh={"truck_a": "truck mesh"}, _truck_drawn={}, t_ns=0,
-        timing={"vis": 0.0, "render": 0.0}, _pose_robot=lambda *a: a, _pose_entities=lambda p: None,
+        timing={"vis": 0.0, "render": 0.0}, _pose_robot=lambda *a: a,
         _cam_frames=SimpleNamespace(begin=lambda pipe: None, end=lambda pipe: None))
     return sim, t
 
