@@ -39,8 +39,10 @@ Every number in a suite is PROVISIONAL. Pure Python.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from math import cos, isfinite
+from typing import Any
 
 PHYSICS_HZ = 100
 
@@ -236,5 +238,22 @@ class SensorSuite:
         raise KeyError(f"suite {self.full_id}: no sensor {name!r}")
 
 
+@dataclass(frozen=True)
+class SensorSetup:
+    """What a receiver has to know about the sensors of one machine: calibration and rates, no
+    simulated state. `cameras` and `lidars` by name without the prefix of the frame name
+    ("camera_ego" -> "ego"), each with its static mount: "parent" (a link of the machine) and "T"
+    (4x4 pose of the optical / LiDAR frame in it); a camera also with "K" (3x3 pinhole) and "res"
+    (width, height)."""
+    suite: SensorSuite | None = None
+    cameras: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    camera_hz: int = 0
+    lidars: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    lidar_hz: int = 0
+
+    def __bool__(self) -> bool:
+        return bool(self.suite or self.cameras or self.lidars)
+
+
 __all__ = ["ENCODINGS", "GNSS_FIX", "HEADING_AXIS_TOL_RAD", "MIN_HEADING_BASELINE_M", "PAYLOAD_SIZE", "SENSOR_TYPES", "TRACK_SIDES", "UNSUPPORTED_ENCODING",
-           "Datum", "MountPose", "Noise", "SensorSpec", "SensorSuite"]
+           "Datum", "MountPose", "Noise", "SensorSetup", "SensorSpec", "SensorSuite"]

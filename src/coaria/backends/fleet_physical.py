@@ -191,6 +191,14 @@ class PhysicalLoader(LoaderBody):
                                              (s.boom_joint, d.boom_dof),
                                              (s.bucket_joint, d.bucket_dof))}
 
+    def base_twist(self) -> tuple[np.ndarray, np.ndarray] | None:
+        """Linear and angular velocity of the simulated base link (at its origin, world frame)
+        now; None without a body."""
+        if self.d is None:
+            return None
+        return (_np(self.entity.get_vel()).astype(float).reshape(3),
+                _np(self.entity.get_ang()).astype(float).reshape(3))
+
     def drive_velocity(self) -> list[float]:
         """Spin [rad/s] of the simulated wheels now, in the order of the spec."""
         if self.d is None:

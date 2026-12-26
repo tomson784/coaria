@@ -174,7 +174,9 @@ def test_every_key_is_mapped_skipped_or_refused():
         want = (S.SKIPPED if k.label in skipped else S.REFUSED if k.label == "method.particles"
                 else None)
         assert k.bridge == want if want else k.bridge.startswith("--") or not k.bridge, k.label
-    assert {k.label for k in S.KEYS} == {*MAPPED, *skipped, "machine_files", "method.particles"}
+    # [lidar] is only for layout free, which has a bridge of its own (test_ros2_scene_config.py)
+    assert {k.label for k in S.KEYS if k.section != "lidar"} == {
+        *MAPPED, *skipped, "machine_files", "method.particles"}
 
 
 @pytest.mark.parametrize("label", MAPPED)

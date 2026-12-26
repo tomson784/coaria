@@ -8,12 +8,15 @@ Per machine, under its name in the scene:
 - `/<name>/feedback` (coaria_msgs/MachineFeedback; transient-local depth 1), with the command
   counters of this machine
 - `/<name>/joint_states` (sensor_msgs/JointState: the work joints)
+- `/<name>/sensors/...`: camera, LiDARs and the sensors of a suite, for a machine that has them
+  (`scene_sensors`)
 For the whole scene:
 - `/clock` (rosgraph_msgs/Clock): the one simulation time of all machines
 - `/sim/step` (coaria_msgs/srv/SceneStep, lockstep only), `/sim/reset`
   (coaria_msgs/srv/SceneReset, both modes)
 - `/sim/bridge_status` (diagnostic_msgs/DiagnosticStatus; transient-local depth 1)
-No ground truth is published. There are no cameras, LiDARs or machine I/O sensors here.
+- `/tf_static` (optional): the mounts of the sensors, frames named `<name>/<frame>`
+No ground truth is published.
 
 Modes, as in `bridge` (one machine per process):
 - ros2_realtime: a physics thread steps the scene one tick per period of the wall clock and never
@@ -55,6 +58,7 @@ from rclpy.signals import SignalHandlerOptions
 from rclpy.task import Future
 from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import JointState
+from tf2_msgs.msg import TFMessage
 
 from coaria.core.contracts import Observation
 from coaria.core.interfaces import MachinePort, SceneBackend
@@ -64,6 +68,7 @@ from .backend import freeze_gc_after_connect, unfreeze_gc
 from .bridge import (
     CLOCK_QOS,
     FEEDBACK_QOS,
+    INFO_QOS,
     LOCKSTEP_COMMAND_QOS,
     REALTIME_COMMAND_QOS,
     STATUS_QOS,
@@ -80,9 +85,12 @@ from .scene_config import (
     describe,
     parse_args,
     scene_from_args,
+    sensor_setups,
 )
+from .scene_sensors import MAX_IO_STEP_TICKS, Item, MachineSensorTopics
 
 Observations = Mapping[str, Observation]
+Output = tuple[list[MachineFeedbackMsg], dict[str, list[Item]]]  # what a step publishes
 
 
 class _MachineTopics:
@@ -177,6 +185,8 @@ class SceneBridge:
         self.scene = scene
         self.machines = {n: _MachineTopics(m, cfg.lockstep_queue)
                          for n, m in scene.machines.items()}
+        self.sensors = {n: MachineSensorTopics(n, s, scene.machines[n].schema)
+                        for n, s in sensor_setups(scene).items()}
         self.lockstep = cfg.mode is BridgeMode.LOCKSTEP
         self._freeze_gc, self._gc_frozen = freeze_gc, False
         self._stats_lock = threading.Lock()
@@ -186,7 +196,8 @@ class SceneBridge:
         self._win = (0, 0.0, 0.0, 0)  # status window: ticks, step sum, wall, overruns
         self.failed: str | None = None  # first fatal error; nothing steps any more
         self._obs_slot: LatestSlot[Observations] = LatestSlot()
-        self._pending: deque[list[MachineFeedbackMsg]] = deque()  # published after the response
+        self._pending: deque[Output] = deque()  # published after the response
+        self._first: dict[str, list[Item]] = {}  # images of the start, with the first step
         self._waiters: list[tuple[dict[str, int], Future]] = []  # steps waiting for sequences
         # realtime reset: request -> physics thread -> `_on_ready`, which answers it
         self._reset_lock = threading.Lock()
@@ -232,6 +243,13 @@ class SceneBridge:
         for m in self.machines.values():
             m.advertise(node, cfg, self._guarded("command", self._command_callback(m)),
                         cmd_group, pub_group)
+        for s in self.sensors.values():
+            s.advertise(node, self.scene.tick_ns, self.lockstep, pub_group)
+            s.publish_info(self.scene.stamp())
+        if cfg.publish_tf_static:
+            self._tf_pub = node.create_publisher(TFMessage, "/tf_static", INFO_QOS)
+            self._tf_pub.publish(TFMessage(
+                transforms=[t for s in self.sensors.values() for t in s.transforms()]))
         self._clock_pub = (node.create_publisher(Clock, "/clock", CLOCK_QOS)
                            if cfg.publish_clock else None)
         self._status_pub = node.create_publisher(
@@ -254,7 +272,12 @@ class SceneBridge:
         self.executor = SingleThreadedExecutor(context=self.context)
         self.executor.add_node(node)
         self._win = (0, 0.0, time.monotonic(), 0)
-        self._publish(self._feedback(obs))  # epoch and stamp for the first commands
+        self._publish((self._feedback(obs), {}))  # epoch and stamp for the first commands
+        # nobody can have subscribed to an image yet: it waits for the first step or tick
+        if self.lockstep:
+            self._first = self._number(obs)
+        else:
+            self._keep(obs)
         self._publish_status("ready")
         self._spin = threading.Thread(target=self._spin_loop, name="ros-executor", daemon=True)
         self._spin.start()
@@ -397,6 +420,7 @@ class SceneBridge:
             if req is not None:
                 obs = self._reset_scene(req[0])
                 self._obs_slot.take()  # of the old epoch
+                self._keep(obs)
                 self._reset_done.append((req[1], obs))
                 self._guard.trigger()
                 deadline = time.monotonic()  # no burst after the reset
@@ -405,7 +429,9 @@ class SceneBridge:
                 cmd = m.slot.take()
                 if cmd is not None:
                     m.apply(cmd)
-            self._obs_slot.put(self._step(1))
+            obs = self._step(1)
+            self._keep(obs)
+            self._obs_slot.put(obs)
             self._guard.trigger()  # wakes the executor; does not wait for the publish
             deadline += period
             delay = deadline - time.monotonic()
@@ -423,12 +449,12 @@ class SceneBridge:
         """realtime, executor thread: answer a finished reset, publish the latest feedback."""
         while self._reset_done:
             fut, obs = self._reset_done.popleft()
-            self._publish(self._feedback(obs))
+            self._publish((self._feedback(obs), {}))
             if not fut.done():
                 fut.set_result(obs)
         obs = self._obs_slot.take()
         if obs is not None:
-            self._publish(self._feedback(obs))
+            self._publish((self._feedback(obs), {n: s.take() for n, s in self.sensors.items()}))
 
     # ----------------------------------------------------------------- services
     def _answer(self, res, message: str = "", fb: list[MachineFeedbackMsg] | None = None):
@@ -444,7 +470,8 @@ class SceneBridge:
             if self.lockstep:
                 self._flush_publish()  # the topics of the last step first
                 obs = self._reset_scene(int(req.seed))
-                self._publish(self._feedback(obs))
+                self._first = {}
+                self._publish((self._feedback(obs), self._number(obs)))
             else:
                 fut = self._reset_fut = Future()
                 with self._reset_lock:
@@ -479,8 +506,10 @@ class SceneBridge:
                 note, message = self._apply_commands(req)
             if message:
                 return self._answer(res, message, self._feedback(self.scene.observe()))
-            fb = self._feedback(self._step(int(req.ticks)))
-            self._pending.append(fb)
+            obs = self._step(int(req.ticks))
+            fb, new, first = self._feedback(obs), self._number(obs), self._first
+            self._first = {}
+            self._pending.append((fb, {n: first.get(n, []) + x for n, x in new.items()}))
             self.executor.create_task(self._flush_publish)  # runs after the response is sent
             self._answer(res, fb=fb)
             res.message = note
@@ -493,6 +522,9 @@ class SceneBridge:
         """Why the request is refused; "" if it is well formed."""
         if req.ticks < 1:
             return "ticks must be >= 1"
+        if self.sensors and req.ticks > MAX_IO_STEP_TICKS:
+            return (f"ticks {req.ticks} > {MAX_IO_STEP_TICKS}: with sensors a step has at most "
+                    f"{MAX_IO_STEP_TICKS} ticks (every message of a step fits the queues)")
         for what, names, values in (("machines and commands", req.machines, req.commands),
                                     ("wait_machines and wait_sequences", req.wait_machines,
                                      req.wait_sequences)):
@@ -554,7 +586,19 @@ class SceneBridge:
     def _feedback(self, obs: Observations) -> list[MachineFeedbackMsg]:
         return [m.feedback(obs[n]) for n, m in self.machines.items()]
 
-    def _publish(self, fb: list[MachineFeedbackMsg]) -> None:
+    def _number(self, obs: Observations) -> dict[str, list[Item]]:
+        """lockstep: every sensor frame of the observations."""
+        return {n: s.number(obs[n].sensors) for n, s in self.sensors.items()}
+
+    def _keep(self, obs: Observations) -> None:
+        """realtime, stepping thread: the sensor frames for the executor."""
+        for n, s in self.sensors.items():
+            s.put(obs[n].sensors)
+
+    def _publish(self, output: Output) -> None:
+        fb, items = output
+        for n, x in items.items():
+            self.sensors[n].publish(x, fb[0].stamp_ns, fb[0].epoch)
         for m, msg in zip(self.machines.values(), fb, strict=True):
             m.publish(msg)
         if self._clock_pub is not None:
@@ -581,9 +625,18 @@ class SceneBridge:
                    "step_ms_max": 1e3 * self.step_s_max, "connect_s": self.connect_s,
                    "commands_flushed": self.commands_flushed}
         ms = self.machines.values()
-        return {**out, "received": sum(m.received for m in ms),
+        out |= {"received": sum(m.received for m in ms),
                 "rejected": sum(m.rejected for m in ms),
                 "overwritten": sum(m.slot.overwritten for m in ms)}
+        if self.sensors:
+            ss = self.sensors.values()
+            scans = [x["lidar"]["skipped"] for x in self.scene.sensor_stats().values()
+                     if "lidar" in x]
+            out |= {"sensors_published": sum(s.published for s in ss),
+                    "sensors_overwritten": sum(s.overwritten for s in ss),
+                    "sensors_dropped": sum(s.dropped for s in ss),
+                    "lidar_skipped": sum(scans)}
+        return out
 
     def _publish_status(self, state: str = "") -> None:
         st, now = self.stats(), time.monotonic()
@@ -597,6 +650,8 @@ class SceneBridge:
         elif st["overruns"] > o0:
             level = DiagnosticStatus.WARN
             message = f"{st['overruns'] - o0} overruns in the last window"
+        elif st.get("sensors_dropped"):
+            level, message = DiagnosticStatus.WARN, "sensor frames dropped"
         else:
             level, message = DiagnosticStatus.OK, state or "running"
         values = {"mode": self.config.mode.value, "machines": ",".join(self.machines),

@@ -1,9 +1,10 @@
 """Configuration and command line of the scene bridge (`scene_bridge`), ROS-free.
 
 `make_scene` builds what the bridge hosts, a `coaria.core.interfaces.SceneBackend`:
-- "genesis": `coaria.backends.machine_scene.MachineScene`, headless and without pictures. Genesis
-  is loaded for machines in the dynamic motion model and for rigid grains only.
-- "mock": `coaria.backends.mock_scene.MockScene`, the same machine names without physics."""
+- "genesis": `coaria.backends.machine_scene.MachineScene`, headless. Genesis is loaded for
+  machines in the dynamic motion model, for rigid grains and for cameras only.
+- "mock": `coaria.backends.mock_scene.MockScene`, the same machine names without physics and
+  without sensors."""
 from __future__ import annotations
 
 import argparse
@@ -11,8 +12,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from coaria.cli_compat import (
+    add_lidar_options,
+    add_render_options,
+    camera_resolution,
+    check_renamed,
+)
 from coaria.core.interfaces import SceneBackend
 from coaria.core.naming import MOTION_MODELS
+from coaria.core.sensors import SensorSetup
 from coaria.machines.package import add_machine_file_option, apply_machine_files
 from coaria.private_models import check_private_model
 from coaria.sim_config import SCENE_BRIDGE, not_in_scene_bridge, parse_with_config
@@ -31,6 +39,7 @@ class SceneBridgeConfig:
     status_period_s: float = 1.0  # bridge_status period, wall clock
     publish_clock: bool = True
     publish_joint_states: bool = True
+    publish_tf_static: bool = False  # mounts of the sensors, frames named <machine>/<frame>
 
     def __post_init__(self) -> None:
         if not self.real_time_factor > 0:
@@ -97,6 +106,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                    help="number of rigid grains that all machines share (default 0)")
     p.add_argument("--cell", type=float, default=0.2, help="terrain grid cell [m]")
     add_machine_file_option(p)
+    add_lidar_options(p)
+    p.add_argument("--cameras", default="",
+                   help="comma list of cameras on the machines: ego_<machine>")
+    p.add_argument("--camera-res", default="640x360", help="WIDTHxHEIGHT")
+    p.add_argument("--camera-hz", type=int, default=20, help="must divide the physics rate")
+    add_render_options(p, "--render-quality")
+    p.add_argument("--field", default="pit", choices=["pit", "river"],
+                   help="background field in the images")
+    p.add_argument("--no-scenery", action="store_true", help="do not draw the scenery")
+    p.add_argument("--publish-tf-static", action="store_true",
+                   help="mounts of the cameras, LiDARs and suite sensors on /tf_static")
     p.add_argument("--rtf", type=float, default=1.0, help="realtime pacing factor")
     p.add_argument("--no-clock", action="store_true", help="do not publish /clock")
     p.add_argument("--no-joint-states", action="store_true")
@@ -104,22 +124,37 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                    help="bridge_status period [s, wall clock]")
     p.set_defaults(machines=(), piles=(), terrain_origin=None, terrain_size=None)  # from the file
     a = parse_with_config(p, SCENE_BRIDGE, argv)
+    check_renamed(p, a)
     apply_machine_files(p, a)
-    a.skipped = not_in_scene_bridge(p._coaria_set[1])
+    a.camera_res = camera_resolution(p, a.camera_res)
+    a.cameras = tuple(c for c in a.cameras.split(",") if c)
+    own = {f"ego_{m['name']}" for m in a.machines}
+    if unknown := sorted(set(a.cameras) - own):
+        p.error(f"--cameras: {', '.join(unknown)}: choose from {', '.join(sorted(own))}")
+    a.skipped = not_in_scene_bridge(p._coaria_set[1], bool(a.cameras))
     return a
 
 
 def bridge_config(a: argparse.Namespace) -> SceneBridgeConfig:
     return SceneBridgeConfig(mode=BridgeMode(a.mode), real_time_factor=a.rtf,
                              status_period_s=a.status_period, publish_clock=not a.no_clock,
-                             publish_joint_states=not a.no_joint_states)
+                             publish_joint_states=not a.no_joint_states,
+                             publish_tf_static=a.publish_tf_static)
 
 
 def scene_from_args(a: argparse.Namespace) -> SceneBackend:
+    realtime = BridgeMode(a.mode) is BridgeMode.REALTIME
     area = {k: tuple(v) for k in ("terrain_origin", "terrain_size") if (v := getattr(a, k))}
     return make_scene(a.backend, a.machines, a.piles, motion=a.motion, material=a.material,
                       cell=a.cell, grain_pool=a.grains, contacts=False,
-                      out_dir="outputs/scene_bridge", **area)
+                      out_dir="outputs/scene_bridge", **area,
+                      lidar_hz=a.lidar_hz, lidar_pattern=a.lidar_pattern,
+                      lidar_fields=a.lidar_fields, lidar_objects=a.lidar_objects,
+                      # the physics thread of the realtime mode waits for no scan and no image
+                      lidar_wait=not realtime, render_mode="deferred" if realtime else "sync",
+                      cameras=a.cameras, camera_res=a.camera_res, camera_hz=a.camera_hz,
+                      all_images=True, renderer=a.renderer, render_quality=a.render_quality,
+                      scenery=not a.no_scenery, scenery_field=a.field)
 
 
 def describe(a: argparse.Namespace, scene: SceneBackend) -> list[str]:
@@ -127,10 +162,27 @@ def describe(a: argparse.Namespace, scene: SceneBackend) -> list[str]:
     lines = [f"not used by the scene bridge: {', '.join(a.skipped)}"] if a.skipped else []
     if a.backend == "genesis":
         lines.append(f"material={a.material} cell={a.cell:g} grains={a.grains}")
+    elif a.cameras or any(m.get("lidars") or m.get("sensor_suite") for m in a.machines):
+        lines.append("the mock has no sensors")
     machines: Mapping[str, Any] = scene.machines
+    setups = sensor_setups(scene)
     return lines + [f"/{n}: {m.model}" + (f" ({m.motion})" if hasattr(m, "motion") else "")
-                    + f" schema={m.schema.id}" for n, m in machines.items()]
+                    + f" schema={m.schema.id}" + _sensors(setups.get(n))
+                    for n, m in machines.items()]
+
+
+def sensor_setups(scene: SceneBackend) -> dict[str, SensorSetup]:
+    """The machines of the scene that have sensors (`MachineScene.sensor_setups`)."""
+    get = getattr(scene, "sensor_setups", None)
+    return {n: s for n, s in get().items() if s} if callable(get) else {}
+
+
+def _sensors(s: SensorSetup | None) -> str:
+    if s is None:
+        return ""
+    return "".join([*(f" camera={c}" for c in s.cameras), *(f" lidar={n}" for n in s.lidars),
+                    f" suite={s.suite.full_id}" if s.suite else ""])
 
 
 __all__ = ["BACKENDS", "SCENE_NS", "SceneBridgeConfig", "bridge_config", "check_names", "describe",
-           "make_scene", "parse_args", "scene_from_args"]
+           "make_scene", "parse_args", "scene_from_args", "sensor_setups"]

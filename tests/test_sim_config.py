@@ -123,7 +123,7 @@ def test_manual_lists_every_key_with_its_option(name):
     keys = {k.name for k in S.KEYS if k.section != "demo"}
     assert set(options) == keys | {
         "format", "args", "layout", "name", "model", "demo", "terrain_origin", "terrain_size", "pose",
-        "motion", "x", "y", "radius", "height", "top_radius", "length"}
+        "motion", "lidars", "sensor_suite", "x", "y", "radius", "height", "top_radius", "length"}
 
 
 def test_materials_are_the_terrain_materials():
@@ -152,13 +152,13 @@ WORLD_KEYS = "(valid: field, layout, material, plant, scenery)"
      "format 'coaria.sim/0.9' is not supported (supported: coaria.sim/0.1)"),
     (text(world='materal = "soil"'), f"unknown key 'materal' in [world] {WORLD_KEYS}"),
     (text(top="spawn = 1"), ("unknown key 'spawn' at the top level (valid: args, format, "
-                            "machine_files, machines, method, render, run, world)")),
+                            "lidar, machine_files, machines, method, render, run, world)")),
     (text(demo="pose = { x = 1.0 }"),
      "unknown key 'pose' in machines[0] (valid: demo, model, name)"),
     (text(demo="demo = { turns = 1 }"),
      "unknown key 'turns' in machines[0].demo (valid: cycles, passes)"),
     (text(rest="[[piles]]\nx = 1.0"), ("unknown key 'piles' at the top level (valid: args, format, "
-                                     "machine_files, machines, method, render, run, world)")),
+                                     "lidar, machine_files, machines, method, render, run, world)")),
     (text(world='field = "canyon"'), 'world.field = "canyon": choose from pit, river'),
     (text(world='material = "sand"'),
      'world.material = "sand": choose from soil, crushed_stone, coarse_rock'),
@@ -255,7 +255,12 @@ PILE = '[[piles]]\nname = "p"\nx = 5\ny = 0\nradius = 2\nheight = 1'
     (free("pose = { x = 0, y = 0, yaw = 1 }"),
      "unknown key 'yaw' in machines[0].pose (valid: x, y, yaw_deg)"),
     (free("demo = { passes = 1 }"),
-     "unknown key 'demo' in machines[0] (valid: model, motion, name, pose)"),
+     "unknown key 'demo' in machines[0] (valid: lidars, model, motion, name, pose, sensor_suite)"),
+    (free('pose = { x = 0, y = 0 }\nlidars = "roof"'),
+     'machines[0].lidars must be a list of names (got "roof")'),
+    (free("pose = { x = 0, y = 0 }\nsensor_suite = 1"),
+     "machines[0].sensor_suite must be a string (got 1)"),
+    (free(rest="[lidar]\nhz = 0"), "lidar.hz must be at least 1 (got 0)"),
     (free('pose = { x = 0, y = 0 }\nmotion = "physical"'),
      'machines[0].motion = "physical": choose from kinematic, dynamic'),
     (free(world="terrain_size = [40.0, 0]"),
@@ -304,6 +309,17 @@ def test_free_layout_keeps_what_the_file_sets(tmp_path):
                              "pose": {"x": 0.0, "y": 1.5, "yaw_deg": -90.0}},)
     assert sim.scene == {"terrain_origin": [-5.0, 0.0], "piles": [
         {"name": "p", "x": 5.0, "y": 0.0, "radius": 2.0, "height": 1.0}]}
+
+
+def test_sensors_of_a_machine_in_a_file(tmp_path):
+    path = write(tmp_path, free('pose = { x = 0, y = 0 }\nlidars = ["roof", "rear"]\n'
+                                'sensor_suite = "own.yaml"', rest='[lidar]\nobjects = "all"'))
+    m = S.read(path).machines[0]
+    assert m["lidars"] == ["roof", "rear"] and m["sensor_suite"] == str(tmp_path / "own.yaml")
+    path = write(tmp_path, free('pose = { x = 0, y = 0 }\nsensor_suite = "cad_wl_basic/0.1"'))
+    assert S.read(path).machines[0]["sensor_suite"] == "cad_wl_basic/0.1"
+    with pytest.raises(S.ConfigError, match="lidar.objects is not used for cad_wl"):
+        S.script_for(write(tmp_path, text(rest='[lidar]\nobjects = "all"')), [])
 
 
 def test_unreadable_files(tmp_path):

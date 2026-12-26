@@ -243,3 +243,20 @@ def test_inline_discard_and_exception_follow_the_threaded_rules():
     assert w.submit(job(epoch=1, stamp=4))
     assert [(r.epoch, r.stamp_ns) for r in w.poll()] == [(1, 4)]
     assert w.scan_time()[1] == 4  # the failed scan is timed too
+
+
+def test_workers_with_the_same_turn_scan_one_at_a_time():
+    gates, turn = [Gate(), Gate()], threading.Lock()
+    workers = [LidarWorker(scan_fn=g, turn=turn) for g in gates]
+    try:
+        assert workers[0].submit(job(stamp=1))
+        gates[0].wait_started()
+        assert workers[1].submit(job(stamp=2)) and workers[1].busy
+        assert not gates[1].started.acquire(timeout=0.2)
+        gates[0].release.release()
+        gates[1].wait_started()  # its turn, after the first scan
+        gates[1].release.release()
+        assert [w.flush(TIMEOUT)[0].stamp_ns for w in workers] == [1, 2]
+    finally:
+        for w in workers:
+            w.close()

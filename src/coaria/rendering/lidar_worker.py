@@ -20,11 +20,16 @@ result, same counters, same `poll` / `flush` / `discard` / exception semantics: 
 the exception) is held until the next `poll` / `flush`, so the caller sees it one call later
 than the scan itself, exactly as when a threaded scan finished before that call.
 
+`turn`: a lock shared by several workers. Their scans then run one at a time: a scan consists of
+many short NumPy calls, and several of them at once slow each other and the physics thread down
+(they compete for the interpreter lock).
+
 `scan_s` / `scans`: wall time of the scan function (`time.perf_counter()` around it, on the
 thread that runs it) and the number of scans timed (errors included).
 """
 from __future__ import annotations
 
+import contextlib
 import threading
 import time
 from collections.abc import Callable
@@ -75,7 +80,8 @@ class LidarWorker:
     def __init__(self, *, coarse_step: float = DEFAULT_COARSE_STEP, noise_std: float = 0.0,
                  rng: np.random.Generator | None = None,
                  scan_fn: Callable[[LidarJob], np.ndarray] | None = None,
-                 name: str = "coaria-lidar", inline: bool = False) -> None:
+                 name: str = "coaria-lidar", inline: bool = False,
+                 turn: threading.Lock | None = None) -> None:
         if noise_std > 0 and rng is None and scan_fn is None:
             raise ValueError("noise_std > 0 needs an rng")
         self.coarse_step = float(coarse_step)
@@ -99,6 +105,7 @@ class LidarWorker:
         self.scan_s = 0.0
         self.scans = 0
         self.inline = bool(inline)
+        self._turn = turn or contextlib.nullcontext()
         self._thread: threading.Thread | None = None
         if not self.inline:
             self._thread = threading.Thread(target=self._run, name=name, daemon=True)
@@ -247,6 +254,7 @@ class LidarWorker:
                     return
                 job, token = self._job, self._token
                 self._job = None
-            self._finish(job, token)
+            with self._turn:
+                self._finish(job, token)
 
 __all__ = ["LidarJob", "LidarResult", "LidarWorker"]

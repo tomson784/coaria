@@ -85,6 +85,55 @@ def test_alone_as_in_the_single_machine_simulator(model, tmp_path):
                                 lambda: alone.step(TICKS), lambda: alone.sim.terrain))
 
 
+def test_sensors_of_simulated_machines(tmp_path):
+    """A suite and a LiDAR measure as on the single machine; those of a wheel loader match its
+    simulated body."""
+    pytest.importorskip("yaml")
+    from coaria.machine_io import SensorSuiteBackend, find_suite, load_suite
+    entry = MachineEntry("m", "cad_backhoe", motion="dynamic", lidars=("roof",),
+                         sensor_suite="cad_backhoe_basic")
+    loader = MachineEntry("w", "cad_wl", (-8.0, 9.0, 0.0), "dynamic",
+                          sensor_suite="cad_wl_basic")
+    scene = _scene(tmp_path, entry, loader)
+    c = scene.cfg
+    cfg, _ = build_scenario("cad_backhoe", grain_pool=0, motion="dynamic", material=c.material,
+                            out_dir=str(tmp_path / "alone"))
+    cfg.start, cfg.conveyor, cfg.piles, cfg.cell = (0.0, 0.0, 0.0), None, [PILE], c.cell
+    cfg.terrain_origin, cfg.terrain_size = c.terrain_origin, c.terrain_size
+    cfg.lidars, cfg.lidar_wait = ("roof",), True
+    sim = SiteJointBackend(SiteSimulator(cfg))
+    sim.enable_lidar_drain()
+    alone = SensorSuiteBackend(sim, load_suite(find_suite("cad_backhoe_basic")))
+    alone.connect()
+    obs, ref = scene.reset(), alone.reset()
+    assert len(obs["m"].sensors) == 0
+    m, w = scene.machines["m"], scene.machines["w"]
+    speed = []
+    for k in range(20):
+        if (cmd := _command(m.schema, obs["m"], k)) is not None:
+            m.send_command(cmd)
+            alone.send_command(_command(m.schema, ref, k))
+        st = obs["w"].stamp
+        w.send_command(w.schema.command(st, st.ns + 100_000_000, k, **dict.fromkeys(
+            w.drives, 1.0 / w.unit.spec.wheel_radius)))
+        obs, ref = scene.step(TICKS), alone.step(TICKS)
+        got = [f for f in obs["m"].sensors if f.name != "lidar_roof"]
+        assert [(f.name, f.stamp.ns) for f in got] == [(f.name, f.stamp.ns) for f in ref.sensors]
+        for a, b in zip(got, ref.sensors, strict=True):  # another body in the solver: round-off
+            assert a.payload == pytest.approx(b.payload, rel=1e-3, abs=2e-2), a.name
+        clouds = [f.payload for f in obs["m"].sensors if f.name == "lidar_roof"]
+        assert len(clouds) == len(sim.drain_lidar()) == (k % 2)
+        speed += [f.payload[0] for f in obs["w"].sensors if f.name == "wheel_speed"]
+    assert np.mean(speed[-10:]) == pytest.approx(1.0, abs=0.1)
+    rear = scene._sensors.by_name["w"].taps(scene.stamp()).links["rear_body"]
+    r = w.unit.entity
+    from coaria.backends.parts.taps import rear_offset
+    base = w.unit.base_T()
+    assert rear.pos == pytest.approx(base[:3, 3] + base[:3, :3] @ rear_offset(
+        w.unit.kin, w.unit.spec))
+    assert rear.lin_vel[0] == pytest.approx(float(r.get_vel()[0]), abs=0.05)
+
+
 def test_wheel_loader_digs_and_a_camera_changes_nothing(tmp_path):
     entry = MachineEntry("m", "cad_wl", motion="dynamic")
     scene = _scene(tmp_path, entry)

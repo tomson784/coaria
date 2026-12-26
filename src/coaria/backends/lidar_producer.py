@@ -12,7 +12,8 @@ thread:
   no GIL contention with it; no scan lost), so the clouds of a LiDAR tick are handed over by
   the `poll` of that same tick; realtime: one worker thread per LiDAR, a LiDAR whose worker is
   still busy skips the tick (counted in `skipped`), the physics thread never waits and does not
-  copy for it. `inline=False` with `wait=True` restores the threaded lockstep (the previous
+  copy for it. Producers that get the same `turn` (a lock) scan one at a time.
+  `inline=False` with `wait=True` restores the threaded lockstep (the previous
   scan is waited for before the next).
 - `poll()` after each tick: finished scans of the current epoch go into the bounded drain as
   `SensorFrame("lidar_<n>", Stamp(acq_ns, SIM, epoch), "lidar_<n>", "xyzi_f32", (M, 4),
@@ -53,6 +54,7 @@ observation or a policy input. The published cloud (`drain`, SensorFrame) is unc
 """
 from __future__ import annotations
 
+import threading
 import time
 from collections import deque
 from collections.abc import Callable, Mapping
@@ -129,7 +131,8 @@ class LidarProducer:
     def __init__(self, model: str, lidars, *, physics_hz: int, lidar_hz: int,
                  pattern: str | LidarPattern = DEFAULT_PATTERN, wait: bool = False,
                  inline: bool | None = None, fields: str = "xyzi", objects: str = "off",
-                 worker_factory: Callable[[str], LidarWorker] | None = None) -> None:
+                 worker_factory: Callable[[str], LidarWorker] | None = None,
+                 turn: threading.Lock | None = None) -> None:
         self.mounts = validate_lidar_config(model, lidars, physics_hz, lidar_hz, pattern,
                                             fields, objects)
         self.objects = objects  # "off" | "scene" | "all": what the backend passes to capture
@@ -149,7 +152,7 @@ class LidarProducer:
         # lockstep scans inline by default; realtime always keeps the worker threads
         self.inline = self.wait if inline is None else (bool(inline) and self.wait)
         self._factory = worker_factory or (
-            lambda n: LidarWorker(name=f"coaria-{lidar_name(n)}", inline=self.inline))
+            lambda n: LidarWorker(name=f"coaria-{lidar_name(n)}", inline=self.inline, turn=turn))
         self._workers: dict[str, LidarWorker] = {}
         self._drain: deque | None = None
         self._debug: deque | None = None  # LidarDebug records (enable_debug)
