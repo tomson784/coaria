@@ -1,7 +1,7 @@
 """Mesh conversion of the experimental Nyx mirror (no Genesis / Nyx needed)."""
-import numpy as np
 import pytest
 
+np = pytest.importorskip("numpy")
 trimesh = pytest.importorskip("trimesh")
 
 from coaria.backends.nyx_mirror import face_soup
