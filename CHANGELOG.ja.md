@@ -8,7 +8,7 @@
 
 ## [Unreleased]
 
-- ホイールローダー、1 台の現場の機械（`run_site.py`）、複数台（`run_fleet.py`）の実験的な描画 `--renderer nyx`（Nyx のパストレーシング、素の Linux、別の venv）。
+- ホイールローダー、1 台の現場の機械（`run_site.py`）、複数台（`run_fleet.py`）の実験的な描画 `--renderer nyx`（Nyx のパストレーシング、素の Linux、別の venv か Docker のイメージ `docker/Dockerfile.nyx`）。
 
 ## [0.1.0] - 未リリース
 

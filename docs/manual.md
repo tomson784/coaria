@@ -154,6 +154,24 @@ Notes:
 - ROS 2 runs in separate images ([ros2.md](ros2.md) §2).
 - Do not take a container with mounted machine descriptions outside, for example with `docker commit`.
 
+### 2.6 Nyx in Docker (experimental)
+
+A small image for `--renderer nyx` ([architecture.md §8.5](architecture.md#85-nyx-experimental)). It needs native Linux, an NVIDIA GPU with the Vulkan ray tracing extensions and the NVIDIA Container Toolkit; it does not work on WSL2. Source and `outputs/` are handled as in §2.5.
+
+```bash
+export COARIA_UID=$(id -u) COARIA_GID=$(id -g)
+C="docker compose -f docker/compose.nyx.yaml"
+$C build
+$C run --rm coaria-nyx python scripts/run_dig.py --machine cad_wl --renderer nyx --cameras ego
+$C run --rm coaria-nyx python scripts/run_site.py --machine cad_backhoe --renderer nyx --cameras ego,chase
+$C run --rm coaria-nyx python scripts/run_fleet.py --renderer nyx --cameras overview
+```
+
+- **Disk space**: the image takes about 12.3 GB (8.2 GB unpacked and 4.1 GB of compressed layers; containerd storage of Docker 29). Right after the build about 19 GB are in use, with the build cache. The build cache can be removed if you do not rebuild (find the IDs with `docker buildx du --verbose`, then `docker buildx prune -a --filter id=<ID>`; `prune` without the filter also removes the cache of other projects).
+- **Left out**: the compiler, `triton` (for `torch.compile`) and the cuDNN kernels (convolutions and RNNs on the GPU). The simulation and Nyx do not use them. `build --build-arg KEEP_CUDNN=1` keeps cuDNN (about 1 GB more unpacked, estimated; not tested). ROS 2 and the ray tracer (LuisaRender) are not included either.
+- **First run**: compiling the kernels makes the scene build take about 100 s (about 23 s from the second run; `cad_wl`, RTX 2080 Ti). The result is kept in a volume.
+- **Checked** (2026-12-26, Ubuntu 24.04, driver 580.196.07, Docker 29.10.2): the logs of `run_dig.py` (8 s) and `run_site.py` (`cad_backhoe`, dynamic motion, 12 s) equal those of the venv except for the wall times; `run_fleet.py` ran for 16 s. RTF of `cad_wl`: 1.12 (one ego camera, 640x360, `balanced`, 14 s, one run).
+
 ---
 
 ## 3. Common conventions (rates, time, contract)

@@ -1,0 +1,22 @@
+# Nyx renderer (experimental), native Linux only: see docs/manual.md §2.6
+#   docker compose -f docker/compose.nyx.yaml build
+#   docker compose -f docker/compose.nyx.yaml run --rm coaria-nyx python scripts/run_site.py \
+#       --machine cad_backhoe --renderer nyx --cameras ego,chase
+name: coaria-nyx
+services:
+  coaria-nyx:
+    image: coaria:nyx
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.nyx
+    # Files written to outputs/ belong to the host user (export COARIA_UID / COARIA_GID if not 1000).
+    user: "${COARIA_UID:-1000}:${COARIA_GID:-1000}"
+    volumes:
+      - ..:/workspace                 # source, scripts, tests, outputs (read-write)
+      - ../assets:/workspace/assets:ro  # local-only machine descriptions, read-only, never baked in
+      - coaria-nyx-cache:/home/coaria/.cache  # compiled kernels
+    gpus: all
+    network_mode: none               # simulation needs no network; keeps assets local
+    shm_size: 2gb
+volumes:
+  coaria-nyx-cache:

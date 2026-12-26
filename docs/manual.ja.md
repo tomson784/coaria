@@ -154,6 +154,24 @@ $C run --rm coaria python scripts/run_dig.py --field river --quality fast --came
 - ROS 2 は別のイメージで動かします（[ros2.ja.md](ros2.ja.md) §2）。
 - 機械モデルをマウントしたコンテナを `docker commit` などで外に出さないこと。
 
+### 2.6 Docker で Nyx を使う（実験的）
+
+`--renderer nyx`（[architecture.ja.md §8.5](architecture.ja.md#85-nyx実験的)）用の小さめのイメージです。素の Linux、レイトレーシングの Vulkan 拡張を持つ NVIDIA の GPU、NVIDIA Container Toolkit が要ります。WSL2 では使えません。ソースと `outputs/` の扱いは §2.5 と同じです。
+
+```bash
+export COARIA_UID=$(id -u) COARIA_GID=$(id -g)
+C="docker compose -f docker/compose.nyx.yaml"
+$C build
+$C run --rm coaria-nyx python scripts/run_dig.py --machine cad_wl --renderer nyx --cameras ego
+$C run --rm coaria-nyx python scripts/run_site.py --machine cad_backhoe --renderer nyx --cameras ego,chase
+$C run --rm coaria-nyx python scripts/run_fleet.py --renderer nyx --cameras overview
+```
+
+- **容量**: イメージは約 12.3 GB（展開後 8.2 GB と圧縮された層 4.1 GB。Docker 29 の containerd のストレージ）。ビルドの直後は、ビルドキャッシュを合わせて約 19 GB を使います。作り直さないなら、ビルドキャッシュは消せます（`docker buildx du --verbose` で ID を見て `docker buildx prune -a --filter id=<ID>`。フィルタなしの `prune` は、ほかのプロジェクトのキャッシュも消します）。
+- **入れていないもの**: コンパイラ、`triton`（`torch.compile` 用）、cuDNN の本体（GPU での畳み込み・RNN 用）。シミュレーションと Nyx は使いません。cuDNN が要るときは `build --build-arg KEEP_CUDNN=1`（展開後で約 1 GB 増える見込み。未検証）。ROS 2 とレイトレーサ（LuisaRender）も入っていません。
+- **初回**: カーネルのコンパイルで、構築に約 100 s かかります（2 回目から約 23 s。`cad_wl`、RTX 2080 Ti）。コンパイルの結果は volume に残ります。
+- **確認**（2026-12-26、Ubuntu 24.04、ドライバ 580.196.07、Docker 29.10.2）: `run_dig.py` 8 s、`run_site.py`（`cad_backhoe`、動力学的な型）12 s の記録は、時間の計測を除いて venv と一致しました。`run_fleet.py` は 16 s 動くことを確認しました。`cad_wl` の RTF は 1.12（ego カメラ 1 台、640x360、`balanced`、14 s、1 回）です。
+
 ---
 
 ## 3. 共通の約束事（周期・時刻・契約）

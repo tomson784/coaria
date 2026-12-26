@@ -419,7 +419,7 @@ flowchart LR
 
 Nyx は Genesis のプラグイン（`gs-nyx-plugin`）で、Vulkan の GPU パストレーサです。ホイールローダー（`run_dig.py`）、1 台の現場の機械（`run_site.py`: `cad_backhoe`・`cad_backhoe20`・`cad_dozer`・`cad_truck`）、複数台の現場（`run_fleet.py`）が `--renderer nyx`（品質は `balanced`（既定）か `camera`）で使えます。既定の描画はラスタライザのままです。
 
-- **環境**: 素の Linux と、レイトレーシングの Vulkan 拡張を持つ GPU が要ります。WSL2 では使えません（見えるデバイスが llvmpipe だけで、Mesa の dozen にはレイトレーシングの拡張がありません）。プラグインは numpy 2.4 未満を求め、COARIA の固定は 2.5.5 なので、別の venv に入れます。
+- **環境**: 素の Linux と、レイトレーシングの Vulkan 拡張を持つ GPU が要ります。WSL2 では使えません（見えるデバイスが llvmpipe だけで、Mesa の dozen にはレイトレーシングの拡張がありません）。プラグインは numpy 2.4 未満を求め、COARIA の固定は 2.5.5 なので、別の venv に入れます。Docker のイメージもあります（[manual.ja.md §2.6](manual.ja.md#26-docker-で-nyx-を使う実験的)）。
 
   ```bash
   python3 -m venv ../venv-nyx
