@@ -125,6 +125,35 @@ def test_prepare_next_tick_gives_the_same_dig(be):
     assert prepared[3] == plain[3]
 
 
+def test_dig_against_the_wedge_resistance(be):
+    """The resistance of the soil wedge acts on the machine: the bucket fills, the force
+    does not drop out and does not tip it, and a prepared tick changes nothing."""
+    import numpy as np
+    center, resist = be.cfg.pile_center, be.unit.resist
+    forces, tilt = [], []
+
+    def log(*a):
+        resist(*a)
+        forces.append(be.unit.resist_last)
+        tilt.append(be.base_pose()[1][2, 2])  # cosine to the vertical
+
+    be.cfg.pile_center, be.cfg.resistance, be.unit.resist = (13.0, 0.0), "wedge", log
+    try:
+        plain = _dig(be, prepare=False)
+        ran = np.array(forces)
+        forces.clear()
+        prepared = _dig(be, prepare=True)
+    finally:
+        be.cfg.pile_center, be.cfg.resistance = center, "simple"
+        del be.unit.resist
+        be.reset()
+    assert plain[2] > 0.5
+    assert 1e5 < ran.max() <= be.cfg.max_terrain_force
+    assert np.diff(ran).min() > -5e4  # N in one tick
+    assert np.degrees(np.arccos(min(tilt))) < 6.0
+    assert prepared == plain and forces[:len(ran)] == ran.tolist()
+
+
 def test_action_mode_updates_the_wheel_speed_tap(be):
     """Action mode: the wheel speed (mean wheel spin x tyre radius, the source of
     `sensor_taps().wheel_surface_speed`) is computed every tick as in the machine mode, so it

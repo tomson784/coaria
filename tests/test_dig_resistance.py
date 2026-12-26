@@ -425,7 +425,7 @@ def test_a_higher_pile_read_from_the_grid_does_not_lower_the_force(name, cell):
             t.height[:] = np.where(t.xs * f < 0, 0.0, a + np.minimum(rise, top))[:, None]
             s = WEDGE.sizes(g, np.eye(3), t.material, WEDGE.observe(t, g, _pose(g, (0, 0, 0))),
                             0.0, 0.5)
-            read.append((s.depth, s.total - s.breakout))
+            read.append((s.depth, s.wedge + s.speed + s.edge + s.fill))
         assert np.all(np.diff(read, axis=0) >= -1e-9 * np.abs(read[-1]))
 
 
@@ -455,7 +455,8 @@ def test_ground_that_falls_away_reads_too_low(cell, low):
         got = WEDGE.observe(t, g, _pose(g, (0, 0, 0)))
         exact = SoilAhead(got.x, np.tile(np.maximum(0.1 - got.x * fall, 0.0), (5, 1)), got.forward)
         a, b = (WEDGE.sizes(g, np.eye(3), t.material, s, 0.0, 0.5) for s in (got, exact))
-        assert low < (a.total - a.breakout) / (b.total - b.breakout) <= 1.0 + 1e-9
+        a, b = (s.wedge + s.speed + s.edge + s.fill for s in (a, b))
+        assert low < a / b <= 1.0 + 1e-9
 
 
 def test_side_faces_matter_for_narrow_tools_only():
@@ -558,6 +559,14 @@ def test_acts_on_the_side_of_the_opening_only(name, yaw):
     assert push.total > 100.0 and push.breakout == 0.0
     np.testing.assert_allclose(push.cut, -push.total * push.low_speed * into, atol=1e-6)
     assert push.low_speed == pytest.approx(0.5 / np.hypot(0.5, 0.05))
+    # both at once: each part keeps its own direction
+    both = force(1, 0.4 * into + [0, 0, 0.3])
+    assert both.cut @ into == pytest.approx(
+        -both.low_speed * (both.wedge + both.speed + both.edge + both.fill))
+    assert both.cut[2] == pytest.approx(-both.low_speed * both.breakout) and both.breakout > 0
+    assert np.linalg.norm(both.cut) == pytest.approx(both.low_speed * both.total)
+    np.testing.assert_allclose(both.forward, into, atol=1e-12)
+    assert both.against(into) == pytest.approx(-both.push * into)
     lift = force(1, (0, 0, 0.5))
     assert 0 < lift.total == lift.breakout < push.total and lift.cut[2] < 0
     for side, v in ((1, -0.5 * into), (1, (0, 0, 0)), (1, (0, 0, -0.5)), (-1, 0.5 * into)):

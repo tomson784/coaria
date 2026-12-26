@@ -282,7 +282,9 @@ class GenesisWLConfig:
     # control_mode "action" only, no particle patch, no wheel support boxes (no wheel contact).
     motion: str = "dynamic"  # was dynamics="physical"
     # digging resistance model of the terrain (coaria.terrain.resistance): "simple" | "wedge"
-    # (kinematic motion model only: its force is logged, it does not act on the machine)
+    # (its force is only logged with the kinematic motion model; with the dynamic one it acts on
+    # cad_wl, `max_terrain_force` then limits the resistance without the payload weight, and the
+    # granular scheme "region" is refused)
     resistance: str = "simple"
     out_dir: str = "outputs"
     seed: int = 0
@@ -529,7 +531,8 @@ class GenesisWheelLoaderBackend:
         if motion != self.cfg.motion:
             self.cfg = replace(self.cfg, motion=motion)
         self.kinematic = motion == "kinematic"
-        check_resistance(self.cfg.resistance, motion, "GenesisWLConfig.resistance")
+        check_resistance(self.cfg.resistance, motion, "GenesisWLConfig.resistance",
+                         self.cfg.model)
         if self.kinematic:
             if self.cfg.control_mode != "action":
                 raise ValueError("motion='kinematic' takes the 4-value Action only "
@@ -573,6 +576,7 @@ class GenesisWheelLoaderBackend:
         self.rocky = self.material.display_stone_diameter is not None
         self.cfg = replace(self.cfg, grain_pool=resolve_grain_pool(self.cfg, self.material))
         self._init_granular()
+        self._refuse_double_resistance()
         self.tick_ns = 1_000_000_000 // self.cfg.physics_hz
         self.capabilities = Capabilities(
             f"genesis_{self.cfg.model}", simulation=True, can_step=True, can_reset=True,
@@ -706,6 +710,16 @@ class GenesisWheelLoaderBackend:
         # the domain ceiling; 2 s before the next activation
         self._patch_life = PatchLifecycle(PatchTrigger(spec.region, ceiling_z=spec.z_hi - 0.3,
                                                        cooldown_s=2.0))
+
+    def _refuse_double_resistance(self) -> None:
+        """In an active region patch the bucket pushes the particles themselves: a resistance of the
+        heightfield on top of them would count the soil twice."""
+        c = self.cfg
+        if c.resistance != "simple" and not self.kinematic and self.particles \
+                and c.granular_scheme == "region":
+            raise ValueError(f"resistance={c.resistance!r} with motion='dynamic' cannot be "
+                             f"combined with granular={c.granular!r}, granular_scheme='region': "
+                             "the particles already resist the bucket")
 
     def _refuse_nyx(self) -> None:
         from coaria.backends.render_setup import quality_of, refuse_with_nyx
@@ -938,7 +952,8 @@ class GenesisWheelLoaderBackend:
         c = self.cfg
         # the configuration can have changed since the motion model was taken from it
         check_resistance(c.resistance, "kinematic" if self.kinematic else "dynamic",
-                         "GenesisWLConfig.resistance")
+                         "GenesisWLConfig.resistance", c.model)
+        self._refuse_double_resistance()
         self.scene.reset()
         self._epoch += 1
         self._tick = 0
@@ -1430,7 +1445,10 @@ class GenesisWheelLoaderBackend:
                 self._settle_truck_load()
         f = rep.force
         n = float(np.linalg.norm(f))
-        if n > 0:
+        if not self.kinematic and self.cfg.resistance != "simple":
+            self.unit.resist(t.last_resistance, rep.force_weight, pose, self.gt.edge_pos, dt,
+                             self.cfg.max_terrain_force)
+        elif n > 0:
             # cutting force at the edge, payload weight at the profile centroid -> one wrench.
             # The clamp scales both parts by the same factor so the split stays consistent.
             scale = min(1.0, self.cfg.max_terrain_force / n)

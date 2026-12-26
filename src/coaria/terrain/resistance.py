@@ -79,7 +79,8 @@ class ResistanceParts:
 
     `cut` and `passive` are world vectors. The sizes below are of the wedge model (0 with
     another one), low-passed and for the present direction of motion, `vertical` too: |cut| =
-    `total` x `low_speed`."""
+    `total` x `low_speed`. `push`, `lift` and `forward` give the resistance to an edge moving in any
+    other direction (`against`)."""
 
     cut: np.ndarray = field(default_factory=lambda: np.zeros(3))  # N, world
     passive: np.ndarray = field(default_factory=lambda: np.zeros(3))  # N, world
@@ -94,10 +95,27 @@ class ResistanceParts:
     edge_depth: float = 0.0  # m, the same for the edge term: without a berm ahead of a blade
     rake: float = 0.0  # rad, working plate to the horizontal
     failure_angle: float = 0.0  # rad, failure plane to the horizontal (mean of the slices)
+    push: float = 0.0  # N, horizontal resistance to an edge moving straight into the opening
+    lift: float = 0.0  # N, downward resistance to an edge moving straight up
+    forward: np.ndarray = field(default_factory=lambda: np.zeros(3))  # unit, horizontal, into it
 
     @property
     def total(self) -> float:
-        return self.wedge + self.speed + self.edge + self.fill + self.breakout
+        """N, of the horizontal parts and the breakout, which acts down."""
+        return float(np.hypot(self.wedge + self.speed + self.edge + self.fill, self.breakout))
+
+    def against(self, direction: np.ndarray) -> np.ndarray:
+        """Resistance (N, world) to an edge moving along `direction` (any length), without the
+        factor near standstill. The horizontal part acts against `forward` and the breakout down,
+        each with its own share of the direction: soil in front of a tool that turns up does not
+        press it down."""
+        d = np.asarray(direction, float)
+        n = float(np.linalg.norm(d))
+        if n < 1e-9:
+            return np.zeros(3)
+        out = -self.push * max(float(d @ self.forward), 0.0) / n * self.forward
+        out[2] -= self.lift * max(float(d[2]), 0.0) / n
+        return out
 
 
 # log columns of ResistanceParts -> (unit, meaning). Forces: of the last physics tick
@@ -107,7 +125,7 @@ PART_COLUMNS: dict[str, tuple[str, str]] = {
     "R_edge_kN": ("kN", "penetration of the cutting edge or the teeth"),
     "R_fill_kN": ("kN", "soil sliding into a part-filled bucket"),
     "R_breakout_kN": ("kN", "soil sheared off by an edge moving up"),
-    "R_low_speed": ("-", "factor near standstill: digging force = sum of the parts x this"),
+    "R_low_speed": ("-", "factor near standstill, of every part of the digging force"),
     "R_vertical_kN": ("kN", "vertical part of the wedge (+ up), not in the digging force"),
     "R_depth_m": ("m", "surface above the edge"),
     "R_edge_depth_m": ("m", "the same for the edge term: without a berm ahead of a blade"),
@@ -332,11 +350,12 @@ class WedgeState:
 class WedgeResistance:
     """Trial soil wedge on the profile ahead of the tool, plus speed, edge, fill and breakout.
 
-    Resistance R = u_f (wedge + speed + edge + fill) + u_z breakout against the edge velocity,
-    with its direction u: u_f into the opening, u_z up, both 0 when negative. So there is none
-    while the tool backs away, moves along its edge or goes straight down. A bucket's plate turns
-    from the floor to the plane edge - lip as it fills, and so does its friction from steel to
-    soil. Rakes below 15 deg count as 15 deg: a flat floor plate has no angle effect."""
+    Resistance: u_f (wedge + speed + edge + fill) horizontally, against the opening, and
+    u_z breakout downwards, with the direction u of the edge velocity: u_f into the opening, u_z
+    up, both 0 when negative. So there is none while the tool backs away, moves along its edge or
+    goes straight down. A bucket's plate turns from the floor to the plane edge - lip as it fills,
+    and so does its friction from steel to soil. Rakes below 15 deg count as 15 deg: a flat floor
+    plate has no angle effect."""
 
     edge_thickness: float = EDGE_THICKNESS  # m, of a tool without its own
     side_faces: bool = False  # soil also shears at the two sides of the wedge
@@ -459,7 +478,7 @@ class WedgeResistance:
         return float(min(max(plate + nose_down, RAKE_MIN), WEDGE_SUM_MAX - phi - delta))
 
     def force(self, terrain, geom, pose, report, ahead, state, dt) -> ResistanceParts:
-        """Low-passed sizes against the edge velocity."""
+        """Low-passed sizes, for the edge velocity."""
         v = np.asarray(pose.velocity, float)
         speed = float(np.linalg.norm(v))
         v_in = float(v[:2] @ ahead.forward)
@@ -475,7 +494,9 @@ class WedgeResistance:
         out.breakout, out.vertical = float(state.sizes[4]) * up, float(state.sizes[5]) * into
         smooth = float(np.sqrt(speed * speed + V_SMOOTH ** 2))
         out.low_speed = speed / smooth
-        out.cut = -out.total * v / smooth
+        out.push, out.lift = float(state.sizes[:4].sum()), float(state.sizes[4])
+        out.forward = np.array([*ahead.forward, 0.0])
+        out.cut = out.low_speed * out.against(v)
         return out
 
 

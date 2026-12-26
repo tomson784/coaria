@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from coaria.backends.parts.tool_wrench import tool_wrench
 from coaria.backends.parts.util import _np, _quat_to_R
 from coaria.backends.parts.wheel_support import wheel_support_poses
 from coaria.core.contracts import Action, RobotState, Stamp
@@ -29,7 +30,8 @@ from coaria.robots.kinematics import URDFKinematics
 from coaria.robots.wheel_loader import WheelLoaderSpec
 from coaria.robots.wheel_suspension import SUFFIX as SUSP_SUFFIX
 from coaria.robots.wheel_suspension import spring as susp_spring
-from coaria.terrain.heightfield import HeightfieldTerrain
+from coaria.terrain.heightfield import BucketPose, HeightfieldTerrain
+from coaria.terrain.resistance import ResistanceParts
 
 if TYPE_CHECKING:
     from coaria.machine_io.sensors.models import SensorTaps
@@ -38,6 +40,7 @@ if TYPE_CHECKING:
 ACTION_ARM_KP = (2e6, 2e7, 5e6)
 ACTION_ARM_KV = (2e5, 2e6, 5e5)
 ACTION_WHEEL_KV = 4e4
+EDGE_VELOCITY_TAU = 0.1  # s, low-pass of the edge velocity that sets a digging resistance
 ACTION_ARM_FORCE = 1e7  # N m, both directions (no actuator limit in practice)
 WHEEL_HOLD_KV = 1e6  # N m s/rad, machine mode: brake hold at standstill (implicit in Genesis)
 WHEEL_HOLD_OMEGA = 0.2  # rad/s below which a wheel the brake can stop is held
@@ -303,6 +306,11 @@ class DynamicLoader(LoaderBody):
         The measured taps stay: the host clears them at the end of its reset (`clear_taps`)."""
         super().reset(terrain)
         self.release_commands()
+        self.v_edge_f = np.zeros(3)  # m/s, low-passed edge velocity
+        self.v_edge_last: np.ndarray | None = None  # m/s, edge velocity of the tick before
+        self.resist_last = 0.0  # N, the resistance applied by `resist` ...
+        self.resist_clamped = False  # ... and whether its limit held it down
+        self.reaction_last = 0.0  # N, the same with the payload weight
 
     def hold_here(self) -> None:
         """Action-mode targets: the joints where they are now, the wheels stopped."""
@@ -423,6 +431,34 @@ class DynamicLoader(LoaderBody):
         Independent of the command targets."""
         self.scene.sim.rigid_solver.apply_links_external_wrench(
             force=force[None], torque=torque[None], links_idx=[self.d.bucket_link_idx])
+
+    def resist(self, parts: ResistanceParts | None, weight: np.ndarray, pose: BucketPose,
+               edge: np.ndarray, dt: float, clamp: float) -> None:
+        """A digging resistance other than "simple" (`parts.tool_wrench`) and the payload weight on
+        the bucket link for the next scene step. Call it in every tick, also without a resistance:
+        it follows the edge velocity. clamp: largest resistance (N), 0: none acts."""
+        v = np.asarray(pose.velocity, float)
+        last = v if self.v_edge_last is None else self.v_edge_last
+        self.v_edge_last = v
+        self.v_edge_f = self.v_edge_f + min(dt / EDGE_VELOCITY_TAU, 1.0) * (v - self.v_edge_f)
+        x, z = np.asarray(self.spec.bucket.profile_xz).mean(0)
+        centroid = pose.origin + pose.rotation @ np.array([x, 0.0, z])
+        w = tool_wrench(parts if clamp > 0 else None, weight, edge, centroid, pose.origin, v, last,
+                        self.v_edge_f, self.resist_last,
+                        lambda u: self._edge_mass(pose, edge, u), dt, clamp)
+        self.resist_last, self.resist_clamped = w.resistance, w.clamped
+        self.reaction_last = float(np.linalg.norm(w.force))
+        if w.force.any():
+            self.apply_tool_wrench(w.force, w.torque)
+
+    def _edge_mass(self, pose: BucketPose, edge: np.ndarray, direction: np.ndarray) -> float:
+        """Mass (kg) that a force on the cutting edge along `direction` (unit) moves: the whole
+        machine with its joints and wheels free."""
+        r = self.entity
+        J = _np(r.get_jacobian(r.get_link(self.spec.bucket_link),
+                               pose.rotation.T @ (edge - pose.origin))).astype(float)
+        j = direction @ J[:3]
+        return 1.0 / float(j @ np.linalg.solve(_np(r.get_mass_mat()).astype(float), j))
 
     # command -> actuator targets; each returns the logged targets
     def apply_action(self, a: Action | None, dt: float) -> np.ndarray:

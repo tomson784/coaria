@@ -180,10 +180,8 @@ def test_every_key_is_mapped_skipped_or_refused():
 @pytest.mark.parametrize("label", MAPPED)
 def test_mapped_key(bridge, monkeypatch, tmp_path, label):
     value, field, want = MAPPED[label]
-    # "wedge" needs a machine with the kinematic motion model
-    kw = {"models": ("cad_backhoe",)} if label == "method.resistance" else {}
-    base = config(bridge, monkeypatch, "--config", write(tmp_path, text(**kw)))
-    got = config(bridge, monkeypatch, "--config", write(tmp_path, one_key(label, value, **kw)))
+    base = config(bridge, monkeypatch, "--config", write(tmp_path, text()))
+    got = config(bridge, monkeypatch, "--config", write(tmp_path, one_key(label, value)))
     assert getattr(got, field) == want != getattr(base, field)
     changed = {f for f in vars(got) if getattr(got, f) != getattr(base, f)}
     assert changed - {field} <= {"apply_material", "render_quality"}, changed
