@@ -241,10 +241,10 @@ Genesis の粒子のソルバーだけを確かめる小さな計測（probe）�
 
 ```bash
 # 比較の基準: 同じ場面を T0 で
-PYTHONPATH=src python scripts/run_site.py --machine cad_dozer --granular-scene small_windrow \
+PYTHONPATH=src python scripts/run_site.py --machine cad_dozer --motion kinematic --granular-scene small_windrow \
     --cameras side,closeup
 # MPM（GPU 必須）
-LD_LIBRARY_PATH=/usr/lib/wsl/lib PYTHONPATH=src python scripts/run_site.py --machine cad_dozer \
+LD_LIBRARY_PATH=/usr/lib/wsl/lib PYTHONPATH=src python scripts/run_site.py --machine cad_dozer --motion kinematic \
     --granular mpm --granular-scene small_windrow --device gpu --cameras side,closeup
 # バックホウ: --machine cad_backhoe --granular-scene small_pile、ダンプ: --machine cad_truck --granular-scene dump
 ```
@@ -320,9 +320,9 @@ LD_LIBRARY_PATH=/usr/lib/wsl/lib PYTHONPATH=src python scripts/run_site.py --mac
 ```bash
 CAM="--cameras side,closeup --res 640x360 --camera-hz 20 --render sync"
 OUT=outputs/videos/site_granular/<機種>
-run_site.py --machine <機種> --granular-scene <場面> --device cpu $CAM --out $OUT --tag t0_cpu     # T0（GPU は --device gpu --tag t0_gpu）
-run_site.py --machine <機種> --granular mpm --granular-scene <場面> --device gpu $CAM --out $OUT --tag mpm
-run_site.py --machine <機種> --granular mpm --granular-scene <場面> --device gpu --out $OUT --tag mpm_nocam
+run_site.py --machine <機種> --motion kinematic --granular-scene <場面> --device cpu $CAM --out $OUT --tag t0_cpu     # T0（GPU は --device gpu --tag t0_gpu）
+run_site.py --machine <機種> --motion kinematic --granular mpm --granular-scene <場面> --device gpu $CAM --out $OUT --tag mpm
+run_site.py --machine <機種> --motion kinematic --granular mpm --granular-scene <場面> --device gpu --out $OUT --tag mpm_nocam
 scripts/docs_figures/site_granular.py csv && scripts/docs_figures/site_granular.py
 ```
 
@@ -359,8 +359,8 @@ GPU メモリと RSS は、実行のあいだ `nvidia-smi`（1 秒ごと）と `
 
 ```bash
 scripts/run_dig.py  --device gpu --granular-scene small_pile --granular-config configs/granular/hybrid_dig.yaml
-scripts/run_site.py --device gpu --machine cad_backhoe --granular-config configs/granular/hybrid_dig.yaml
-scripts/run_fleet.py --models cad --device gpu --granular-config configs/granular/fleet_loader_cut.yaml
+scripts/run_site.py --device gpu --machine cad_backhoe --motion kinematic --granular-config configs/granular/hybrid_dig.yaml
+scripts/run_fleet.py --models cad --motion kinematic --device gpu --granular-config configs/granular/fleet_loader_cut.yaml
 ```
 
 `run_dig.py` と `run_site.py` には `--granular-scheme cut --granular-spawn bucket` のフラグもあります。
@@ -387,7 +387,7 @@ cad_wl の行のカメラ 2 台は side と closeup（同期の描画）です�
 | cad_wl・face | `cut`・spawn bucket | 4.06 m³ | **4.03 m³** | 0.76（カメラ 2 台） |
 | cad_backhoe・small_pile（現場） | `cut`・spawn bucket | 0.097 m³（板の外形の体積 0.096 m³。T0 0.156 m³） | 3 サイクルの旋回の終わりで 0.093 / 0.096 / 0.094 m³、地面へ（ダンプ先に荷台なし） | 0.996（カメラ 2 台、ego と side、描画は既定の `deferred`） |
 
-fleet（`run_fleet.py --models cad`、バックホウ 2 サイクル・ローダー 2 回の積込み、トラックの積荷は report.json の値。カメラのある行は同期の描画。「T0 のみ」の行は剛体粒プールなしで、今の既定で同じ条件にするには `--grains 0` を付ける）:
+fleet（`run_fleet.py --models cad --motion kinematic`、バックホウ 2 サイクル・ローダー 2 回の積込み、トラックの積荷は report.json の値。カメラのある行は同期の描画。「T0 のみ」の行は剛体粒プールなしで、今の既定で同じ条件にするには `--grains 0` を付ける）:
 
 | 設定 | 格子 / substeps | カメラ | トラック A（バックホウ） | トラック B（ローダー） | 代理物体の追従誤差の最大 | RTF |
 |---|---|---|---|---|---|---|
@@ -403,7 +403,7 @@ fleet（`run_fleet.py --models cad`、バックホウ 2 サイクル・ローダ
 - `cut` は 1 台でもスロットを使い回します。使い回すスロットの CPIC の法線は 0 に戻します（§7.5）。
 - 台帳の誤差はどの実行も 0 件（最大相対誤差 3.7e-15 以下）、NaN 0、`proxy_jumps` は空。fleet の GPU メモリ（nvidia-smi、ほかのプロセスを含む）は 2.3〜2.5 GB。
 - ローダー: 掘削中にバケットの粒子は最大 3.95〜3.99 m³ になり、山から離れたとき T0 の積荷に変わり、トラック B の積荷は T0 とほぼ同じ（99.4〜99.8%）でした。
-- 最初の表の cad_backhoe の行は、今の歯の板の値です（`run_site.py --machine cad_backhoe --granular mpm --granular-scene small_pile --granular-scheme cut --quality fast --cameras ego,side`、1 回）。fleet の「バックホウだけ `cut`」と「2 台とも `cut`」の行は、バックホウの衝突の板が今の形になる前の実行です。
+- 最初の表の cad_backhoe の行は、今の歯の板の値です（`run_site.py --machine cad_backhoe --motion kinematic --granular mpm --granular-scene small_pile --granular-scheme cut --quality fast --cameras ego,side`、1 回）。fleet の「バックホウだけ `cut`」と「2 台とも `cut`」の行は、バックホウの衝突の板が今の形になる前の実行です。
 - バックホウ: 掘削の終わりから巻き込みの始め（t≈5.6〜6.4 s）に、粒子がバケットの口から流れ落ちます（別の実行の ego カメラの映像で確認。表の実行の映像は未確認）。トラック A に届いたのは T0 の 28〜53% です。デモの動きは見せるためのもので、粒子向けには調整しません。**fleet のバックホウの運搬量は T0 で評価してください。**
 - 2 台とも `cut` で代理物体がずれないようにするための、CPIC の法線のリセットは §7.5 にあります。
 - 時間の大部分は MPM の物理です。カメラなしで、ローダーだけ `cut` の RTF は 0.97（T0 のみ 2.79）でした。
@@ -416,7 +416,7 @@ fleet（`run_fleet.py --models cad`、バックホウ 2 サイクル・ローダ
 
 **対策**: `GenesisParticlePatch` がスロットを使い始めるとき（`spawn`・`activate_from`・`warmup_begin`、MPM で CPIC のときだけ）、そのスロットの法線をすべてのジオメトリ・環境で 0 にします（`reset_cpic_normals`）。0 の法線は一度も使っていないスロットと同じ扱いで、次の substep で今いる側の法線を取ります。fleet・site（`genesis_site`）・ホイールローダーの backend は同じパッチを使うので、すべてに効きます。Genesis の内部の配列の形に依存するため、`tests/test_granular_cpic_reset_genesis.py`（GPU）がリセットなしの対照で現象がまだ起きることも確かめます。
 
-**計測（各 1 回、カメラなし、`run_fleet.py --models cad --device gpu --granular-config <設定> --cycles 2 --passes 2 --seconds 60`）**:
+**計測（各 1 回、カメラなし、`run_fleet.py --models cad --motion kinematic --device gpu --granular-config <設定> --cycles 2 --passes 2 --seconds 60`）**:
 
 | 設定 | 格子 / substeps | トラック A | トラック B | 代理物体の追従誤差の最大（2 台） | RTF |
 |---|---|---|---|---|---|
@@ -452,7 +452,7 @@ fleet（`run_fleet.py --models cad`、バックホウ 2 サイクル・ローダ
 
 ```bash
 scripts/run_dig.py   --device gpu --granular-scene small_pile --granular-config configs/granular/coarse_0.2.yaml
-scripts/run_fleet.py --models cad --device gpu --granular-config configs/granular/fleet_loader_cut_coarse.yaml
+scripts/run_fleet.py --models cad --motion kinematic --device gpu --granular-config configs/granular/fleet_loader_cut_coarse.yaml
 ```
 
 ### 8.2 計測（各 1 回、genesis-world 1.5.0）
@@ -469,7 +469,7 @@ scripts/run_fleet.py --models cad --device gpu --granular-config configs/granula
 
 画像の cad_wl の実行（描画 `deferred`）は下の注にあります。
 
-fleet（`run_fleet.py --models cad`、既定の 6 サイクル・2 回の積込み、カメラ loader・ego_loader（同期の描画）、96 s、ローダーだけ粒子）。「T0 のみ」の行は剛体粒プールなしで、今の既定で同じ条件にするには `--grains 0` を付ける。粒子の行はプールが自動で 0 になる:
+fleet（`run_fleet.py --models cad --motion kinematic`、既定の 6 サイクル・2 回の積込み、カメラ loader・ego_loader（同期の描画）、96 s、ローダーだけ粒子）。「T0 のみ」の行は剛体粒プールなしで、今の既定で同じ条件にするには `--grains 0` を付ける。粒子の行はプールが自動で 0 になる:
 
 | 設定 | 格子 / substeps | 作った粒子 | バケットの粒子の最大 | トラック B | 代理物体の追従誤差の最大 | RTF |
 |---|---|---|---|---|---|---|
@@ -499,8 +499,8 @@ fleet（`run_fleet.py --models cad`、既定の 6 サイクル・2 回の積込�
 - 台帳は毎 tick 正確です（`dynamic_volume` = 有効な粒子 × psize³）。
 
 ```bash
-scripts/run_site.py --machine cad_dozer --granular-config configs/granular/dozer_cut.yaml --device gpu --cameras ego,side --render sync
-scripts/run_site.py --machine cad_dozer --granular-config configs/granular/dozer_cut_0.1.yaml --device gpu --cameras ego,side --render sync   # 0.1 m
+scripts/run_site.py --machine cad_dozer --motion kinematic --granular-config configs/granular/dozer_cut.yaml --device gpu --cameras ego,side --render sync
+scripts/run_site.py --machine cad_dozer --motion kinematic --granular-config configs/granular/dozer_cut_0.1.yaml --device gpu --cameras ego,side --render sync   # 0.1 m
 ```
 
 計測（各 1 回、genesis-world 1.5.0、カメラ ego・side 640×360・20 Hz・同期の描画、`--seconds 40`、場面は 19.45 s で終わる）:
@@ -523,7 +523,7 @@ scripts/run_site.py --machine cad_dozer --granular-config configs/granular/dozer
 - report.json の `particle_mode.scheme` は `region`（機械ごとは `schemes`）。
 
 ```bash
-scripts/run_fleet.py --models cad --device gpu --granular-config configs/granular/fleet_region.yaml \
+scripts/run_fleet.py --models cad --motion kinematic --device gpu --granular-config configs/granular/fleet_region.yaml \
     --cameras overview,ego_excavator,ego_loader,ego_truck_b --stream-video --render sync
 ```
 

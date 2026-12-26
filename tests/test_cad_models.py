@@ -177,7 +177,7 @@ def test_site_cycles_complete_headless():
     from coaria.backends.site_scenarios import build_scenario
     for name, limit, check in (("cad_backhoe", 60.0, "max_payload"),
                                ("cad_dozer", 80.0, "pushed"), ("cad_truck", 90.0, "vessel")):
-        cfg, pol = build_scenario(name, cycles=2)
+        cfg, pol = build_scenario(name, cycles=2, motion="kinematic")
         sim = SiteSimulator(cfg)
         s = sim.reset()
         v0 = sim.total_volume()

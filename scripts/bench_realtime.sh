@@ -14,7 +14,7 @@ mkdir -p "$OUT"
 site() {  # machine tag extra-args...
   local m=$1 tag=$2; shift 2
   echo "== site $m $tag $*"
-  timeout 1200 $PY scripts/run_site.py --machine "$m" --seconds "$SEC" --cycles 1 \
+  timeout 1200 $PY scripts/run_site.py --motion kinematic --machine "$m" --seconds "$SEC" --cycles 1 \
     --out "$OUT" --tag "$tag" "$@" > "$OUT/${m}_${tag}.log" 2>&1 || echo "FAILED $m $tag"
 }
 dig() {  # tag extra-args...

@@ -425,7 +425,7 @@ $$
 
 場所: `src/coaria/backends/site_unit.py`（機械）、`src/coaria/backends/genesis_site.py`（地形、荷台の積荷、コンベヤ、シーン）。
 
-既定（`motion="kinematic"`、運動学的な型）では、RTF ≥ 1 を保つために、機械を物理で解かずに運動学的に動かします。Genesis は描画だけに使い、機械のためには物理を step しません。ただし、剛体粒プール（§2）や粒子モード（[granular_entities.ja.md](granular_entities.ja.md)）を使うときは、粒や粒子のためにシーンを step します（機械は運動学的なままです）。CAD の機械には動力学的な型もあります（この節の最後）。
+既定は動力学的な型で、この節の最後に書きます。ここでは先に、運動学的な型（`motion="kinematic"`）を説明します。機械を物理で解かずに、運動学的に動かします。Genesis は描画だけに使い、機械のためには物理を step しません。ただし、剛体粒プール（§2）や粒子モード（[granular_entities.ja.md](granular_entities.ja.md)）を使うときは、粒や粒子のためにシーンを step します（機械は運動学的なままです）。
 
 - 走行: 速度・ヨーレートの指令を上限でクランプし、加速度 0.8 m/s²、角加速度 0.6 rad/s² で傾斜させてから積分します。
 
@@ -444,7 +444,7 @@ $$
 
 ### 動力学的な型
 
-場所: `src/coaria/backends/site_physical.py`。`run_site.py --motion dynamic` で使います。対象は `cad_truck`、`cad_backhoe`、`cad_backhoe20`、`cad_dozer` です。式は載せません。ソースから読み取れる要点だけを書きます。
+場所: `src/coaria/backends/site_physical.py`。`run_site.py` の既定です（`--motion dynamic`）。対象は `cad_truck`、`cad_backhoe`、`cad_backhoe20`、`cad_dozer` です。式は載せません。ソースから読み取れる要点だけを書きます。
 
 - クローラー（`cad_backhoe` / `cad_backhoe20` / `cad_dozer`）: CAD の URDF から、駆動する関節だけを残した剛体を作ります。表示だけのリンクの質量は、それを載せるリンクにまとめます。左右に円柱のローラー（既定 5 本、`cad_backhoe20` は 7 本）を並べ、速度制御とトルク上限で走らせます。
 - 旋回: 左右のローラーの速度差に、ヨーレートの誤差の PI を足します（滑りで指令どおりに曲がらないため）。
@@ -786,7 +786,7 @@ $\pm 0.698$ rad は ±40°（`coaria.machines.wheel_loader.ARTICULATION_LIMIT_RA
 ### 9.4 複数台の連携（`backends/genesis_fleet.py`）
 
 - 1枚の地形を、バックホウ、ホイールローダー、ダンプ2台で共有します。道具ごとの状態は `_ToolSlot` で入れ替えます。
-- ホイールローダーは `KinematicLoader` で、§9.2 と同じ屈折式の式（$\kappa = 1$、滑りがないため）で動きます。契約の `Observation` / `Action` で動くので、`TruckLoadingPolicy` がそのまま動きます。車体は、後軸と前軸の下の最も高い地面に置きます（ピッチのみ）。これは運動学的な型（既定）です。
+- ホイールローダーは `KinematicLoader` で、§9.2 と同じ屈折式の式（$\kappa = 1$、滑りがないため）で動きます。契約の `Observation` / `Action` で動くので、`TruckLoadingPolicy` がそのまま動きます。車体は、後軸と前軸の下の最も高い地面に置きます（ピッチのみ）。これは運動学的な型（`--motion kinematic`）です。既定の動力学的な型では、`fleet_physical.PhysicalLoader` が剛体として動きます。
 - 動力学的な型（`FleetConfig.motion="dynamic"`、`--motion dynamic`）では、バックホウは `site_unit.CrawlerUnit` で、車体は `site_physical.PhysicalSiteCrawler`（§6 の cad_backhoe のローラーのクローラー）、ホイールローダーは `fleet_physical.PhysicalLoader`（`genesis_wl` の物理のホイールローダー）で、共有のシーンで物理を解きます。指令・地形との相互作用・動きを妨げる向きの道具の反力をシーンの step の前に入れ、状態は step の後に読みます。ダンプはどちらの型でも剛体です。
 - 配車の合図（機械間の通信を想定。上位の制御に真値を入れるものではない）:
   - `ExcavatorDigPolicy.dump_ready`: ダンプ A が停まるまで、すくった土を持って待つ。

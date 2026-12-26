@@ -293,7 +293,7 @@ def test_site_cycle_headless_and_tables():
     from coaria.backends.site_scenarios import build_scenario
     from coaria.robots.camera_mounts import ego_mount
     from coaria.robots.lidar_mounts import lidar_mount
-    cfg, pol = build_scenario("cad_backhoe20", cycles=2, grain_pool=0)
+    cfg, pol = build_scenario("cad_backhoe20", cycles=2, grain_pool=0, motion="kinematic")
     sim = SiteSimulator(cfg)
     s = sim.reset()
     v0 = sim.total_volume()
@@ -313,7 +313,7 @@ def test_site_cycle_headless_and_tables():
         "swing_joint", "boom_joint", "arm_joint", "bucket_joint"]
     assert ego_mount("cad_backhoe20").parent == lidar_mount("cad_backhoe20").parent == "swing_link"
     with pytest.raises(ValueError):
-        build_scenario("cad_backhoe20", granular="mpm")
+        build_scenario("cad_backhoe20", granular="mpm", motion="kinematic")
 
 
 def test_drawing_does_not_reset_the_edge_velocity():
@@ -321,7 +321,7 @@ def test_drawing_does_not_reset_the_edge_velocity():
     tick after each drawn frame of a physical crawler saw velocity 0 and spilled)."""
     from coaria.backends.genesis_site import SiteSimulator
     from coaria.backends.site_scenarios import build_scenario
-    cfg, _ = build_scenario("cad_backhoe20", cycles=1, grain_pool=0)
+    cfg, _ = build_scenario("cad_backhoe20", cycles=1, grain_pool=0, motion="kinematic")
     sim = SiteSimulator(cfg)
     sim.reset()
     prev = sim._prev_edge.copy()

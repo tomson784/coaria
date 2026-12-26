@@ -168,7 +168,8 @@ def test_site_warns_on_raised_substeps(cad_site):
     from coaria.backends.genesis_site import SiteSimulator
     from coaria.backends.site_scenarios import build_scenario
     from coaria.terrain.granular_profile import SubstepsRaisedWarning
-    cfg, _ = build_scenario("cad_backhoe", granular="mpm", device="gpu", granular_substeps=2)
+    cfg, _ = build_scenario("cad_backhoe", granular="mpm", device="gpu", granular_substeps=2,
+                            motion="kinematic")
     with pytest.warns(SubstepsRaisedWarning, match="genesis_site: MPM substeps raised from "
                       "the requested 2 to 5"):
         sim = SiteSimulator(cfg)
@@ -183,7 +184,7 @@ def test_backhoe_rejects_coarse_particles(cad_site, ps, scheme):
     from coaria.backends.genesis_site import SiteSimulator
     from coaria.backends.site_scenarios import build_scenario
     cfg, _ = build_scenario("cad_backhoe", granular="mpm", device="gpu", granular_psize=ps,
-                            granular_scheme=scheme)
+                            granular_scheme=scheme, motion="kinematic")
     with pytest.raises(ValueError, match="cad_backhoe: bucket width 0.36 m"):
         SiteSimulator(cfg)
 
@@ -203,17 +204,18 @@ def test_site_auto_values(cad_site, machine, ref):
     from coaria.backends.site_scenarios import build_scenario
     assert SITE_PARTICLE_BUDGET[machine] == ref
     for ps, gd in ((0.05, 10.0), (0.2, 2.5), (0.3, 5 / 3)):
-        cfg, _ = build_scenario(machine, granular="mpm", device="gpu", granular_psize=ps)
+        cfg, _ = build_scenario(machine, granular="mpm", device="gpu", granular_psize=ps,
+                                motion="kinematic")
         sim = SiteSimulator(cfg)
         assert sim._gspec.budget == sim.cfg.particle_budget == resolve_budget(ps, 0, ref)
         assert sim.cfg.granular_grid_density == pytest.approx(gd)
         assert sim._substeps == 5  # granular_substeps; the grid bound is lower
     cfg, _ = build_scenario(machine, granular="mpm", device="gpu", particle_budget=50000,
-                            granular_grid_density=20.0)
+                            granular_grid_density=20.0, motion="kinematic")
     sim = SiteSimulator(cfg)
     assert (sim._gspec.budget, sim._substeps) == (50000, 10)
     cfg, _ = build_scenario(machine, granular="mpm", device="gpu", granular_psize=0.2,
-                            granular_grid_density=10.0)
+                            granular_grid_density=10.0, motion="kinematic")
     with pytest.raises(ValueError, match="smaller than a particle"):
         SiteSimulator(cfg)
 
@@ -223,7 +225,8 @@ def test_site_hold_tolerance_is_capped(cad_site):
     from coaria.backends.genesis_site import SiteSimulator
     from coaria.backends.site_scenarios import build_scenario
     from coaria.terrain.granular_lifecycle import vessel_hold_mask
-    cfg, _ = build_scenario("cad_truck", granular="mpm", device="gpu", granular_psize=0.2)
+    cfg, _ = build_scenario("cad_truck", granular="mpm", device="gpu", granular_psize=0.2,
+                            motion="kinematic")
     sim = SiteSimulator(cfg)
     V = np.eye(4)
     box = sim.spec.extra["vessel_box"]
@@ -240,7 +243,7 @@ def _fleet_stub(**kw):
 
     from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
     from coaria.backends.render_setup import quality_of
-    cfg = FleetConfig(**kw)
+    cfg = FleetConfig(**{"motion": "kinematic", **kw})
     sim = FleetSimulator.__new__(FleetSimulator)
     sim.cfg, sim.quality, sim.dt = cfg, quality_of(cfg), 1.0 / cfg.physics_hz
     sim.trucks = [SimpleNamespace(name="truck_a"), SimpleNamespace(name="truck_b")]

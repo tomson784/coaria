@@ -45,15 +45,15 @@ if [ "$WHAT" = A ] || [ "$WHAT" = all ]; then
   run A_dig_river_rt    $PY scripts/run_dig.py $CAD_WL --material soil --cameras side --renderer raytracer --quality camera --field river --seconds 10 --out $D --tag river_raytrace
   run A_truck_loading   $PY scripts/run_truck_loading.py $CAD_WL --truck cad_truck --material crushed_stone --cameras truck_side,bed,chase,overview --render async --out $D --tag views
   for m in cad_backhoe cad_dozer cad_truck; do
-    run A_site_$m       $PY scripts/run_site.py --machine $m --cameras side,chase,closeup,front --out $D
+    run A_site_$m       $PY scripts/run_site.py --motion kinematic --machine $m --cameras side,chase,closeup,front --out $D
   done
-  run A_site_backhoe_balanced $PY scripts/run_site.py --machine cad_backhoe --cameras side --quality balanced --seconds 15 --out $D --tag balanced
-  run A_site_backhoe_raytrace $PY scripts/run_site.py --machine cad_backhoe --cameras side --renderer raytracer --quality camera --seconds 10 --out $D --tag raytrace
-  run A_site_backhoe_river    $PY scripts/run_site.py --machine cad_backhoe --cameras side --quality balanced --field river --seconds 10 --out $D --tag river
-  run A_fleet_grid      $PY scripts/run_fleet.py --models cad --cameras overview,excavator,loader,follow_b --out $D --tag fleet_grid
-  run A_fleet_photo     $PY scripts/run_fleet.py --models cad --cameras aerial --quality camera --out $D --tag fleet_photo_aerial
-  run A_fleet_raytrace  $PY scripts/run_fleet.py --models cad --cameras overview --renderer raytracer --quality camera --seconds 20 --out $D --tag fleet_raytrace_overview
-  run A_fleet_river     $PY scripts/run_fleet.py --models cad --cameras overview,aerial --quality balanced --field river --seconds 40 --out $D --tag fleet_river_balanced
+  run A_site_backhoe_balanced $PY scripts/run_site.py --motion kinematic --machine cad_backhoe --cameras side --quality balanced --seconds 15 --out $D --tag balanced
+  run A_site_backhoe_raytrace $PY scripts/run_site.py --motion kinematic --machine cad_backhoe --cameras side --renderer raytracer --quality camera --seconds 10 --out $D --tag raytrace
+  run A_site_backhoe_river    $PY scripts/run_site.py --motion kinematic --machine cad_backhoe --cameras side --quality balanced --field river --seconds 10 --out $D --tag river
+  run A_fleet_grid      $PY scripts/run_fleet.py --motion kinematic --models cad --cameras overview,excavator,loader,follow_b --out $D --tag fleet_grid
+  run A_fleet_photo     $PY scripts/run_fleet.py --motion kinematic --models cad --cameras aerial --quality camera --out $D --tag fleet_photo_aerial
+  run A_fleet_raytrace  $PY scripts/run_fleet.py --motion kinematic --models cad --cameras overview --renderer raytracer --quality camera --seconds 20 --out $D --tag fleet_raytrace_overview
+  run A_fleet_river     $PY scripts/run_fleet.py --motion kinematic --models cad --cameras overview,aerial --quality balanced --field river --seconds 40 --out $D --tag fleet_river_balanced
 fi
 if [ "$WHAT" = B ] || [ "$WHAT" = all ]; then
   D=$OUT/B

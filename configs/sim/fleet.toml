@@ -26,7 +26,7 @@ name  = "truck_b"
 model = "cad_truck"
 
 [method]
-motion = "kinematic"         # dynamic | kinematic
+motion = "dynamic"           # dynamic | kinematic
 cell   = 0.2                 # m; the default of this layout, chosen for RTF
 
 [render]

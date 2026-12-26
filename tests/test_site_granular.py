@@ -24,18 +24,19 @@ GPU = {"granular": "mpm", "device": "gpu"}
 ])
 def test_invalid_particle_options_raise(kw, msg):
     with pytest.raises(ValueError, match=msg):
-        cfg, _ = build_scenario("cad_dozer", **kw)
+        cfg, _ = build_scenario("cad_dozer", **{"motion": "kinematic", **kw})
         SiteSimulator(cfg)
 
 
 def test_particle_mode_only_for_the_machines_with_a_particle_scene():
     with pytest.raises(ValueError, match="no particle scene"):
-        build_scenario("cad_backhoe20", **GPU)  # 20 t class: no particle scene
+        build_scenario("cad_backhoe20",
+                       **{"motion": "kinematic", **GPU})  # 20 t class: no particle scene
 
 
 @pytest.mark.parametrize("machine", sorted(SITE_GRANULAR_SCENES))
 def test_particle_scene_fits_budget_and_terrain(machine):
-    cfg, _ = build_scenario(machine, **GPU)
+    cfg, _ = build_scenario(machine, **{"motion": "kinematic", **GPU})
     assert cfg.granular_scene == SITE_GRANULAR_SCENES[machine][0]
     sim = SiteSimulator(cfg)  # validates the region against the terrain and the budget
     sp = sim._gspec
@@ -49,7 +50,7 @@ def test_particle_scene_fits_budget_and_terrain(machine):
 
 def test_t0_default_unchanged():
     """Without --granular the scenes and options are the T0 ones."""
-    cfg, pol = build_scenario("cad_dozer")
+    cfg, pol = build_scenario("cad_dozer", motion="kinematic")
     assert cfg.granular == "t0" and cfg.granular_scene == "" and cfg.granular_region is None
     assert len(cfg.piles) == 6 and len(pol.sc.passes) == 2
     sim = SiteSimulator(cfg)
@@ -57,7 +58,7 @@ def test_t0_default_unchanged():
 
 
 def test_t0_baseline_on_the_particle_scene_conserves_volume():
-    cfg, pol = build_scenario("cad_dozer", granular_scene="small_windrow")
+    cfg, pol = build_scenario("cad_dozer", granular_scene="small_windrow", motion="kinematic")
     sim = SiteSimulator(cfg)
     assert not sim.particles
     v0 = sim.v0
@@ -69,7 +70,7 @@ def test_t0_baseline_on_the_particle_scene_conserves_volume():
 
 
 def test_tailgate_hangs_plumb():
-    cfg, _ = build_scenario("cad_truck", **GPU)
+    cfg, _ = build_scenario("cad_truck", **{"motion": "kinematic", **GPU})
     sim = SiteSimulator(cfg)
     V = sim.vessel_T()
     G = sim._gate_T(V)
@@ -147,7 +148,7 @@ class _NoProxy:
 
 def _sim_without_genesis(machine):
     from types import SimpleNamespace
-    cfg, pol = build_scenario(machine, **GPU)
+    cfg, pol = build_scenario(machine, **{"motion": "kinematic", **GPU})
     sim = SiteSimulator(cfg)
     sim._proxy_def = sim._proxy_plates()
     sim.proxies = {n: _NoProxy() for n in sim._proxy_def}

@@ -274,7 +274,7 @@ def test_dozer_stall_rule_raises_the_blade_only_when_enabled():
     assert off.stall_retries == [] and cmd.joint_rates["lift"] == pytest.approx(0.0)
     # only the physical scenario turns it on
     assert build_scenario("cad_dozer", motion="dynamic")[1].sc.stall_retry
-    assert not build_scenario("cad_dozer")[1].sc.stall_retry
+    assert not build_scenario("cad_dozer", motion="kinematic")[1].sc.stall_retry
 
 
 @pytest.mark.parametrize("machine,profile,kw", [

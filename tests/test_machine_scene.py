@@ -90,13 +90,14 @@ def _package(monkeypatch, name, copy_to=None):
 def test_one_machine_equals_the_single_machine_backend(model, tmp_path, monkeypatch):
     if model.startswith("sample"):
         _package(monkeypatch, model, tmp_path if model == "sample_mucking_loader" else None)
-    cfg, _ = build_scenario(model, grain_pool=0, out_dir=str(tmp_path))
+    cfg, _ = build_scenario(model, grain_pool=0, out_dir=str(tmp_path), motion="kinematic")
     cfg = replace(cfg, conveyor=None)
     if model == "cad_truck":  # the scene wants the whole truck on the terrain
         cfg = replace(cfg, terrain_origin=(-20.0, -8.0), terrain_size=(42.0, 16.0))
     be = SiteJointBackend(SiteSimulator(cfg))
     scene = MachineScene(MachineSceneConfig(
-        machines=(MachineEntry("m", model, cfg.start),), piles=cfg.piles, material=cfg.material,
+        machines=(MachineEntry("m", model, cfg.start,
+                               motion="kinematic"),), piles=cfg.piles, material=cfg.material,
         terrain_origin=cfg.terrain_origin, terrain_size=cfg.terrain_size, cell=cfg.cell,
         out_dir=str(tmp_path / "scene")))
     assert scene.machines["m"].schema == be.schema
@@ -129,8 +130,8 @@ def _same(a, b, name):
                                     ("cad_backhoe", "cad_backhoe"), ("cad_wl", "cad_wl")],
                          ids="-".join)
 def test_machines_far_apart_do_not_change_each_other(models, tmp_path):
-    a = MachineEntry("a", models[0], (0.0, 0.0, 0.0))
-    b = MachineEntry("b", models[1], (0.0, 10.0, 0.0))
+    a = MachineEntry("a", models[0], (0.0, 0.0, 0.0), motion="kinematic")
+    b = MachineEntry("b", models[1], (0.0, 10.0, 0.0), motion="kinematic")
     both, only_a, only_b = (_run(_scene(tmp_path, m)) for m in ((a, b), (a,), (b,)))
     _same(both, only_a, "a")
     _same(both, only_b, "b")
@@ -148,10 +149,10 @@ def test_empty_scene_runs(tmp_path):
 
 
 def test_every_kind_digs_with_a_closed_ledger(tmp_path):
-    ms = [MachineEntry("loader", "cad_wl", (0.0, 0.0, 0.0)),
-          MachineEntry("digger", "cad_backhoe", (2.4, 10.0, 0.0)),
-          MachineEntry("dozer", "cad_dozer", (0.0, -9.0, 0.0)),
-          MachineEntry("truck", "cad_truck", (22.0, 8.0, 0.0))]
+    ms = [MachineEntry("loader", "cad_wl", (0.0, 0.0, 0.0), motion="kinematic"),
+          MachineEntry("digger", "cad_backhoe", (2.4, 10.0, 0.0), motion="kinematic"),
+          MachineEntry("dozer", "cad_dozer", (0.0, -9.0, 0.0), motion="kinematic"),
+          MachineEntry("truck", "cad_truck", (22.0, 8.0, 0.0), motion="kinematic")]
     scene = _scene(tmp_path, ms, piles=(Pile((8.0, 0.0), 2.0, 1.1, 0.5),
                                         Pile((6.0, 10.0), 2.0, 1.1, 0.5),
                                         Pile((5.0, -9.0), 1.5, 0.8, 0.3)))
@@ -230,9 +231,9 @@ def test_loader_rates_are_limited_and_the_fallback_stops_it(tmp_path):
 
 # ------------------------------------------------------------------ configuration
 def test_contacts_name_the_pair_that_met(tmp_path):
-    ms = [MachineEntry("a", "cad_dozer", (0.0, 0.0, 0.0)),
-          MachineEntry("b", "cad_backhoe", (9.0, 0.0, 0.0)),
-          MachineEntry("c", "cad_dozer", (0.0, 10.0, 0.0))]
+    ms = [MachineEntry("a", "cad_dozer", (0.0, 0.0, 0.0), motion="kinematic"),
+          MachineEntry("b", "cad_backhoe", (9.0, 0.0, 0.0), motion="kinematic"),
+          MachineEntry("c", "cad_dozer", (0.0, 10.0, 0.0), motion="kinematic")]
     scene = _scene(tmp_path, ms, piles=())
     _run(scene, steps=1)
     assert scene.machine_contacts() == {}
@@ -252,7 +253,7 @@ def test_contacts_name_the_pair_that_met(tmp_path):
     ({"model": "cad_nothing"}, "unknown model 'cad_nothing'.*cad_wl"),
     ({"name": "loader-1"}, "letters, digits"),
     ({"name": "1st"}, "letters, digits"),
-    ({"motion": "dynamic"}, "kinematic motion model only"),
+    ({"motion": "rigid"}, "unknown motion model 'rigid'"),
     ({"pose": (0.0, float("nan"), 0.0)}, "finite"),
     ({"joints": {"no_role": 0.1}}, "no joints.*no_role.*boom"),
     ({"joints": {"boom": 9.0}}, r"'m': joints\['boom'\] = 9 is outside"),
@@ -260,13 +261,22 @@ def test_contacts_name_the_pair_that_met(tmp_path):
     ({"model": "cad_wl", "joints": {"boom": 0.1}}, "starts with its joints"),
 ])
 def test_refused_machines(entry, match, tmp_path):
-    e = MachineEntry(**{"name": "m", "model": "cad_backhoe", **entry})
+    e = MachineEntry(**{"motion": "kinematic", "name": "m", "model": "cad_backhoe", **entry})
     with pytest.raises(ValueError, match=match):
         _scene(tmp_path, (e,))
 
 
+def test_a_machine_without_a_dynamic_model_is_refused(tmp_path, monkeypatch):
+    from coaria.backends import machine_scene
+    monkeypatch.setattr(machine_scene, "is_physical_site_machine", lambda model: False)
+    _scene(tmp_path, (MachineEntry("m", "cad_dozer", motion="kinematic"),))
+    with pytest.raises(ValueError, match="'m': cad_dozer has no dynamic motion model"):
+        _scene(tmp_path, (MachineEntry("m", "cad_dozer", motion="dynamic"),))
+
+
 def test_refused_settings(tmp_path):
-    twice = (MachineEntry("m", "cad_backhoe"), MachineEntry("m", "cad_dozer"))
+    twice = (MachineEntry("m", "cad_backhoe", motion="kinematic"),
+             MachineEntry("m", "cad_dozer", motion="kinematic"))
     with pytest.raises(ValueError, match="more than once: m"):
         _scene(tmp_path, twice)
     with pytest.raises(ValueError, match="unknown material 'butter'"):
@@ -277,7 +287,8 @@ def test_refused_settings(tmp_path):
 
 def test_a_wheel_loader_package_joins(tmp_path, monkeypatch):
     _package(monkeypatch, "sample_wheel_loader")
-    scene = _scene(tmp_path, (MachineEntry("m", "sample_wheel_loader"),), piles=())
+    scene = _scene(tmp_path, (MachineEntry("m", "sample_wheel_loader",
+                                           motion="kinematic"),), piles=())
     out = _run(scene, steps=20)
     assert scene.machines["m"].schema.id == "sample_wheel_loader_joints/0.1"
     assert max(abs(v) for v in out[-1][0]["m"].values) > 0.05
@@ -286,13 +297,16 @@ def test_a_wheel_loader_package_joins(tmp_path, monkeypatch):
 def test_torque_joints_are_refused(tmp_path, monkeypatch):
     _package(monkeypatch, "sample_mucking_loader")
     with pytest.raises(ValueError, match="torque"):
-        _scene(tmp_path, (MachineEntry("m", "sample_mucking_loader"),))
+        _scene(tmp_path, (MachineEntry("m", "sample_mucking_loader", motion="kinematic"),))
+    m = _scene(tmp_path, (MachineEntry("m", "sample_mucking_loader", motion="dynamic"),),
+               piles=()).machines["m"]
+    assert m.dynamic
 
 
 def test_no_genesis_import(tmp_path):
     code = ("import sys\nfrom coaria.backends.machine_scene import *\n"
-            "s = MachineScene(MachineSceneConfig(machines=(MachineEntry('a', 'cad_wl'),\n"
-            f"    MachineEntry('b', 'cad_dozer', (0., 9., 0.))), out_dir={str(tmp_path)!r}))\n"
+            "s = MachineScene(MachineSceneConfig(machines=(MachineEntry('a', 'cad_wl', motion='kinematic'),\n"
+            f"    MachineEntry('b', 'cad_dozer', (0., 9., 0.), 'kinematic')), out_dir={str(tmp_path)!r}))\n"
             "s.connect(); s.step(5)\nassert 'genesis' not in sys.modules\n")
     env = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
     r = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True,
@@ -309,7 +323,7 @@ def test_no_genesis_import(tmp_path):
 @pytest.mark.parametrize("model", ["cad_wl", "cad_backhoe20", "cad_truck"])
 def test_refused_start(poses, match, model, tmp_path):
     with pytest.raises(ValueError, match=match):
-        _scene(tmp_path, [MachineEntry(n, model, p) for n, p in poses.items()])
+        _scene(tmp_path, [MachineEntry(n, model, p, motion="kinematic") for n, p in poses.items()])
 
 
 @pytest.mark.parametrize("kw, match", [
@@ -318,7 +332,8 @@ def test_refused_start(poses, match, model, tmp_path):
 ])
 def test_front_wheels_of_a_truck_are_checked(kw, match, tmp_path):
     with pytest.raises(ValueError, match=match):
-        _scene(tmp_path, (MachineEntry("t", "cad_truck"),), **{"piles": (), **kw})
+        _scene(tmp_path, (MachineEntry("t", "cad_truck",
+                                       motion="kinematic"),), **{"piles": (), **kw})
 
 
 @pytest.mark.parametrize("pile", [Pile((650.0, 0.0), 2.0, 1.0), Pile((29.0, 0.0), 2.0, 1.0),
@@ -330,28 +345,30 @@ def test_refused_pile(pile, tmp_path):
 
 def test_time_of_every_machine_is_measured(tmp_path):
     for model in ("cad_wl", "cad_backhoe"):
-        scene = _scene(tmp_path, (MachineEntry("m", model),), piles=())
+        scene = _scene(tmp_path, (MachineEntry("m", model, motion="kinematic"),), piles=())
         scene.connect()
         scene.step(20)
         assert scene.timing["machine"] > 0.0, model
 
 
 def test_a_tool_may_start_over_another_machine(tmp_path):
-    ms = (MachineEntry("a", "cad_backhoe20", (0.0, 0.0, 0.0)),
-          MachineEntry("b", "cad_dozer", (6.5, 0.0, 1.57)))
+    ms = (MachineEntry("a", "cad_backhoe20", (0.0, 0.0, 0.0), motion="kinematic"),
+          MachineEntry("b", "cad_dozer", (6.5, 0.0, 1.57), motion="kinematic"))
     _scene(tmp_path, ms, piles=())
 
 
 def test_fixed_camera_with_the_name_of_an_own_one(tmp_path):
     with pytest.raises(ValueError, match=r"camera_fixed: \['ego_m'\] are names"):
-        _scene(tmp_path, (MachineEntry("m", "cad_backhoe"),), piles=(), cameras=("ego_m",),
+        _scene(tmp_path, (MachineEntry("m", "cad_backhoe",
+                                       motion="kinematic"),), piles=(), cameras=("ego_m",),
                camera_fixed={"ego_m": ((0.0, -20.0, 5.0), (0.0, 0.0, 1.0))})
 
 
 def test_sample_policy_holds_and_swings_position_joints_around_their_start(tmp_path, monkeypatch):
     from coaria.policies.scene_sample import SceneSample
     _package(monkeypatch, "sample_mucking_loader", tmp_path)
-    e = MachineEntry("m", "sample_mucking_loader", joints={"steer": 0.3, "side_dump": 0.2})
+    e = MachineEntry("m", "sample_mucking_loader", joints={"steer": 0.3, "side_dump": 0.2},
+                     motion="kinematic")
     for fraction in (0.0, 0.1):
         scene = _scene(tmp_path, (e,), piles=())
         scene.connect()
@@ -380,5 +397,5 @@ def test_sample_policy_holds_and_swings_position_joints_around_their_start(tmp_p
 ])
 def test_refused_pictures(kw, match, tmp_path):
     with pytest.raises(ValueError, match=match):
-        _scene(tmp_path, (MachineEntry("m", "cad_backhoe"),), piles=(),
+        _scene(tmp_path, (MachineEntry("m", "cad_backhoe", motion="kinematic"),), piles=(),
                camera_fixed={"gate": ((0.0, -20.0, 5.0), (0.0, 0.0, 1.0))}, **kw)

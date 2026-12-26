@@ -81,7 +81,7 @@ More demos, one per scene and machine with a GIF and a YouTube link: [docs/galle
 |---|---|---|
 | Observation / command contract | Acquisition time, epoch, sequence and expiry on every command and observation. No ground truth in policy inputs ([interface_contract.md](docs/interface_contract.md)) | Provisional |
 | Machine-level commands | `MachineCommand` / `MachineFeedback`; wheel loader drive model (engine, hydraulics, traction) in Mock and Genesis. Joint-level commands for `cad_wl`, cad_backhoe, cad_backhoe20, cad_dozer and cad_truck and for machine packages | Parameters are estimates, not calibrated against machine data. No per-machine drive model for the excavator, bulldozer or truck (roadmap item M5) |
-| Physics | Genesis rigid bodies. Dynamic and kinematic variants for every CAD machine ([dynamics_scope.md](docs/dynamics_scope.md)). Defaults: dynamic for wheel loader digging and truck loading, kinematic for `run_site.py` (cad_backhoe, cad_backhoe20, cad_dozer, cad_truck) and the multi-machine demo | Dynamic variants do not reproduce bit for bit from run to run |
+| Physics | Genesis rigid bodies. Dynamic and kinematic variants for every CAD machine ([dynamics_scope.md](docs/dynamics_scope.md)). The default is dynamic; `--motion kinematic` selects the kinematic variant | Dynamic variants do not reproduce bit for bit from run to run |
 | T0 terrain and grain pool | Height field + volume ledger; rigid grain pool by default in the dig, truck-loading, site and fleet demos (`--grains 0` turns it off) | No internal soil stress; material parameters are not calibrated |
 | Multi-machine | One terrain shared by several machines that coordinate through dispatch signals (`run_fleet.py`) | Layout is a demo layout, not site data |
 | Cameras | Multiple views, asynchronous rendering and deferred readback (images read back one camera period later; not deferred shading), render settings `--renderer` (`rasterizer` / `raytracer` / experimental `nyx`) × `--quality` (`fast` / `balanced` / `camera`), camera appearance variation, `ego` view; depth images on the ROS 2 bridge (opt-in) | Rendering dominates the cost with several cameras |
@@ -161,7 +161,7 @@ python scripts/run_dig.py --machine cad_wl --material coarse_rock \
     --cameras side,front,chase,closeup --tag views
 # loading a dump truck (two passes)
 python scripts/run_truck_loading.py --machine cad_wl --truck cad_truck --cameras truck_side,bed,chase,overview
-# backhoe; also cad_backhoe20, cad_dozer, cad_truck (kinematic by default)
+# backhoe; also cad_backhoe20, cad_dozer, cad_truck (`--motion kinematic` for the kinematic variant)
 python scripts/run_site.py --machine cad_backhoe
 # the machine just stands in the field (no demo motion; any of the four scripts takes --policy idle)
 python scripts/run_site.py --machine cad_backhoe --policy idle --viewer --realtime

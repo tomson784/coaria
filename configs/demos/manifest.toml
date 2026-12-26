@@ -33,7 +33,7 @@ ego_cameras = "ego,side"
 cameras = "side"
 material = "soil"
 match = { material = "soil", _dry = false, field = "pit", randomize_camera = false, plant = "cad" }
-motion = "dynamic"           # the scene's default motion model
+motion = "dynamic"           # motion model of the scene's plain cells, always given as --motion
 cell = 0.1                   # the scene's default T0 grid cell size (m); see [variants.cell01]
 
 [scripts.truck_loading]
@@ -198,15 +198,15 @@ args = ["--cell", "0.3"]
 match = { cell = 0.3 }
 table = "cell"          # its own gallery table, not "そのほかの条件"
 
-# Motion model (formerly --dynamics physical|kinematic): every machine
-# gets a dynamic and a kinematic variant, chosen with `--motion` (all four scripts). The default
-# of each scene is `motion` in [scripts]; a cell with the other one adds the table's `args` and
-# gets the suffix `_<id_suffix>` in its id (the suffix keeps the old name "physical": cell ids
-# key the recordings). Runs are matched by report["motion"] (older runs: report["dynamics"],
-# "physical" = dynamic); a report without either key counts as its scene's default. The other
-# motion model is recorded only at quality fast with the ego camera, for T0, the machine's
-# default method and the particle methods it offers (the "motion" / "motion_mpm" matrices
-# below); the other qualities stay default-only.
+# Motion model (formerly --dynamics physical|kinematic): every machine gets a dynamic and a
+# kinematic variant, chosen with `--motion` (all four scripts). The plain cells of a scene have its
+# `motion` in [scripts]; every command names the model with the table's `args`, and a cell with the
+# other one gets the suffix `_<id_suffix>` in its id (the suffix keeps the old name "physical":
+# cell ids key the recordings). Runs are matched by report["motion"] (older runs:
+# report["dynamics"], "physical" = dynamic); a report without either key counts as a plain cell.
+# The other motion model is recorded only at quality fast with the ego camera, for T0, the
+# machine's default method and the particle methods it offers (the "motion" / "motion_mpm" matrices
+# below).
 [motion.dynamic]
 id_suffix = "physical"
 label = "動力学的（Genesis の剛体、反力を返す）"

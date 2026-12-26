@@ -241,10 +241,10 @@ How it works:
 
 ```bash
 # Baseline for comparison: the same scene with T0
-PYTHONPATH=src python scripts/run_site.py --machine cad_dozer --granular-scene small_windrow \
+PYTHONPATH=src python scripts/run_site.py --machine cad_dozer --motion kinematic --granular-scene small_windrow \
     --cameras side,closeup
 # MPM (GPU required)
-LD_LIBRARY_PATH=/usr/lib/wsl/lib PYTHONPATH=src python scripts/run_site.py --machine cad_dozer \
+LD_LIBRARY_PATH=/usr/lib/wsl/lib PYTHONPATH=src python scripts/run_site.py --machine cad_dozer --motion kinematic \
     --granular mpm --granular-scene small_windrow --device gpu --cameras side,closeup
 # Backhoe: --machine cad_backhoe --granular-scene small_pile; dump truck: --machine cad_truck --granular-scene dump
 ```
@@ -320,9 +320,9 @@ Reproduce (one run each; Genesis one run at a time):
 ```bash
 CAM="--cameras side,closeup --res 640x360 --camera-hz 20 --render sync"
 OUT=outputs/videos/site_granular/<machine>
-run_site.py --machine <machine> --granular-scene <scene> --device cpu $CAM --out $OUT --tag t0_cpu     # T0 (GPU: --device gpu --tag t0_gpu)
-run_site.py --machine <machine> --granular mpm --granular-scene <scene> --device gpu $CAM --out $OUT --tag mpm
-run_site.py --machine <machine> --granular mpm --granular-scene <scene> --device gpu --out $OUT --tag mpm_nocam
+run_site.py --machine <machine> --motion kinematic --granular-scene <scene> --device cpu $CAM --out $OUT --tag t0_cpu     # T0 (GPU: --device gpu --tag t0_gpu)
+run_site.py --machine <machine> --motion kinematic --granular mpm --granular-scene <scene> --device gpu $CAM --out $OUT --tag mpm
+run_site.py --machine <machine> --motion kinematic --granular mpm --granular-scene <scene> --device gpu --out $OUT --tag mpm_nocam
 scripts/docs_figures/site_granular.py csv && scripts/docs_figures/site_granular.py
 ```
 
@@ -359,8 +359,8 @@ The lookup order is machine name (`loader`, `excavator`, `truck_a`, etc.) → ty
 
 ```bash
 scripts/run_dig.py  --device gpu --granular-scene small_pile --granular-config configs/granular/hybrid_dig.yaml
-scripts/run_site.py --device gpu --machine cad_backhoe --granular-config configs/granular/hybrid_dig.yaml
-scripts/run_fleet.py --models cad --device gpu --granular-config configs/granular/fleet_loader_cut.yaml
+scripts/run_site.py --device gpu --machine cad_backhoe --motion kinematic --granular-config configs/granular/hybrid_dig.yaml
+scripts/run_fleet.py --models cad --motion kinematic --device gpu --granular-config configs/granular/fleet_loader_cut.yaml
 ```
 
 `run_dig.py` and `run_site.py` also have the flags `--granular-scheme cut --granular-spawn bucket`.
@@ -387,7 +387,7 @@ Wheel loader alone (`run_dig.py`, cad_wl, rows from [docs/bench/granular_cad_wl.
 | cad_wl, face | `cut`, spawn bucket | 4.06 m³ | **4.03 m³** | 0.76 (two cameras) |
 | cad_backhoe, small_pile (site) | `cut`, spawn bucket | 0.097 m³ (the plate outline volume 0.096 m³; T0 0.156 m³) | 0.093 / 0.096 / 0.094 m³ in the 3 cycles at the end of the swing, to the ground (no truck bed at the dump point) | 0.996 (two cameras, ego and side, rendering the default `deferred`) |
 
-fleet (`run_fleet.py --models cad`, excavator 2 cycles, loader 2 loading passes, truck payload from report.json. Rows with cameras use synchronous rendering. The "T0 only" rows have no rigid grain pool; to get the same condition with the current default, add `--grains 0`):
+fleet (`run_fleet.py --models cad --motion kinematic`, excavator 2 cycles, loader 2 loading passes, truck payload from report.json. Rows with cameras use synchronous rendering. The "T0 only" rows have no rigid grain pool; to get the same condition with the current default, add `--grains 0`):
 
 | Settings | Grid / substeps | Cameras | Truck A (excavator) | Truck B (loader) | Max proxy body tracking error | RTF |
 |---|---|---|---|---|---|---|
@@ -403,7 +403,7 @@ fleet (`run_fleet.py --models cad`, excavator 2 cycles, loader 2 loading passes,
 - `cut` reuses slots even with one machine. The CPIC normals of reused slots are reset to 0 (§7.5).
 - Ledger errors were 0 in every run (max relative error 3.7e-15 or less), NaN 0, and `proxy_jumps` empty. The fleet GPU memory (nvidia-smi, including other processes) was 2.3 to 2.5 GB.
 - Loader: during digging the particles in the bucket reached a maximum of 3.95 to 3.99 m³, turned into the T0 payload when the bucket left the pile, and the truck B payload was almost the same as T0 (99.4 to 99.8%).
-- The cad_backhoe row of the first table uses the current teeth plates (`run_site.py --machine cad_backhoe --granular mpm --granular-scene small_pile --granular-scheme cut --quality fast --cameras ego,side`, one run). The fleet "Excavator only `cut`" and "Both machines `cut`" rows are runs from before the excavator collision plates had their current shape.
+- The cad_backhoe row of the first table uses the current teeth plates (`run_site.py --machine cad_backhoe --motion kinematic --granular mpm --granular-scene small_pile --granular-scheme cut --quality fast --cameras ego,side`, one run). The fleet "Excavator only `cut`" and "Both machines `cut`" rows are runs from before the excavator collision plates had their current shape.
 - Excavator: from the end of digging to the start of the curl (t≈5.6 to 6.4 s), particles flow out of the bucket mouth (confirmed in the ego camera video of a separate run; the video of the table's runs is not checked). What reached truck A was 28 to 53% of T0. The demo motion is a showcase and is not tuned for particles. **Evaluate the fleet excavator hauled amount with T0.**
 - The CPIC normal reset that keeps the proxy bodies from drifting with both machines on `cut` is in §7.5.
 - Most of the time is MPM physics. Without cameras, the RTF with only the loader on `cut` was 0.97 (T0 only 2.79).
@@ -416,7 +416,7 @@ Not checked: reproducibility (RTF variation; the amounts were the same over 2 ru
 
 **Fix**: when `GenesisParticlePatch` starts using a slot (`spawn`, `activate_from`, `warmup_begin`; only for MPM with CPIC), it sets the normals of that slot to 0 for all geometries and environments (`reset_cpic_normals`). A zero normal is treated like a slot that has never been used, and in the next substep it takes the normal of the side it is currently on. The fleet, site (`genesis_site`) and wheel loader backends use the same patch, so it applies to all of them. Because it depends on the shape of Genesis internal arrays, `tests/test_granular_cpic_reset_genesis.py` (GPU) also checks, with a control without the reset, that the phenomenon still occurs.
 
-**Measurements (one run each, no cameras, `run_fleet.py --models cad --device gpu --granular-config <config> --cycles 2 --passes 2 --seconds 60`)**:
+**Measurements (one run each, no cameras, `run_fleet.py --models cad --motion kinematic --device gpu --granular-config <config> --cycles 2 --passes 2 --seconds 60`)**:
 
 | Settings | Grid / substeps | Truck A | Truck B | Max proxy body tracking error (both machines) | RTF |
 |---|---|---|---|---|---|
@@ -452,7 +452,7 @@ Config files: `configs/granular/coarse_0.2.yaml`, `coarse_0.3.yaml` (only the wh
 
 ```bash
 scripts/run_dig.py   --device gpu --granular-scene small_pile --granular-config configs/granular/coarse_0.2.yaml
-scripts/run_fleet.py --models cad --device gpu --granular-config configs/granular/fleet_loader_cut_coarse.yaml
+scripts/run_fleet.py --models cad --motion kinematic --device gpu --granular-config configs/granular/fleet_loader_cut_coarse.yaml
 ```
 
 ### 8.2 Measurements (one run each, genesis-world 1.5.0)
@@ -469,7 +469,7 @@ Wheel loader alone (`run_dig.py`, cad_wl, small_pile, `cut`, spawn bucket, camer
 
 The cad_wl runs behind the images (rendering `deferred`) are in the note below.
 
-fleet (`run_fleet.py --models cad`, the default 6 cycles and 2 loading passes, cameras loader and ego_loader (synchronous rendering), 96 s, particles for the loader only). The "T0 only" row has no rigid grain pool; to get the same condition with the current default, add `--grains 0`. In the particle rows the pool is set to 0 automatically:
+fleet (`run_fleet.py --models cad --motion kinematic`, the default 6 cycles and 2 loading passes, cameras loader and ego_loader (synchronous rendering), 96 s, particles for the loader only). The "T0 only" row has no rigid grain pool; to get the same condition with the current default, add `--grains 0`. In the particle rows the pool is set to 0 automatically:
 
 | Settings | Grid / substeps | Particles created | Max particles in bucket | Truck B | Max proxy body tracking error | RTF |
 |---|---|---|---|---|---|---|
@@ -499,8 +499,8 @@ Not checked: reproducibility (one run each), the accuracy of tool coupling on co
 - The ledger is exact every tick (`dynamic_volume` = active particles × psize³).
 
 ```bash
-scripts/run_site.py --machine cad_dozer --granular-config configs/granular/dozer_cut.yaml --device gpu --cameras ego,side --render sync
-scripts/run_site.py --machine cad_dozer --granular-config configs/granular/dozer_cut_0.1.yaml --device gpu --cameras ego,side --render sync   # 0.1 m
+scripts/run_site.py --machine cad_dozer --motion kinematic --granular-config configs/granular/dozer_cut.yaml --device gpu --cameras ego,side --render sync
+scripts/run_site.py --machine cad_dozer --motion kinematic --granular-config configs/granular/dozer_cut_0.1.yaml --device gpu --cameras ego,side --render sync   # 0.1 m
 ```
 
 Measurements (one run each, genesis-world 1.5.0, cameras ego and side 640×360 at 20 Hz with synchronous rendering, `--seconds 40`, the scene ends at 19.45 s):
@@ -523,7 +523,7 @@ Measurements (one run each, genesis-world 1.5.0, cameras ego and side 640×360 a
 - `particle_mode.scheme` in report.json is `region` (per machine in `schemes`).
 
 ```bash
-scripts/run_fleet.py --models cad --device gpu --granular-config configs/granular/fleet_region.yaml \
+scripts/run_fleet.py --models cad --motion kinematic --device gpu --granular-config configs/granular/fleet_region.yaml \
     --cameras overview,ego_excavator,ego_loader,ego_truck_b --stream-video --render sync
 ```
 

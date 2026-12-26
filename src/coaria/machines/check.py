@@ -460,7 +460,7 @@ def run_demo(name: str, seconds: float, grains: int = 0) -> dict:
 
     from coaria.backends.genesis_site import SiteSimulator
     from coaria.backends.site_scenarios import build_scenario
-    cfg, policy = build_scenario(name, grain_pool=grains, device="cpu")
+    cfg, policy = build_scenario(name, grain_pool=grains, device="cpu", motion="kinematic")
     sim = SiteSimulator(cfg)
     ticks = cfg.physics_hz // 20
     st = sim.state()

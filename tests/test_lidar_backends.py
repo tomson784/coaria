@@ -42,7 +42,7 @@ needs_cad = pytest.mark.skipif(
 
 def _site(machine, tmp_path, big=False, piles=None, **kw):
     kw = {"grain_pool": 0, "out_dir": str(tmp_path), "lidars": ("roof",), **kw}
-    cfg, _ = build_scenario(machine, **kw)
+    cfg, _ = build_scenario(machine, **{"motion": "kinematic", **kw})
     if big:  # the backhoe scenario (10 m x 10 m) is smaller than the generic16 ground ring
         cfg = replace(cfg, terrain_origin=(-15.0, -15.0), terrain_size=(30.0, 30.0))
     if piles is not None:
@@ -283,7 +283,7 @@ def test_site_kinematic_lidar_never_imports_genesis(tmp_path):
         "from coaria.backends.genesis_site import SiteSimulator\n"
         "from coaria.backends.site_joint import SiteJointBackend\n"
         "from coaria.backends.site_scenarios import build_scenario\n"
-        f"cfg, _ = build_scenario('cad_dozer', grain_pool=0, out_dir={str(tmp_path)!r},\n"
+        f"cfg, _ = build_scenario('cad_dozer', grain_pool=0, motion='kinematic', out_dir={str(tmp_path)!r},\n"
         "                        lidars=('roof',), lidar_wait=True)\n"
         "be = SiteJointBackend(SiteSimulator(cfg))\n"
         "be.enable_lidar_drain(4)\n"

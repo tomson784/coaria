@@ -15,14 +15,15 @@ the fallback on expiry are those of the single-machine backends (`core.command_s
     scene.machines["loader_1"].send_command(cmd)
     obs = scene.step(5)
 
-The machines move in the kinematic motion model: they follow their commands within their speed
-limits, on the terrain. They have no collision bodies, so they can pass through each other;
-`machine_contacts` reports where they came close. The bed of a dump truck moves, but it carries
-no load. `ground_truth` and `total_volume` are for evaluation only and never part of an
-observation.
+Every machine has its own motion model (`MachineEntry.motion`). "dynamic": a simulated body with
+limited drive forces, which gets the reaction of the soil and collides with the other dynamic
+machines (`scene_physics`). "kinematic": the machine follows its commands within its speed limits,
+on the terrain, and has no collision body: others pass through it. `machine_contacts` reports where
+machines came close. The bed of a dump truck moves, but it carries no load. `ground_truth` and
+`total_volume` are for evaluation only and never part of an observation.
 
-Pictures are optional (`cameras`, `show_viewer`; `scene_view`). Without them Genesis is not
-imported."""
+Pictures are optional (`cameras`, `show_viewer`; `scene_view`). Without them and without a dynamic
+machine Genesis is not imported."""
 from __future__ import annotations
 
 import math
@@ -44,15 +45,23 @@ from coaria.backends.parts.loader_kinematics import (
 from coaria.backends.parts.scene_start import check_scenery, check_start
 from coaria.backends.parts.tool import _ToolSlot
 from coaria.backends.site_joint import drive_layout, joint_feedback, site_joint_schema
+from coaria.backends.site_physical import is_physical_site_machine
 from coaria.backends.site_scenarios import start_joints
 from coaria.backends.site_unit import make_site_unit
 from coaria.core.contracts import ClockDomain, Observation, RobotState, SensorFrame, Stamp
 from coaria.core.naming import normalize_motion, render_fields
 from coaria.core.scene import MachineLink, SimClock, check_ticks
-from coaria.robots.registry import WHEEL_LOADER, list_machines, machine_kind
+from coaria.robots.registry import (
+    DUMP_TRUCK,
+    WHEEL_LOADER,
+    default_motion,
+    list_machines,
+    machine_kind,
+)
 from coaria.robots.site_commands import SiteJointCommand
 from coaria.robots.site_machines import site_machine
 from coaria.terrain.heightfield import MATERIALS, HeightfieldTerrain
+from coaria.terrain.vessel import VesselLoad
 
 RELAX_HZ = 20  # whole-grid slope relaxation
 CONTACT_HZ = 10  # `machine_contacts`
@@ -68,7 +77,7 @@ class MachineEntry:
     name: str
     model: str
     pose: tuple[float, float, float] = (0.0, 0.0, 0.0)
-    motion: str = "kinematic"
+    motion: str | None = None  # "dynamic" | "kinematic"; None: `registry.default_motion`
     joints: Mapping[str, float] | None = None  # role -> start value; None: the model's own
 
 
@@ -114,6 +123,9 @@ class SceneMachine(MachineLink):
         self.kind = kind
         self._timing = timing
         self.slot: _ToolSlot
+        self.motion = normalize_motion(entry.motion or default_motion(entry.model),
+                                       "MachineEntry.motion")
+        self.dynamic = self.motion == "dynamic"
         out = Path(cfg.out_dir) / entry.name
         if kind == WHEEL_LOADER:
             from coaria.robots.packaged import package_wl_config
@@ -123,13 +135,20 @@ class SceneMachine(MachineLink):
             rates = {k: v for k, v in package_wl_config(entry.model).items()
                      if k in KinematicLoaderConfig.__dataclass_fields__}
             lc = KinematicLoaderConfig(model=entry.model, start=tuple(entry.pose), **rates)
-            self.unit = KinematicLoader(lc, material, out)
+            if self.dynamic:
+                from coaria.backends.fleet_physical import PhysicalLoader
+                self.unit = PhysicalLoader(lc, material, out)
+            else:
+                self.unit = KinematicLoader(lc, material, out)
             spec = self.unit.spec
             schema = loader_joint_schema(spec, lc)
             self.work_joints = (spec.steer_joint, spec.boom_joint, spec.bucket_joint)
             self.drives = tuple(spec.wheel_joints)
         else:
             spec = site_machine(entry.model)
+            if self.dynamic and not is_physical_site_machine(entry.model):
+                raise ValueError(f"machine {entry.name!r}: {entry.model} has no dynamic motion "
+                                 "model")
             joints = start_joints(entry.model) if entry.joints is None else dict(entry.joints)
             unknown = sorted(set(joints) - set(spec.joints))
             if unknown:
@@ -143,9 +162,11 @@ class SceneMachine(MachineLink):
                                      f"outside {lo:g} to {hi:g}")
             sc = SiteConfig(machine=entry.model, material=cfg.material, start=tuple(entry.pose),
                             init_joints=joints, physics_hz=cfg.physics_hz, out_dir=str(out),
-                            motion="kinematic")
+                            motion=self.motion)
             self.unit = make_site_unit(sc, spec, kin, material, timing)
             self.unit.check_joint_modes()
+            if self.dynamic and spec.kind == DUMP_TRUCK:
+                self.unit.vessel = VesselLoad(spec.extra["vessel_box"], material)  # stays empty
             schema = site_joint_schema(entry.model)
             self._layout = drive_layout(entry.model)
             self.work_joints = tuple(spec.joints.values())
@@ -159,7 +180,8 @@ class SceneMachine(MachineLink):
         self.unit.reset(terrain)
         if self.kind == WHEEL_LOADER:
             self.unit.slot = self.slot
-            self.unit.place(terrain)
+            if not self.dynamic:
+                self.unit.place(terrain)
         self._dq = dict.fromkeys(self.work_joints, 0.0)
 
     def apply_command(self) -> None:
@@ -168,7 +190,8 @@ class SceneMachine(MachineLink):
         self.unit.send(SiteJointCommand(inputs, hold=not ok))
 
     def tick(self, dt: float, t_ns: int, terrain: HeightfieldTerrain) -> None:
-        """Motion of one tick and the tool on the shared terrain, with this tool's state."""
+        """Motion of one tick (a dynamic machine: its actuator targets) and the tool on the shared
+        terrain, with this tool's state."""
         u = self.unit
         q0 = {j: u.q[j] for j in self.work_joints}
         if self.kind == WHEEL_LOADER:  # swaps its slot in for the tool step alone
@@ -179,8 +202,15 @@ class SceneMachine(MachineLink):
             self.slot.swap_in(terrain)
             u.tick(dt, t_ns, terrain)
             self.slot.swap_out(terrain)
-            u.t += dt
+            if not self.dynamic:
+                u.t += dt
         self._dq = {j: (u.q[j] - q0[j]) / dt for j in self.work_joints}
+
+    def support(self, terrain: HeightfieldTerrain) -> None:
+        """A dynamic machine after the relaxation: its wheel boxes or track plates."""
+        t0 = time.perf_counter()
+        self.unit.support(terrain)
+        self._timing["terrain"] += time.perf_counter() - t0
 
     # ------------------------------------------------------------------ measurements
     def observe(self, sensors: tuple[SensorFrame, ...] = ()) -> Observation:
@@ -209,9 +239,6 @@ class MachineScene:
                              f"{', '.join(MATERIALS)})")
         _check_names([e.name for e in cfg.machines])
         for e in cfg.machines:
-            if normalize_motion(e.motion, "MachineEntry.motion") != "kinematic":
-                raise ValueError(f"machine {e.name!r}: a scene of several machines moves them in "
-                                 f"the kinematic motion model only, not {e.motion!r}")
             if len(e.pose) != 3 or not all(math.isfinite(v) for v in e.pose):
                 raise ValueError(f"machine {e.name!r}: pose must be finite x, y, yaw")
         self.material = MATERIALS[cfg.material]
@@ -222,6 +249,10 @@ class MachineScene:
                               for e in cfg.machines)
         self.machines: Mapping[str, SceneMachine] = MappingProxyType(
             {m.name: m for m in self._members})
+        self._dynamic = tuple(m for m in self._members if m.dynamic)
+        self._physics = None  # `scene_physics.ScenePhysics`, built by `connect`
+        if self._dynamic:
+            self.timing["physics"] = 0.0
         self._monitor = _clash_monitor(self._members) if cfg.contacts else None
         self._view = None
         if cfg.cameras or cfg.show_viewer:
@@ -236,6 +267,10 @@ class MachineScene:
 
     # ------------------------------------------------------------------ backend
     def connect(self) -> None:
+        if self._dynamic and self._physics is None:
+            from coaria.backends.scene_physics import ScenePhysics
+            self._new_episode()  # the bodies are built where the machines start
+            self._physics = ScenePhysics(self.cfg, self._dynamic)
         self._connected = True
         self.reset()
 
@@ -333,28 +368,42 @@ class MachineScene:
         self.terrain = t
         for m in self._members:
             m.reset(t)
+        if self._physics is not None:
+            self._physics.restart()
         if self._monitor is not None:
             self._monitor.reset()
         if self._view is not None:
             self._view.reset(t)
 
+    def _tool_cells(self, but: SceneMachine | None = None) -> np.ndarray | None:
+        """Cells that the tools occupy, without that of `but`: no material flows into them."""
+        masks = [m.slot.shove_blocked for m in self._members
+                 if m is not but and m.slot.shove_blocked is not None]
+        return np.logical_or.reduce(masks) if masks else None
+
     def _tick(self) -> None:
         """One physics tick: every command, every machine with its tool in the order of the
-        configuration, one relaxation of the slopes, the clock."""
+        configuration, one relaxation of the slopes, the step of the simulated bodies, the
+        clock."""
         t, now = self.terrain, self.clock.stamp()
         for m in self._members:
             m.apply_command()
         for m in self._members:
+            t.other_blocked = self._tool_cells(m)
             m.tick(self.dt, now.ns, t)
+        t.other_blocked = None
         if self.clock.tick % (self.cfg.physics_hz // RELAX_HZ) == 0:
             t0 = time.perf_counter()
-            # no material flows into the cells that the tools occupy; their slots are out
-            masks = [m.slot.shove_blocked for m in self._members
-                     if m.slot.shove_blocked is not None]
-            t.other_blocked = np.logical_or.reduce(masks) if masks else None
+            t.other_blocked = self._tool_cells()  # the slots are out
             t.relax(iterations=2)
             t.other_blocked = None
             self.timing["terrain"] += time.perf_counter() - t0
+        if self._physics is not None:
+            for m in self._dynamic:
+                m.support(t)
+            t0 = time.perf_counter()
+            self._physics.step()
+            self.timing["physics"] += time.perf_counter() - t0
         self.clock.tick += 1
         if self._monitor is not None \
                 and self.clock.tick % (self.cfg.physics_hz // CONTACT_HZ) == 0:

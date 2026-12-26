@@ -91,7 +91,8 @@ SITE_SCENE = {"cad_backhoe": "small_pile", "cad_dozer": "small_windrow", "cad_tr
 # per-step log.csv column with the number of active pool grains
 ACTIVE_COL = {"dig": "active_rocks", "site": "grains_active", "fleet": "active_grains",
               "tl": "active_rocks"}
-# script defaults (for the axis columns; the resolved values come from report.json when present)
+# conditions of a row that names no other (for the axis columns; the resolved values come from
+# report.json when present); --motion is always given
 DEFAULTS = {
     "dig": {"material": "soil", "cell": "0.1", "motion": "dynamic", "device": "cpu"},
     "site": {"material": "crushed_stone", "cell": "0.1", "motion": "kinematic", "device": "cpu"},
@@ -330,8 +331,10 @@ def build_runs() -> list[Run]:
     def add(group, scene, argv, cam=None, env=None, run_kind="main", rid=None, prev=""):
         prio = ("required" if group in REQUIRED_GROUPS else
                 "optional" if group in OPTIONAL_GROUPS else "recommended")
-        runs.append(Run(rid or "", group, prio, run_kind, scene, list(argv), dict(env or {}),
-                        cam, prev))
+        run = Run(rid or "", group, prio, run_kind, scene, list(argv), dict(env or {}), cam, prev)
+        if "--motion" not in run.argv:  # the condition of the row, not the script's default
+            run.argv.extend(["--motion", DEFAULTS[run.kind]["motion"]])
+        runs.append(run)
 
     # ---- A (96) ---------------------------------------------------------------------------
     a_map: dict[tuple, Run] = {}

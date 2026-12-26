@@ -108,11 +108,11 @@
 | 場面 | 中身 | コマンド（抜粋） | 長さ |
 |---|---|---|---|
 | `cad_wl`（dig） | ホイールローダーの掘削（土）。Genesis の剛体物理＋地形 T0＋剛体粒プール（既定の 60 個、soil は粘着・粘性減衰つき） | `scripts/run_dig.py --machine cad_wl --plant cad --material soil --seconds 15 --no-plots` | 15 秒（raytrace は 8 秒） |
-| `cad_backhoe` | バックホウ（油圧ショベル）の掘削・積込み。既定はプール 60 で、運動学的な型（NumPy）＋地形 T0 にプールのための Genesis のシーンが付く。`--grains 0` の行は**運動学的な型（NumPy）＋地形 T0 だけ**で、カメラがあるときだけ Genesis のシーンを作って描画する | `scripts/run_site.py --machine cad_backhoe --cycles 1 --seconds 20 --grains 0 --render sync` | 要求 20 秒（作業が 17 秒で終わる。実際の長さは CSV の `sim_s`） |
-| `cad_dozer` / `cad_truck` | ブルドーザーの押土 / ダンプ（コンベヤで積む）。`cad_backhoe` と同じ方式 | `scripts/run_site.py --machine cad_dozer ...` など | 要求 20 秒 |
-| `cad_backhoe20` | 20 t 級のバックホウ。`cad_backhoe` と同じ方式 | `scripts/run_site.py --machine cad_backhoe20 --cycles 1 --seconds 20` | 要求 20 秒（運動学的 18.6 秒、動力学的 19.4 秒で終わる） |
+| `cad_backhoe` | バックホウ（油圧ショベル）の掘削・積込み。プール 60 で、運動学的な型（NumPy）＋地形 T0 にプールのための Genesis のシーンが付く。`--grains 0` の行は**運動学的な型（NumPy）＋地形 T0 だけ**で、カメラがあるときだけ Genesis のシーンを作って描画する | `scripts/run_site.py --machine cad_backhoe --motion kinematic --cycles 1 --seconds 20 --grains 0 --render sync` | 要求 20 秒（作業が 17 秒で終わる。実際の長さは CSV の `sim_s`） |
+| `cad_dozer` / `cad_truck` | ブルドーザーの押土 / ダンプ（コンベヤで積む）。`cad_backhoe` と同じ方式 | `scripts/run_site.py --machine cad_dozer --motion kinematic ...` など | 要求 20 秒 |
+| `cad_backhoe20` | 20 t 級のバックホウ。`cad_backhoe` と同じ方式 | `scripts/run_site.py --machine cad_backhoe20 --motion kinematic --cycles 1 --seconds 20` | 要求 20 秒（運動学的 18.6 秒、動力学的 19.4 秒で終わる） |
 | 積込み（TL） | `cad_wl` → `cad_truck`。Genesis の剛体物理、crushed_stone、プール 60 | `scripts/run_truck_loading.py --seconds 30` | 30 秒 |
-| `fleet` | 複数台（ローダー・バックホウ・ダンプ）の現場。剛体粒プール（60 個を 2 つの道具で共有、crushed_stone） | `scripts/run_fleet.py --models cad --seconds 20`（既定はセル 0.2。セル 0.1 の行は `--cell 0.1 --render sync`） | 20 秒 |
+| `fleet` | 複数台（ローダー・バックホウ・ダンプ）の現場。剛体粒プール（60 個を 2 つの道具で共有、crushed_stone） | `scripts/run_fleet.py --models cad --motion kinematic --seconds 20`（既定はセル 0.2。セル 0.1 の行は `--cell 0.1 --render sync`） | 20 秒 |
 
 この文書の「`run_site.py` の建機」は `cad_backhoe`・`cad_backhoe20`・`cad_dozer`・`cad_truck`（`scripts/run_site.py` で 1 回に 1 台を動かす）。
 
@@ -161,7 +161,7 @@
 
 ## 3. 今の既定の設定での RTF
 
-既定 = プール 60、セル 0.1（fleet は 0.2。この文書の「セル」は T0 の格子のセルの大きさ（m、`--cell`））、`cad_wl`・積込みは動力学的、`run_site.py` の建機・fleet は運動学的、CPU、numba。
+条件 = プール 60、セル 0.1（fleet は 0.2。この文書の「セル」は T0 の格子のセルの大きさ（m、`--cell`））、`cad_wl`・積込みは動力学的、`run_site.py` の建機・fleet は運動学的、CPU、numba。
 
 | 場面 | カメラなし | fast1 `sync` | fast1 `deferred` | 動いている粒（平均 / 最大 / 上限に達した割合） |
 |---|---|---|---|---|
@@ -463,7 +463,7 @@
 - 剛体粒プールの処理そのもの（`rocks_ms`）は 1.4〜3.2 ms で、物理の増分の大半は粒を含む Genesis の剛体の step です。
 - 上限 240 は 120 の ×0.62、60 の ×0.46 で、カメラなしでも超過が 11% になりました（任意の 1 回）。
 
-**`run_site.py` の建機と fleet の上限**（カメラなし、既定の運動学的な型。上限 60 は §3 の値、30・120 は任意。fleet はセル 0.2）:
+**`run_site.py` の建機と fleet の上限**（カメラなし、運動学的な型。上限 60 は §3 の値、30・120 は任意。fleet はセル 0.2）:
 
 | 場面 | 0 | 30 | 60（既定） | 120 | 物理 [ms]（0 / 30 / 60 / 120） | 動いている粒の平均 / 最大（30 / 60 / 120） | 出した粒（30 / 60 / 120） |
 |---|---|---|---|---|---|---|---|
@@ -602,7 +602,7 @@
 - 10 では MPM の step（`granular_ms`）がほぼ 2 倍になり、RTF も約半分になりました。
 - **3 は 5 より遅い値でした**（粒子 53.4 ms と 49.5 ms）。1 回ずつで、掃引も違います。理由は確かめていません（未確認）。
 
-**fleet の MPM**（任意。`run_fleet.py --models cad --device gpu`、セル 0.2、運動学的な型。MPM ではプールが 0 になるので、比べる行も `--grains 0`）:
+**fleet の MPM**（任意。`run_fleet.py --models cad --motion kinematic --device gpu`、セル 0.2、運動学的な型。MPM ではプールが 0 になるので、比べる行も `--grains 0`）:
 
 | 方式（`--granular-config`） | カメラなし | 比（÷ T0 GPU 3.36） | 物理 [ms] | 粒子 [ms] |
 |---|---|---|---|---|

@@ -209,6 +209,7 @@ class PhysicalSiteTruck:
         from coaria.robots.dump_truck import truck_urdf
         tr = self.truck
         path = out_dir / "urdf" / "site_truck_physical.urdf"
+        path.parent.mkdir(parents=True, exist_ok=True)
         _write_atomic(path, truck_urdf(tr.spec, empty_mass=self.p.empty_mass,
                                        suspension=tr.suspension, tipping_bed=self.bed))
         nc = {"needs_coup": False} if particles else {}
@@ -299,6 +300,9 @@ class PhysicalSiteTruck:
         e.set_links_COM(com[None], [tr._payload_link])
         e.set_links_inertia(inertia[None], [tr._payload_link])
         tr._payload_mass = m
+
+    def supports_parked(self) -> None:
+        self._support_on = False
 
     def update_support(self, terrain) -> None:
         solver = self.sim.scene.sim.rigid_solver
@@ -1287,6 +1291,9 @@ class PhysicalSiteCrawler:
         self.ff_max = np.maximum(self.ff_max, np.abs(ff))
         self.entity.control_dofs_position_velocity(self.q_target + ff / self.kp, rates,
                                                    self.jdof)
+
+    def supports_parked(self) -> None:
+        self.plate_on, self.plate_top = np.zeros(2, bool), np.zeros(2)
 
     def update_support(self, terrain, T_base: np.ndarray) -> None:
         p, spec = self.p, self.sim.spec

@@ -42,7 +42,7 @@ def _cmd(be, values, seq, ttl_ns=10**9, schema=None):
 
 def _backend(machine, tmp_path, **kw):
     kw = {"grain_pool": 0, "out_dir": str(tmp_path), **kw}
-    cfg, _ = build_scenario(machine, **kw)
+    cfg, _ = build_scenario(machine, **{"motion": "kinematic", **kw})
     return SiteJointBackend(SiteSimulator(cfg))
 
 
@@ -168,7 +168,7 @@ def test_kinematic_without_cameras_never_imports_genesis(tmp_path):
         "from coaria.backends.genesis_site import SiteSimulator\n"
         "from coaria.backends.site_joint import SiteJointBackend\n"
         "from coaria.backends.site_scenarios import build_scenario\n"
-        f"cfg, _ = build_scenario('cad_backhoe', grain_pool=0, out_dir={str(tmp_path)!r})\n"
+        f"cfg, _ = build_scenario('cad_backhoe', grain_pool=0, motion='kinematic', out_dir={str(tmp_path)!r})\n"
         "be = SiteJointBackend(SiteSimulator(cfg))\n"
         "assert not be.sim.needs_scene\n"
         "be.enable_frame_drain()\n"

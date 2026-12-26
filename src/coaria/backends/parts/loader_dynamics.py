@@ -161,6 +161,7 @@ class LoaderBody(ABC):
         self.support_h: np.ndarray | None = None
         self.targets = np.zeros(3)  # articulation, boom, bucket position targets (action mode)
         self.wheel_target = 0.0  # m/s, ramped wheel-speed target (action mode)
+        self.release_commands()
         self._anchors: dict[str, tuple[Any, np.ndarray]] = {}
 
     @cached_property
@@ -179,9 +180,17 @@ class LoaderBody(ABC):
         """Bind the built entities."""
 
     def reset(self, terrain: HeightfieldTerrain | None = None) -> None:
-        """Action-mode targets to 0. `terrain` is not used."""
+        """Action-mode targets to 0 and `release_commands`. `terrain` is not used."""
         self.targets = np.zeros(3)
         self.wheel_target = 0.0
+        self.release_commands()
+
+    def release_commands(self) -> None:
+        """Forget the state of the joint and machine modes. No simulation access."""
+        self.m_targets: np.ndarray | None = None  # articulation, boom, bucket position targets
+        self.m_latched = np.zeros(3, bool)
+        self.wheel_speed = 0.0  # m/s from the mean wheel spin (transmission output); a
+        # sensor-model input (`sensor_taps().wheel_surface_speed`), not part of `obs.state`
 
     # -- poses
     def base_T(self) -> np.ndarray:
@@ -221,6 +230,10 @@ class LoaderBody(ABC):
             self.spec.wheel_radius)
         return log
 
+    def supports_parked(self) -> None:
+        """The host has put the support boxes back to where they were built (a scene reset)."""
+        self.support_on = False
+
     def support(self, terrain: HeightfieldTerrain) -> None:
         """Move each wheel's support box so its top face is the heightfield under the wheel.
 
@@ -238,6 +251,47 @@ class LoaderBody(ABC):
         solver.set_base_links_pos(center, self.support_links)
         solver.set_base_links_quat(q, self.support_links)
 
+    def apply_joint(self, values: Sequence[float], dt: float) -> np.ndarray:
+        """Joint-level inputs (articulation, boom, bucket, wheels; rad/s) -> wheel spin velocity
+        targets and work-joint rate tracking."""
+        r, d = self.entity, self.d
+        q = _np(r.get_dofs_position())
+        dq = _np(r.get_dofs_velocity())
+        v = np.asarray(values, float)
+        rates, omega = v[:3], v[3:]
+        self._measure_wheels(dq)
+        r.control_dofs_velocity(omega.copy(), d.wheel_dofs)
+        tg = self._track_arm_rates(rates, q, dt)
+        return np.array([float(np.mean(omega)) * self.spec.wheel_radius, tg[0], tg[1], tg[2]])
+
+    def _measure_wheels(self, dq: np.ndarray) -> None:
+        self.wheel_speed = float(np.mean(dq[self.d.wheel_dofs])) * self.spec.wheel_radius
+
+    @abstractmethod
+    def _effort_limit(self) -> np.ndarray:
+        """Largest torques of the articulation, boom and bucket [N m] outside the action mode."""
+
+    def _track_arm_rates(self, rates: np.ndarray, q: np.ndarray, dt: float) -> np.ndarray:
+        """Articulation / boom / bucket rate demands (rad/s) -> position targets with the
+        effort limit capping the force ("machine" and "joint" modes). Integrates the rates
+        (cylinder with a check valve: holds where it is when the spool is closed). Returns the
+        targets."""
+        r, d = self.entity, self.d
+        actual = q[d.arm_dofs].astype(float)
+        if self.m_targets is None:
+            self.m_targets = actual.copy()
+        tg = self.m_targets
+        idle = rates == 0.0
+        tg[idle & ~self.m_latched] = actual[idle & ~self.m_latched]
+        self.m_latched = idle
+        tg += rates * dt
+        tg[:] = np.clip(tg, d.arm_lo, d.arm_hi)
+        # anti wind-up: the target leads the joint by at most the error that saturates the force
+        lead = self._effort_limit() / np.array(ACTION_ARM_KP) + 0.01
+        tg[:] = np.clip(tg, actual - lead, actual + lead)
+        r.control_dofs_position_velocity(tg.copy(), rates, d.arm_dofs)
+        return tg
+
 
 class DynamicLoader(LoaderBody):
     """The simulated machine of the wheel-loader backend, driven by an Action, by machine-level
@@ -252,7 +306,6 @@ class DynamicLoader(LoaderBody):
         super().__init__(spec, cfg, Path(cfg.out_dir))
         self.drive = drive
         self._taps: dict | None = None
-        self.release_commands()
 
     # -- build
     def attach(self, scene, entity, urdf: Path, supports: list) -> None:
@@ -294,18 +347,14 @@ class DynamicLoader(LoaderBody):
 
     # -- resets
     def release_commands(self) -> None:
-        """Forget the state of the machine and joint modes. No simulation access."""
-        self.m_targets: np.ndarray | None = None  # articulation, boom, bucket position targets
-        self.m_latched = np.zeros(3, bool)
-        self.wheel_speed = 0.0  # m/s from the mean wheel spin (transmission output); a
-        # sensor-model input (`sensor_taps().wheel_surface_speed`), not part of `obs.state`
+        """Also forget the wheel spin of the machine mode."""
+        super().release_commands()
         self.wheel_omega: np.ndarray | None = None  # wheel spin at the last tick (rad/s)
 
     def reset(self, terrain: HeightfieldTerrain | None = None) -> None:
         """Targets to 0 and `release_commands`. No simulation access; `terrain` is not used.
         The measured taps stay: the host clears them at the end of its reset (`clear_taps`)."""
         super().reset(terrain)
-        self.release_commands()
         self.v_edge_f = np.zeros(3)  # m/s, low-passed edge velocity
         self.v_edge_last: np.ndarray | None = None  # m/s, edge velocity of the tick before
         self.resist_last = 0.0  # N, the resistance applied by `resist` ...
@@ -487,47 +536,10 @@ class DynamicLoader(LoaderBody):
         tg = self._track_arm_rates(rates, q, dt)
         return np.array([self.wheel_speed, tg[0], tg[1], tg[2]])
 
-    def apply_joint(self, values: Sequence[float], dt: float) -> np.ndarray:
-        """Joint-level inputs (articulation, boom, bucket, wheels; rad/s) -> wheel spin velocity
-        targets and work-joint rate tracking."""
-        r, d = self.entity, self.d
-        q = _np(r.get_dofs_position())
-        dq = _np(r.get_dofs_velocity())
-        v = np.asarray(values, float)
-        rates, omega = v[:3], v[3:]
-        self._measure_wheels(dq)
-        r.control_dofs_velocity(omega.copy(), d.wheel_dofs)
-        tg = self._track_arm_rates(rates, q, dt)
-        return np.array([float(np.mean(omega)) * self.spec.wheel_radius, tg[0], tg[1], tg[2]])
-
-    def _measure_wheels(self, dq: np.ndarray) -> None:
-        self.wheel_speed = float(np.mean(dq[self.d.wheel_dofs])) * self.spec.wheel_radius
-
     def _effort_limit(self) -> np.ndarray:
         """N m, articulation / boom / bucket."""
         e = self.drive.p.effort_limit
         return np.array([e["steering"], e["boom"], e["bucket"]], float)
-
-    def _track_arm_rates(self, rates: np.ndarray, q: np.ndarray, dt: float) -> np.ndarray:
-        """Articulation / boom / bucket rate demands (rad/s) -> position targets with the
-        effort limit capping the force ("machine" and "joint" modes). Integrates the rates
-        (cylinder with a check valve: holds where it is when the spool is closed). Returns the
-        targets."""
-        r, d = self.entity, self.d
-        actual = q[d.arm_dofs].astype(float)
-        if self.m_targets is None:
-            self.m_targets = actual.copy()
-        tg = self.m_targets
-        idle = rates == 0.0
-        tg[idle & ~self.m_latched] = actual[idle & ~self.m_latched]
-        self.m_latched = idle
-        tg += rates * dt
-        tg[:] = np.clip(tg, d.arm_lo, d.arm_hi)
-        # anti wind-up: the target leads the joint by at most the error that saturates the force
-        lead = self._effort_limit() / np.array(ACTION_ARM_KP) + 0.01
-        tg[:] = np.clip(tg, actual - lead, actual + lead)
-        r.control_dofs_position_velocity(tg.copy(), rates, d.arm_dofs)
-        return tg
 
     def _apply_wheels(self, out: DriveOutput, omega: np.ndarray) -> None:
         """Wheel torques: tractive force split evenly; service / parking brake and rolling

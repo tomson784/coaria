@@ -285,7 +285,7 @@ def test_fleet_reset_hooks_both_trucks_to_the_terrain(tmp_path, monkeypatch):
         pytest.skip("assets/models not present")
     monkeypatch.setattr(FleetSimulator, "_build", lambda self: None)
     sim = FleetSimulator(FleetConfig(grain_pool=0, scenery=False, out_dir=str(tmp_path),
-                                     **machines))
+                                     **{"motion": "kinematic", **machines}))
     for tr in sim.trucks:
         T = tr.T
         pose = _spill_pose(T[0, 3], T[1, 3], np.arctan2(T[1, 0], T[0, 0]))

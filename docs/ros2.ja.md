@@ -53,7 +53,7 @@ scripts/ros2_simple_teleop.sh down              # 止める
 - `ros2 topic pub` を止めると、0.5 秒後に機械も止まります（走行は 0、関節はその場で保持）。
 - 機種ごとのコマンド（トピック名、関節名）は [examples/ros2_simple_teleop/commands.sh](../examples/ros2_simple_teleop/commands.sh) にあります。
 - 機械パッケージ（[extending/tutorial_own_machine.ja.md](extending/tutorial_own_machine.ja.md)）も動かせます: `COARIA_MACHINE_DIR=<フォルダ> scripts/ros2_simple_teleop.sh up <パッケージ名>`。
-- トルクで動かす関節を持つ機械パッケージ（種類 `custom`、[extending/tutorial_own_machine.ja.md](extending/tutorial_own_machine.ja.md) §12）は、動力学的な型が要ります。`up` に `--motion dynamic` を足してください。運動学的な型はトルクの関節を受け付けません。
+- トルクで動かす関節を持つ機械パッケージ（種類 `custom`、[extending/tutorial_own_machine.ja.md](extending/tutorial_own_machine.ja.md) §12）は、動力学的な型（既定）が要ります。運動学的な型はトルクの関節を受け付けません。
 - 最初の起動では、シーンの構築とカーネルのコンパイルに数分かかります。
 - 動かしながら Genesis のビューアの窓で様子を見るには: `scripts/ros2_simple_teleop.sh up --viewer cad_backhoe`（WSL2 では `--wsl-gpu` を足すと GPU の OpenGL）。ホストに表示の環境が要り、RTF が下がることがあります（§19.5）。
 
@@ -411,7 +411,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_wl --scenar
 | `--truck` | `cad_truck` | `--scenario truck_loading` だけ。静止したトラックか、ダンプの機械パッケージ |
 | `--device` | `cpu` | `cpu`。`gpu` も選べますが、このイメージに CUDA の torch はありません（未確認） |
 | `--seed` | 0 | Genesis の乱数の種 |
-| `--motion` | 機械ごとの既定 | 運動モデル: `kinematic` か `dynamic`。省くと、ホイールローダーは `dynamic`、cad_backhoe・cad_backhoe20・cad_dozer・cad_truck は `kinematic`（16.6節）。ホイールローダーは `dynamic` だけです。`--motion kinematic` は拒否します（運動学的な型のホイールローダーは 4 値の `Action` だけを受けます） |
+| `--motion` | `dynamic` | 運動モデル: `kinematic` か `dynamic`（16.6節）。ホイールローダーは `dynamic` だけです。`--motion kinematic` は拒否します（運動学的な型のホイールローダーは 4 値の `Action` だけを受けます） |
 | `--resistance` | `simple` | 掘削抵抗のモデル: `simple`、`wedge`。`wedge` の力は、運動学的な型では記録するだけ。動力学的な型では `cad_wl`、`cad_backhoe`、`cad_backhoe20`、`cad_dozer` のどれか 1 台の場面だけで使え、力を機械に加える。ここのホイールローダーは常に動力学的な型なので、力が機械に加わる。力の内訳は配信しない。`shm_host`（`--frontend cpp`）にも同じオプションがある |
 | `--field`、`--no-scenery` | `pit`、背景あり | 背景のフィールド（`pit`、`river`）。背景を描かない |
 | `--plant` | `field` | ホイールローダーだけ: `field`（フィールドのプラント）か `cad`（`assets/models` のコンベヤ） |
@@ -1169,10 +1169,10 @@ class MyConverter:
 ```bash
 # ショベル（運動学的な型）、サンプルの変換: 車速・ヨーレート・作業の関節の角速度 → 左右の履帯
 python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_backhoe --machine backhoe \
-  --mode ros2_lockstep --joint-converter sample_skid_drive
+  --mode ros2_lockstep --motion kinematic --joint-converter sample_skid_drive
 # ダンプ（動力学的な型）、関節の指令をそのまま（荷台 + 6輪）
 python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_truck --machine truck \
-  --motion dynamic --joint-converter identity
+  --joint-converter identity
 ```
 
 | 機械 | 作業の関節 | 走行の駆動（rad/s） |
@@ -1679,7 +1679,7 @@ python3 -m coaria.adapters.ros2.samples.simple_teleop --model cad_dozer
 ### 19.4 テストと確かめたこと
 
 - ホスト: `tests/test_simple_teleop_mapping.py`（ROS も Genesis も使わない）。中継ノードが backend と同じ関節のスキーマを作ること、機種ごとの対応、チャンネルごとのタイムアウト、切り詰め（切り詰めた値はブリッジの範囲の確認を通る）、使えない入力、sequence、compose のファイルの分離を確かめます。
-- Docker（`coaria:ros2-genesis`、CPU、Fast DDS）: `scripts/ros2_simple_teleop.sh test` で、ホストのテストと `tests/test_ros2_simple_teleop.py` を実行します。cad_wl、cad_backhoe、cad_backhoe20、cad_dozer、cad_truck のそれぞれで（ブリッジは同じプロセス、`ros2_realtime`、運動モデルはブリッジの既定: cad_wl は dynamic、ほかは kinematic）、テストのノードが `Twist` と `JointState` だけを 10 Hz で出します。
+- Docker（`coaria:ros2-genesis`、CPU、Fast DDS）: `scripts/ros2_simple_teleop.sh test` で、ホストのテストと `tests/test_ros2_simple_teleop.py` を実行します。cad_wl、cad_backhoe、cad_backhoe20、cad_dozer、cad_truck のそれぞれで（ブリッジは同じプロセス、`ros2_realtime`、運動モデルはブリッジの既定の dynamic）、テストのノードが `Twist` と `JointState` だけを 10 Hz で出します。
 
 | 機種 | `cmd_vel` 0.8 m/s を 3 秒 → 走行の速さ | 最後のメッセージから 1.5 秒後 | `joint_cmd` を 2 秒 | タイムアウトのあと（1 秒あけて） |
 |---|---|---|---|---|

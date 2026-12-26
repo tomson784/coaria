@@ -340,8 +340,11 @@ def test_fleet_motion_names_the_dump_trucks_dynamic():
     m = dm.load()
     by = {e.cell.id: e for s in mg.load_gallery() for e in s.entries}
     kin, dyn = by["fleet_cad_pool_fast_ego"], by["fleet_cad_pool_physical_fast_ego"]
-    assert "ダンプは動力学的な型（既定）" in mg.describe(kin, m)[1]
-    assert "dump trucks dynamic (default)" in mg.describe(kin, m, "en")[1]
+    assert "ダンプは動力学的な型" in mg.describe(kin, m)[1]
+    assert "dump trucks dynamic" in mg.describe(kin, m, "en")[1]
+    for lang, mark in (("ja", "（既定）"), ("en", " (default)")):   # only the default is marked
+        assert mark not in mg.describe(kin, m, lang)[1].split(mg.WORDS[lang]["sep"])[0]
+        assert mark in mg.describe(dyn, m, lang)[1].split(mg.WORDS[lang]["sep"])[0]
     assert mg.motion_text(dyn.cell, m) == "動力学的"
     assert "ダンプは動力学的な型" in mg.motion_text(kin.cell, m)
 

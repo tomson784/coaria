@@ -1873,8 +1873,8 @@ def main(argv: list[str] | None = None) -> int:
                        default=None, choices=list(MOTION_MODELS),
                        help="motion model of the machine (Genesis): site machines (--model "
                             "cad_backhoe | cad_backhoe20 | cad_dozer | cad_truck, needs "
-                            "--joint-converter; joint_states of the work joints) kinematic "
-                            "(default) or dynamic; the wheel loader dynamic (default, the only "
+                            "--joint-converter; joint_states of the work joints) dynamic "
+                            "(default) or kinematic; the wheel loader dynamic (default, the only "
                             "one it hosts). Old spellings --site-motion, --site-dynamics (site "
                             "machines only; ignored for the wheel loader)")
     m.add_argument("--publish-tf-static", action="store_true",

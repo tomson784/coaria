@@ -252,12 +252,12 @@ class FleetConfig:
     grain_cut_fraction: float = 0.5
     grain_settle_time: float = 0.8
     grain_bucket_max: int = 12  # rigid grains in one bucket
-    # "kinematic" (default: excavator and loader posed from their commands)
-    # | "dynamic" (the excavator is `site_physical.PhysicalSiteCrawler` (cad_backhoe), the
+    # "kinematic" (excavator and loader posed from their commands)
+    # | "dynamic" (default: the excavator is `site_physical.PhysicalSiteCrawler` (cad_backhoe), the
     # loader `fleet_physical.PhysicalLoader` (genesis_wl's physical wheel loader); the trucks
     # are rigid bodies in both). Particles work with "dynamic" too. physical_params: {"excavator":
     # site_physical.CrawlerParams, "loader": fleet_physical.PhysicalLoaderParams} (None: defaults)
-    motion: str = "kinematic"  # motion model; was `dynamics`
+    motion: str = "dynamic"  # motion model; was `dynamics`
     physical_params: dict = field(default_factory=dict)
     # digging resistance model of the terrain (coaria.terrain.resistance): "simple" | "wedge"
     # (kinematic motion model only: its force is logged, it does not act on the machines)

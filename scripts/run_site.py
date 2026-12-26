@@ -45,7 +45,7 @@ from coaria.cli_compat import (
 from coaria.core.naming import LEGACY_MOTION
 from coaria.machines.package import add_machine_file_option, apply_machine_files
 from coaria.provenance import run_provenance
-from coaria.robots.registry import SITE_KINDS, builtin_kind, list_machines
+from coaria.robots.registry import SITE_KINDS, builtin_kind, default_motion, list_machines
 from coaria.robots.site_machines import is_site_machine, site_machine
 from coaria.sim_config import (
     add_config_options,
@@ -137,20 +137,23 @@ add_renamed_option(ap, "--grains", "--rocks", type=int, default=None,
 ap.add_argument("--grain-cohesion", type=float, default=1.0,
                 help="scale of the grain cohesion / viscous damping of the material (GrainSpec); "
                      "0 = dry grains")
-add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION, default="kinematic",
+add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION, default=None,
                    choices=["dynamic", "kinematic"],
-                   help="motion model: kinematic (default); dynamic = Genesis "
+                   help="motion model: dynamic (default) = Genesis "
                         "rigid body (cad_truck: wheels, suspension, bed on a hinge with a torque "
                         "limit; cad_backhoe / cad_backhoe20 / cad_dozer: roller crawler, "
-                        "torque-limited joints, tool reaction fed back; the other machines: "
-                        "error). Combines with --granular mpm (cad_backhoe / "
+                        "torque-limited joints, tool reaction fed back); kinematic = the pose "
+                        "follows the commands exactly, the reaction is only logged (default of a "
+                        "machine package without a dynamic model). Combines with --granular mpm (cad_backhoe / "
                         "cad_dozer / cad_truck). Formerly --dynamics physical|kinematic")
 add_resistance_option(ap)
 add_config_options(ap)
 args = parse_with_config(ap, "run_site.py")
 check_renamed(ap, args)
-check_method(ap, args)
 apply_machine_files(ap, args)
+if args.motion is None:
+    args.motion = default_motion(args.machine)
+check_method(ap, args)
 if not is_site_machine(args.machine):
     ap.error(f"--machine {args.machine!r}: not a site machine "
              f"({', '.join(list_machines(SITE_KINDS))}) nor a machine package on "

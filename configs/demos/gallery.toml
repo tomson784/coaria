@@ -67,8 +67,8 @@ fleet = "overview"
 [[section]]
 title = "掘削（ホイールローダー cad_wl）"
 title_en = "Dig (wheel loader cad_wl)"
-intro = "`run_dig.py`。ホイールローダーが山に入ってすくい、後退して放土する。場面の既定は動力学的な型と剛体粒プール。"
-intro_en = "`run_dig.py`. The wheel loader drives into the pile, scoops, reverses and dumps. The scene's defaults are the dynamic variant and the rigid grain pool."
+intro = "`run_dig.py`。ホイールローダーが山に入ってすくい、後退して放土する。既定は動力学的な型と剛体粒プール。"
+intro_en = "`run_dig.py`. The wheel loader drives into the pile, scoops, reverses and dumps. The defaults are the dynamic variant and the rigid grain pool."
 
 [[section.entry]]
 id = "cad_wl_pool_fast_ego"
@@ -170,8 +170,8 @@ reel_start_s = 6.0
 [[section]]
 title = "バックホウ（油圧ショベル。cad_backhoe・cad_backhoe20）"
 title_en = "Excavator (backhoe; cad_backhoe, cad_backhoe20)"
-intro = "`run_site.py`。1 台で動かす。場面の既定は運動学的な型。cad_backhoe20 は 20t クラスで、MPM の粒子の場面はない。"
-intro_en = "`run_site.py`. One machine at a time. The scene's default is the kinematic variant. cad_backhoe20 is a 20 t class machine and has no MPM particle scene."
+intro = "`run_site.py`。1 台で動かす。既定は動力学的な型。運動学的な型の動画は `--motion kinematic` で撮影。cad_backhoe20 は 20t クラスで、MPM の粒子の場面はない。"
+intro_en = "`run_site.py`. One machine at a time. The default is the dynamic variant; the kinematic videos are recorded with `--motion kinematic`. cad_backhoe20 is a 20 t class machine and has no MPM particle scene."
 
 [[section.entry]]
 id = "cad_backhoe_pool_fast_ego"
@@ -266,8 +266,8 @@ reel_start_s = 40.0
 [[section]]
 title = "複数台（cad_backhoe＋cad_wl＋cad_truck 2 台）"
 title_en = "Fleet (cad_backhoe + cad_wl + two cad_truck)"
-intro = "`run_fleet.py --models cad`。1 枚の地形を共有し、配車の合図で協調して積み込む。場面の既定は、バックホウとホイールローダーが運動学的な型。ダンプは動力学的な型（Genesis の剛体）で、`--motion` では変わらない。"
-intro_en = "`run_fleet.py --models cad`. The machines share one terrain and load together, coordinated by dispatch signals. The scene's default for the excavator and the wheel loader is the kinematic variant. The dump trucks are dynamic variants (Genesis rigid bodies); `--motion` does not change them."
+intro = "`run_fleet.py --models cad`。1 枚の地形を共有し、配車の合図で協調して積み込む。バックホウとホイールローダーの既定は動力学的な型で、運動学的な型の動画は `--motion kinematic` で撮影。ダンプは動力学的な型（Genesis の剛体）で、`--motion` では変わらない。"
+intro_en = "`run_fleet.py --models cad`. The machines share one terrain and load together, coordinated by dispatch signals. The excavator and the wheel loader default to the dynamic variant; the kinematic videos are recorded with `--motion kinematic`. The dump trucks are dynamic variants (Genesis rigid bodies); `--motion` does not change them."
 
 [[section.entry]]
 id = "fleet_cad_pool_fast_ego"

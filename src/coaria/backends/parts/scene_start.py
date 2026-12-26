@@ -9,6 +9,7 @@ import numpy as np
 
 from coaria.robots.clearance import body_clash_boxes, obb_depth
 from coaria.robots.registry import DUMP_TRUCK, WHEEL_LOADER
+from coaria.robots.wheel_suspension import wheel_mount
 
 ON_PILE = 0.02  # m of material under a wheel or track
 
@@ -18,7 +19,8 @@ def support_points(member) -> np.ndarray:
     u, s = member.unit, member.unit.spec
     c, sn = math.cos(u.yaw), math.sin(u.yaw)
     if member.kind == WHEEL_LOADER:  # axles and half track of `KinematicLoader.place`
-        along, half = np.array([0.0, u.Lr + u.Lf]), 1.0
+        front = wheel_mount(u.kin, s.wheel_joints[2])[0, 3]
+        along, half = np.array([0.0, u.kin.joints[s.steer_joint].origin[0, 3] + front]), 1.0
     elif member.kind == DUMP_TRUCK:
         from coaria.robots.dump_truck import truck_spec
         truck = truck_spec(member.model)

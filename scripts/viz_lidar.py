@@ -70,6 +70,7 @@ from coaria.robots.registry import (
     EXCAVATOR,
     SITE_KINDS,
     builtin_kind,
+    default_motion,
     list_machines,
 )
 
@@ -82,8 +83,7 @@ g.add_argument("--machine", choices=SITE_MACHINES, default=None)
 g.add_argument("--scene", choices=["truck_loading"], default=None)
 add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION,
                    choices=["kinematic", "dynamic"], default=None,
-                   help="motion model; default: kinematic for the site machines, dynamic for "
-                        "truck_loading (formerly --dynamics physical|kinematic)")
+                   help="motion model; default: dynamic (formerly --dynamics physical|kinematic)")
 ap.add_argument("--pattern", choices=["generic32", "generic16"], default="generic32")
 ap.add_argument("--seconds", type=float, default=None,
                 help="sim seconds (default 30 site, 70 truck_loading)")
@@ -105,7 +105,7 @@ check_renamed(ap, args)
 if args.machine is None and args.scene is None:
     args.machine = "cad_backhoe"
 site = args.machine is not None
-dyn = args.motion or ("kinematic" if site else "dynamic")
+dyn = args.motion or (default_motion(args.machine) if site else "dynamic")
 seconds = args.seconds or (30.0 if site else 70.0)
 W, H = (int(v) for v in args.res.split("x"))
 lidar_kw = {"lidars": ("roof",), "lidar_wait": True, "lidar_pattern": args.pattern,

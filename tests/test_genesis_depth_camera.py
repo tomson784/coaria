@@ -118,7 +118,7 @@ def test_site_backhoe_depth_sync_deferred_and_geometry(tmp_path):
     for mode in ("sync", "deferred"):
         cfg, _ = build_scenario("cad_backhoe", grain_pool=0, out_dir=str(tmp_path / mode),
                                 cameras=("ego",), depth_cameras=("ego",), camera_res=RES,
-                                render_mode=mode)
+                                render_mode=mode, motion="kinematic")
         be = SiteJointBackend(SiteSimulator(cfg))
         be.enable_frame_drain(64)
         be.connect()

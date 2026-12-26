@@ -42,7 +42,7 @@ env -u PYTHONPATH PYTHONPATH=src python scripts/make_gallery.py --check  # 古�
 
 ## 掘削（ホイールローダー cad_wl）
 
-`run_dig.py`。ホイールローダーが山に入ってすくい、後退して放土する。場面の既定は動力学的な型と剛体粒プール。
+`run_dig.py`。ホイールローダーが山に入ってすくい、後退して放土する。既定は動力学的な型と剛体粒プール。
 
 | GIF | 内容 |
 |---|---|
@@ -68,15 +68,15 @@ env -u PYTHONPATH PYTHONPATH=src python scripts/make_gallery.py --check  # 古�
 
 ## バックホウ（油圧ショベル。cad_backhoe・cad_backhoe20）
 
-`run_site.py`。1 台で動かす。場面の既定は運動学的な型。cad_backhoe20 は 20t クラスで、MPM の粒子の場面はない。
+`run_site.py`。1 台で動かす。既定は動力学的な型。運動学的な型の動画は `--motion kinematic` で撮影。cad_backhoe20 は 20t クラスで、MPM の粒子の場面はない。
 
 | GIF | 内容 |
 |---|---|
-| <img src="media/gallery/cad_backhoe_pool_fast_ego.gif" width="400" alt="バックホウ cad_backhoe・剛体粒プール"> | **バックホウ cad_backhoe・剛体粒プール**<br>運動学的な型、剛体粒プール、砕石。<br>1 台の建機（run_site）、バックホウ cad_backhoe<br>運動モデル: 運動学的（既定）、土砂: 剛体粒プール（既定）、材料: 砕石、品質: fast<br>▶ [YouTube で見る（3:35〜）](https://www.youtube.com/watch?v=odLvFnK9Bow&t=215s) |
-| <img src="media/gallery/cad_backhoe_pool_physical_fast_ego.gif" width="400" alt="バックホウ cad_backhoe・剛体粒プール・動力学的"> | **バックホウ cad_backhoe・剛体粒プール・動力学的**<br>動力学的な型（Genesis の剛体、反力を返す）。<br>1 台の建機（run_site）、バックホウ cad_backhoe<br>運動モデル: 動力学的、土砂: 剛体粒プール（既定）、材料: 砕石、品質: fast<br>▶ [YouTube で見る（3:55〜）](https://www.youtube.com/watch?v=odLvFnK9Bow&t=235s) |
-| <img src="media/gallery/cad_backhoe_mpm_cut_fast_ego.gif" width="400" alt="バックホウ cad_backhoe・MPM 削った分だけ"> | **バックホウ cad_backhoe・MPM 削った分だけ**<br>削った分だけ MPM の粒子にする（cut）。<br>1 台の建機（run_site）、バックホウ cad_backhoe<br>運動モデル: 運動学的（既定）、土砂: MPM 削った分だけ（cut）、材料: 砕石、品質: fast<br>▶ [YouTube で見る（4:13〜）](https://www.youtube.com/watch?v=odLvFnK9Bow&t=253s) |
-| <img src="media/gallery/cad_backhoe20_pool_fast_ego.gif" width="400" alt="バックホウ 20t cad_backhoe20・剛体粒プール"> | **バックホウ 20t cad_backhoe20・剛体粒プール**<br>20t クラスのバックホウ。運動学的な型、剛体粒プール、砕石。<br>1 台の建機（run_site）、バックホウ 20t cad_backhoe20<br>運動モデル: 運動学的（既定）、土砂: 剛体粒プール（既定）、材料: 砕石、品質: fast<br>▶ [YouTube で見る（4:31〜）](https://www.youtube.com/watch?v=odLvFnK9Bow&t=271s) |
-| <img src="media/gallery/cad_backhoe20_pool_physical_fast_ego.gif" width="400" alt="バックホウ 20t cad_backhoe20・剛体粒プール・動力学的"> | **バックホウ 20t cad_backhoe20・剛体粒プール・動力学的**<br>20t クラスのバックホウの動力学的な型。<br>1 台の建機（run_site）、バックホウ 20t cad_backhoe20<br>運動モデル: 動力学的、土砂: 剛体粒プール（既定）、材料: 砕石、品質: fast<br>▶ [YouTube で見る（4:49〜）](https://www.youtube.com/watch?v=odLvFnK9Bow&t=289s) |
+| <img src="media/gallery/cad_backhoe_pool_fast_ego.gif" width="400" alt="バックホウ cad_backhoe・剛体粒プール"> | **バックホウ cad_backhoe・剛体粒プール**<br>運動学的な型、剛体粒プール、砕石。<br>1 台の建機（run_site）、バックホウ cad_backhoe<br>運動モデル: 運動学的、土砂: 剛体粒プール（既定）、材料: 砕石、品質: fast<br>▶ [YouTube で見る（3:35〜）](https://www.youtube.com/watch?v=odLvFnK9Bow&t=215s) |
+| <img src="media/gallery/cad_backhoe_pool_physical_fast_ego.gif" width="400" alt="バックホウ cad_backhoe・剛体粒プール・動力学的"> | **バックホウ cad_backhoe・剛体粒プール・動力学的**<br>動力学的な型（Genesis の剛体、反力を返す）。<br>1 台の建機（run_site）、バックホウ cad_backhoe<br>運動モデル: 動力学的（既定）、土砂: 剛体粒プール（既定）、材料: 砕石、品質: fast<br>▶ [YouTube で見る（3:55〜）](https://www.youtube.com/watch?v=odLvFnK9Bow&t=235s) |
+| <img src="media/gallery/cad_backhoe_mpm_cut_fast_ego.gif" width="400" alt="バックホウ cad_backhoe・MPM 削った分だけ"> | **バックホウ cad_backhoe・MPM 削った分だけ**<br>削った分だけ MPM の粒子にする（cut）。<br>1 台の建機（run_site）、バックホウ cad_backhoe<br>運動モデル: 運動学的、土砂: MPM 削った分だけ（cut）、材料: 砕石、品質: fast<br>▶ [YouTube で見る（4:13〜）](https://www.youtube.com/watch?v=odLvFnK9Bow&t=253s) |
+| <img src="media/gallery/cad_backhoe20_pool_fast_ego.gif" width="400" alt="バックホウ 20t cad_backhoe20・剛体粒プール"> | **バックホウ 20t cad_backhoe20・剛体粒プール**<br>20t クラスのバックホウ。運動学的な型、剛体粒プール、砕石。<br>1 台の建機（run_site）、バックホウ 20t cad_backhoe20<br>運動モデル: 運動学的、土砂: 剛体粒プール（既定）、材料: 砕石、品質: fast<br>▶ [YouTube で見る（4:31〜）](https://www.youtube.com/watch?v=odLvFnK9Bow&t=271s) |
+| <img src="media/gallery/cad_backhoe20_pool_physical_fast_ego.gif" width="400" alt="バックホウ 20t cad_backhoe20・剛体粒プール・動力学的"> | **バックホウ 20t cad_backhoe20・剛体粒プール・動力学的**<br>20t クラスのバックホウの動力学的な型。<br>1 台の建機（run_site）、バックホウ 20t cad_backhoe20<br>運動モデル: 動力学的（既定）、土砂: 剛体粒プール（既定）、材料: 砕石、品質: fast<br>▶ [YouTube で見る（4:49〜）](https://www.youtube.com/watch?v=odLvFnK9Bow&t=289s) |
 
 ## ブルドーザー（cad_dozer）
 
@@ -84,9 +84,9 @@ env -u PYTHONPATH PYTHONPATH=src python scripts/make_gallery.py --check  # 古�
 
 | GIF | 内容 |
 |---|---|
-| <img src="media/gallery/cad_dozer_pool_fast_ego.gif" width="400" alt="ブルドーザー cad_dozer・剛体粒プール"> | **ブルドーザー cad_dozer・剛体粒プール**<br>運動学的な型、剛体粒プール、砕石。<br>1 台の建機（run_site）、ブルドーザー cad_dozer<br>運動モデル: 運動学的（既定）、土砂: 剛体粒プール（既定）、材料: 砕石、品質: fast<br>▶ [YouTube で見る（5:07〜）](https://www.youtube.com/watch?v=odLvFnK9Bow&t=307s) |
-| <img src="media/gallery/cad_dozer_pool_physical_fast_ego.gif" width="400" alt="ブルドーザー cad_dozer・剛体粒プール・動力学的"> | **ブルドーザー cad_dozer・剛体粒プール・動力学的**<br>動力学的な型。<br>1 台の建機（run_site）、ブルドーザー cad_dozer<br>運動モデル: 動力学的、土砂: 剛体粒プール（既定）、材料: 砕石、品質: fast<br>▶ [YouTube で見る（5:27〜）](https://www.youtube.com/watch?v=odLvFnK9Bow&t=327s) |
-| <img src="media/gallery/cad_dozer_mpm_cut_fast_ego.gif" width="400" alt="ブルドーザー cad_dozer・MPM 削った分だけ"> | **ブルドーザー cad_dozer・MPM 削った分だけ**<br>ブレードの前の帯を MPM の粒子にする（cut）。<br>1 台の建機（run_site）、ブルドーザー cad_dozer<br>運動モデル: 運動学的（既定）、土砂: MPM 削った分だけ（cut）、材料: 砕石、品質: fast<br>▶ [YouTube で見る（5:45〜）](https://www.youtube.com/watch?v=odLvFnK9Bow&t=345s) |
+| <img src="media/gallery/cad_dozer_pool_fast_ego.gif" width="400" alt="ブルドーザー cad_dozer・剛体粒プール"> | **ブルドーザー cad_dozer・剛体粒プール**<br>運動学的な型、剛体粒プール、砕石。<br>1 台の建機（run_site）、ブルドーザー cad_dozer<br>運動モデル: 運動学的、土砂: 剛体粒プール（既定）、材料: 砕石、品質: fast<br>▶ [YouTube で見る（5:07〜）](https://www.youtube.com/watch?v=odLvFnK9Bow&t=307s) |
+| <img src="media/gallery/cad_dozer_pool_physical_fast_ego.gif" width="400" alt="ブルドーザー cad_dozer・剛体粒プール・動力学的"> | **ブルドーザー cad_dozer・剛体粒プール・動力学的**<br>動力学的な型。<br>1 台の建機（run_site）、ブルドーザー cad_dozer<br>運動モデル: 動力学的（既定）、土砂: 剛体粒プール（既定）、材料: 砕石、品質: fast<br>▶ [YouTube で見る（5:27〜）](https://www.youtube.com/watch?v=odLvFnK9Bow&t=327s) |
+| <img src="media/gallery/cad_dozer_mpm_cut_fast_ego.gif" width="400" alt="ブルドーザー cad_dozer・MPM 削った分だけ"> | **ブルドーザー cad_dozer・MPM 削った分だけ**<br>ブレードの前の帯を MPM の粒子にする（cut）。<br>1 台の建機（run_site）、ブルドーザー cad_dozer<br>運動モデル: 運動学的、土砂: MPM 削った分だけ（cut）、材料: 砕石、品質: fast<br>▶ [YouTube で見る（5:45〜）](https://www.youtube.com/watch?v=odLvFnK9Bow&t=345s) |
 
 ## ダンプ（cad_truck）
 
@@ -94,20 +94,20 @@ env -u PYTHONPATH PYTHONPATH=src python scripts/make_gallery.py --check  # 古�
 
 | GIF | 内容 |
 |---|---|
-| <img src="media/gallery/cad_truck_pool_fast_ego.gif" width="400" alt="ダンプ cad_truck・剛体粒プール"> | **ダンプ cad_truck・剛体粒プール**<br>運動学的な型、剛体粒プール、砕石。<br>1 台の建機（run_site）、ダンプ cad_truck<br>運動モデル: 運動学的（既定）、土砂: 剛体粒プール（既定）、材料: 砕石、品質: fast<br>▶ [YouTube で見る（6:03〜）](https://www.youtube.com/watch?v=odLvFnK9Bow&t=363s) |
-| <img src="media/gallery/cad_truck_pool_physical_fast_ego.gif" width="400" alt="ダンプ cad_truck・剛体粒プール・動力学的"> | **ダンプ cad_truck・剛体粒プール・動力学的**<br>動力学的な型。<br>1 台の建機（run_site）、ダンプ cad_truck<br>運動モデル: 動力学的、土砂: 剛体粒プール（既定）、材料: 砕石、品質: fast<br>▶ [YouTube で見る（6:23〜）](https://www.youtube.com/watch?v=odLvFnK9Bow&t=383s) |
-| <img src="media/gallery/cad_truck_mpm_region_fast_ego.gif" width="400" alt="ダンプ cad_truck・MPM 局所パッチ"> | **ダンプ cad_truck・MPM 局所パッチ**<br>荷台から降ろすところを MPM の局所パッチにする（region）。<br>1 台の建機（run_site）、ダンプ cad_truck<br>運動モデル: 運動学的（既定）、土砂: MPM 局所パッチ（region）、材料: 砕石、品質: fast<br>▶ [YouTube で見る（6:41〜）](https://www.youtube.com/watch?v=odLvFnK9Bow&t=401s) |
+| <img src="media/gallery/cad_truck_pool_fast_ego.gif" width="400" alt="ダンプ cad_truck・剛体粒プール"> | **ダンプ cad_truck・剛体粒プール**<br>運動学的な型、剛体粒プール、砕石。<br>1 台の建機（run_site）、ダンプ cad_truck<br>運動モデル: 運動学的、土砂: 剛体粒プール（既定）、材料: 砕石、品質: fast<br>▶ [YouTube で見る（6:03〜）](https://www.youtube.com/watch?v=odLvFnK9Bow&t=363s) |
+| <img src="media/gallery/cad_truck_pool_physical_fast_ego.gif" width="400" alt="ダンプ cad_truck・剛体粒プール・動力学的"> | **ダンプ cad_truck・剛体粒プール・動力学的**<br>動力学的な型。<br>1 台の建機（run_site）、ダンプ cad_truck<br>運動モデル: 動力学的（既定）、土砂: 剛体粒プール（既定）、材料: 砕石、品質: fast<br>▶ [YouTube で見る（6:23〜）](https://www.youtube.com/watch?v=odLvFnK9Bow&t=383s) |
+| <img src="media/gallery/cad_truck_mpm_region_fast_ego.gif" width="400" alt="ダンプ cad_truck・MPM 局所パッチ"> | **ダンプ cad_truck・MPM 局所パッチ**<br>荷台から降ろすところを MPM の局所パッチにする（region）。<br>1 台の建機（run_site）、ダンプ cad_truck<br>運動モデル: 運動学的、土砂: MPM 局所パッチ（region）、材料: 砕石、品質: fast<br>▶ [YouTube で見る（6:41〜）](https://www.youtube.com/watch?v=odLvFnK9Bow&t=401s) |
 
 ## 複数台（cad_backhoe＋cad_wl＋cad_truck 2 台）
 
-`run_fleet.py --models cad`。1 枚の地形を共有し、配車の合図で協調して積み込む。場面の既定は、バックホウとホイールローダーが運動学的な型。ダンプは動力学的な型（Genesis の剛体）で、`--motion` では変わらない。
+`run_fleet.py --models cad`。1 枚の地形を共有し、配車の合図で協調して積み込む。バックホウとホイールローダーの既定は動力学的な型で、運動学的な型の動画は `--motion kinematic` で撮影。ダンプは動力学的な型（Genesis の剛体）で、`--motion` では変わらない。
 
 | GIF | 内容 |
 |---|---|
-| <img src="media/gallery/fleet_cad_pool_fast_ego.gif" width="400" alt="複数台（cad_backhoe＋cad_wl＋cad_truck 2 台）・剛体粒プール"> | **複数台（cad_backhoe＋cad_wl＋cad_truck 2 台）・剛体粒プール**<br>バックホウとホイールローダーは運動学的な型、ダンプは動力学的な型。剛体粒プール、砕石。<br>複数台（run_fleet）、複数台（cad_backhoe＋cad_wl＋cad_truck 2 台）<br>運動モデル: バックホウ・ホイールローダーは運動学的な型、ダンプは動力学的な型（既定）、土砂: 剛体粒プール（既定）、材料: 砕石、品質: fast<br>▶ [YouTube で見る（6:59〜）](https://www.youtube.com/watch?v=odLvFnK9Bow&t=419s) |
-| <img src="media/gallery/fleet_cad_pool_physical_fast_ego.gif" width="400" alt="複数台（cad_backhoe＋cad_wl＋cad_truck 2 台）・剛体粒プール・動力学的"> | **複数台（cad_backhoe＋cad_wl＋cad_truck 2 台）・剛体粒プール・動力学的**<br>バックホウとホイールローダーも動力学的な型にしたもの（ダンプはいつも動力学的な型）。<br>複数台（run_fleet）、複数台（cad_backhoe＋cad_wl＋cad_truck 2 台）<br>運動モデル: 動力学的、土砂: 剛体粒プール（既定）、材料: 砕石、品質: fast<br>▶ [YouTube で見る（7:19〜）](https://www.youtube.com/watch?v=odLvFnK9Bow&t=439s) |
-| <img src="media/gallery/fleet_cad_mpm_region_fast_ego.gif" width="400" alt="複数台（cad_backhoe＋cad_wl＋cad_truck 2 台）・MPM 局所パッチ"> | **複数台（cad_backhoe＋cad_wl＋cad_truck 2 台）・MPM 局所パッチ**<br>MPM の局所パッチ（region）を置いた版。<br>複数台（run_fleet）、複数台（cad_backhoe＋cad_wl＋cad_truck 2 台）<br>運動モデル: バックホウ・ホイールローダーは運動学的な型、ダンプは動力学的な型（既定）、土砂: MPM 局所パッチ（region）、材料: 砕石、品質: fast<br>▶ [YouTube で見る（7:37〜）](https://www.youtube.com/watch?v=odLvFnK9Bow&t=457s) |
-| <img src="media/gallery/fleet_cad_pool_telemetry_fast_ego.gif" width="400" alt="複数台（cad_backhoe＋cad_wl＋cad_truck 2 台）・剛体粒プール・バケットにかかる力・関節角・リアルタイム性の重ね描き"> | **複数台（cad_backhoe＋cad_wl＋cad_truck 2 台）・剛体粒プール・バケットにかかる力・関節角・リアルタイム性の重ね描き**<br>`--telemetry` でバケットにかかる力（T0 の地形モデル。運動学的な型では機械に返さない）・関節角・リアルタイム性を telemetry.csv に記録し、`make_fleet_telemetry_video.py` で俯瞰の映像に重ね描きした動画。重ね描きは撮影の後に別に作る。<br>複数台（run_fleet）、複数台（cad_backhoe＋cad_wl＋cad_truck 2 台）<br>運動モデル: バックホウ・ホイールローダーは運動学的な型、ダンプは動力学的な型（既定）、土砂: 剛体粒プール（既定）、材料: 砕石、品質: fast、条件: バケットにかかる力・関節角・リアルタイム性の重ね描き（`--telemetry`）<br>▶ [YouTube で見る（7:55〜）](https://www.youtube.com/watch?v=odLvFnK9Bow&t=475s) |
+| <img src="media/gallery/fleet_cad_pool_fast_ego.gif" width="400" alt="複数台（cad_backhoe＋cad_wl＋cad_truck 2 台）・剛体粒プール"> | **複数台（cad_backhoe＋cad_wl＋cad_truck 2 台）・剛体粒プール**<br>バックホウとホイールローダーは運動学的な型、ダンプは動力学的な型。剛体粒プール、砕石。<br>複数台（run_fleet）、複数台（cad_backhoe＋cad_wl＋cad_truck 2 台）<br>運動モデル: バックホウ・ホイールローダーは運動学的な型、ダンプは動力学的な型、土砂: 剛体粒プール（既定）、材料: 砕石、品質: fast<br>▶ [YouTube で見る（6:59〜）](https://www.youtube.com/watch?v=odLvFnK9Bow&t=419s) |
+| <img src="media/gallery/fleet_cad_pool_physical_fast_ego.gif" width="400" alt="複数台（cad_backhoe＋cad_wl＋cad_truck 2 台）・剛体粒プール・動力学的"> | **複数台（cad_backhoe＋cad_wl＋cad_truck 2 台）・剛体粒プール・動力学的**<br>バックホウとホイールローダーも動力学的な型にしたもの（ダンプはいつも動力学的な型）。<br>複数台（run_fleet）、複数台（cad_backhoe＋cad_wl＋cad_truck 2 台）<br>運動モデル: 動力学的（既定）、土砂: 剛体粒プール（既定）、材料: 砕石、品質: fast<br>▶ [YouTube で見る（7:19〜）](https://www.youtube.com/watch?v=odLvFnK9Bow&t=439s) |
+| <img src="media/gallery/fleet_cad_mpm_region_fast_ego.gif" width="400" alt="複数台（cad_backhoe＋cad_wl＋cad_truck 2 台）・MPM 局所パッチ"> | **複数台（cad_backhoe＋cad_wl＋cad_truck 2 台）・MPM 局所パッチ**<br>MPM の局所パッチ（region）を置いた版。<br>複数台（run_fleet）、複数台（cad_backhoe＋cad_wl＋cad_truck 2 台）<br>運動モデル: バックホウ・ホイールローダーは運動学的な型、ダンプは動力学的な型、土砂: MPM 局所パッチ（region）、材料: 砕石、品質: fast<br>▶ [YouTube で見る（7:37〜）](https://www.youtube.com/watch?v=odLvFnK9Bow&t=457s) |
+| <img src="media/gallery/fleet_cad_pool_telemetry_fast_ego.gif" width="400" alt="複数台（cad_backhoe＋cad_wl＋cad_truck 2 台）・剛体粒プール・バケットにかかる力・関節角・リアルタイム性の重ね描き"> | **複数台（cad_backhoe＋cad_wl＋cad_truck 2 台）・剛体粒プール・バケットにかかる力・関節角・リアルタイム性の重ね描き**<br>`--telemetry` でバケットにかかる力（T0 の地形モデル。運動学的な型では機械に返さない）・関節角・リアルタイム性を telemetry.csv に記録し、`make_fleet_telemetry_video.py` で俯瞰の映像に重ね描きした動画。重ね描きは撮影の後に別に作る。<br>複数台（run_fleet）、複数台（cad_backhoe＋cad_wl＋cad_truck 2 台）<br>運動モデル: バックホウ・ホイールローダーは運動学的な型、ダンプは動力学的な型、土砂: 剛体粒プール（既定）、材料: 砕石、品質: fast、条件: バケットにかかる力・関節角・リアルタイム性の重ね描き（`--telemetry`）<br>▶ [YouTube で見る（7:55〜）](https://www.youtube.com/watch?v=odLvFnK9Bow&t=475s) |
 
 ## そのほかの条件
 

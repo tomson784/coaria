@@ -39,6 +39,7 @@ from coaria.backends.render_setup import (
 from coaria.rendering.ego_camera import ego_pose
 from coaria.rendering.shading import fractal_noise
 from coaria.robots.camera_mounts import ego_mount
+from coaria.robots.registry import WHEEL_LOADER
 from coaria.terrain.heightfield import BucketPose
 
 SCENE_CAMERAS = ("overview", "top")
@@ -195,9 +196,8 @@ class SceneView:
             scene.add_entity(gs.morphs.Plane(collision=False))
         self._robots = []
         for m in self.members:
-            spec = m.unit.spec
-            urdf = getattr(m.unit, "urdf", None) \
-                or spec.urdf_path(Path(c.out_dir) / m.name / "urdf")
+            urdf = m.unit.urdf if m.kind == WHEEL_LOADER \
+                else m.unit.display_urdf(Path(c.out_dir) / m.name / "urdf")
             ent = scene.add_entity(gs.morphs.URDF(file=str(urdf), fixed=True),
                                    material=gs.materials.Kinematic())
             self._robots.append((m, ent))

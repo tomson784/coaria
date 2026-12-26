@@ -155,7 +155,7 @@ def _fleet_stub(**kw):
 
     from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
     from coaria.backends.render_setup import quality_of
-    cfg = FleetConfig(**kw)
+    cfg = FleetConfig(**{"motion": "kinematic", **kw})
     sim = FleetSimulator.__new__(FleetSimulator)
     sim.cfg, sim.quality, sim.dt = cfg, quality_of(cfg), 1.0 / cfg.physics_hz
     sim.trucks = [SimpleNamespace(name="truck_a"), SimpleNamespace(name="truck_b")]

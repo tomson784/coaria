@@ -76,7 +76,8 @@ def _site(out_dir, machine="cad_backhoe", **kw):
         pytest.skip(f"assets/models ({machine}) not present")
     from coaria.backends.genesis_site import SiteSimulator
     from coaria.backends.site_scenarios import build_scenario
-    return SiteSimulator(build_scenario(machine, grain_pool=0, out_dir=str(out_dir), **kw)[0])
+    return SiteSimulator(build_scenario(machine, grain_pool=0, out_dir=str(out_dir),
+                                        **{"motion": "kinematic", **kw})[0])
 
 
 def _truck_unit(out_dir):

@@ -204,7 +204,8 @@ def test_site_timing_snapshot_has_readback():
     from coaria.backends.genesis_site import SiteSimulator
     from coaria.backends.site_scenarios import build_scenario
     try:
-        cfg, _ = build_scenario("cad_backhoe", grain_pool=0, out_dir="outputs/test_tick_profile")
+        cfg, _ = build_scenario("cad_backhoe", grain_pool=0, out_dir="outputs/test_tick_profile",
+                                motion="kinematic")
     except (FileNotFoundError, ValueError) as e:  # public CAD assets absent
         pytest.skip(str(e))
     sim = SiteSimulator(cfg)  # headless: no Genesis scene

@@ -97,7 +97,7 @@ def table_markdown(root: Path) -> list[str]:
         when = f"{s.when:%m-%d %H:%M}・{s.commit}" if s.when else "—"
         d = c.motion or demo_manifest.scene_motion(c.scene)
         out.append(f"| {i} | `{c.id}` | {SCENE_JA[c.scene]} | {c.machine} | "
-                   f"{dyn[d].split('（')[0]}{'' if c.motion else '（既定）'} | {meth[c.method]} | "
+                   f"{dyn[d].split('（')[0]}{'（既定）' if d == demo_manifest.DEFAULT_MOTION else ''} | {meth[c.method]} | "
                    f"{QUALITY_HEADER.get(c.quality, c.quality)} | {_opt(list(c.argv), '--cameras')} | {seconds} s | `{margs}` | "
                    f"{MARK[s.state]}{why} | {when} | "
                    + "<br>".join(f"{lv}: {t}" for lv, t in findings(s)) + " |")
@@ -218,7 +218,7 @@ def cell_markdown(root: Path) -> list[str]:
     rows = dict.fromkeys((s.cell.scene, s.cell.machine) for s in st)
     labels = dict(demo_manifest.machines(m))
     for scene, mk in rows:
-        default = demo_manifest.scene_motion(scene, m)
+        default = demo_manifest.DEFAULT_MOTION
         for d in sorted({dyn(s.cell) for s in st if (s.cell.scene, s.cell.machine) == (scene, mk)},
                         key=lambda d: d != default):
             cells = []
@@ -262,8 +262,8 @@ def truck_loading_markdown(root: Path) -> list[str]:
 def motion_markdown(root: Path) -> list[str]:
     """Motion model: scene x machine x method rows (T0, the machine's default
     method and the particle methods it offers), one column per motion model, at fast
-    quality with the ego camera. The scene's default motion model is its plain cell (the
-    same video as in the tables above)."""
+    quality with the ego camera. The scene's plain cells (its `motion` in the manifest)
+    are the same videos as in the tables above."""
     m = demo_manifest.load()
     dyns = demo_manifest.motions(m)
     st = [s for s in _status(root) if s.cell.ego and s.cell.quality == "fast"
@@ -292,8 +292,7 @@ def motion_markdown(root: Path) -> list[str]:
                 if why not in notes:
                     notes.append(why)
                 cells.append(f"— [{notes.index(why) + 1}]")
-            default_d = demo_manifest.scene_motion(scene, m)
-            out.append(f"| {SCENE_JA[scene]}（既定 {default_d}） | {mlabel} | {meth[mt]} | "
+            out.append(f"| {SCENE_JA[scene]} | {mlabel} | {meth[mt]} | "
                        + " | ".join(cells) + " |")
     out += ["", "撮らない理由:", "", *[f"{i + 1}. {w}" for i, w in enumerate(notes)]]
     return out

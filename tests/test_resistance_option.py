@@ -64,7 +64,8 @@ def _wl(tmp_path, **kw):
 def _site(tmp_path, machine="cad_backhoe", **kw):
     from coaria.backends.genesis_site import SiteSimulator
     from coaria.backends.site_scenarios import build_scenario
-    cfg, policy = build_scenario(machine, grain_pool=0, out_dir=str(tmp_path), **kw)
+    cfg, policy = build_scenario(machine, grain_pool=0, out_dir=str(tmp_path),
+                                 **{"motion": "kinematic", **kw})
     return SiteSimulator(cfg), policy
 
 
@@ -74,7 +75,8 @@ def _truck(tmp_path, **kw):
 
 def _fleet(tmp_path, **kw):
     from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
-    return FleetSimulator(FleetConfig(grain_pool=0, scenery=False, out_dir=str(tmp_path), **kw))
+    return FleetSimulator(FleetConfig(grain_pool=0, scenery=False, out_dir=str(tmp_path),
+                                      **{"motion": "kinematic", **kw}))
 
 
 @pytest.mark.parametrize("make, machines", [

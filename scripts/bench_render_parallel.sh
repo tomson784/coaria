@@ -20,7 +20,7 @@ job() {  # kind name tag extra-args...   (kind: dig | site)
     timeout 1800 $PY scripts/run_dig.py --machine "$m" --material soil --grains 0 --seconds "$SEC" --no-plots \
       --out "$OUT" --tag "$tag" "$@" > "$OUT/${m}_${tag}.log" 2>&1 || echo "FAILED $m $tag"
   else
-    timeout 1800 $PY scripts/run_site.py --machine "$m" --seconds "$SEC" --cycles 1 \
+    timeout 1800 $PY scripts/run_site.py --motion kinematic --machine "$m" --seconds "$SEC" --cycles 1 \
       --out "$OUT" --tag "$tag" "$@" > "$OUT/${m}_${tag}.log" 2>&1 || echo "FAILED $m $tag"
   fi
 }

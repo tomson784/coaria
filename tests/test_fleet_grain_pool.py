@@ -63,7 +63,7 @@ def test_fleet_pool_size_follows_the_genesis_wl_rule():
 
     def resolve(particles=False, **kw):
         sim = FleetSimulator.__new__(FleetSimulator)
-        sim.cfg = FleetConfig(**kw)
+        sim.cfg = FleetConfig(**{"motion": "kinematic", **kw})
         sim.material = MATERIALS[sim.cfg.material]
         sim.particles = particles
         sim._init_pool()
@@ -249,7 +249,8 @@ def test_fleet_episode_with_the_grain_pool_keeps_the_ledger(tmp_path):
     pytest.importorskip("genesis")
     from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
     sim = FleetSimulator(FleetConfig(excavator="cad_backhoe", loader="cad_wl", truck="cad_truck",
-                                     plant="cad", excavator_cycles=2, out_dir=str(tmp_path)))
+                                     plant="cad", excavator_cycles=2, out_dir=str(tmp_path),
+                                     motion="kinematic"))
     assert sim.n_grains == 60 and sim.pool is not None and sorted(sim.proxies) == \
         ["excavator", "loader"]
     v0 = sim.total_volume()

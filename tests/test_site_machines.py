@@ -48,7 +48,7 @@ def test_gt_total_volume_is_current_after_each_step():
     other ticks); after every step it must equal the total, bit for bit."""
     from coaria.backends.genesis_site import SiteSimulator
     from coaria.backends.site_scenarios import build_scenario
-    cfg, policy = build_scenario("cad_backhoe", cycles=1, grain_pool=0)
+    cfg, policy = build_scenario("cad_backhoe", cycles=1, grain_pool=0, motion="kinematic")
     sim = SiteSimulator(cfg)
     st = sim.state()
     for _ in range(200):

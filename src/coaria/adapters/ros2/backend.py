@@ -36,7 +36,13 @@ from coaria.core.naming import (
     warn_renamed,
 )
 from coaria.private_models import check_private_model, is_private, private_models_allowed
-from coaria.robots.registry import DUMP_TRUCK, SITE_KINDS, WHEEL_LOADER, list_machines
+from coaria.robots.registry import (
+    DUMP_TRUCK,
+    SITE_KINDS,
+    WHEEL_LOADER,
+    default_motion,
+    list_machines,
+)
 
 BACKENDS = ("mock", "genesis")
 # public wheel loader: from assets/models (cad_wl; coaria.robots.registry)
@@ -74,7 +80,7 @@ SITE_DYNAMICS = SITE_MOTIONS  # deprecated name (S4); old value "physical" is st
 # motion model the bridge hosts when none is given: the wheel loader (and wheel-loader
 # packages) dynamic, the site machines kinematic (as the site demos)
 WL_DEFAULT_MOTION = "dynamic"
-SITE_DEFAULT_MOTION = "kinematic"
+SITE_DEFAULT_MOTION = "dynamic"
 WL_KINEMATIC_REFUSED = ("the bridge hosts the wheel loader with motion 'dynamic' only (its "
                         "default): the kinematic wheel loader takes the 4-value Action only, "
                         "and the bridge sends machine- or joint-level commands")
@@ -194,7 +200,8 @@ def check_genesis_options(tick_ns: int, model: str, material: str, scenario: str
 
 def resolve_motion(model: str, motion: str | None, where: str = "motion") -> str:
     """The concrete motion model the bridge hosts `model` with. `motion` None = the machine's
-    default (site machines `SITE_DEFAULT_MOTION`, the wheel loader `WL_DEFAULT_MOTION`); the old
+    default (site machines `SITE_DEFAULT_MOTION`, "kinematic" for a package without a dynamic
+    model; the wheel loader `WL_DEFAULT_MOTION`); the old
     value "physical" maps to "dynamic". The wheel loader takes "dynamic" only ("kinematic":
     ValueError `WL_KINEMATIC_REFUSED`); unknown values raise ValueError."""
     if motion is not None:
@@ -202,7 +209,7 @@ def resolve_motion(model: str, motion: str | None, where: str = "motion") -> str
         if motion not in MOTION_MODELS:
             raise ValueError(f"{where} must be one of {MOTION_MODELS}, got {motion!r}")
     if is_site_joint_model(model):
-        return SITE_DEFAULT_MOTION if motion is None else motion
+        return default_motion(model) if motion is None else motion
     if motion == "kinematic":
         raise ValueError(f"{where}: {WL_KINEMATIC_REFUSED}")
     return WL_DEFAULT_MOTION
@@ -285,8 +292,8 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
     (lockstep, no frame lost), False = skip the camera tick while the worker is busy (realtime).
     `control_mode` (Genesis): "machine" (machine-level schema, default) or "joint" (joint-level
     schema; the bridge puts a `coaria.joint_io` converter in front).
-    `motion` (Genesis, every machine; `resolve_motion`): None (default) = the machine's own
-    default, site machines "kinematic" (as the site demos), the wheel loader "dynamic";
+    `motion` (Genesis, every machine; `resolve_motion`): None (default) = "dynamic"
+    ("kinematic" for a machine package without a dynamic model);
     "kinematic" / "dynamic" otherwise (old value "physical" accepted). The wheel loader takes
     "dynamic" only ("kinematic" raises ValueError). `site_motion` and `site_dynamics` are its
     deprecated old names (DeprecationWarning; more than one of them given: TypeError); as

@@ -94,7 +94,8 @@ def test_old_flag_and_report_keys_keep_recorded_cells_ok(tmp_path: Path):
     cell whose argv now says `--grains 0` (same argument, same classification)."""
     cell = next(c for c in dm.cells() if c.id == "cad_wl_t0_fast_ego")
     assert "--grains" in cell.argv and "--rocks" not in cell.argv
-    old_argv = ["--rocks" if a == "--grains" else a for a in cell.argv[1:]]
+    i = cell.argv.index("--motion")  # older runs: the script's default, not named
+    old_argv = ["--rocks" if a == "--grains" else a for a in cell.argv[1:i] + cell.argv[i + 2:]]
     run = tmp_path / "a" / "cad_wl_soil"
     run.mkdir(parents=True)
     (run / "ego.mp4").write_bytes(b"")
@@ -205,8 +206,8 @@ def test_motion_cells_only_where_offered_and_only_fast_ego():
         assert c.argv[i + 1] == want
         assert "--dynamics" not in c.argv
     for c in dm.cells():
-        if not c.motion:
-            assert "--motion" not in c.argv, c.id  # the default: no argument
+        assert c.argv.count("--motion") == 1, c.id  # always named, also in the plain cells
+        assert c.argv[c.argv.index("--motion") + 1] == (c.motion or dm.scene_motion(c.scene))
     assert dm.scene_motion("dig") == dm.scene_motion("truck_loading") == "dynamic"
     assert dm.scene_motion("site") == dm.scene_motion("fleet") == "kinematic"
     # every machine has both variants (the kinematic-only local site machines were removed)

@@ -446,7 +446,7 @@ def quality_label(cell_quality: str) -> str:
 
 
 def auto_title(c: demo_manifest.Cell, m: dict, lang: str = "ja") -> str:
-    """Machine and soil method, plus what differs from the scene's defaults (motion model,
+    """Machine and soil method, plus what differs from the scene's plain cell (motion model,
     material, condition, quality)."""
     parts = [label(m, "machines", c.machine, lang), _short(label(m, "methods", c.method, lang))]
     for table, key in (("motion", c.motion), ("materials", c.material),
@@ -484,7 +484,9 @@ def describe(e: Entry, m: dict, lang: str = "ja") -> list[str]:
     """The description lines of an entry: scene and machine; motion model, soil method, material,
     quality and the condition (variant), if any."""
     c, w = e.cell, WORDS[lang]
-    cond = [f"{w['motion']}{motion_text(c, m, lang)}{'' if c.motion else w['default']}",
+    motion = c.motion or demo_manifest.scene_motion(c.scene, m)
+    mark = w["default"] if motion == demo_manifest.DEFAULT_MOTION else ""
+    cond = [f"{w['motion']}{motion_text(c, m, lang)}{mark}",
             f"{w['method']}{label(m, 'methods', c.method, lang)}",
             f"{w['material']}{_material(c, m, lang)}", f"{w['quality']}{quality_label(c.quality)}"]
     if c.variant:

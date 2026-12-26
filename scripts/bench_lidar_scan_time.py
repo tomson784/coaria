@@ -47,7 +47,7 @@ def main() -> None:
     from coaria.backends.truck_scenario import truck_loading_config
     for mode in ("off", "all"):
         cfg, _ = build_scenario("cad_backhoe", grain_pool=0, out_dir=OUT, lidars=("roof",),
-                                lidar_wait=True, lidar_objects=mode)
+                                lidar_wait=True, lidar_objects=mode, motion="kinematic")
         run(f"cad_backhoe/kinematic objects={mode}", SiteJointBackend(SiteSimulator(cfg)))
     for model, dyn in (("cad_wl", "dynamic"), ("cad_wl", "kinematic")):
         for mode in ("off", "all"):

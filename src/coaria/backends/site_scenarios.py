@@ -25,6 +25,7 @@ from coaria.policies.site_scripts import (
     ExcavatorDigPolicy,
     ExcavatorScenario,
 )
+from coaria.robots.registry import default_motion
 from coaria.robots.site_machines import CAD_SITE_MACHINES as SITE_MACHINE_NAMES
 from coaria.robots.site_machines import site_machine
 
@@ -53,9 +54,8 @@ def build_scenario(machine: str, cycles: int = 3, **common):
     cad_dozer "small_windrow", cad_truck "dump"; it sets the particle region / domain
     (cad_backhoe20 has none: ValueError)."""
     common = {"material": "crushed_stone", **common, "machine": machine}
-    if "dynamics" in common or "motion" in common:  # old keyword dynamics=
-        common["motion"] = motion_arg(common.get("motion"), common.pop("dynamics", None),
-                                      "build_scenario", default="kinematic")
+    common["motion"] = motion_arg(common.get("motion"), common.pop("dynamics", None),
+                                  "build_scenario", default=default_motion(machine))
     gscene = common.get("granular_scene", "")
     if common.get("granular", "t0") != "t0" or gscene:
         scenes = granular_scenes(machine)
@@ -132,7 +132,7 @@ def build_scenario(machine: str, cycles: int = 3, **common):
     if machine == "cad_dozer":
         # windrow of crushed stone about one blade wide, pushed into a stockpile (blade lift:
         # positive lowers); the dynamic dozer can stall against the berm: the stall rule of the plan (DozerScenario.stall_retry)
-        retry = common.get("motion", "kinematic") == "dynamic"
+        retry = common["motion"] == "dynamic"
         sc = DozerScenario(stall_retry=retry)
         piles = tuple(Pile((float(x), 0.0), 1.5, 0.8, 0.3) for x in np.arange(3.5, 8.6, 1.0))
         if gscene == "small_windrow":
@@ -260,7 +260,7 @@ def _package_scenario(pkg, spec, common: dict, gscene: str, cycles: int):
                                                     _scaled((2.0, 1.0, 0.0), k))})
         return cfg, ExcavatorDigPolicy(spec, sc, cycles=cycles)
     if pkg.kind == "dozer":
-        retry = common.get("motion", "kinematic") == "dynamic"
+        retry = common["motion"] == "dynamic"
         sc = _scenario(DozerScenario, {"passes": ((0.0, 13.0 * k), (0.0, 14.5 * k)),
                                        "stall_retry": retry}, over, pkg.manifest)
         xs = np.arange(3.5, 8.6, 1.0)

@@ -108,11 +108,11 @@ We measured the RTF (simulation time ÷ wall-clock time) while changing the numb
 | Scene | Contents | Command (excerpt) | Length |
 |---|---|---|---|
 | `cad_wl` (dig) | Wheel loader digging (soil). Genesis rigid-body physics + T0 terrain + rigid grain pool (default 60 grains, soil with cohesion and viscous damping) | `scripts/run_dig.py --machine cad_wl --plant cad --material soil --seconds 15 --no-plots` | 15 seconds (raytrace 8 seconds) |
-| `cad_backhoe` | Excavator (backhoe) digging and loading. The default is pool 60: kinematic motion model (NumPy) + T0 terrain, with a Genesis scene added for the pool. Rows with `--grains 0` are **kinematic motion model (NumPy) + T0 terrain only**, and a Genesis scene is built for rendering only when there is a camera | `scripts/run_site.py --machine cad_backhoe --cycles 1 --seconds 20 --grains 0 --render sync` | 20 seconds requested (the work finishes in 17 seconds. The actual length is `sim_s` in the CSV) |
-| `cad_dozer` / `cad_truck` | Bulldozer pushing / dump truck (loaded by conveyor). Same method as `cad_backhoe` | `scripts/run_site.py --machine cad_dozer ...` etc. | 20 seconds requested |
-| `cad_backhoe20` | 20 t class excavator. Same method as `cad_backhoe` | `scripts/run_site.py --machine cad_backhoe20 --cycles 1 --seconds 20` | 20 seconds requested (finishes in 18.6 seconds kinematic, 19.4 seconds dynamic) |
+| `cad_backhoe` | Excavator (backhoe) digging and loading. Pool 60: kinematic motion model (NumPy) + T0 terrain, with a Genesis scene added for the pool. Rows with `--grains 0` are **kinematic motion model (NumPy) + T0 terrain only**, and a Genesis scene is built for rendering only when there is a camera | `scripts/run_site.py --machine cad_backhoe --motion kinematic --cycles 1 --seconds 20 --grains 0 --render sync` | 20 seconds requested (the work finishes in 17 seconds. The actual length is `sim_s` in the CSV) |
+| `cad_dozer` / `cad_truck` | Bulldozer pushing / dump truck (loaded by conveyor). Same method as `cad_backhoe` | `scripts/run_site.py --machine cad_dozer --motion kinematic ...` etc. | 20 seconds requested |
+| `cad_backhoe20` | 20 t class excavator. Same method as `cad_backhoe` | `scripts/run_site.py --machine cad_backhoe20 --motion kinematic --cycles 1 --seconds 20` | 20 seconds requested (finishes in 18.6 seconds kinematic, 19.4 seconds dynamic) |
 | Loading (TL) | `cad_wl` → `cad_truck`. Genesis rigid-body physics, crushed_stone, pool 60 | `scripts/run_truck_loading.py --seconds 30` | 30 seconds |
-| `fleet` | Multi-machine site (loader, excavator, dump truck). Rigid grain pool (60 grains shared by 2 tools, crushed_stone) | `scripts/run_fleet.py --models cad --seconds 20` (default cell 0.2. Rows with cell 0.1 use `--cell 0.1 --render sync`) | 20 seconds |
+| `fleet` | Multi-machine site (loader, excavator, dump truck). Rigid grain pool (60 grains shared by 2 tools, crushed_stone) | `scripts/run_fleet.py --models cad --motion kinematic --seconds 20` (default cell 0.2. Rows with cell 0.1 use `--cell 0.1 --render sync`) | 20 seconds |
 
 In this document, "the `run_site.py` machines" are `cad_backhoe`, `cad_backhoe20`, `cad_dozer` and `cad_truck` (one machine per run of `scripts/run_site.py`).
 
@@ -161,7 +161,7 @@ The `--render` of `run_site.py` and `run_fleet.py` accepts only `sync` and `defe
 
 ## 3. RTF with the current default settings
 
-Default = pool 60, cell 0.1 (0.2 for fleet; "cell" in this document is the T0 grid cell size in m, `--cell`), dynamic for `cad_wl` and loading, kinematic for the `run_site.py` machines and fleet, CPU, numba.
+Conditions = pool 60, cell 0.1 (0.2 for fleet; "cell" in this document is the T0 grid cell size in m, `--cell`), dynamic for `cad_wl` and loading, kinematic for the `run_site.py` machines and fleet, CPU, numba.
 
 | Scene | No camera | fast1 `sync` | fast1 `deferred` | Active grains (mean / max / fraction at the limit) |
 |---|---|---|---|---|
@@ -463,7 +463,7 @@ Each cell shows the **RTF** (bold), with the step-time p99 and 50 ms overrun fra
 - The rigid grain pool processing itself (`rocks_ms`) is 1.4 to 3.2 ms; most of the increase in physics is the Genesis rigid-body step including the grains.
 - Limit 240 is ×0.62 of 120 and ×0.46 of 60, and the overrun reached 11% even with no camera (one optional run).
 
-**Limit for the `run_site.py` machines and fleet** (no camera, default kinematic. Limit 60 is the value from §3, 30 and 120 are optional. fleet with cell 0.2):
+**Limit for the `run_site.py` machines and fleet** (no camera, kinematic. Limit 60 is the value from §3, 30 and 120 are optional. fleet with cell 0.2):
 
 | Scene | 0 | 30 | 60 (default) | 120 | Physics [ms] (0 / 30 / 60 / 120) | Mean / max active grains (30 / 60 / 120) | Grains released (30 / 60 / 120) |
 |---|---|---|---|---|---|---|---|
@@ -602,7 +602,7 @@ The arguments are the same as in the demo manifest (`[methods.*]` in `configs/de
 - At 10, the MPM step (`granular_ms`) almost doubled, and the RTF dropped to about half.
 - **3 was slower than 5** (particles 53.4 ms and 49.5 ms). These are one run each, from different sweeps. The reason was not checked (not verified).
 
-**MPM for fleet** (optional. `run_fleet.py --models cad --device gpu`, cell 0.2, kinematic. With MPM the pool becomes 0, so the compared row also uses `--grains 0`):
+**MPM for fleet** (optional. `run_fleet.py --models cad --motion kinematic --device gpu`, cell 0.2, kinematic. With MPM the pool becomes 0, so the compared row also uses `--grains 0`):
 
 | Method (`--granular-config`) | No camera | Ratio (÷ T0 GPU 3.36) | Physics [ms] | Particles [ms] |
 |---|---|---|---|---|

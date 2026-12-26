@@ -5,9 +5,9 @@
 
 The machines, their poses and the piles come from the file; scripts/simulate.py starts this script.
 Every machine takes joint-level commands under its name (`coaria.backends.machine_scene`); your own
-program can send them the same way as the loop below. The machines move in the kinematic motion
-model. They have no collision bodies: they can pass through each other, and the report lists the
-pairs that came close (`machine_contacts`).
+program can send them the same way as the loop below. In the dynamic motion model the machines are
+simulated bodies that collide with each other; a kinematic machine has no collision body and passes
+through the others. The report lists the pairs that came close (`machine_contacts`).
 
 Outputs in outputs/scene[/<tag>]: config.toml (settings of the run, for scripts/simulate.py),
 report.json (results by machine name), log.csv (one row per control step), scene_<camera>.mp4 and
@@ -28,6 +28,7 @@ from coaria.cli_compat import add_render_options, camera_resolution, check_renam
 from coaria.machines.package import add_machine_file_option
 from coaria.policies.scene_sample import SceneSample
 from coaria.provenance import run_provenance
+from coaria.robots.registry import default_motion
 from coaria.sim_config import add_config_options, file_errors, parse_with_config, save_config
 
 CONTROL_HZ = 20
@@ -57,8 +58,11 @@ ap.add_argument("--field", default="pit", choices=["pit", "river"],
                 help="background field: open-pit mine type or former-river gravel pit")
 ap.add_argument("--viewer", action="store_true", help="interactive Genesis viewer")
 ap.add_argument("--realtime", action="store_true", help="not faster than the wall clock")
-ap.add_argument("--motion", default="kinematic", choices=["kinematic"],
-                help="motion model of the machines (kinematic only)")
+ap.add_argument("--motion", default=None, choices=["dynamic", "kinematic"],
+                help="motion model of the machines that set none in the file. dynamic (default): "
+                     "simulated bodies with limited drive forces, the reaction of the soil acts on "
+                     "them; kinematic: they follow the commands exactly (default of a machine "
+                     "package without a dynamic model)")
 ap.add_argument("--material", default="crushed_stone",
                 help="terrain material (coaria.terrain.heightfield.MATERIALS)")
 ap.add_argument("--cell", type=float, default=0.2, help="T0 heightfield cell (m)")
@@ -71,6 +75,9 @@ check_renamed(ap, args)
 res = camera_resolution(ap, args.res)
 if not args.machines:
     ap.error("the machines come from a configuration file: scripts/simulate.py FILE")
+if args.motion is None:
+    args.machines = tuple({"motion": default_motion(m["model"]), **m} for m in args.machines)
+motions = sorted({m.get("motion", args.motion) for m in args.machines})
 if args.render is None:
     args.render = "sync" if args.viewer else "deferred"
 if args.seconds is None:
@@ -151,9 +158,10 @@ for c, w in writers.items():
 
 sim_s, steps = scene.stamp().ns / 1e9, np.array(wall_steps)
 report = {
-    "scene": "free", "policy": args.policy, "motion": args.motion, "material": cfg.material,
+    "scene": "free", "policy": args.policy, "motion": motions[0] if len(motions) == 1 else "mixed",
+    "material": cfg.material,
     "cell": cfg.cell, "terrain_origin": cfg.terrain_origin, "terrain_size": cfg.terrain_size,
-    "machines": {n: {"model": m.model, "motion": m.entry.motion, "pose_start": start_pose[n],
+    "machines": {n: {"model": m.model, "motion": m.motion, "pose_start": start_pose[n],
                      "pose_end": last[n], "travel_m": travel[n], "payload_max_m3": load_max[n],
                      "payload_end_m3": m.slot.payload_volume,
                      "command_state": obs[n].machine.command_state.value,

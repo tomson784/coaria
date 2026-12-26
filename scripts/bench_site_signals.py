@@ -79,7 +79,7 @@ def add_site_motion_args(p: argparse.ArgumentParser) -> None:
     accepted by `--site-dynamics`). Call `resolve_site_motion` after parsing. Plain argparse:
     these benchmarks also run where coaria is not importable."""
     p.add_argument("--motion", default=None, choices=SITE_MOTIONS,
-                   help="motion model: site machines kinematic (default) or dynamic; the "
+                   help="motion model: site machines dynamic (default) or kinematic; the "
                         "wheel loader dynamic (default, the only one the bridge hosts)")
     p.add_argument("--site-motion", dest="site_motion_old", default=None, choices=SITE_MOTIONS,
                    help=argparse.SUPPRESS)
@@ -90,7 +90,7 @@ def add_site_motion_args(p: argparse.ArgumentParser) -> None:
 def resolve_site_motion(p: argparse.ArgumentParser, a: argparse.Namespace) -> None:
     """Fold the deprecated `--site-motion` / `--site-dynamics` into `a.motion` (more than one
     spelling = parser error) and set `a.site_motion`, the site machine's motion model
-    ("kinematic" when none is given; the value of the CSV model column `<model>/<motion>`).
+    ("dynamic" when none is given; the value of the CSV model column `<model>/<motion>`).
     With an `a.model` in `WHEEL_LOADERS`, `--motion kinematic` is a parser error (the bridge
     hosts the dynamic wheel loader only; other models are left to the bridge), while an old
     spelling is ignored with one note line (as before: it applies to the site machines only).
@@ -122,7 +122,7 @@ def resolve_site_motion(p: argparse.ArgumentParser, a: argparse.Namespace) -> No
         p.error(f"--motion kinematic: the bridge hosts the wheel loader ({model}) with motion "
                 "dynamic only (the kinematic wheel loader takes the 4-value Action only)")
     a.motion = motion
-    a.site_motion = "kinematic" if motion is None else motion
+    a.site_motion = "dynamic" if motion is None else motion
 
 
 # the bridge's --render-mode values ("async" was the old name of "auto")

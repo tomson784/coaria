@@ -85,11 +85,12 @@
 |---|---|---|---|
 | 掘削（`run_dig.py`） | cad_wl | **既定**。剛体、車輪の速度制御、ばね付きの車輪、T0 の反力を機械に返す | 姿勢を計算で置く。反力は計算するが返さない。滑り・失速なし |
 | 積込み（`run_truck_loading.py`） | cad_wl ＋ 固定のダンプ（表示は cad_truck） | **既定**。掘削と同じ。ダンプとは剛体接触 | 掘削と同じ。ダンプとの接触なし（監視だけ） |
-| site の場面、1 台（`run_site.py`） | cad_backhoe、cad_backhoe20、cad_dozer | 剛体、転輪で走る、作業機はトルクに上限のある位置制御、反力は抵抗の向きだけ返す | **既定**。速度の上限で積分した姿勢。反力は返さない |
-| site の場面、1 台（`run_site.py`） | cad_truck（荷台を傾ける） | 剛体の 6 輪、荷台は Genesis の回転関節（ヒンジ）として動く、積荷の質量を荷台に載せる | **既定**。姿勢を計算で置く |
-| 複数台（`run_fleet.py --models cad`） | cad_backhoe、cad_wl、ダンプ 2 台 | ショベル・ローダーを剛体にする。機械どうし・機械とダンプが剛体接触 | **既定**。ショベル・ローダーは運動学的に動かす。ダンプは両方の型で剛体 |
+| site の場面、1 台（`run_site.py`） | cad_backhoe、cad_backhoe20、cad_dozer | **既定**。剛体、転輪で走る、作業機はトルクに上限のある位置制御、反力は抵抗の向きだけ返す | 速度の上限で積分した姿勢。反力は返さない |
+| site の場面、1 台（`run_site.py`） | cad_truck（荷台を傾ける） | **既定**。剛体の 6 輪、荷台は Genesis の回転関節（ヒンジ）として動く、積荷の質量を荷台に載せる | 姿勢を計算で置く |
+| 複数台（`run_fleet.py --models cad`） | cad_backhoe、cad_wl、ダンプ 2 台 | **既定**。ショベル・ローダーを剛体にする。機械どうし・機械とダンプが剛体接触 | ショベル・ローダーは運動学的に動かす。ダンプは両方の型で剛体 |
+| 好きな配置（`run_scene.py`） | どの機械でも、何台でも | **既定**。どの機械も剛体。反力は抵抗の向きだけ返す。機械どうしが剛体接触 | 姿勢を計算で置く。反力は返さない。機械どうしはすり抜ける |
 
-選び方: どのスクリプトも `--motion dynamic|kinematic` で選びます（`run_dig.py`、`run_truck_loading.py`、`run_site.py`、`run_fleet.py`）。既定は上の表にあります。
+選び方: どのスクリプトも `--motion dynamic|kinematic` で選びます（`run_dig.py`、`run_truck_loading.py`、`run_site.py`、`run_fleet.py`、`run_scene.py`）。既定は、どのスクリプトも動力学的な型です。例外は、`[dynamic]` の表がない機械パッケージ（油圧ショベル・ブルドーザー・種類 `custom`）で、運動学的な型になります。
 
 どちらの型でも同じもの:
 
@@ -132,9 +133,9 @@ ROS 2: ホイールローダーは ROS 2 の経路で既定の control_mode "mac
 
 ### 2.2 cad_backhoe・cad_backhoe20・cad_dozer・cad_truck（`run_site.py`、`genesis_site.py`・`site_physical.py`）
 
-1 台だけの場面です。既定は運動学的な型です。動力学的な型があるのは cad_truck、cad_backhoe、cad_backhoe20、cad_dozer です（`site_physical.py`）。上位の制御が受け取る `SiteState` は、どちらの型でもシミュレーションの理想の値です。
+1 台だけの場面です。既定は動力学的な型です。動力学的な型があるのは cad_truck、cad_backhoe、cad_backhoe20、cad_dozer です（`site_physical.py`）。上位の制御が受け取る `SiteState` は、どちらの型でもシミュレーションの理想の値です。
 
-| 項目 | 動力学的な型 | 運動学的な型（既定） |
+| 項目 | 動力学的な型（既定） | 運動学的な型 |
 |---|---|---|
 | 動き（クローラー） | CAD の URDF から、動かす関節だけを残した剛体（表示のリンクは運ぶリンクにまとめる）。走行は左右の転輪の速度制御（トルク上限つき）。スプロケットと履帯はない。旋回には yaw 速度の PI を足す（これがないと指令の 0.07〜0.26 しか回らない） | 走行の指令を最大速度・最大 yaw 速度で抑え、0.8 m/s²・0.6 rad/s² で上げて積分する。関節は役割ごとの速度の上限で積分し、URDF の範囲で抑える |
 | 作業機 | Genesis の位置 PD（ω 20 rad/s）。目標は関節の 0.1 rad 先まで。トルクに上限（cad_backhoe: 旋回 42、ブーム 20、アーム 33、バケット 12.5 kN·m、暫定）。重力と反力を支えるフィードフォワードを足す（シリンダーが荷を保つ代わり） | 速度の上限だけ（油圧のような速度の上限。力のモデルはない） |
@@ -166,9 +167,9 @@ ROS 2 ブリッジ（cad_backhoe・cad_dozer・cad_truck、[ros2.ja.md](ros2.ja.
 
 ### 2.3 複数台（`run_fleet.py`、`genesis_fleet.py`・`fleet_physical.py`）
 
-cad_backhoe（ショベル）、cad_wl（ホイールローダー）、ダンプ 2 台の場面です。既定は運動学的な型です。動力学的な型は `--models cad` が必要です。cad_backhoe20 は複数台に入っていません。地面は採石場の衝突高さ場（`gs.morphs.Terrain`）で、作業場は z = 0 の平らな面です。
+cad_backhoe（ショベル）、cad_wl（ホイールローダー）、ダンプ 2 台の場面です。既定は動力学的な型です。動力学的な型は `--models cad` が必要です。cad_backhoe20 は複数台に入っていません。地面は採石場の衝突高さ場（`gs.morphs.Terrain`）で、作業場は z = 0 の平らな面です。
 
-| 項目 | 動力学的な型 | 運動学的な型（既定） |
+| 項目 | 動力学的な型（既定） | 運動学的な型 |
 |---|---|---|
 | ショベル | §2.2 の動力学的な型のクローラーと同じ。採石場の高さ場の上では転輪を "sphere_pair" にする | §2.2 の運動学的な型と同じ |
 | ホイールローダー | 掘削の動力学的な型と同じ action モードの機体（`fleet_physical.py` の docstring）。トルクの上限は屈折 140 kN·m、ブーム 1.5 MN·m、バケット 550 kN·m（暫定）。反力は掘削と違い、ショベルと同じ抵抗の向きだけの式で 1.25·W（252 kN）まで | `KinematicLoader`（§2.1） |

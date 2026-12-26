@@ -701,7 +701,7 @@ def main(argv: list[str] | None = None) -> int:
                         "'sample_skid_drive'). joint_states: the work joints")
     add_renamed_option(g, "--motion", ("--site-motion", "--site-dynamics"), LEGACY_MOTION,
                        default=None, choices=list(SITE_MOTIONS),
-                       help="motion model: site machines kinematic (default) or dynamic; the "
+                       help="motion model: site machines dynamic (default) or kinematic; the "
                             "wheel loader dynamic (default, the only one it hosts). Old "
                             "spellings --site-motion, --site-dynamics (site machines only; "
                             "ignored for the wheel loader)")

@@ -139,7 +139,7 @@ def test_truck_the_planner_cannot_clear_stalls_but_is_never_entered():
 
 def test_without_truck_the_cycle_is_unchanged():
     """No truck given (single-machine site scenes): the phase times of the earlier cycle."""
-    cfg, pol = build_scenario("cad_backhoe", cycles=3)
+    cfg, pol = build_scenario("cad_backhoe", cycles=3, motion="kinematic")
     _replay(site_machine("cad_backhoe"), pol, cfg.init_joints)
     assert pol.clear is None
     assert pol.log == [

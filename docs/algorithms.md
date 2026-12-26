@@ -425,7 +425,7 @@ $$
 
 Location: `src/coaria/backends/site_unit.py` (the machine), `src/coaria/backends/genesis_site.py` (terrain, bed payload, conveyor, scene).
 
-By default (`motion="kinematic"`, kinematic motion model), the machines are moved kinematically instead of being solved by physics, to keep RTF ≥ 1. Genesis is used only for rendering, and physics is not stepped for the machines. When the rigid grain pool (§2) or the particle mode ([granular_entities.md](granular_entities.md)) is used, the scene is stepped for the grains or particles (the machines stay kinematic). The CAD machines also have the dynamic motion model (end of this section).
+The default is the dynamic motion model, described at the end of this section. The kinematic motion model (`motion="kinematic"`) comes first: the machines are moved kinematically instead of being solved by physics. Genesis is used only for rendering, and physics is not stepped for the machines. When the rigid grain pool (§2) or the particle mode ([granular_entities.md](granular_entities.md)) is used, the scene is stepped for the grains or particles (the machines stay kinematic).
 
 - Travel: speed and yaw-rate commands are clamped to their limits, ramped with an acceleration of 0.8 m/s² and an angular acceleration of 0.6 rad/s², and then integrated.
 
@@ -444,7 +444,7 @@ $$
 
 ### Dynamic motion model
 
-Location: `src/coaria/backends/site_physical.py`. Used with `run_site.py --motion dynamic`. The targets are `cad_truck`, `cad_backhoe`, `cad_backhoe20` and `cad_dozer`. Equations are not given here. Only the main points that can be read from the source are written here.
+Location: `src/coaria/backends/site_physical.py`. The default of `run_site.py` (`--motion dynamic`). The targets are `cad_truck`, `cad_backhoe`, `cad_backhoe20` and `cad_dozer`. Equations are not given here. Only the main points that can be read from the source are written here.
 
 - Crawlers (`cad_backhoe` / `cad_backhoe20` / `cad_dozer`): a rigid body is built from the CAD URDF, keeping only the driven joints. The masses of display-only links are merged into the links that carry them. Cylinder rollers are lined up on the left and right (default 5, 7 for `cad_backhoe20`) and driven with velocity control and torque limits.
 - Swing (turning): a PI on the yaw-rate error is added to the speed difference between the left and right rollers (because slip prevents turning as commanded).
@@ -786,7 +786,7 @@ Figure: five bucket pin targets (×) on the pull-in path of cad_backhoe (assets/
 ### 9.4 Multi-machine coordination (`backends/genesis_fleet.py`)
 
 - One terrain is shared by an excavator, a wheel loader and two dump trucks. The per-tool state is swapped with `_ToolSlot`.
-- The wheel loader is a `KinematicLoader` and moves with the same articulated-vehicle equations as §9.2 ($\kappa = 1$, because there is no slip). It moves with the contract `Observation` / `Action`, so `TruckLoadingPolicy` runs as is. The body is placed on the highest ground under the rear and front axles (pitch only). This is the kinematic motion model (default).
+- The wheel loader is a `KinematicLoader` and moves with the same articulated-vehicle equations as §9.2 ($\kappa = 1$, because there is no slip). It moves with the contract `Observation` / `Action`, so `TruckLoadingPolicy` runs as is. The body is placed on the highest ground under the rear and front axles (pitch only). This is the kinematic motion model (`--motion kinematic`); in the default dynamic motion model the loader is a rigid body (`fleet_physical.PhysicalLoader`).
 - In the dynamic motion model (`FleetConfig.motion="dynamic"`, `--motion dynamic`), the excavator is a `site_unit.CrawlerUnit` with the body `site_physical.PhysicalSiteCrawler` (the cad_backhoe roller crawler of §6) and the wheel loader is `fleet_physical.PhysicalLoader` (the physical wheel loader of `genesis_wl`); both are solved by physics in the shared scene. Commands, terrain interaction and the tool reactions that oppose motion are set before the scene step, and the state is read after it. The dump trucks are rigid bodies in both motion models.
 - Dispatch signals (assuming machine-to-machine communication; they do not feed ground truth to the policies):
   - `ExcavatorDigPolicy.dump_ready`: waits holding the scooped soil until dump truck A stops.

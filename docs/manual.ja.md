@@ -230,11 +230,11 @@ $C run --rm coaria-nyx python scripts/run_fleet.py --renderer nyx --cameras over
 | 機種 | 入口のスクリプト | 作業・場面 | 運動モデル | 指令のレベル | 土の扱い | ROS 2 ブリッジ |
 |---|---|---|---|---|---|---|
 | `cad_wl` | `run_dig.py`・`run_truck_loading.py`（`--machine` の既定）。`run_fleet.py` のホイールローダー | 掘削、トラック積込み、複数台 | `dynamic`（既定）、`kinematic` | 機械レベルの `MachineCommand`（ホイールローダーの駆動モデル）。変換を通した関節レベルの指令（`--joint-converter`）。どちらも `dynamic` だけ | T0、剛体粒プール、MPM（掘削。複数台は `--granular-config`） | あり（`--model cad_wl`）。機械レベルか関節レベル、`dynamic` だけ。シナリオ `pile`・`flat`・`truck_loading` |
-| `cad_backhoe` | `run_site.py --machine cad_backhoe`（既定）。`run_fleet.py` のバックホウ | site の場面: 掘削 → 旋回 → 放土。複数台 | `kinematic`（既定）、`dynamic` | 変換を通した関節レベルの指令だけ（機械レベルの駆動モデルはない） | T0、剛体粒プール、MPM | あり。関節レベルだけ（`--joint-converter` が必須）。`--motion kinematic\|dynamic` |
-| `cad_backhoe20` | `run_site.py --machine cad_backhoe20` | site の場面: 掘削 → 旋回 → 放土 | `kinematic`（既定）、`dynamic` | 関節レベルだけ | T0、剛体粒プール（MPM の場面はない） | あり。関節レベルだけ。`--motion kinematic\|dynamic` |
-| `cad_dozer` | `run_site.py --machine cad_dozer` | site の場面: ブレードで畝を押す | `kinematic`（既定）、`dynamic` | 関節レベルだけ | T0、剛体粒プール、MPM | あり。関節レベルだけ。`--motion kinematic\|dynamic` |
-| `cad_truck` | `run_site.py --machine cad_truck`。`run_truck_loading.py`（`--truck` の既定）。`run_fleet.py` のダンプ 2 台 | site の場面: コンベヤで積込み → 運搬 → ダンプ。トラック積込みの積み先。複数台 | site の場面: `kinematic`（既定）、`dynamic`。トラック積込み: 固定の障害物。複数台: どちらの運動モデルでも剛体 | 関節レベルだけ（荷台＋6 輪） | T0、剛体粒プール、MPM（site の場面の荷降ろしのパッチだけ。`cut` はない） | あり。関節レベルだけ。`--motion kinematic\|dynamic`。ホイールローダーの `truck_loading` シナリオの固定のトラックにもなる |
-| `fleet_cad` | `run_fleet.py --models cad`（既定） | 複数台の積込み（cad_backhoe＋cad_wl＋cad_truck 2 台） | バックホウとホイールローダー: `kinematic`（既定）、`dynamic`。ダンプ: 剛体 | 外から指令を入れる経路はない（組み込みの `demo` / `idle` の上位の制御だけ） | T0、剛体粒プール、バックホウとホイールローダーの MPM（`--granular-config`） | なし（ブリッジは複数台の場面を載せない。ros2.ja.md 16.6節） |
+| `cad_backhoe` | `run_site.py --machine cad_backhoe`（既定）。`run_fleet.py` のバックホウ | site の場面: 掘削 → 旋回 → 放土。複数台 | `dynamic`（既定）、`kinematic` | 変換を通した関節レベルの指令だけ（機械レベルの駆動モデルはない） | T0、剛体粒プール、MPM | あり。関節レベルだけ（`--joint-converter` が必須）。`--motion kinematic\|dynamic` |
+| `cad_backhoe20` | `run_site.py --machine cad_backhoe20` | site の場面: 掘削 → 旋回 → 放土 | `dynamic`（既定）、`kinematic` | 関節レベルだけ | T0、剛体粒プール（MPM の場面はない） | あり。関節レベルだけ。`--motion kinematic\|dynamic` |
+| `cad_dozer` | `run_site.py --machine cad_dozer` | site の場面: ブレードで畝を押す | `dynamic`（既定）、`kinematic` | 関節レベルだけ | T0、剛体粒プール、MPM | あり。関節レベルだけ。`--motion kinematic\|dynamic` |
+| `cad_truck` | `run_site.py --machine cad_truck`。`run_truck_loading.py`（`--truck` の既定）。`run_fleet.py` のダンプ 2 台 | site の場面: コンベヤで積込み → 運搬 → ダンプ。トラック積込みの積み先。複数台 | site の場面: `dynamic`（既定）、`kinematic`。トラック積込み: 固定の障害物。複数台: どちらの運動モデルでも剛体 | 関節レベルだけ（荷台＋6 輪） | T0、剛体粒プール、MPM（site の場面の荷降ろしのパッチだけ。`cut` はない） | あり。関節レベルだけ。`--motion kinematic\|dynamic`。ホイールローダーの `truck_loading` シナリオの固定のトラックにもなる |
+| `fleet_cad` | `run_fleet.py --models cad`（既定） | 複数台の積込み（cad_backhoe＋cad_wl＋cad_truck 2 台） | バックホウとホイールローダー: `dynamic`（既定）、`kinematic`。ダンプ: 剛体 | 外から指令を入れる経路はない（組み込みの `demo` / `idle` の上位の制御だけ） | T0、剛体粒プール、バックホウとホイールローダーの MPM（`--granular-config`） | なし（ブリッジは複数台の場面を載せない。ros2.ja.md 16.6節） |
 
 ![粗い岩での cad_wl の放土](images/wl_cad_wl_coarse_dump.jpg)
 
@@ -246,10 +246,10 @@ $C run --rm coaria-nyx python scripts/run_fleet.py --renderer nyx --cameras over
 |---|---|---|
 | `scripts/run_dig.py` | ホイールローダーが山を掘って放土する | Genesis 剛体（車輪と地面の接触）＋T0 地形 |
 | `scripts/run_truck_loading.py` | ホイールローダーがダンプトラックの荷台に積む（Vシェイプ） | 同上。トラックは静止した障害物 |
-| `scripts/run_site.py` | バックホウ・ブルドーザー・ダンプトラックの作業 | 機械は既定で運動学的な型（CAD の機械は `--motion dynamic` で剛体）、地形は T0 |
-| `scripts/run_fleet.py` | バックホウとホイールローダーが、到着したダンプ2台に積む | ダンプは剛体（サスペンション付き）、他の機械は運動学的な型（`--motion dynamic` で剛体） |
+| `scripts/run_site.py` | バックホウ・ブルドーザー・ダンプトラックの作業 | 機械は Genesis の剛体（`--motion kinematic` で運動学的な型）、地形は T0 |
+| `scripts/run_fleet.py` | バックホウとホイールローダーが、到着したダンプ2台に積む | 4 台とも剛体（ダンプはサスペンション付き）。`--motion kinematic` では、ダンプのほかは運動学的な型 |
 
-機械の**運動モデル**は、4.1〜4.4節のスクリプトでは `--motion dynamic|kinematic` で選ぶ。`dynamic`（動力学的）は Genesis が力・トルクから剛体として解き、`kinematic`（運動学的）は指令から姿勢を直接決める。既定は、掘削・ダンプ積込みは `dynamic`、`run_site.py`・複数台は `kinematic`。
+機械の**運動モデル**は、4.1〜4.5節のスクリプトでは `--motion dynamic|kinematic` で選ぶ。`dynamic`（動力学的）は Genesis が力・トルクから剛体として解き、`kinematic`（運動学的）は指令から姿勢を直接決める。既定は `dynamic`。`[dynamic]` の表がない機械パッケージ（油圧ショベル・ブルドーザー・種類 `custom`）だけは `kinematic`。
 非推奨の別名（0.4.x の間）: `--dynamics physical|kinematic`（`physical` は `dynamic`）。
 
 | | `dynamic` | `kinematic` |
@@ -257,7 +257,7 @@ $C run --rm coaria-nyx python scripts/run_fleet.py --renderer nyx --cameras over
 | 機械の動き | Genesis の剛体（車輪と地面の接触、関節の PD、地形の反力をバケットに加える） | 同じ指令から姿勢（車体と関節）を直接決める（`backends/parts/loader_kinematics.py` の `KinematicLoader`、滑り・止まり・反力なし） |
 | 地形の反力 | 機械に返す | 計算してログに残すが返さない（`report.json` の `terrain_reaction_fed_back: false`） |
 | 剛体粒プール | 粒はバケット・車輪・車体に当たる | 粒はバケットの板の代理（MeshSet、fleet と同じ）にだけ当たる |
-| 対応 | `run_dig.py`、`run_truck_loading.py`（既定）、`run_site.py --machine cad_truck`・`cad_backhoe`・`cad_backhoe20`・`cad_dozer`、`run_fleet.py --models cad` | 4 つとも（`run_site.py`・`run_fleet.py` の既定） |
+| 対応 | `run_dig.py`、`run_truck_loading.py`、`run_site.py --machine cad_truck`・`cad_backhoe`・`cad_backhoe20`・`cad_dozer`、`run_fleet.py --models cad`、`run_scene.py`（どれも既定） | 5 つとも |
 
 `run_site.py --machine cad_truck --motion dynamic`: ダンプは複数台デモと同じ剛体のトラック（6 輪・サスペンション・車輪の速度で走る）で、荷台は後ろのヒンジの関節（`bed_tip`）を PD で傾けます。トルクの上限は仮の値 2.6e5 N·m（既定の場面の満載 6.8 t を傾けるのに測った 1.74e5 N·m の 1.5 倍。URDF の effort 1000 は使わない）。車輪は地面（z = 0）と、高さ場に合わせて動く車輪ごとの支持の箱に乗ります。CAD のモデルは描画だけ（Kinematic）で、シミュレーションのトラックの姿勢・車輪・荷台の角度から置き、シリンダーは表示のリンク機構で置きます。ダンプには道具がないので、地形の反力は 0 です（返す仕組みは、動きに逆らう向きだけ・機械の重さの 1.25 倍で切る `site_physical.dissipative_reaction`）。`report.json` の `dynamic_summary` に、荷台のトルクの最大・上限に当たった回数などを書きます。粒子モード（`--granular mpm`）との併用は下を参照。
 
@@ -265,7 +265,7 @@ $C run --rm coaria-nyx python scripts/run_fleet.py --renderer nyx --cameras over
 
 `run_fleet.py --motion dynamic`: 4 台が 1 つの Genesis のシーンで剛体として動きます。バックホウ（cad_backhoe）は上の転輪のクローラー（`PhysicalSiteCrawler`、同じ値）、ホイールローダー（cad_wl）は `run_dig.py`・`run_truck_loading.py` の動力学的なホイールローダー（genesis_wl の action モード: 車輪の速度とトルクの上限、屈曲・ブーム・バケットの位置 PD、サスペンション、車輪ごとの支持の箱）をそのまま置いたもの（`fleet_physical.PhysicalLoader`）、ダンプ 2 台は剛体（4.4節）です。ホイールローダーの関節のトルクの上限は仮の値（屈曲 140 kN·m、ブーム 1.5 MN·m、バケット 550 kN·m。この場面を上限なしで走らせて測った必要量の 1.5 倍。genesis_wl の action モードは 1e7 N·m のまま）。地形の反力は両方とも道具のリンクに、動きに逆らう向きだけ・機械の重さの 1.25 倍で切って加えます。剛体粒プールの粒は、ホイールローダーでは薄板のバケットそのものに、バックホウではバケットの代理に当たります。推測航法のヨーレートの補正は動力学的な型の値（0.94、`run_truck_loading.py` と同じ）。`--granular-config` との併用は下を参照。`report.json` の `dynamic_summary` に、バックホウとホイールローダーの関節ごとのトルクの最大・上限に当たった tick、反力の最大などを書きます。ホイールローダーは山で押し返されるので、ダンプB に入る量は運動学的な型より少なくなります。
 
-既定でない運動モデル × MPM の粒子: `run_site.py --motion dynamic` は `--granular mpm`・`--granular-config`（3 機種の `region`・`cut`・0.1 m）と、`run_dig.py --motion kinematic` は `--granular mpm`（`region`・`cut`・`coarse_0.1.yaml`）と、`run_fleet.py --motion dynamic` は `--granular-config`（`fleet_loader_cut.yaml`・`fleet_region.yaml`・`fleet_cut_0.1.yaml`）と併用できます。粒子に触れるのは運動学的な型と同じ道具の代理物体（cad_backhoe・cad_dozer・cad_truck、掘削の運動学的な型のバケット、複数台のバックホウ）で、動力学的な機械の本体・転輪・荷台は粒子に当たりません。代理は前の tick からの動きで次の姿勢へ外挿して置き、step の後の道具との差を `report.json` の `particle_mode.proxy_tool_err_max_m` に書きます。複数台の動力学的なホイールローダーは代理なしで、機体のバケットが粒子と連成します（`run_dig.py` の物理と同じく、粒子の力はバケットに掛かる）。代理を使う機械には粒子からの反力は返らず、`region` のパッチの中では T0 の反力も 0 です。運動学的な型 × PBD（`run_dig.py --motion kinematic --granular pbd`）はエラー（終了コード 2）。
+運動モデル × MPM の粒子: `run_site.py --motion dynamic` は `--granular mpm`・`--granular-config`（3 機種の `region`・`cut`・0.1 m）と、`run_dig.py --motion kinematic` は `--granular mpm`（`region`・`cut`・`coarse_0.1.yaml`）と、`run_fleet.py --motion dynamic` は `--granular-config`（`fleet_loader_cut.yaml`・`fleet_region.yaml`・`fleet_cut_0.1.yaml`）と併用できます。粒子に触れるのは運動学的な型と同じ道具の代理物体（cad_backhoe・cad_dozer・cad_truck、掘削の運動学的な型のバケット、複数台のバックホウ）で、動力学的な機械の本体・転輪・荷台は粒子に当たりません。代理は前の tick からの動きで次の姿勢へ外挿して置き、step の後の道具との差を `report.json` の `particle_mode.proxy_tool_err_max_m` に書きます。複数台の動力学的なホイールローダーは代理なしで、機体のバケットが粒子と連成します（`run_dig.py` の物理と同じく、粒子の力はバケットに掛かる）。代理を使う機械には粒子からの反力は返らず、`region` のパッチの中では T0 の反力も 0 です。運動学的な型 × PBD（`run_dig.py --motion kinematic --granular pbd`）はエラー（終了コード 2）。
 
 運動学的な型のホイールローダーは、機械レベルの指令（`control_mode="machine"`）・PBD の粒子・車輪の支持板（車輪は地面に触れない）を持ちません。
 
@@ -318,10 +318,10 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 | `[[machines]]` | `name` | 必須。英字・数字・`_`。同じ名前は使えない | – |
 | | `model` | 必須。組み込みのモデルか機械パッケージ | `--machine`、`--truck` |
 | | `pose` | `free` だけ、そこでは必須。`{ x = 0.0, y = 8.0, yaw_deg = 90.0 }`（m、度。0 は +x の向き）。履帯や車輪の真ん中の点。ホイールローダーは後軸の中心 | – |
-| | `motion` | `free` だけ。`kinematic`。書かなければ `method.motion` | – |
+| | `motion` | `free` だけ。`dynamic`、`kinematic`。書かなければ `method.motion` | – |
 | | `demo` | バックホウは `{ cycles = 3 }`、トラックに積むホイールローダーは `{ passes = 2 }`。`free` では使えない | `--cycles`、`--passes` |
 | `[[piles]]` | `name`、`x`、`y`、`radius`、`height`、`top_radius`、`length` | `free` だけ。山（m）: 地面での半径が `radius` の円錐。`top_radius` で上を平らにし、`length` で y の向きに伸ばす。この 2 つは省ける（0） | – |
-| `[method]` | `motion` | `dynamic`（動力学的な型）、`kinematic`（運動学的な型）。`free` では `kinematic` だけ | `--motion` |
+| `[method]` | `motion` | `dynamic`（動力学的な型）、`kinematic`（運動学的な型） | `--motion` |
 | | `resistance` | 掘削抵抗のモデル: `simple`、`wedge`。`wedge` の力は、運動学的な型では記録するだけ。動力学的な型では `cad_wl`、`cad_backhoe`、`cad_backhoe20`、`cad_dozer` のどれか 1 台の場面だけで使え、力を機械に加える。`free` では使えない | `--resistance` |
 | | `cell` | 地形の格子（m） | `--cell` |
 | | `grains` | 剛体粒の数。0 は高さ場だけ。書かなければ自動。`free` では使えない | `--grains` |
@@ -502,9 +502,9 @@ PYTHONPATH=src python scripts/run_site.py --machine cad_truck --cameras side,fro
 | `--material` | `crushed_stone` | `soil`、`crushed_stone`、`coarse_rock`（6章）。`coarse_rock` は `--granular mpm` と組み合わせられない |
 | `--cycles` | 3 | バックホウの掘削回数 |
 | `--policy` | `demo` | `demo`（作業のデモ）、`idle`（何もしない、4章の「何もしないモード」） |
-| `--seconds` | 90（`--motion dynamic` では 180、`--policy idle` では 30） | |
+| `--seconds` | 180（`--motion kinematic` では 90、`--policy idle` では 30） | |
 | `--cameras` | なし | `side,front,chase,closeup,overview,cab,orbit,ego` |
-| `--motion` | `kinematic` | 機械の運動モデル。`dynamic` は `cad_truck`・`cad_backhoe`・`cad_backhoe20`・`cad_dozer`（4章の表の下）。`--granular mpm`・`--granular-config` と併用できる（4章の表の下） |
+| `--motion` | `dynamic` | 機械の運動モデル。`dynamic`、`kinematic`（4章の表の下）。`--granular mpm`・`--granular-config` と併用できる（4章の表の下） |
 | `--resistance` | `simple` | 掘削抵抗のモデル: `simple`、`wedge`（道具の前の土のくさび。土の値は未校正）。`wedge` の力は、運動学的な型では記録するだけ。動力学的な型では `cad_wl`、`cad_backhoe`、`cad_backhoe20`、`cad_dozer` のどれか 1 台の場面だけで使え、力を機械に加える。`cad_dozer` の動力学的な型の `wedge` は、GPU では遅い。`--device cpu`（既定）を使う。`log.csv` に力の内訳が加わる（9.6節） |
 | `--grains`, `--grain-cohesion` | 自動、1.0 | 剛体粒プール。自動 = 材料に粒の設定があり `--granular` が `t0` のとき 60、ほかは 0。`--grains 0` で高さ場（T0）だけ |
 | `--cell` | 場面の既定 | T0 の高さ場の格子（m）。既定は 0.1 m。粗いほど掘る・崩す・描く格子が減って速くなり、地形の見た目と掘り跡は粗くなる（GALLERY.md の「T0 の格子の大きさ」）。試したのは 0.1・0.2・0.3 m |
@@ -541,7 +541,7 @@ PYTHONPATH=src python scripts/run_fleet.py --cameras overview,excavator,loader,f
 | `--seconds` | 150（`--policy idle` では 30） | 上限。両方のダンプが去ったら終わる（`idle` では最後まで動く） |
 | `--cycles` | 6 | バックホウがダンプAに入れる回数 |
 | `--passes` | 2 | ホイールローダーがダンプBに入れる回数 |
-| `--motion` | `kinematic` | バックホウとホイールローダーの運動モデル。4章の表の下。`--granular-config` と併用できる |
+| `--motion` | `dynamic` | バックホウとホイールローダーの運動モデル。4章の表の下。`--granular-config` と併用できる |
 | `--resistance` | `simple` | バックホウとホイールローダーの掘削抵抗のモデル: `simple`、`wedge`（この場面では `--motion kinematic` だけ。力は記録するだけ）。`--telemetry` を付けると、`telemetry.csv` に力の内訳（`exc_R_*`、`wl_R_*`）も入る |
 | `--cell` | 場面の既定 | T0 の高さ場の格子（m）。既定は 0.2 m（`FleetConfig.cell`）。粗いほど掘る・崩す・描く格子が減って速くなり、地形の見た目と掘り跡は粗くなる（GALLERY.md の「T0 の格子の大きさ」）。試したのは 0.1・0.2・0.3 m |
 | `--material` | `crushed_stone` | 地形の材料（6章） |
@@ -568,7 +568,7 @@ PYTHONPATH=src python scripts/run_fleet.py --cameras overview,excavator,loader,f
 - 積荷の重心は、荷台の積荷の形から求める。
 - 法面などで3秒に0.5 m 進めなければ、「blocked」として止まる。
 
-バックホウとホイールローダーは、既定では運動学的な型で、衝突しません。`--motion dynamic`（`--models cad` だけ）では剛体として動きます（4章の表の下）。
+バックホウとホイールローダーも、既定では剛体として動きます（`--models cad` だけ。4章の表の下）。`--motion kinematic` では運動学的な型で、衝突しません。
 
 出力は `outputs/fleet/`（`--tag` があればその下のフォルダ）に出ます。中身は `fleet_grid.mp4`、`fleet_<視点>.mp4`、`frame_<時刻>s.png`、`config.toml`、`report.json`（ダンプごとの積載量、出発時刻、体積の収支）、`log.csv` です。
 
@@ -608,28 +608,33 @@ print(digger.schema.named(obs["digger_1"].machine.values, outputs=True))
 ```
 
 - どの機械も、関節ごとの指令を受けます。作業機の各関節と、左右の履帯または各車輪の速さです。名前と上限は `schema.inputs` にあります。ホイールローダーも同じで、ここでは 4 つの値の `Action` は受けません。
-- 機械は運動学的な型で動きます。衝突の形を持たないので、互いにすり抜けます。0.15 m より近づいた組は、レポートの `machine_contacts` に出ます。ぶつからないように動かすのは、上位の制御の仕事です。
+- 機械は、既定では動力学的な型（Genesis の剛体）で動きます。駆動する力には上限があり、土の反力も受けます。動力学的な型の機械どうしは、ぶつかると押し合います。
+- `--motion kinematic` か、ファイルの機械ごとの `motion` で、運動学的な型も選べます。1 つの場面に両方を混ぜられます。運動学的な型の機械は衝突の形を持たないので、どの機械ともすり抜けます。
+- 0.15 m より近づいた組は、レポートの `machine_contacts` に出ます。ぶつからないように動かすのは、上位の制御の仕事です。
+- ホイールローダーに返す土の反力は、動きを妨げる向きの成分だけです（複数台と同じ）。`run_dig.py` と `run_truck_loading.py` では、押し戻す向きの成分も返します。
+- カメラやビューアを付けても、機械の動きは変わりません。
 - すべての機械が同じ地形で作業します。ダンプトラックの荷台は動きますが、荷は載りません。
 - 山か機械の一部が地形の外にある、機械が山の上に立っている、機械どうしが重なっている、のどれかなら、理由を表示して、始める前に止まります。
-- ここでは使えないもの: 動力学的な型、剛体粒、粒子、LiDAR、レイトレーサー、Nyx、ROS のブリッジ。
+- ここでは使えないもの: `--resistance wedge`、剛体粒、粒子、LiDAR、レイトレーサー、Nyx、ROS のブリッジ。
 
 | オプション | 既定 | 説明 |
 |---|---|---|
 | `--policy` | `sample` | `sample`、`idle`（どの機械も動かない） |
+| `--motion` | `dynamic` | ファイルに `motion` を書いていない機械の運動モデル: `dynamic`、`kinematic` |
 | `--seconds` | 20（`--policy idle` では 30） | 実行の長さ |
 | `--cameras` | なし | `overview`・`top`（固定）、`follow_<名前>`（機械の後ろから）、`ego_<名前>`（機械に固定、5.1節） |
 | `--viewer`, `--realtime` | なし | 対話ウィンドウ。実時間より速く進めない |
 | `--render` | `deferred`（`--viewer` では `sync`） | `sync`・`deferred`（5.3節） |
 | `--material`, `--cell`, `--field`, `--no-scenery`, `--res`, `--camera-hz`, `--renderer`, `--quality`, `--quality-set`, `--randomize-camera`, `--machine-file`, `--out`, `--tag` | | 上と同じ。`--cell` は 0.2 m。`--camera-hz` は 20 を割り切る値だけ。`--machine` と `--truck` は使えない（機械はファイルに書く） |
 
-1〜4 台（`cad_wl`、`cad_backhoe`、`cad_dozer`、`cad_backhoe`）のすべての関節と走行を動かしたときの RTF です。山は 3 つ、長さは 20 s、計測は各 1 回です（2026-12-26。計算機は [rtf_matrix.ja.md](rtf_matrix.ja.md)）。
+1〜4 台（`cad_wl`、`cad_backhoe`、`cad_dozer`、`cad_backhoe`）のすべての関節と走行を動かしたときの RTF です。山は 3 つ、長さは 20 s、計測は各 1 回です（動力学的な型は 2026-12-27、運動学的な型は 2026-12-26。カメラは 640x360、`fast`、`deferred`。計算機は [rtf_matrix.ja.md](rtf_matrix.ja.md)）。
 
-| 台数 | カメラなし | `overview`、640x360、`fast`、`deferred` |
-|---|---|---|
-| 1 | 20.6 | 5.0 |
-| 2 | 10.3 | 3.1 |
-| 3 | 7.5 | 2.7 |
-| 4 | 5.0 | 2.1 |
+| 台数 | 動力学的、カメラなし | 動力学的、`overview` | 運動学的、カメラなし | 運動学的、`overview` |
+|---|---|---|---|---|
+| 1 | 3.55 | 2.07 | 20.6 | 5.0 |
+| 2 | 2.42 | 1.56 | 10.3 | 3.1 |
+| 3 | 1.96 | 1.29 | 7.5 | 2.7 |
+| 4 | 1.57 | 1.10 | 5.0 | 2.1 |
 
 出力は `outputs/scene/`（`--tag` があればその下のフォルダ）に出ます。中身は `scene_<カメラ>.mp4`、`frame_last_<カメラ>.png`、`config.toml`、`report.json`（機械の名前ごとに、初めと終わりの位置と向き、走った距離、道具の中の量、フィードバック。ほかに体積の収支と `machine_contacts`）、`log.csv` です。
 
@@ -1001,7 +1006,7 @@ region・cut・coarse の意味:
 ### 7.3 `run_site.py` の `cad_backhoe`・`cad_backhoe20`・`cad_dozer`・`cad_truck`
 
 - `run_site.py`（site の場面）は 7.4節の CAD モデル `cad_backhoe`・`cad_backhoe20`・`cad_dozer`・`cad_truck` を動かします。
-- 既定は運動学的な型で動かし、`--motion dynamic`（動力学的な型）で剛体にもできます（4章の表の下）。
+- 既定は動力学的な型（剛体）です。`--motion kinematic` で運動学的な型にもできます（4章の表の下）。
 
 ### 7.4 同梱の CAD モデル（`assets/models`）
 
@@ -1195,7 +1200,7 @@ python scripts/make_video_gallery.py --video    # <video> プレーヤーで埋�
 | 上中 | 関節角 |
 | 右上 | 車体の位置・速度、道具の高さ |
 | 左下 | 材料の量: 道具の積載、荷台の積載、コンベヤの供給量 |
-| 下中 | 地形からの抵抗（既定の運動学的な型では計算だけで、機械には返さない） |
+| 下中 | 地形からの抵抗（運動学的な型では計算だけで、機械には返さない） |
 | 右下 | リアルタイム性: 制御1ステップの処理時間と、50 ms の予算の線 |
 
 ダンプ積込みの `plot_truck.png`（`run_truck_loading.py`）:
@@ -1358,7 +1363,7 @@ class MyPolicy:
   - レイトレーサ（`--renderer raytracer`）はオフライン用です（[rtf_matrix.ja.md](rtf_matrix.ja.md) §4.1 (c)）。WSL2 では、Linux 版 OptiX を手元に置く必要があります（5.5節）。バッチ描画（Madrona）は未検証です。
   - 画像の後処理の値は、実カメラに合わせていません。
 - 複数台デモ:
-  - バックホウ・ホイールローダーは、既定（運動学的な型）ではトラックと衝突しません。
+  - バックホウ・ホイールローダーは、運動学的な型（`--motion kinematic`）ではトラックと衝突しません。
   - ダンプの後ろ2軸は独立のばねで、ボギーではありません。
 - 積載量・力・材料の値は未校正です。
 

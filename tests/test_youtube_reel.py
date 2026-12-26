@@ -111,7 +111,7 @@ def test_overlay_text_composition():
     assert lines[2] == "RTF 1.47　計測: テスト機、Genesis は CPU、2026-12-16 撮影"
     assert lines[3] == yr.NOTE and "等倍" in yr.NOTE and "RTF" in yr.NOTE
     k = _entries()["cad_backhoe_pool_physical_fast_ego"]
-    assert "／ 動力学的 ／" in yr.condition_line(k, REPORT, dm.load())   # not the scene default
+    assert "／ 動力学的（既定） ／" in yr.condition_line(k, REPORT, dm.load())   # not the scene default
     f = _entries()["fleet_cad_pool_fast_ego"]
     assert yr.title_line(f).startswith("複数台（")                    # no "複数台: 複数台"
     assert yr.rtf_line({}, "", "").startswith("RTF —　計測: " + yr.DEFAULT_ENVIRONMENT)

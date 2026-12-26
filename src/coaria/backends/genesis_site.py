@@ -95,6 +95,7 @@ from coaria.rendering.ego_camera import ego_pose
 from coaria.rendering.shading import fractal_noise
 from coaria.robots.camera_mounts import EGO_CAMERA, ego_mount
 from coaria.robots.kinematics import axis_angle
+from coaria.robots.registry import default_motion
 from coaria.robots.site_commands import SiteDriveCommand, SiteJointCommand, SiteState
 from coaria.robots.site_machines import SiteMachineSpec, site_machine
 from coaria.terrain.heightfield import (
@@ -261,10 +262,10 @@ class SiteConfig:
     grain_cut_fraction: float = 0.5  # at most this share of a cut / spill / pour becomes grains
     grain_settle_time: float = 0.8
     grain_bucket_max: int = 12  # rigid grains in the backhoe bucket
-    # "kinematic" (default) | "dynamic" (Genesis rigid body; cad_truck,
-    # cad_backhoe, cad_dozer, `site_physical`). physical_params: site_physical.PhysicalTruckParams
+    # "dynamic" (Genesis rigid body, `site_physical`) | "kinematic" (the pose follows the
+    # commands); None: `robots.registry.default_motion` of the machine. physical_params: site_physical.PhysicalTruckParams
     # (truck) / CrawlerParams (backhoe, dozer) or None (defaults)
-    motion: str = "kinematic"  # motion model; was `dynamics`
+    motion: str | None = None  # motion model, never None once made; was `dynamics`
     physical_params: object = None
     # digging resistance model of the terrain (coaria.terrain.resistance): "simple" | "wedge"
     # (kinematic motion model: its force is only logged; dynamic: cad_backhoe,
@@ -285,6 +286,10 @@ class SiteConfig:
     # visual triangle meshes the renderer draws, posed with the display linkage, cylinders and
     # rods included; and the vessel load of cad_truck)
     lidar_objects: str = "off"
+
+    def __post_init__(self) -> None:
+        if self.motion is None:
+            self.motion = default_motion(self.machine)
 
 
 # ---------------------------------------------------------------------------- simulator
@@ -786,17 +791,11 @@ class SiteSimulator:
             self.scene.add_entity(gs.morphs.Plane(visualization=not c.scenery))
         elif not c.scenery:  # the quarry floor replaces the plane in the picture
             self.scene.add_entity(gs.morphs.Plane(collision=False))
-        urdf = self.spec.urdf_path(Path(c.out_dir) / "urdf")
+        urdf = self.unit.display_urdf(Path(c.out_dir) / "urdf")
         # particle mode: the display URDF does not fall between the poses (it is never driven)
         umat = ({"material": gs.materials.Rigid(gravity_compensation=1.0)}
                 if self.particles or pool else {})
         if phys:  # drawn only (Kinematic: no display joint is dynamic), posed from the body
-            if not self._crawler:  # the drawn wheels follow the suspension
-                from coaria.backends.site_physical import truck_wheel_joints
-                from coaria.robots.wheel_suspension import add_wheel_suspension
-                urdf = Path(c.out_dir) / "urdf" / f"{c.machine}_susp.urdf"
-                _write_atomic(urdf, add_wheel_suspension(self.spec.urdf_text(),
-                                                         truck_wheel_joints(c.machine)))
             self.robot = self.scene.add_entity(gs.morphs.URDF(file=str(urdf), fixed=True),
                                                material=gs.materials.Kinematic())
             self.unit.add_entities(self.scene, gs, Path(c.out_dir), c.physical_params,
