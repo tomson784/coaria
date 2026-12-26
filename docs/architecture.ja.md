@@ -278,7 +278,7 @@ flowchart TD
   - 運動学的な型: トラックの車輪指令 → `scene.step` → トラックの姿勢を読む → バックホウの tick → ホイールローダーの tick → 5 tick ごとに荷台の緩和。
   - 動力学的な型: トラックの車輪指令 → バックホウの tick → ホイールローダーの tick → `scene.step` → トラック・バックホウ・ホイールローダーの状態を読む → 5 tick ごとに荷台の緩和。
   - 1枚の地形を複数の道具で共有します。`HeightfieldTerrain` が持つ道具1つ分の状態（積載、フィルタ、塞いだセル、押し出しの状態）を、道具ごとの `_ToolSlot` に入れ替えます。
-- `machine_scene`（`MachineScene._tick`）: 全機械の指令 → 設定に書いた順に 1 台ずつ、動きと、道具と地形の計算 → 20 Hz で全体の緩和（どの道具が塞いでいるセルも除く） → 動力学的な型の機械があれば、履帯の下の板と車輪の下の箱を動かして `scene.step`、姿勢を読む → 時計 → 10 Hz で機械どうしの距離 → カメラの周期で描画。時計（`SimClock`）と指令の規則（`CommandSlot`）は `coaria.core` にあります。機械と場面の形は `MachinePort` と `SceneBackend`（`core/interfaces.py`）です。
+- `machine_scene`（`MachineScene._tick`）: 全機械の指令 → 設定に書いた順に 1 台ずつ、動きと、道具と地形の計算（荷台の上でこぼした分は荷台へ） → 荷台の荷: 放土と緩和 → 20 Hz で全体の緩和（どの道具が塞いでいるセルも除く） → 動力学的な型の機械があれば、履帯の下の板と車輪の下の箱を動かして `scene.step`、姿勢を読む → 時計 → 10 Hz で機械どうしの距離 → カメラの周期で描画。時計（`SimClock`）と指令の規則（`CommandSlot`）は `coaria.core` にあります。機械と場面の形は `MachinePort` と `SceneBackend`（`core/interfaces.py`）です。
 
 ## 6. プロセスとスレッド
 

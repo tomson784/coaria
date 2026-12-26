@@ -613,7 +613,8 @@ print(digger.schema.named(obs["digger_1"].machine.values, outputs=True))
 - The report lists the pairs that came closer than 0.15 m under `machine_contacts`; keeping them apart is the task of the policy.
 - The soil reaction on a wheel loader keeps only the component that opposes its motion, as in the multi-machine demo. `run_dig.py` and `run_truck_loading.py` also return the component that pushes it back.
 - Cameras and the viewer do not change the motion.
-- All machines work on the same terrain. The bed of a dump truck moves, but it carries no load.
+- All machines work on the same terrain.
+- A dump truck carries what any tool spills over its bed. The load rides and tips with the bed. It pours over the rear edge once the bed is tipped more than about 20 degrees, and what is heaped above a side board falls beside the truck. A dynamic truck carries the mass of the load. Tools pass through the load. `ground_truth()` and the report give the volume of the bed as the payload of the truck.
 - The run stops at the start with a message if a pile or a machine is not completely on the terrain, or if a machine stands on a pile or overlaps another machine.
 - Not available here: `--resistance wedge`, rigid grains, particles, LiDAR, the ray tracer, Nyx and the ROS bridge.
 

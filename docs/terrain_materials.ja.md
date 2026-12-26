@@ -351,14 +351,16 @@ soil・crushed_stone は剛体の密度を嵩密度 / (1 − porosity) にする
 - **壁は格子の境界だけ**で表しています。緩和は格子の中だけで流れるので、緩和では積荷は外へ出ません（壁の高さを渡したときは、縁で頭打ちにした分だけが外へ出ます。下の「縁の扱い」）。
 - 追加: `add`（半径 0.25 m）、`add_segment`（線分上に 12 点、半径 0.15 m）。取り出し: `remove` は全体を同じ比率で減らします。
 - 重心 `centroid`: 高さで重みを付けた x, y と、z = 床 + 0.5·Σd²/Σd。
-- 緩和: genesis_wl は terrain_hz ごとに 3 反復・rate 0.3、fleet は 5 tick ごとに 2 反復・rate 0.3、site のダンプトラックは毎 tick 2 反復・rate 0.3。
-- 荷台への入り方: こぼれのフック（`genesis_wl._spill_sink`、`genesis_fleet.truck_spill_sink`。どちらも `parts/truck_bed.py:spill_into_beds` を呼ぶ）が、刃先の線を幅方向に 16 点に分け、荷台の上にある点の割合をそのまま荷台へ回します。荷台の近くで外れた分は `side_spill` に数えます（地面へ落ちる）。
+- 緩和: genesis_wl は terrain_hz ごとに 3 反復・rate 0.3、fleet は 5 tick ごとに 2 反復・rate 0.3、site のダンプトラックと `MachineScene` は毎 tick 2 反復・rate 0.3。
+- 荷台への入り方: こぼれのフック（`genesis_wl._spill_sink`、`genesis_fleet.truck_spill_sink`、`MachineScene._spill`。どれも `parts/truck_bed.py:spill_into_beds` を呼ぶ）が、刃先の線を幅方向に 16 点に分け、荷台の上にある点の割合をそのまま荷台へ回します。荷台の近くで外れた分は `side_spill` に数えます（地面へ落ちる。`MachineScene` では数えません）。
+- 傾けたとき（site のダンプトラックと `MachineScene`、`parts/truck_bed.py:pour_tipped`）: 0.35 rad を超えると、超えた 1 rad あたり 1.8 m³/s で、後ろの縁から地形へ流します。荷はその場で全体が同じ比率で減ります。滑り落ちる動きは計算しません。
 - 物理への結合:
   - fleet のダンプ: `DumpTruck.update_payload` が、積荷の質量・重心・慣性を Genesis の `payload` リンクに設定します（50 kg 以上変わったときだけ）。
+  - site のダンプトラックと、`MachineScene` の動力学的な型のトラック: 傾く荷台に同じように設定します（`PhysicalSiteTruck.update_payload`）。
   - genesis_wl のトラック: 固定の箱（荷台の側壁は衝突体ではない）。積荷の質量は効きません。
 - 描画: `grid_mesh(h + 0.02, mask dh > 0.01)` を荷台の姿勢で置く**上面だけのメッシュ**です（側面はありません）。
 
-**縁の扱い（注意）**: genesis_wl と fleet のトラックでは、`VesselLoad` に壁の高さ（`DumpTruckSpec.wall_heights`、側壁は `side_height`（cad_truck は 0.72 m））を渡します。緩和のあと、縁のセルを「壁の上端 + 壁の内面までの距離に安息角の傾きを掛けた高さ」で頭打ちにし、超えた分を壁の外の地面に円錐で置きます（`VesselLoad.spill_over_rim`、`genesis_wl._settle_truck_load`。台帳は荷台 → 地形で正確、量は `truck_rim_overflow`）。縁から離れた内側のセルには上限がないので、頂部は側壁より高く残ることがあります。site のダンプトラック（`genesis_site.py`）は壁の高さを渡していないので、緩和だけで、縁でこぼれません。
+**縁の扱い（注意）**: genesis_wl、fleet、`MachineScene` のトラックでは、`VesselLoad` に壁の高さ（`DumpTruckSpec.wall_heights`、側壁は `side_height`（cad_truck は 0.72 m））を渡します。緩和のあと、縁のセルを「壁の上端 + 壁の内面までの距離に安息角の傾きを掛けた高さ」で頭打ちにし、超えた分を壁の外の地面に円錐で置きます（`VesselLoad.spill_over_rim`、`genesis_wl._settle_truck_load`。台帳は荷台 → 地形で正確、量は `truck_rim_overflow`）。縁から離れた内側のセルには上限がないので、頂部は側壁より高く残ることがあります。site のダンプトラック（`genesis_site.py`）は壁の高さを渡していないので、緩和だけで、縁でこぼれません。
 
 ![荷台の積荷の形](images/terrain_materials/vessel_heap.png)
 
@@ -471,7 +473,7 @@ genesis_wl の列は、既定の動力学的な型です。site と fleet の列
 | 反力 | `heightfield.py:_reaction`；作用 `backends/genesis_wl.py:_terrain_tick` |
 | 車輪の支持 | `parts/loader_dynamics.py:LoaderBody.support`（`heightfield.py:support_plane` は同等の単体版） |
 | 剛体粒 | `parts/grain_pool.py:GrainPool`（`cut_sink`、`spill_sink`、`update`、`_spawn`、`apply_cohesion`）、`resolve_grain_pool`、`terrain/heightfield.py:GrainSpec`、`terrain/grain_cohesion.py`、`scene_assets.py:grain_mesh` / `rock_mesh` / `clod_mesh` |
-| 荷台 | `terrain/vessel.py:VesselLoad`；フック `genesis_wl.py:_spill_sink`、`genesis_fleet.py:truck_spill_sink`、`parts/truck_bed.py:spill_into_beds`；質量 `parts/truck_body.py:DumpTruck.update_payload` |
+| 荷台 | `terrain/vessel.py:VesselLoad`；フック `genesis_wl.py:_spill_sink`、`genesis_fleet.py:truck_spill_sink`、`machine_scene.py:MachineScene._spill`、`parts/truck_bed.py:spill_into_beds`；放土 `parts/truck_bed.py:pour_tipped`；質量 `parts/truck_body.py:DumpTruck.update_payload`、`site_physical.py:PhysicalSiteTruck.update_payload` |
 | コンベヤ | `backends/genesis_site.py:ConveyorConfig`、`_dump_truck_tick`、`landing_point`、`stream_points`、`_draw_conveyor_flow` |
 | 運動学的な型の機械 | `site_unit.py:KinematicSiteUnit.tick`、`SiteUnit.place_base`、`SiteUnit.track_tool`；`parts/loader_kinematics.py:KinematicLoader.tick`、`place` |
 | 共有の地形 | `parts/tool.py:_ToolSlot`、`genesis_fleet.py:FleetSimulator.step` |
