@@ -67,3 +67,5 @@ assets/*
 # directory's own .gitignore is tracked so that it exists in every checkout.
 configs/local/*
 !configs/local/.gitignore
+# cache that the Nyx renderer writes into the working directory
+__nyx_cache__/
