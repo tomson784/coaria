@@ -8,7 +8,9 @@ and derived values; this module does not repeat them.
 
 The ROS bridge (`python3 -m coaria.adapters.ros2.bridge --config FILE`) takes the same files with
 the same order (`parse_with_config` with `BRIDGE`): the machine that receives the commands gives
-`--model` and its name the topic namespace `--machine`, and the layout gives the scenario.
+`--model` and its name the topic namespace `--machine`, and the layout gives the scenario. The
+bridge of a scene with several machines (`coaria.adapters.ros2.scene_bridge`, `SCENE_BRIDGE`)
+takes the files with layout free.
 
 `KEYS` is the one table of the file keys: value type, option of the scripts, the scripts that
 have it and option of the bridge. The allowed values of a key come from the option itself,
@@ -46,10 +48,10 @@ from coaria.core.naming import (
 from coaria.machines.package import PackageError, add_machine_file, find, packages
 from coaria.robots import registry
 
-__all__ = ["BRIDGE", "CONFIG_NAME", "FORMAT", "KEYS", "LAYOUTS", "MATERIALS", "ConfigError",
-           "Key", "SimFile", "add_config_options", "check_method", "fail", "file_errors",
-           "is_setting_error", "not_in_bridge", "parse_with_config", "read", "save_config",
-           "script_for"]
+__all__ = ["BRIDGE", "CONFIG_NAME", "FORMAT", "KEYS", "LAYOUTS", "MATERIALS", "SCENE_BRIDGE",
+           "ConfigError", "Key", "SimFile", "add_config_options", "check_method", "fail",
+           "file_errors", "is_setting_error", "not_in_bridge", "not_in_scene_bridge",
+           "parse_with_config", "read", "save_config", "script_for"]
 
 FORMAT = "coaria.sim/0.1"
 CONFIG_NAME = "config.toml"  # the file that every run writes into its output folder
@@ -62,6 +64,7 @@ SCENE = "run_scene.py"  # layout free
 DEMOS = (DIG, SITE, TRUCK, FLEET)
 ALL = (*DEMOS, SCENE)
 BRIDGE = "bridge"  # the ROS bridge, as the `script` of `parse_with_config`
+SCENE_BRIDGE = "scene_bridge"  # the ROS bridge of a scene with several machines (layout free)
 SKIPPED, REFUSED = "skipped", "refused"  # `Key.bridge` of a key without an option of the bridge
 # the fleet scene fixes names and models
 FLEET_MACHINES = {"excavator": "cad_backhoe", "loader": "cad_wl", "truck_a": "cad_truck",
@@ -673,7 +676,11 @@ def _bridge_values(ap: argparse.ArgumentParser, path: str, typed: dict[str, Any]
     sim, script, models = _open(path, typed.get("model"), typed.get("truck"),
                                 typed.get("machine_file", []), bridge=True)
     try:
-        if script in (FLEET, SCENE):
+        if script == SCENE:
+            raise _Invalid("layout free cannot be used with the ROS bridge of one machine; start "
+                           "the scene bridge: python3 -m coaria.adapters.ros2.scene_bridge "
+                           f"--config {path}")
+        if script == FLEET:
             raise _Invalid(f"layout {sim.layout} cannot be used with the ROS bridge (one machine "
                            "per bridge)")
         values = _key_values(ap, sim, typed, bridge=True)
@@ -708,11 +715,39 @@ def not_in_bridge(sim: SimFile) -> list[str]:
     return out + ([f"args {_show(list(sim.args))}"] if sim.args else [])
 
 
+def _in_scene_bridge(key: Key) -> bool:
+    """Whether the scene bridge uses the key: it draws nothing and runs no built-in demo."""
+    return key.section in ("", "method") or key.name == "material"
+
+
+def not_in_scene_bridge(sim: SimFile) -> list[str]:
+    """What the file sets for scripts/run_scene.py only (skipped by the scene bridge)."""
+    out = [k.label for k in sim.values if not _in_scene_bridge(k)]
+    return out + ([f"args {_show(list(sim.args))}"] if sim.args else [])
+
+
+def _scene_bridge_values(ap: argparse.ArgumentParser, path: str, typed: dict[str, Any]
+                         ) -> tuple[SimFile, dict[str, Any]]:
+    """`_file_values` for the scene bridge."""
+    sim, script, models = _open(path, None, None, typed.get("machine_file", []))
+    try:
+        if script != SCENE:
+            raise _Invalid(f"the scene bridge needs layout free (got: {sim.layout}); the bridge "
+                           "of one machine is coaria.adapters.ros2.bridge")
+        used = {k: v for k, v in sim.values.items() if _in_scene_bridge(k)}
+        values = _key_values(ap, replace(sim, values=used), typed)
+    except ValueError as e:
+        raise sim.error(str(e)) from e
+    return sim, {**values, **models}
+
+
 def _file_values(ap: argparse.ArgumentParser, script: str, path: str, typed: dict[str, Any]
                  ) -> tuple[SimFile, dict[str, Any]]:
     """The file and the defaults that it sets (dest -> value)."""
     if script == BRIDGE:
         return _bridge_values(ap, path, typed)
+    if script == SCENE_BRIDGE:
+        return _scene_bridge_values(ap, path, typed)
     sim, needed, models = _open(path, typed.get("machine"), typed.get("truck"),
                                 typed.get("machine_file", []))
     try:
@@ -755,13 +790,15 @@ def _load_profile(path: str) -> Any:
 
 def parse_with_config(ap: argparse.ArgumentParser, script: str,
                       argv: Sequence[str] | None = None) -> argparse.Namespace:
-    """`ap.parse_args(argv)` of the run script `script` (or `BRIDGE`), with the values of
+    """`ap.parse_args(argv)` of the run script `script` (or `BRIDGE`, `SCENE_BRIDGE`), with the values of
     `--config FILE` under the typed options. Without `--config` it is `ap.parse_args(argv)`. The
     caller goes on as after `parse_args` (`check_renamed`, ...). The parser keeps what was set,
     for `save_config`."""
     argv = sys.argv[1:] if argv is None else list(argv)
     flags = [a.partition("=")[0] for a in argv]
-    if any(f.startswith(_IN_FULL["--config"]) and "--config".startswith(f) for f in flags):
+    if script != SCENE_BRIDGE and any(
+            f.startswith(_IN_FULL["--config"]) and "--config".startswith(f)
+            for f in flags):
         _add_scenery(ap)
     ns = ap.parse_args(argv)
     _reset(ap)  # the record of old spellings: only the last parse counts

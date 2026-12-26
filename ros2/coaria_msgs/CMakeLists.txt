@@ -10,6 +10,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/MachineFeedback.msg"
   "srv/Step.srv"
   "srv/Reset.srv"
+  "srv/SceneReset.srv"
+  "srv/SceneStep.srv"
   DEPENDENCIES std_msgs
 )
 

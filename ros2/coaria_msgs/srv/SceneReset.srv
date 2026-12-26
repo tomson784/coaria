@@ -1,0 +1,13 @@
+# Reset of a scene with several machines. PROVISIONAL. Served by the scene bridge in both modes.
+# Terrain, piles and every machine go back to the start at a tick boundary: the simulation time
+# goes back to 0, the epoch increases by one, pending commands of the old epoch are dropped
+# (counted). Commands stamped with the old epoch are rejected afterwards. /clock jumps back to 0.
+# Simulation only.
+
+int64 seed                    # reset seed of the scene
+---
+bool success
+string message
+uint32 epoch                  # epoch after the reset
+string[] machines             # every machine of the scene
+MachineFeedback[] feedback    # first feedback of the new epoch; feedback[i] is of machines[i]

@@ -22,8 +22,12 @@ from pathlib import Path
 
 import numpy as np
 
-from coaria.backends.genesis_site import Pile
-from coaria.backends.machine_scene import MachineEntry, MachineScene, MachineSceneConfig
+from coaria.backends.machine_scene import (
+    MachineScene,
+    MachineSceneConfig,
+    machine_entries,
+    pile_entries,
+)
 from coaria.cli_compat import add_render_options, camera_resolution, check_renamed
 from coaria.machines.package import add_machine_file_option
 from coaria.policies.scene_sample import SceneSample
@@ -90,13 +94,7 @@ cams = tuple(c for c in args.cameras.split(",") if c)
 out = Path(args.out) / args.tag if args.tag else Path(args.out)
 area = {k: tuple(v) for k in ("terrain_origin", "terrain_size") if (v := getattr(args, k))}
 cfg = MachineSceneConfig(
-    machines=tuple(MachineEntry(m["name"], m["model"],
-                                (m["pose"]["x"], m["pose"]["y"],
-                                 math.radians(m["pose"].get("yaw_deg", 0.0))),
-                                m.get("motion", args.motion)) for m in args.machines),
-    piles=tuple(Pile((p["x"], p["y"]), p["radius"], p["height"], p.get("top_radius", 0.0),
-                     p.get("length", 0.0))
-                for p in args.piles),
+    machines=machine_entries(args.machines, args.motion), piles=pile_entries(args.piles),
     material=args.material, cell=args.cell, grain_pool=args.grains, **area, out_dir=str(out),
     cameras=cams, camera_res=res, camera_hz=args.camera_hz,
     render_mode=args.render, renderer=args.renderer, render_quality=args.quality,

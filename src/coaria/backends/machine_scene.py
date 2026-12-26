@@ -476,6 +476,21 @@ class MachineScene:
             self._view.render(t, self.clock.tick * self.tick_ns)
 
 
+def machine_entries(machines, motion: str | None = None) -> tuple[MachineEntry, ...]:
+    """Entries of the `machines` of a configuration file with layout free (`coaria.sim_config`;
+    yaw in degrees there). `motion`: for the machines that set none."""
+    return tuple(MachineEntry(m["name"], m["model"],
+                              (m["pose"]["x"], m["pose"]["y"],
+                               math.radians(m["pose"].get("yaw_deg", 0.0))),
+                              m.get("motion", motion)) for m in machines)
+
+
+def pile_entries(piles) -> tuple[Pile, ...]:
+    """The `piles` of such a file."""
+    return tuple(Pile((p["x"], p["y"]), p["radius"], p["height"], p.get("top_radius", 0.0),
+                      p.get("length", 0.0)) for p in piles)
+
+
 def _check_names(names: list[str]) -> None:
     for n in names:
         if not isinstance(n, str) or not _NAME.fullmatch(n):
@@ -500,4 +515,5 @@ def _clash_monitor(members):
     return mon
 
 
-__all__ = ["MachineEntry", "MachineScene", "MachineSceneConfig", "SceneMachine"]
+__all__ = ["MachineEntry", "MachineScene", "MachineSceneConfig", "SceneMachine",
+           "machine_entries", "pile_entries"]
