@@ -102,10 +102,13 @@ def script_renamed_flags(script: str | None,
 
 
 RENDERER_HELP = ("rendering method (coaria.rendering.quality): rasterizer (default; "
-                 "real time) | raytracer (LuisaRender path tracing, offline; quality camera only)")
+                 "real time) | raytracer (LuisaRender path tracing, offline; quality camera only) "
+                 "| nyx (EXPERIMENTAL Nyx path tracing; wheel loader only, quality balanced | "
+                 "camera; docs/architecture.md section 8.5)")
 QUALITY_HELP = ("look vs render time (coaria.rendering.quality): fast | balanced | camera "
                 "(camera-like post-processing: supersampling, sky and haze, lens distortion, "
-                "JPEG); default: fast with the rasterizer, camera with the raytracer")
+                "JPEG); default: fast with the rasterizer, camera with the raytracer, "
+                "balanced with nyx")
 
 _NO_VALUE = ("store_true", "store_false", "store_const", "count", "append_const")
 
@@ -185,7 +188,7 @@ def add_renamed_option(parser_or_group, new: str, old: str | Sequence[str] | Non
 def add_render_options(parser_or_group, quality_flag: str = "--quality",
                        renderer_help: str | None = None, quality_help: str | None = None
                        ) -> tuple[argparse.Action, argparse.Action]:
-    """Register `--renderer {rasterizer,raytracer}` and `quality_flag {fast,balanced,camera}`
+    """Register `--renderer {rasterizer,raytracer,nyx}` and `quality_flag {fast,balanced,camera}`
     (both default to None = unset). The quality flag also accepts the old presets
     photo / raytrace (hidden from --help). `check_renamed(parser, ns)` resolves the pair: call
     it after every parse. Returns (renderer action, quality action)."""
@@ -217,10 +220,10 @@ def _resolve_render(parser: argparse.ArgumentParser, ns: argparse.Namespace,
             lines.append(f"warning: {flag} {q} is deprecated, use "
                          + (f"--renderer {implied} " if implied else "") + f"{flag} {new_q}")
             r, q = implied or r, new_q
-        if r == "raytracer" and q is not None and q not in RENDERER_QUALITIES[r]:
-            parser.error(f"--renderer raytracer offers only {flag} "
-                         f"{'|'.join(RENDERER_QUALITIES[r])}, not {q} (the ray tracer is an "
-                         "offline camera look; use the rasterizer for fast / balanced)")
+        if r is not None and q is not None and q not in RENDERER_QUALITIES[r]:
+            parser.error(f"--renderer {r} offers only {flag} "
+                         f"{'|'.join(RENDERER_QUALITIES[r])}, not {q} (use the rasterizer for "
+                         "the other qualities)")
         r, q = normalize_render(r, q, flag)
         setattr(ns, act_r.dest, r)
         setattr(ns, a.dest, q)

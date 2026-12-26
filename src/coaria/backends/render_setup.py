@@ -194,11 +194,16 @@ def _cache_primitive_bounds() -> None:
     jr.JITRenderer.set_primitive = set_primitive
 
 
-def scene_renderer(q: RenderQuality):
+def scene_renderer(q: RenderQuality, nyx: bool = False):
     """`renderer=` for gs.Scene: None (rasterizer, Genesis default) or gs.renderers.RayTracer
     with the preset's sun (distant sphere light) and sky (emissive environment sphere).
+    `nyx`: the backend can draw with Nyx (its cameras are sensors, the scene itself keeps the
+    default renderer); refused otherwise.
     Called before every gs.Scene of the backends: first destroys the GL contexts of the scenes
     dropped since (`gl_release`; the WSL2 GL stack corrupts the heap at its 10th live one)."""
+    if q.renderer == "nyx" and not nyx:
+        raise ValueError("renderer 'nyx' is offered for the wheel loader only "
+                         "(docs/architecture.md section 8.5); use the rasterizer")
     from coaria.backends import gl_release
     gl_release.install()
     gl_release.before_new_scene()
@@ -232,9 +237,9 @@ def scene_renderer(q: RenderQuality):
                                   tracing_depth=8)
 
 
-def scene_kwargs(q: RenderQuality) -> dict:
+def scene_kwargs(q: RenderQuality, nyx: bool = False) -> dict:
     """{'renderer': RayTracer} for the ray-traced preset, else {} (Genesis default rasterizer)."""
-    r = scene_renderer(q)
+    r = scene_renderer(q, nyx)
     return {} if r is None else {"renderer": r}
 
 
@@ -321,7 +326,7 @@ class CameraPipeline:
     def deferrable(self, name: str) -> bool:
         """The colour read of this camera can be deferred (`deferred_readback`): rasterizer,
         no depth for the sensor model (an opt-in depth image is deferred with the colour)."""
-        return self.q.renderer != "raytracer" and not self.models[name].needs_depth
+        return self.q.renderer == "rasterizer" and not self.models[name].needs_depth
 
     def submit(self, name: str, cam, force_render: bool = False) -> np.ndarray | None:
         """Draw `name`; its image comes from `collect` (deferred read), or is returned now when
@@ -336,6 +341,8 @@ class CameraPipeline:
     def collect(self, name: str, cam) -> np.ndarray | None:
         """The image of the last `submit` of `name` whose read was deferred, or None (its
         depth image, if any, goes to `depth_out`)."""
+        if self.q.renderer == "nyx":  # read at once, nothing is ever pending
+            return None
         from coaria.backends.deferred_readback import collect_all
         out = collect_all(cam)
         if out is None:

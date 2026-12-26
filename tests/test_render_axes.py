@@ -174,7 +174,7 @@ def test_cli_refusals(argv, msg, capsys):
 
 def test_cli_help_shows_only_the_new_values():
     h = _parser().format_help()
-    assert "{fast,balanced,camera}" in h and "{rasterizer,raytracer}" in h
+    assert "{fast,balanced,camera}" in h and "{rasterizer,raytracer,nyx}" in h
     assert "photo" not in h and "raytrace " not in h and "raytrace," not in h
 
 

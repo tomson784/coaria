@@ -64,9 +64,9 @@ class RenderQuality:
     haze_distance: float = 450.0  # m, distance at which 63 % of the colour is haze
     camera_model: CameraModelRanges | None = None  # None: no post-processing
     randomize: bool = False  # sample camera-model parameters per episode (seeded)
-    renderer: str = "rasterizer"  # "rasterizer" | "raytracer"
-    spp: int = 64  # ray tracer: samples per pixel
-    denoise: bool = True  # ray tracer: OptiX denoiser
+    renderer: str = "rasterizer"  # "rasterizer" | "raytracer" | "nyx"
+    spp: int = 64  # ray tracer, nyx: samples per pixel
+    denoise: bool = True  # ray tracer (OptiX denoiser), nyx
     sky_rgb: tuple[float, float, float] = (0.55, 0.70, 0.92)  # ray tracer: environment emission
     sky_intensity: float = 1.0
 
@@ -97,6 +97,12 @@ PRESETS: dict[tuple[str, str], RenderQuality] = _Presets({
     ("raytracer", "camera"): RenderQuality(
         "camera", sun=Sun(intensity=5.5), terrain_detail=True, renderer="raytracer",
         camera_model=CameraModelRanges.full()),
+    ("nyx", "balanced"): RenderQuality(
+        "balanced", sun=Sun(), terrain_detail=True, renderer="nyx", spp=16,
+        camera_model=CameraModelRanges.mild()),
+    ("nyx", "camera"): RenderQuality(
+        "camera", sun=Sun(), terrain_detail=True, renderer="nyx", spp=64,
+        camera_model=CameraModelRanges.full()),
 })
 
 
@@ -116,8 +122,8 @@ def parse_overrides(text: str) -> dict:
         if k in _SCALAR_FIELDS:
             typ = _SCALAR_FIELDS[k]
             out[k] = v in ("1", "true", "yes", "on") if typ is bool else typ(v)
-            if k == "renderer" and v not in ("rasterizer", "raytracer"):
-                raise ValueError(f"renderer must be rasterizer or raytracer, not {v!r}")
+            if k == "renderer" and v not in RENDERERS:
+                raise ValueError(f"renderer must be one of {', '.join(RENDERERS)}, not {v!r}")
         elif k == "camera_model":
             out[k] = {"none": None, "mild": CameraModelRanges.mild(),
                       "full": CameraModelRanges.full()}[v]

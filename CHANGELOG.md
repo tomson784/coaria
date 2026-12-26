@@ -12,7 +12,7 @@ local work log, outside the repository.
 
 ## [Unreleased]
 
-Nothing yet.
+- Experimental renderer `--renderer nyx` for the wheel loader (Nyx path tracing, native Linux, separate venv).
 
 ## [0.1.0] - unreleased
 

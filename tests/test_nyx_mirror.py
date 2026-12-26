@@ -25,3 +25,51 @@ def test_mesh_without_colours_is_grey():
     m = trimesh.Trimesh([[0, 0, 0], [1, 0, 0], [0, 1, 0]], [[0, 1, 2]], process=False)
     verts, uvs = face_soup(m)
     assert verts.shape == (3, 3) and np.ptp(uvs, axis=0).max() == 0
+
+
+def test_arena_keeps_every_mesh_through_random_changes():
+    """Applying clears then writes to a buffer always leaves exactly the current meshes."""
+    from coaria.backends.nyx_mirror import TriangleArena
+    rng = np.random.default_rng(1)
+    arena, want = TriangleArena(400), {}
+    owner = np.zeros(400, int)  # value of the first vertex of each drawn triangle, 0 = cleared
+    for step in range(1, 600):
+        key = f"k{rng.integers(6)}"
+        n = int(rng.integers(0, 50))
+        verts = np.full((3 * n, 3), step, np.float32)
+        arena.set(key, verts, np.zeros((3 * n, 2), np.float32))
+        want[key] = (step, n)
+        if rng.random() < 0.4:
+            clear, write = arena.take()
+            for a, b in clear:
+                owner[a:b] = 0
+            for a, v, _ in write:
+                owner[a:a + len(v) // 3] = v[::3, 0]
+            got = {int(s): int((owner == s).sum()) for s in np.unique(owner) if s}
+            assert got == {s: m for s, m in want.values() if m}
+            assert arena.used == sum(m for _, m in want.values())
+
+
+def test_arena_refuses_more_than_its_budget():
+    from coaria.backends.nyx_mirror import TriangleArena
+    arena = TriangleArena(10)
+    with pytest.raises(ValueError, match="no room for 'big'"):
+        arena.set("big", np.zeros((33, 3), np.float32), np.zeros((33, 2), np.float32))
+
+
+@pytest.mark.parametrize(("option", "text"), [
+    ({"motion": "kinematic"}, "kinematic"), ({"grain_pool": 10}, "grain_pool"),
+    ({"render_mode": "async"}, "async"), ({"show_viewer": True}, "show_viewer")])
+def test_wheel_loader_refuses_what_nyx_does_not_draw(option, text):
+    from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfig
+    with pytest.raises(ValueError, match=text):
+        GenesisWheelLoaderBackend(GenesisWLConfig(cameras=("ego",), renderer="nyx", **option))
+
+
+def test_other_backends_refuse_nyx():
+    from coaria.backends.render_setup import scene_kwargs
+    from coaria.rendering.quality import render_quality
+    q = render_quality(renderer="nyx")
+    assert q.name == "balanced"
+    with pytest.raises(ValueError, match="wheel loader only"):
+        scene_kwargs(q)

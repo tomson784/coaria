@@ -62,6 +62,7 @@ from __future__ import annotations
 
 import time
 from collections import deque
+from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -542,6 +543,7 @@ class GenesisWheelLoaderBackend:
             m = ego_mount(self.cfg.model, self.cfg.ego_mount)  # raises for models without one
             if m.parent != "base":
                 raise ValueError("wheel-loader ego mount: parent must be 'base' (rear frame)")
+        self._refuse_nyx()
         self._lidar = None  # LidarProducer
         if self.cfg.lidars:
             from coaria.backends.lidar_producer import LidarProducer
@@ -700,6 +702,22 @@ class GenesisWheelLoaderBackend:
         self._patch_life = PatchLifecycle(PatchTrigger(spec.region, ceiling_z=spec.z_hi - 0.3,
                                                        cooldown_s=2.0))
 
+    def _refuse_nyx(self) -> None:
+        """renderer 'nyx' (experimental): the variants it is not wired for raise."""
+        from coaria.backends.render_setup import quality_of
+        c = self.cfg
+        if quality_of(c).renderer != "nyx":
+            return
+        bad = [name for name, on in (
+            ("motion='kinematic'", self.kinematic), ("grain_pool", c.grain_pool),
+            (f"granular={c.granular!r}", c.granular != "t0"),
+            ("render_mode='async'", c.render_mode == "async"),
+            ("show_viewer", c.show_viewer)) if on]
+        if bad:
+            raise ValueError(f"renderer 'nyx' is experimental and not offered with "
+                             f"{', '.join(bad)} (docs/architecture.md section 8.5); use the "
+                             "rasterizer")
+
     # ------------------------------------------------------------------ build
     @property
     def _async(self) -> bool:
@@ -740,7 +758,7 @@ class GenesisWheelLoaderBackend:
                 enable_self_collision=False, max_collision_pairs=max(300, 12 * n_rocks),
                 multiplier_collision_broad_phase=8),
             vis_options=vis_options(quality_of(c)),
-            **scene_kwargs(quality_of(c)),
+            **scene_kwargs(quality_of(c), nyx=True),
             **extra,
             viewer_options=gs.options.ViewerOptions(camera_pos=(-6, -16, 8),
                                                     camera_lookat=(7, 0, 1),
@@ -814,7 +832,8 @@ class GenesisWheelLoaderBackend:
             self.vis = WLVisuals(self.scene, c, self.spec, self.material, self.truck_T)
             if not self._async:
                 self.vis.add_cameras()
-        self.scene.build()
+        with self.vis.building() if self.vis is not None else nullcontext():
+            self.scene.build()
         if self.kinematic:
             self._kinematic_post_build()
         else:

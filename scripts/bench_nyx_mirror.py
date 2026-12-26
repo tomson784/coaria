@@ -34,7 +34,6 @@ from PIL import Image
 
 from coaria.backends.nyx_mirror import NyxMirror
 from coaria.rendering import render_quality
-from coaria.robots.nyx_urdf import write_nyx_urdf
 from coaria.robots.wheel_loader import MODELS
 
 out = Path(args.out)
@@ -74,8 +73,8 @@ sc = gs.Scene(show_viewer=False, rigid_options=gs.options.RigidOptions(enable_co
 sc.add_entity(gs.morphs.Plane())
 spec = MODELS["cad_wl"]
 sc.add_entity(gs.morphs.URDF(
-    file=str(write_nyx_urdf(spec.urdf_path(out / "urdf"), linear_colors=True)),
-    pos=(0, 0, spec.spawn_height), merge_fixed_links=False, fixed=True, collision=False))
+    file=str(spec.urdf_path(out / "urdf")),
+    pos=(0, 0, spec.spawn_height), fixed=True, collision=False))
 view = {"pos": (-4, -13, 8), "lookat": (4.5, 0, 0.5), "fov": 45.0}
 sky = nps.EnvironmentMapAsset()
 sky.tint = nps.float3(*q.sky_rgb)
@@ -86,7 +85,7 @@ cam = sc.add_sensor(NyxCameraOptions(
              "color": tuple(q.sun.color), "intensity": 10.0}], **view))
 ref = sc.add_camera(res=(w, h), debug=True, **view)  # debug: draws the debug meshes
 first = terrain(0.0)
-mirror = NyxMirror({"terrain": len(first.faces), "load": 256}, out)
+mirror = NyxMirror(len(first.faces) + 512, out)
 with mirror.building():
     sc.build()
 

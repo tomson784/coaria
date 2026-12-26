@@ -619,6 +619,7 @@ For the terms (rasterizer, ray tracer, OptiX, Nyx, post-processing) explained fr
 | `rasterizer` / `balanced` | Sun (elevation 42°, warm) + bluish ambient light | Detail | 1x | Exposure, white balance, vignetting, slight blur, noise | Training data that needs a closer-to-real appearance |
 | `rasterizer` / `camera` (deprecated alias `photo`) | Same as above | Detail | 2x (anti-aliasing) | In addition to the above: sky and haze from depth, lens distortion, chromatic aberration, JPEG | Appearance first, evaluation data |
 | `raytracer` / `camera` (deprecated alias `raytrace`) | Sun and sky as light sources (ray tracer) | Detail | 1x, `spp` samples per pixel | Same as `rasterizer` / `camera` without the depth-based sky and haze | Offline images (far slower than real time, §5.5) |
+| `nyx` / `balanced`, `camera` (experimental, wheel loader only) | Sun and sky as light sources (Nyx) | Detail | 1x, 16 or 64 samples per pixel | Same as the rasterizer with that quality, without the depth-based sky and haze | Realistic images near real time; needs a separate venv ([architecture.md §8.5](architecture.md#85-nyx-experimental)) |
 
 "Terrain detail" is the following (display only; physics and the ledger are not changed).
 

@@ -36,7 +36,7 @@ COARIA (Construction Operations Architecture for Robotics Integration and Autono
   - [8.2 Rasterizer (default)](#82-rasterizer-default)
   - [8.3 Render settings (`rendering/quality.py`)](#83-render-settings-renderingqualitypy)
   - [8.4 Ray tracer (LuisaRender, `--renderer raytracer`)](#84-ray-tracer-luisarender---renderer-raytracer)
-  - [8.5 Nyx (evaluation only, not usable)](#85-nyx-evaluation-only-not-usable)
+  - [8.5 Nyx (experimental)](#85-nyx-experimental)
   - [8.6 Other](#86-other)
 - [9. Configuration and entry points](#9-configuration-and-entry-points)
   - [9.1 Configuration](#91-configuration)
@@ -380,7 +380,7 @@ Images are drawn by the Genesis 1.5.0 rendering system. COARIA passes display me
 | fast_simplification | 0.2.0 | Pinned in `[test]` of `pyproject.toml` (Genesis dependency; decimation of CAD meshes) |
 | LuisaRender | Same commit as the Genesis submodule, `ac034080`, built with CUDA 12.3 | Version checked. Outside the repository. Not in the Python dependencies |
 | Mesa (WSL2 host) | 23.2.1 | Version checked ([manual.md §2.5](manual.md#25-running-with-docker)) |
-| gs-nyx-plugin / gs-nyx | 0.1.12 (evaluation only, not used) | [§8.5](#85-nyx-evaluation-only-not-usable) |
+| gs-nyx-plugin / gs-nyx | 0.1.12 (experimental, separate venv) | [§8.5](#85-nyx-experimental) |
 
 ### 8.2 Rasterizer (default)
 
@@ -415,13 +415,36 @@ Images are drawn by the Genesis 1.5.0 rendering system. COARIA passes display me
 - OptiX: the WSL2 driver has no Linux `libnvoptix`. Four files are extracted from an NVIDIA Linux driver of the same series and placed in a local directory, which is specified with the environment variable `COARIA_OPTIX_DIR`. COARIA loads them first with absolute paths and `RTLD_GLOBAL` (`render_setup.preload_optix`). The files are not put in the repository and are not redistributed.
 - Where OptiX is not available, `--renderer raytracer` stops with a `RuntimeError` that explains the reason.
 
-### 8.5 Nyx (evaluation only, not usable)
+### 8.5 Nyx (experimental)
 
-- Nyx is a Genesis plugin (`gs-nyx-plugin`), a Vulkan GPU path tracer.
-- It cannot be used on WSL2. The only device visible to Vulkan is llvmpipe, and Mesa dozen (Vulkan over D3D12) has no ray tracing extensions.
-- Nyx does not draw COARIA's debug meshes as they are. The prototype `backends/nyx_mirror.py` (`NyxMirror`, same `set` as `RayTraceMirror`) borrows the dynamic mesh slots that the plugin uses for fluid surfaces and replaces vertices and faces every frame. It depends on plugin internals, so it is fixed to 0.1.12. It is not wired into the backends. `scripts/bench_nyx_mirror.py` (RTX 2080 Ti, 640x480, 16 spp, one camera, the whole mesh updated every frame, medians): 3.2 ms CPU conversion + 7.0 ms render for 32,768 faces, 12.6 + 9.0 ms for 131,072, 53.3 + 18.5 ms for 524,288.
-- On native Linux (Ubuntu 24.04, RTX 2080 Ti, driver 580.196.07) it runs (2026-12-26, `gs-nyx-plugin` 0.1.12, separate venv, `scripts/bench_render_methods.py`, FastPathTracer, median render time up to a CPU array): 5.8 ms for one camera and 19.5 ms for four at 640x480, 16 spp; 14.8 ms for one camera at 1280x720, 64 spp. The scene has only a static terrain and `cad_wl`; dynamic terrain, sensors and ROS are not included.
-- Nyx addresses the parts of a URDF by link name only, so a link with several visuals is drawn incompletely (the cab of `cad_wl` disappears). `write_nyx_urdf` in `robots/nyx_urdf.py` writes a URDF that moves every further visual to a fixed child link; load it with `merge_fixed_links=False`. Colours are converted from sRGB to linear values (`linear_colors=True`).
+Nyx is a Genesis plugin (`gs-nyx-plugin`), a Vulkan GPU path tracer. Only the wheel loader offers it, with `--renderer nyx` (quality `balanced`, the default, or `camera`). The rasterizer stays the default renderer.
+
+- **Environment**: native Linux and a GPU with the Vulkan ray tracing extensions. It cannot be used on WSL2 (the only visible device is llvmpipe, and Mesa dozen has no ray tracing extensions). The plugin needs numpy below 2.4 while COARIA pins 2.5.5, so it goes into a venv of its own.
+
+  ```bash
+  python3 -m venv ../venv-nyx
+  ../venv-nyx/bin/pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cu128
+  ../venv-nyx/bin/pip install genesis-world==1.5.0 gs-nyx-plugin==0.1.12 trimesh==5.2.2 networkx==3.7 \
+      imageio==2.38.2 imageio-ffmpeg==0.8.2 matplotlib==3.11.2 pycollada==0.9.3 numba==0.68.1
+  PYTHONPATH=src ../venv-nyx/bin/python scripts/run_dig.py --machine cad_wl --renderer nyx --cameras ego
+  ```
+
+- **Display meshes**: Nyx does not draw debug meshes. `NyxMirror` (`backends/nyx_mirror.py`, same `set` as `RayTraceMirror`) borrows one of the dynamic mesh slots that the plugin uses for fluid surfaces, shared by the terrain tiles, the loads and the scenery. Its number of triangles is fixed at build time; more raises `ValueError`.
+- **Machine**: Nyx addresses the parts of a URDF by link name only and draws a link with several visuals incompletely, so every visual is passed as an instance of its own. The physics scene is unchanged (14 s of `cad_wl` digging: every logged column and the final terrain equal those with the rasterizer). Colours are converted from sRGB to linear values.
+- **Refused** (`ValueError`): kinematic motion, the rigid grain pool, particles, `async` rendering, the viewer, depth cameras, the other machines and the fleet.
+- **Version**: it depends on plugin internals, so only 0.1.12 is accepted. The sun intensity was set by eye and is provisional.
+
+Measured (2026-12-26, Ubuntu 24.04, RTX 2080 Ti, driver 580.196.07, physics on the CPU, `cad_wl` digging soil, 640x360, `balanced`, `deferred`, one control step = 50 ms, no ROS, 13 s after the first second):
+
+| Renderer | Cameras | LiDAR | RTF | Control step, median | of which render | Steps over 50 ms |
+|---|---|---|---|---|---|---|
+| nyx (16 spp) | ego | none | 1.10 | 45.3 ms | 13.7 ms | 32 % |
+| nyx (16 spp) | ego | roof | 1.08 | 45.9 ms | 14.0 ms | 37 % |
+| nyx (16 spp) | ego, chase | none | 0.89 | 55.7 ms | 24.0 ms | 72 % |
+| rasterizer | ego | none | 1.16 | 43.2 ms | 8.4 ms | 27 % |
+| rasterizer | ego | roof | 1.14 | 43.5 ms | 8.9 ms | 29 % |
+
+The render time alone is measured by `scripts/bench_render_methods.py` (static terrain) and `scripts/bench_nyx_mirror.py` (the whole mesh updated every frame).
 
 ### 8.6 Other
 
@@ -567,6 +590,6 @@ flowchart LR
 - The contract (`Action`, `wheel_loader/0.1`, time rules) is provisional. It has not been agreed with the real-machine integrator.
 - `SensorFrame` is a descriptor only. Buffer ownership, leases and CUDA events are not implemented. Small sensors (GNSS, IMU, joint encoders, wheel speed) can be output with `coaria.core.sensors` and sensor suites ([machine_io.md](machine_io.md)).
 - LiDAR: the terrain is ray casting into the display height field (T0, with the particle proxy height field overlaid when a particle patch exists; [granular_entities.md](granular_entities.md) §3.4) (`terrain/raycast.py`, `rendering/lidar_model.py`). Objects are added with `lidar_objects` (opt-in): machine links and the truck are cast against the same visual meshes the renderer draws (BVH in `rendering/lidar_mesh.py`; numba, NumPy without it), rigid grains are spheres, and bed loads are height fields in the bed frame (`rendering/lidar_objects.py`). In real time the scans run on worker threads (`backends/lidar_producer.py`, `rendering/lidar_worker.py`). Mounts are in `robots/lidar_mounts.py`. Debug meshes are not targets of Genesis rays, so the Genesis `Raycaster` is not used.
-- NVIDIA EGL on native Linux, OptiX (expected not to need `COARIA_OPTIX_DIR`) and Nyx are not verified.
+- NVIDIA EGL on native Linux and OptiX (expected not to need `COARIA_OPTIX_DIR`) are not verified.
 - The ray tracer inside a container is not verified. ROS 2 runs in the Docker images (Jazzy) ([ros2.md](ros2.md) §12).
 - For performance (RTF and others), see the measured values in [realtime_performance.md](realtime_performance.md) and [rtf_matrix.md](rtf_matrix.md). Most are from one run each.
