@@ -60,6 +60,7 @@ from coaria.backends.parts.scene_draw import (
     terrain_tile_meshes,
 )
 from coaria.backends.parts.tool import tool_pose
+from coaria.backends.parts.truck_bed import pour_tipped
 from coaria.backends.parts.util import (  # noqa: F401 - _rot_* re-exported
     _disable_marker_xray,
     _R_to_quat,
@@ -693,13 +694,11 @@ class SiteSimulator:
         # tipping: pour over the rear edge once the vessel is steep enough
         tip = -self.q[self.spec.joints["vessel"]]
         # particle mode: while the load is particles, they pour out by themselves
-        if tip > 0.35 and self.vessel.volume > 1e-6 and not self._patch_active():
-            out = self.vessel.remove(1.8 * (tip - 0.35) * dt)
-            lip = ov + Rv @ np.asarray(self.spec.extra.get("vessel_lip", (-0.9, 0.0, 0.3)))
-            if self.pool is not None:  # part of the pour leaves the lip as rigid grains
-                out -= min(max(self._pour_grains(out, Rv, lip), 0.0), out)
-            self.terrain.deposit(float(lip[0]), float(lip[1]), out, radius=0.5)
-            self.terrain.relax_local(lip, half=3.0, max_iter=6)
+        if not self._patch_active():
+            pour_tipped(self.vessel, V, self.spec.extra.get("vessel_lip", (-0.9, 0.0, 0.3)), tip,
+                        dt, self.terrain,  # part of the pour leaves the lip as rigid grains
+                        None if self.pool is None
+                        else lambda out, lip: self._pour_grains(out, Rv, lip))
         self.vessel.hf.relax(iterations=2, rate=0.3)
         self.gt.vessel_volume = self.vessel.volume
 

@@ -8,7 +8,14 @@ np = pytest.importorskip("numpy")
 from types import SimpleNamespace
 
 from coaria.backends.parts.loader_kinematics import _calm_pose
-from coaria.backends.parts.truck_bed import Bed, grain_into_bed, settle_bed, spill_into_beds
+from coaria.backends.parts.truck_bed import (
+    Bed,
+    HingedBed,
+    grain_into_bed,
+    pour_tipped,
+    settle_bed,
+    spill_into_beds,
+)
 from coaria.robots.dump_truck import CAD_TRUCK, pose_matrix
 from coaria.terrain.heightfield import (
     MATERIALS,
@@ -295,3 +302,65 @@ def test_fleet_reset_hooks_both_trucks_to_the_terrain(tmp_path, monkeypatch):
     x, y, _ = T[:3, 3] + 2.0 * T[:3, 1]  # beside the last truck: counted by the simulator
     sim.terrain.spill_sink(0.4, BUCKET, _spill_pose(x, y, np.arctan2(T[1, 0], T[0, 0])))
     assert sim.stats["side_spill"] > 0.0
+
+
+# ---------------------------------------------------------------- a bed that tips
+def _hinged(tip=0.0, vol=0.0):
+    from coaria.robots.site_machines import site_machine
+    spec = site_machine("cad_truck")
+    c, s = np.cos(tip), np.sin(tip)  # the front of the bed goes up
+    T = np.array([[c, 0.0, -s, -2.3], [0.0, 1.0, 0.0, 0.0], [s, 0.0, c, 1.075],
+                  [0.0, 0.0, 0.0, 1.0]])
+    unit = SimpleNamespace(spec=spec, q={spec.joints["vessel"]: -tip}, vessel=None,
+                           link_T=lambda link: T)
+    bed = HingedBed(unit, SOIL)
+    if vol:
+        bed.load.add(np.array([2.3, 0.0]), vol)
+    return bed
+
+
+def test_a_hinged_bed_takes_a_spill_like_a_level_one():
+    bed, level = _hinged(), Bed(np.eye(4), VesselLoad(CAD_TRUCK.bed_box, SOIL,
+                                                     wall_heights=CAD_TRUCK.wall_heights),
+                                CAD_TRUCK)
+    for x, y in ((0.01, 0.02), (0.31, 1.02), (0.01, 2.52), (2.51, 0.02)):
+        got = [spill_into_beds([b], 0.3, BUCKET, _spill_pose(x, y), lambda v: None)
+               for b in (bed, level)]
+        assert got[0] == pytest.approx(got[1], abs=1e-12)
+    _same_load(SimpleNamespace(hf=SimpleNamespace(height=bed.load.hf.height + 1.075)),
+               level.load)
+    assert bed.unit.vessel is bed.load and bed.load.volume > 0.5
+    bed.clear()
+    assert bed.unit.vessel is bed.load and bed.load.volume == 0.0
+
+
+def test_a_tipped_bed_pours_over_its_rear_edge():
+    down, t = _hinged(0.3, 1.0), _terrain()
+    down.tick(0.01, t)
+    assert down.load.volume == pytest.approx(1.0) and t.ground_volume() == 0.0
+    bed = _hinged(0.8, 1.0)
+    for _ in range(50):
+        bed.tick(0.01, t)
+    poured = 1.8 * (0.8 - 0.35) * 0.5
+    assert t.ground_volume() == pytest.approx(poured, abs=1e-9)
+    assert bed.load.volume == pytest.approx(1.0 - poured, abs=1e-9)
+    lip = (bed.T @ [*bed.unit.spec.extra["vessel_lip"], 1.0])[:2]
+    i, j = np.nonzero(t.height > 1e-9)
+    w = t.height[i, j]
+    assert (w @ t.xs[i] / w.sum(), w @ t.ys[j] / w.sum()) == pytest.approx(tuple(lip), abs=0.2)
+    for _ in range(200):
+        bed.tick(0.01, t)
+    assert bed.load.volume < 1e-6 and t.ground_volume() == pytest.approx(1.0, abs=1e-6)
+
+
+def test_a_part_of_the_pour_may_leave_as_grains():
+    bed, t, at = _hinged(0.8, 1.0), _terrain(), []
+
+    def grains(out, p):
+        at.append(p)
+        return 0.25 * out
+    pour_tipped(bed.load, bed.T, (-0.45, 0.0, 0.1), 0.8, 0.1, t, grains)
+    out = 1.8 * 0.45 * 0.1
+    assert t.ground_volume() == pytest.approx(0.75 * out, abs=1e-9)
+    assert bed.load.volume == pytest.approx(1.0 - out, abs=1e-9)
+    np.testing.assert_allclose(at, [(bed.T @ [-0.45, 0.0, 0.1, 1.0])[:3]])

@@ -17,7 +17,8 @@ import pytest
 np = pytest.importorskip("numpy")
 pytest.importorskip("trimesh")
 
-from coaria.backends.genesis_site import SiteSimulator
+from coaria.backends.genesis_site import Pile, SiteSimulator
+from coaria.backends.parts.util import _np
 from coaria.backends.site_physical import (
     PHYSICAL_CRAWLERS,
     YawRateFeedback,
@@ -445,3 +446,24 @@ def test_reset_after_a_run_starts_without_a_false_edge_velocity(machine, tmp_pat
     sim.unit.track_tool = recorded
     sim.step(5)
     assert len(speeds) == 5 and max(speeds) < 0.5  # m/s
+
+
+def test_no_support_plate_stays_where_the_machine_stood_at_a_reset(tmp_path):
+    """Reset with both tracks on a heap: the plates leave with the machine."""
+    pytest.importorskip("genesis")
+    cfg, _ = build_scenario("cad_backhoe", grain_pool=0, motion="dynamic", scenery=False,
+                            out_dir=str(tmp_path))
+    cfg.start, cfg.piles = (0.0, 0.0, 0.0), [Pile((3.8, 0.0), 2.5, 0.5, 1.5)]
+    sim = SiteSimulator(cfg)
+    sim.reset()
+    sim.step(1)  # builds the scene
+    phys = sim.unit.phys
+    parked = [_np(p.get_pos()).copy() for p in phys.plates]
+    sim.send(SiteDriveCommand(v=0.8))
+    sim.step(250)
+    assert phys.plate_on.all()
+    assert all(abs(_np(p.get_pos())[0] - sim.unit.x) < 1.0 for p in phys.plates)
+    sim.reset()
+    assert not phys.plate_on.any()
+    for p, at in zip(phys.plates, parked, strict=True):
+        assert _np(p.get_pos()) == pytest.approx(at)

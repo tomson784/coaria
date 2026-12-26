@@ -351,14 +351,16 @@ The conveyor is in the cad_truck scenario of `backends/genesis_site.py` (`site_s
 - **The walls are represented only by the grid boundary**. Relaxation flows only inside the grid, so relaxation does not move payload outside (when wall heights are given, only the part capped at the rim goes outside; see "Rim handling" below).
 - Adding: `add` (radius 0.25 m), `add_segment` (12 points on a line segment, radius 0.15 m). Removing: `remove` reduces the whole by the same ratio.
 - Centroid `centroid`: height-weighted x, y, and z = floor + 0.5·Σd²/Σd.
-- Relaxation: genesis_wl 3 iterations at rate 0.3 every terrain_hz; fleet 2 iterations at rate 0.3 every 5 ticks; site dump truck 2 iterations at rate 0.3 every tick.
-- How material enters the bed: the spill hooks (`genesis_wl._spill_sink`, `genesis_fleet.truck_spill_sink`; both call `parts/truck_bed.py:spill_into_beds`) divide the cutting-edge line into 16 points across the width and send the fraction of points above the bed directly to the bed. What misses near the bed is counted in `side_spill` (falls to the ground).
+- Relaxation: genesis_wl 3 iterations at rate 0.3 every terrain_hz; fleet 2 iterations at rate 0.3 every 5 ticks; site dump truck and `MachineScene` 2 iterations at rate 0.3 every tick.
+- How material enters the bed: the spill hooks (`genesis_wl._spill_sink`, `genesis_fleet.truck_spill_sink`, `MachineScene._spill`; all call `parts/truck_bed.py:spill_into_beds`) divide the cutting-edge line into 16 points across the width and send the fraction of points above the bed directly to the bed. What misses near the bed is counted in `side_spill` (falls to the ground; `MachineScene` does not count it).
+- Tipping (site dump truck and `MachineScene`, `parts/truck_bed.py:pour_tipped`): beyond 0.35 rad the bed pours 1.8 m³/s per further rad over its rear edge onto the terrain. The load shrinks in place by the same ratio everywhere; it does not slide.
 - Coupling to physics:
   - fleet dump truck: `DumpTruck.update_payload` sets the payload mass, center of mass and inertia on the Genesis `payload` link (only when it changes by 50 kg or more).
+  - site dump truck and dynamic trucks of `MachineScene`: the same on the tipping bed (`PhysicalSiteTruck.update_payload`).
   - genesis_wl truck: fixed boxes (the bed side walls are not colliders). The payload mass has no effect.
 - Rendering: a **top-surface-only mesh** `grid_mesh(h + 0.02, mask dh > 0.01)` placed at the bed pose (no side faces).
 
-**Rim handling (note)**: for genesis_wl and fleet trucks, wall heights are passed to `VesselLoad` (`DumpTruckSpec.wall_heights`; side walls `side_height` (0.72 m for cad_truck)). After relaxation, rim cells are capped at "top of the wall + distance to the inner wall face × angle-of-repose slope", and the excess is placed as a cone on the ground outside the wall (`VesselLoad.spill_over_rim`, `genesis_wl._settle_truck_load`; the ledger is exact from bed → terrain, and the amount is `truck_rim_overflow`). Inner cells away from the rim have no cap, so the top may remain higher than the side walls. The site dump truck (`genesis_site.py`) does not pass wall heights, so it only relaxes and does not spill at the rim.
+**Rim handling (note)**: for the trucks of genesis_wl, the fleet and `MachineScene`, wall heights are passed to `VesselLoad` (`DumpTruckSpec.wall_heights`; side walls `side_height` (0.72 m for cad_truck)). After relaxation, rim cells are capped at "top of the wall + distance to the inner wall face × angle-of-repose slope", and the excess is placed as a cone on the ground outside the wall (`VesselLoad.spill_over_rim`, `genesis_wl._settle_truck_load`; the ledger is exact from bed → terrain, and the amount is `truck_rim_overflow`). Inner cells away from the rim have no cap, so the top may remain higher than the side walls. The site dump truck (`genesis_site.py`) does not pass wall heights, so it only relaxes and does not spill at the rim.
 
 ![Shape of the bed payload](images/terrain_materials/vessel_heap.png)
 
@@ -471,7 +473,7 @@ Source: `genesis_wl.py:GenesisWheelLoaderBackend.step`, `genesis_site.py:SiteSim
 | Reaction force | `heightfield.py:_reaction`; applied in `backends/genesis_wl.py:_terrain_tick` |
 | Wheel support | `parts/loader_dynamics.py:LoaderBody.support` (`heightfield.py:support_plane` is an equivalent standalone version) |
 | Rigid grains | `parts/grain_pool.py:GrainPool` (`cut_sink`, `spill_sink`, `update`, `_spawn`, `apply_cohesion`), `resolve_grain_pool`, `terrain/heightfield.py:GrainSpec`, `terrain/grain_cohesion.py`, `scene_assets.py:grain_mesh` / `rock_mesh` / `clod_mesh` |
-| Bed | `terrain/vessel.py:VesselLoad`; hooks `genesis_wl.py:_spill_sink`, `genesis_fleet.py:truck_spill_sink`, `parts/truck_bed.py:spill_into_beds`; mass `parts/truck_body.py:DumpTruck.update_payload` |
+| Bed | `terrain/vessel.py:VesselLoad`; hooks `genesis_wl.py:_spill_sink`, `genesis_fleet.py:truck_spill_sink`, `machine_scene.py:MachineScene._spill`, `parts/truck_bed.py:spill_into_beds`; tipping `parts/truck_bed.py:pour_tipped`; mass `parts/truck_body.py:DumpTruck.update_payload`, `site_physical.py:PhysicalSiteTruck.update_payload` |
 | Conveyor | `backends/genesis_site.py:ConveyorConfig`, `_dump_truck_tick`, `landing_point`, `stream_points`, `_draw_conveyor_flow` |
 | Machines in the kinematic motion model | `site_unit.py:KinematicSiteUnit.tick`, `SiteUnit.place_base`, `SiteUnit.track_tool`; `parts/loader_kinematics.py:KinematicLoader.tick`, `place` |
 | Shared terrain | `parts/tool.py:_ToolSlot`, `genesis_fleet.py:FleetSimulator.step` |

@@ -6,6 +6,8 @@ np = pytest.importorskip("numpy")
 pytest.importorskip("trimesh")
 pytest.importorskip("genesis")
 
+from scene_haul import check_haul, haul_config, run_haul
+
 from coaria.backends.genesis_site import Pile, SiteSimulator
 from coaria.backends.machine_scene import MachineEntry, MachineScene, MachineSceneConfig
 from coaria.backends.site_joint import SiteJointBackend
@@ -119,3 +121,29 @@ def test_simulated_machines_push_each_other_and_pass_a_kinematic_one(tmp_path):
     assert moved["ghost"] == 0.0
     met = scene.machine_contacts()
     assert {"dozer/digger", "loader/ghost"} <= set(met)
+
+
+def test_a_simulated_truck_is_filled_and_tips(tmp_path):
+    scene = MachineScene(haul_config("dynamic", out_dir=str(tmp_path)))
+    scene.connect()
+    check_haul(run_haul(scene), scene.total_volume(), scene.terrain.xs)
+
+
+@pytest.mark.parametrize("left", [0.02, 3.0])
+def test_a_simulated_truck_carries_the_mass_until_the_reset(left, tmp_path):
+    scene = _scene(tmp_path, MachineEntry("t", "cad_truck", motion="dynamic"), piles=())
+    t = scene.machines["t"]
+    empty = [scene.step(TICKS)["t"].machine.values for _ in range(20)]
+    z0 = t.unit.base_T()[2, 3]
+    scene.reset()
+    t.bed.load.add(np.array([2.3, 0.0]), 3.0)
+    for _ in range(20):
+        scene.step(TICKS)
+    density = scene.material.density
+    assert t.unit.phys.truck._payload_mass == pytest.approx(3.0 * density, abs=50.0)
+    assert t.unit.base_T()[2, 3] < z0 - 0.005  # on its springs
+    t.bed.load.remove(3.0 - left)  # 0.02 m3: less than the change of mass that is passed on
+    scene.step(TICKS)
+    scene.reset()
+    assert [scene.step(TICKS)["t"].machine.values for _ in range(20)] == empty
+    assert t.unit.phys.truck._payload_mass == 1.0

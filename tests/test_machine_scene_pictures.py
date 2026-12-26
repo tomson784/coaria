@@ -95,3 +95,21 @@ def test_a_machine_gets_only_its_own_camera(runs):
         assert (f.name, f.frame_id, f.encoding) == ("camera_ego", "camera_ego_optical", "rgb8")
         assert f.payload is frames[f"ego_{n}"] and f.stamp == obs[n].stamp
     assert obs["c"].sensors == ()
+
+
+def test_a_bed_load_is_drawn_until_the_reset(tmp_path):
+    if not CAD_MODELS["cad_truck"].available():
+        pytest.skip("assets/models not present")
+    scene = MachineScene(MachineSceneConfig(
+        machines=(MachineEntry("t", "cad_truck", motion="kinematic"),), out_dir=str(tmp_path),
+        cameras=("above",), camera_res=(96, 64), scenery=False,
+        camera_fixed={"above": ((0.5, 0.1, 9.0), (0.4, 0.0, 1.0))}))
+    scene.connect()
+    empty = scene.frames["above"].copy()
+    load = scene.machines["t"].bed.load
+    load.add(np.array([2.3, 0.0]), 1.5)
+    scene.step(5)
+    full = scene.frames["above"].copy()
+    assert (np.abs(full.astype(int) - empty).max(axis=2) > 20).mean() > 0.02
+    scene.reset()
+    assert np.array_equal(scene.frames["above"], empty)
