@@ -360,7 +360,7 @@ def test_refusals_are_one_line(bridge, capsys, tmp_path):
         assert f in line
         return line
 
-    for layout, name in ("fleet", "fleet"), ("free", "free_scene"):
+    for layout, name in ("fleet", "fleet"), ("free", "free_scene"):  # free: the scene bridge
         assert f"layout {layout} cannot be used with the ROS bridge" in error(
             bridge, capsys, *genesis, str(SIM / f"{name}.toml"))
     (tmp_path / "p.yaml").write_text("{}")

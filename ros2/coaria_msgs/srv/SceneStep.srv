@@ -1,0 +1,21 @@
+# Lockstep step of a scene with several machines. PROVISIONAL. Advances every machine by `ticks`
+# physics ticks and returns the feedback of all of them after the last tick. Only served by a
+# scene bridge in lockstep mode.
+
+uint32 ticks                  # >= 1
+# Optional commands applied before stepping (atomic with the step; no topic race): commands[i] is
+# for machines[i], at most one per machine. If one is refused the scene does not step; the ones
+# before it stay in effect.
+string[] machines
+MachineCommand[] commands
+# Optional: wait until a topic command with sequence >= wait_sequences[i] has been received for
+# every machine wait_machines[i] (up to wait_timeout_s; <= 0 means 1 s) before stepping. Fails
+# without stepping on timeout.
+string[] wait_machines
+uint64[] wait_sequences
+float64 wait_timeout_s
+---
+bool success
+string message
+string[] machines             # every machine of the scene
+MachineFeedback[] feedback    # feedback[i] is of machines[i]

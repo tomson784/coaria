@@ -89,7 +89,7 @@ flowchart LR
 | `coaria.backends` | Mock と Genesis の Backend、描画の組み立て、描画ワーカー | NumPy、trimesh。Genesis・numba と、粒子のパッチの torch は遅延 import |
 | `coaria.backends.parts` | Genesis の Backend が共通に使う部品: `util`（小さな補助関数）、`unit`（機械のユニットのプロトコル、§4）、`tool`（道具 1 つと T0 地形のやりとり）、`grain_pool`（剛体粒プール）、`pool_scene`（シーンの中の粒プールと道具の代理）、`grain_sources`（ブレードと傾けた荷台から出る粒）、`scene_draw`（表示用のメッシュ）、`wheel_support`（車輪支持の箱）、`loader_dynamics` / `loader_kinematics`（動力学的な型 / 運動学的な型のホイールローダー）、`truck_body`（ダンプトラックの剛体）、`truck_bed`（荷台の材料の出入り） | NumPy、trimesh。Genesis・numba は遅延 import |
 | `coaria.control` | 目標値の追従（`TargetTracker`: `Action` の4値 → `wheel_loader/0.1` の入力）、短いルール列（`RaiseLowerPolicy`）、作業装置の手順（`FrontSequencer` / `make_sequencer`）、経路の追従（`PurePursuit` / `PathFollowerParams`）。§11.3 | 標準ライブラリのみ |
-| `coaria.adapters` | 外部との接続。ROS 2 の SIM ブリッジと各ノード（`adapters/ros2`、§11.2）。LeRobot は未着手 | ROS なし: `config`、`buffers`、`backend`、`convert`、`camera_encode` / `camera_out`、`topic_map`、`tick_profile`、`shm` / `shm_host`。rclpy と `coaria_msgs`: `mapping` とノード（`bridge`、`tracker`、`planner`、`machine_io/`、`samples/`、`ext_topics/`） |
+| `coaria.adapters` | 外部との接続。ROS 2 の SIM ブリッジと各ノード（`adapters/ros2`、§11.2）。LeRobot は未着手 | ROS なし: `config`、`scene_config`、`buffers`、`backend`、`convert`、`camera_encode` / `camera_out`、`topic_map`、`tick_profile`、`shm` / `shm_host`。rclpy と `coaria_msgs`: `mapping` とノード（`bridge`、`scene_bridge`、`tracker`、`planner`、`machine_io/`、`samples/`、`ext_topics/`） |
 | `scripts/` | 実行・計測・校正・動画化の入口 | 各種 |
 
 ### 2.2 依存の向き
@@ -581,12 +581,14 @@ flowchart TD
 | `shm.py`、`shm_host.py` | C++ のフロントエンド（`--frontend cpp`、`ros2/coaria_bridge_cpp`、実験）との共有メモリと、物理のホスト | なし |
 | `mapping.py` | Core の型と `coaria_msgs` の変換 | あり |
 | `bridge.py` | `SimBridge` ノード。`python3 -m coaria.adapters.ros2.bridge` | あり |
+| `scene_config.py` | 場面のブリッジの設定とコマンドライン。`make_scene`: 載せる `SceneBackend`（`MachineScene` か `MockScene`）を作る | なし |
+| `scene_bridge.py` | `SceneBridge` ノード。複数の機械の場面を載せ、トピックは機械の名前ごと。`python3 -m coaria.adapters.ros2.scene_bridge` | あり |
 | `tracker.py` | `TrackerNode`（目標値 → 指令）。`python3 -m coaria.adapters.ros2.tracker` | あり |
 | `planner.py` | `PlannerNode`（feedback → ルール → 目標値） | あり |
 | `machine_io/`、`machine_io_demo.py`、`machine_io_eval.py` | 機械 I/O のアルゴリズム側のノードと、デモ・評価 | あり |
 | `samples/`、`ext_topics/` | 標準のメッセージで動かすサンプル（`simple_teleop`）、外部のトピックの組へのブリッジ（任意の拡張） | あり（`ext_topics` の変換はなし） |
 
-- メッセージは `ros2/coaria_msgs`（`MachineCommand.msg`、`MachineFeedback.msg`、`Step.srv`、`Reset.srv`）と `ros2/coaria_io_msgs`（`MachineIoInfo`、`SensorSync`、`SensorFrameInfo`）です。`schema_id` と、名前・値の配列で運びます。時刻は `stamp_ns`、`clock_domain`、`epoch` の整数です。
+- メッセージは `ros2/coaria_msgs`（`MachineCommand.msg`、`MachineFeedback.msg`、`Step.srv`、`Reset.srv`、`SceneStep.srv`、`SceneReset.srv`）と `ros2/coaria_io_msgs`（`MachineIoInfo`、`SensorSync`、`SensorFrameInfo`）です。`schema_id` と、名前・値の配列で運びます。時刻は `stamp_ns`、`clock_domain`、`epoch` の整数です。
 - トピック（`/<machine>/`）: `command`、`feedback`、`joint_states`、`bridge_status`（ブリッジの状態）、`target`（tracker）、`/clock`。サービスは `reset` と、lockstep の `step`。センサーセット・カメラ・LiDAR を付けると `sensors/...`（GNSS・IMU・関節・車輪速、`camera/<cam>/image_raw`・`camera_info`、`lidar/<name>`）、`machine_io/info`・`machine_io/status`・`machine_io/sensor_sync`（プロファイルなしは `sensors/sync`）、`/tf_static` も出します。Ground Truth は出しません（評価用の opt-in のトピックだけは例外で、`--publish-eval-gt` と `COARIA_EVAL_GT=1` の両方が要ります）。
 - 関節レベルの指令は `--joint-converter`（`coaria.joint_io`）で受けます。描画は `--render-mode auto|sync|deferred|split`（既定 `auto`。`async` は `auto` の非推奨の別名）。`auto` は、ホイールローダーでは描画ワーカー、`genesis_site` の機械では realtime で `split`、lockstep で `deferred` です。
 - スレッド:
