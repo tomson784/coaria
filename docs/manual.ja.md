@@ -481,7 +481,7 @@ PYTHONPATH=src python scripts/run_site.py --machine cad_truck --cameras side,fro
 | `--seconds` | 90（`--motion dynamic` では 180、`--policy idle` では 30） | |
 | `--cameras` | なし | `side,front,chase,closeup,overview,cab,orbit,ego` |
 | `--motion` | `kinematic` | 機械の運動モデル。`dynamic` は `cad_truck`・`cad_backhoe`・`cad_backhoe20`・`cad_dozer`（4章の表の下）。`--granular mpm`・`--granular-config` と併用できる（4章の表の下） |
-| `--resistance` | `simple` | 掘削抵抗のモデル: `simple`、`wedge`（道具の前の土のくさび。土の値は未校正）。`wedge` の力は、運動学的な型では記録するだけ。動力学的な型では `cad_backhoe` か `cad_dozer` が 1 台の場面だけで使え、力を機械に加える。`log.csv` に力の内訳が加わる（9.6節） |
+| `--resistance` | `simple` | 掘削抵抗のモデル: `simple`、`wedge`（道具の前の土のくさび。土の値は未校正）。`wedge` の力は、運動学的な型では記録するだけ。動力学的な型では `cad_backhoe` か `cad_dozer` が 1 台の場面だけで使え、力を機械に加える。`cad_dozer` の動力学的な型の `wedge` は、GPU では遅い。`--device cpu`（既定）を使う。`log.csv` に力の内訳が加わる（9.6節） |
 | `--grains`, `--grain-cohesion` | 自動、1.0 | 剛体粒プール。自動 = 材料に粒の設定があり `--granular` が `t0` のとき 60、ほかは 0。`--grains 0` で高さ場（T0）だけ |
 | `--cell` | 場面の既定 | T0 の高さ場の格子（m）。既定は 0.1 m。粗いほど掘る・崩す・描く格子が減って速くなり、地形の見た目と掘り跡は粗くなる（GALLERY.md の「T0 の格子の大きさ」）。試したのは 0.1・0.2・0.3 m |
 | `--device` | `cpu` | Genesis のバックエンド。粒子（`--granular mpm`）には `gpu` が要る |
