@@ -50,6 +50,12 @@ from coaria.backends.parts.wheel_support import warm_up_wheel_support, wheel_sup
 # machines with a dynamic variant in the site scene (others: ValueError)
 PHYSICAL_SITE_MACHINES = ("cad_truck", "cad_backhoe", "cad_backhoe20", "cad_dozer")
 PHYSICAL_CRAWLERS = ("cad_backhoe", "cad_backhoe20", "cad_dozer")
+# Machines whose scene solves contacts with the elliptic friction cone of Genesis when the digging
+# resistance is not "simple". With its default cone a sliding contact gets a larger normal force:
+# tracks that slip under a push above their grip then throw the machine off the ground for some
+# ticks. "simple" keeps the default cone: its force can stay above the grip of the dozer, which
+# then does not get through its piles
+ELLIPTIC_FRICTION = ("cad_dozer",)
 GRAVITY = 9.81
 # Bed hoist torque limit (N m, provisional, not a product value): 1.5 x the largest PD torque
 # measured while tipping the conveyor load of the default scene (crushed_stone, 4.0 m3, 6.8 t)

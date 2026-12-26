@@ -733,23 +733,28 @@ class SiteSimulator:
         self.gs = gs
         pool = self.n_grains > 0
         phys = self.physical
+        from coaria.backends.site_physical import ELLIPTIC_FRICTION
+        cone = ({"friction_cone": gs.friction_cone.elliptic}
+                if phys and c.resistance != "simple" and c.machine in ELLIPTIC_FRICTION else {})
         if self.particles:
             # particle mode only: gravity, stepped every tick, no
             # rigid-rigid collision (the proxies must not hit the ground plane)
             sim_opts = gs.options.SimOptions(dt=self.dt, substeps=self._substeps)
             extra = self._granular_solver_kwargs()
             if phys:  # rigid collision on (machine on the plane, MeshSet proxies)
-                extra["rigid_options"] = gs.options.RigidOptions(enable_self_collision=False)
+                extra["rigid_options"] = gs.options.RigidOptions(enable_self_collision=False,
+                                                                 **cone)
         elif pool:
             # grain pool: gravity, stepped every tick, rigid
             # collision between the grains, the ground plane and the tool proxies (the fleet's
             # substeps and contact bound)
             sim_opts = gs.options.SimOptions(dt=self.dt, substeps=2)
             extra = {"rigid_options": gs.options.RigidOptions(
-                enable_self_collision=False, max_collision_pairs=max(300, 12 * self.n_grains))}
+                enable_self_collision=False, max_collision_pairs=max(300, 12 * self.n_grains),
+                **cone)}
         elif phys:  # the truck on its wheels (the fleet's options)
             sim_opts = gs.options.SimOptions(dt=self.dt, substeps=2)
-            extra = {"rigid_options": gs.options.RigidOptions(enable_self_collision=False)}
+            extra = {"rigid_options": gs.options.RigidOptions(enable_self_collision=False, **cone)}
         else:
             sim_opts = gs.options.SimOptions(dt=self.dt, gravity=(0.0, 0.0, 0.0))
             extra = {}
