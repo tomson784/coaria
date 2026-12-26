@@ -1,4 +1,5 @@
-"""Kinematic wheel loader (`KinematicLoader`) and the handling of kinematic tool pose jumps
+"""Kinematic wheel loader (`KinematicLoader`), the joint-level command schema of a wheel loader
+(`loader_joint_schema`) and the handling of kinematic tool pose jumps
 (`POOL_JUMP_SPEED`, `carry_grains`, `_calm_pose`), shared by every scene. No Genesis import.
 """
 from __future__ import annotations
@@ -13,9 +14,11 @@ from coaria.backends.parts.grain_pool import _inside_profile
 from coaria.backends.parts.tool import _ToolSlot, tool_pose, tool_step
 from coaria.backends.parts.util import _np, _rot_y, _rot_z
 from coaria.core.contracts import Action, Observation, RobotState, Stamp
+from coaria.core.machine import MachineSchema, joint_rate_schema
 from coaria.machines.wheel_loader import ARTICULATION_LIMIT_RAD
 from coaria.robots.kinematics import URDFKinematics
-from coaria.robots.wheel_loader import MODELS
+from coaria.robots.site_commands import SiteJointCommand
+from coaria.robots.wheel_loader import MODELS, WheelLoaderSpec
 from coaria.robots.wheel_suspension import wheel_mount
 from coaria.terrain.heightfield import BucketGeometry, BucketPose, HeightfieldTerrain
 
@@ -31,11 +34,28 @@ class KinematicLoaderConfig:
     bucket_rate: float = 0.8
 
 
+def loader_joint_schema(spec: WheelLoaderSpec, cfg) -> MachineSchema:
+    """Joint-level command schema of a wheel-loader model (provisional):
+    `<model>_joints/0.1`, inputs in the order articulation, boom, bucket (URDF joint names,
+    COARIA signs: left / raise / curl positive) then the wheels (`spec.wheel_joints`, forward
+    roll positive). Limits: the steer / boom / bucket rates and max_speed / wheel_radius for the
+    wheels of `cfg`, a GenesisWLConfig or KinematicLoaderConfig (provisional simulation values,
+    not machine data)."""
+    w = cfg.max_speed / spec.wheel_radius
+    return joint_rate_schema(
+        f"{spec.name}_joints",
+        ((spec.steer_joint, cfg.steer_rate), (spec.boom_joint, cfg.boom_rate),
+         (spec.bucket_joint, cfg.bucket_rate)),
+        tuple((n, w) for n in spec.wheel_joints))
+
+
 class KinematicLoader:
     """Articulated wheel loader moved kinematically (no tyre slip, no traction limit, no
     stalling in the pile): rear axle speed / articulation rate -> rear-body yaw rate
     w = (v sin g - Lf dg/dt) / (Lr cos g + Lf) (the model of TruckLoadingPolicy's odometry).
-    Contract Observation / Action as the Genesis wheel-loader backend (provisional).
+    Contract Observation / Action as the Genesis wheel-loader backend (provisional), or
+    joint-level commands (`send`, the inputs of `loader_joint_schema`): the mean wheel speed is
+    the travel speed, the work joints follow their rates, all within the same limits.
     A `parts.unit.ToolUnit`."""
 
     def __init__(self, cfg: KinematicLoaderConfig, material, out_dir: Path) -> None:
@@ -53,14 +73,15 @@ class KinematicLoader:
         self.reset()
 
     def reset(self, terrain: HeightfieldTerrain | None = None) -> None:
-        """Start pose, joints at 0, no Action. `terrain` is not used: the axles stay at the height
-        of flat ground until `place` or the first `advance`."""
+        """Start pose, joints at 0, no Action and no joint command. `terrain` is not used: the
+        axles stay at the height of flat ground until `place` or the first `advance`."""
         self.x, self.y, self.yaw = self.cfg.start
         self.v = 0.0
         self.q = {j.name: 0.0 for j in self.kin.joints.values() if j.type != "fixed"}
         self.v_t = 0.0
         self.base_z, self.pitch = self.spec.wheel_radius, 0.0
         self.action: Action | None = None
+        self.joint_cmd: SiteJointCommand | None = None
         self._prev_edge = None
         self.edge = np.zeros(3)
         self.last = None
@@ -78,6 +99,18 @@ class KinematicLoader:
         s = self.spec
         return Observation(stamp, RobotState(self.v, self.q[s.steer_joint], self.q[s.boom_joint],
                                              self.q[s.bucket_joint]))
+
+    def send(self, cmd: SiteJointCommand) -> None:
+        """Joint-level command: it replaces the Action and holds until the next one."""
+        self.joint_cmd = cmd
+
+    def joint_velocity(self) -> dict[str, float]:
+        """Measured work-joint velocities: none without a simulated body (as `SiteUnit`)."""
+        return {}
+
+    def drive_velocity(self) -> list[float]:
+        """Wheel speeds [rad/s] of the travel speed (no slip), in the order of the spec."""
+        return [self.v / self.spec.wheel_radius] * len(self.spec.wheel_joints)
 
     def base_T(self) -> np.ndarray:
         T = np.eye(4)
@@ -102,11 +135,20 @@ class KinematicLoader:
         self.last = tool_step(terrain, g, pose, edge, dt, slot=self.slot)
 
     def advance(self, dt: float, t_ns: int, terrain: HeightfieldTerrain) -> None:
-        """Integrate the Action valid at `t_ns` over dt (pose and joints) and place the axles on
-        `terrain`; no tool interaction (genesis_wl's kinematic variant runs its own)."""
+        """Integrate the joint command, else the Action valid at `t_ns`, over dt (pose and
+        joints) and place the axles on `terrain`; no tool interaction (genesis_wl's kinematic
+        variant runs its own)."""
         c, s, a = self.cfg, self.spec, self.action
-        if a is None or not (a.stamp.ns <= t_ns < a.valid_until_ns):
-            v_cmd, g_cmd, br, kr = 0.0, self.q[s.steer_joint], 0.0, 0.0  # hold (Mock timeout)
+        g0 = self.q[s.steer_joint]
+        if self.joint_cmd is not None:
+            r = self.joint_cmd.rates
+            omega = sum(float(r.get(n, 0.0)) for n in s.wheel_joints) / len(s.wheel_joints)
+            v_cmd = float(np.clip(omega * s.wheel_radius, -c.max_speed, c.max_speed))
+            dg = float(r.get(s.steer_joint, 0.0)) * dt
+            br = float(np.clip(r.get(s.boom_joint, 0.0), -c.boom_rate, c.boom_rate))
+            kr = float(np.clip(r.get(s.bucket_joint, 0.0), -c.bucket_rate, c.bucket_rate))
+        elif a is None or not (a.stamp.ns <= t_ns < a.valid_until_ns):
+            v_cmd, dg, br, kr = 0.0, 0.0, 0.0, 0.0  # hold (Mock timeout)
         else:
             v_cmd = float(np.clip(a.target_vehicle_velocity, -c.max_speed, c.max_speed))
             # COARIA angle limit (as in genesis_wl action mode); the URDF stop below still applies
@@ -114,9 +156,9 @@ class KinematicLoader:
                                   -ARTICULATION_LIMIT_RAD, ARTICULATION_LIMIT_RAD))
             br = float(np.clip(a.target_boom_velocity, -c.boom_rate, c.boom_rate))
             kr = float(np.clip(a.target_bucket_velocity, -c.bucket_rate, c.bucket_rate))
+            dg = g_cmd - g0
         self.v += float(np.clip(v_cmd - self.v, -c.accel * dt, c.accel * dt))
-        g0 = self.q[s.steer_joint]
-        g1 = float(np.clip(g0 + np.clip(g_cmd - g0, -c.steer_rate * dt, c.steer_rate * dt),
+        g1 = float(np.clip(g0 + np.clip(dg, -c.steer_rate * dt, c.steer_rate * dt),
                            *self.lim[s.steer_joint]))
         gd = (g1 - g0) / dt
         w = (self.v * math.sin(g1) - self.Lf * gd) / (self.Lr * math.cos(g1) + self.Lf)

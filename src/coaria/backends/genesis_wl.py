@@ -103,6 +103,7 @@ from coaria.backends.parts.loader_kinematics import (
     _calm_pose,
     carry_grains,
 )
+from coaria.backends.parts.loader_kinematics import loader_joint_schema as joint_schema
 from coaria.backends.parts.pool_scene import (
     add_proxy_grain_pool,
     add_tool_proxy,
@@ -142,8 +143,6 @@ from coaria.core.machine import (
     WHEEL_LOADER_SCHEMA,
     MachineCommand,
     MachineFeedback,
-    MachineSchema,
-    joint_rate_schema,
 )
 from coaria.core.naming import (
     GRAIN_POOL_FIELDS,
@@ -471,20 +470,6 @@ def model_config(cfg: GenesisWLConfig) -> GenesisWLConfig:
     kw = {k: v for k, v in package_wl_config(cfg.model).items()
           if getattr(cfg, k) == getattr(defaults, k)}
     return replace(cfg, **kw) if kw else cfg
-
-
-def joint_schema(spec: WheelLoaderSpec, cfg: GenesisWLConfig) -> MachineSchema:
-    """Joint-level command schema of a wheel-loader model (provisional):
-    `<model>_joints/0.1`, inputs in the order articulation, boom, bucket (URDF joint names,
-    COARIA signs: left / raise / curl positive) then the wheels (`spec.wheel_joints`, forward
-    roll positive). Limits: the config's steer / boom / bucket rates and max_speed /
-    wheel_radius for the wheels (provisional simulation values, not machine data)."""
-    w = cfg.max_speed / spec.wheel_radius
-    return joint_rate_schema(
-        f"{spec.name}_joints",
-        ((spec.steer_joint, cfg.steer_rate), (spec.boom_joint, cfg.boom_rate),
-         (spec.bucket_joint, cfg.bucket_rate)),
-        tuple((n, w) for n in spec.wheel_joints))
 
 
 def dynamic_layer(cfg: GenesisWLConfig) -> str:
