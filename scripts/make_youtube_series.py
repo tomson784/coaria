@@ -330,13 +330,13 @@ def group_cells(cells: list[demo_manifest.Cell], video: dict, m: dict,
             if any(c.variant == v for c in grid)) + " m"
         other_mo = sorted({c.motion for c in grid if c.motion}, key=dyns.index)
         if video.get("split_grid_by_motion"):
-            kinds["grid"].append(Group(f"{pre}{gt}, {motion_text(scene_mo, scene_mo)}", "grid",
+            kinds["grid"].append(Group(f"{pre}{gt}, {motion_text(scene_mo)}", "grid",
                                        [c for c in grid if not c.motion], mc))
             for d in other_mo:
-                kinds["grid"].append(Group(f"{pre}{gt}, {motion_text(d, scene_mo)}", "grid",
+                kinds["grid"].append(Group(f"{pre}{gt}, {motion_text(d)}", "grid",
                                            [c for c in grid if c.motion == d], mc))
         else:
-            vs = motion_text(scene_mo, scene_mo) + "".join(f" vs {d}" for d in other_mo)
+            vs = motion_text(scene_mo) + "".join(f" vs {d}" for d in other_mo)
             kinds["grid"].append(Group(f"{pre}{gt}, {vs}", "grid", grid, mc))
         axis = video.get("quality_axis", "auto")
         if axis == "auto":
@@ -373,10 +373,11 @@ def group_cells(cells: list[demo_manifest.Cell], video: dict, m: dict,
     return out
 
 
-def motion_text(value: str, default: str) -> str:
+def motion_text(value: str) -> str:
     """The motion model as the headers and chapter titles write it, e.g. "motion model:
     dynamic (default)"."""
-    return f"motion model: {value}" + (" (default)" if value == default else "")
+    return f"motion model: {value}" + (
+        " (default)" if value == demo_manifest.DEFAULT_MOTION else "")
 
 
 def grid_size(variant: str, m: dict) -> float | None:
@@ -408,8 +409,7 @@ def tile_label(c: demo_manifest.Cell, axes: list[str], m: dict) -> str:
 def shared_text(g: Group, m: dict) -> str:
     """Header line 2: the conditions every tile shares, then the motion model, the same way in
     every chapter kind: "motion model: dynamic (default)" when all tiles share it, "motion
-    model: per tile (default kinematic)" when the tiles differ in it."""
-    scene = g.cells[0].scene
+    model: per tile (default dynamic)" when the tiles differ in it."""
     s = g.shared
     out = []
     if "method" in s:
@@ -420,11 +420,10 @@ def shared_text(g: Group, m: dict) -> str:
         out.append(TILE_EN["material"].get(s["material"], s["material"]))
     if s.get("variant"):
         out.append(TILE_EN["variant"].get(s["variant"], s["variant"]))
-    dflt = demo_manifest.scene_motion(scene, m)
     if "motion" in s:
-        out.append(motion_text(s["motion"], dflt))
+        out.append(motion_text(s["motion"]))
     else:
-        out.append(f"motion model: per tile (default {dflt})")
+        out.append(f"motion model: per tile (default {demo_manifest.DEFAULT_MOTION})")
     return " - ".join(out)
 
 

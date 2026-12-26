@@ -87,9 +87,10 @@ Whichever motion model is chosen, the following do not behave as on a real machi
 | Truck loading (`run_truck_loading.py`) | cad_wl + fixed dump truck (displayed as cad_truck) | **Default**. Same as digging. Rigid contact with the dump truck | Same as digging. No contact with the dump truck (monitoring only) |
 | Site scene, one machine (`run_site.py`) | cad_backhoe, cad_backhoe20, cad_dozer | Rigid body, driven by rollers, work equipment under position control with torque limits, reaction force fed back only in the resisting direction | **Default**. Pose integrated with speed limits. Reaction force not fed back |
 | Site scene, one machine (`run_site.py`) | cad_truck (tips the bed) | Rigid 6 wheels, the bed moves as a Genesis revolute joint (hinge), payload mass put on the bed | **Default**. Pose is placed by computation |
-| Multi-machine (`run_fleet.py --models cad`) | cad_backhoe, cad_wl, 2 dump trucks | Excavator and loader are rigid bodies. Rigid contact between machines and between machines and dump trucks | **Default**. Excavator and loader are moved kinematically. Dump trucks are rigid in both motion models |
+| Multi-machine (`run_fleet.py --models cad`) | cad_backhoe, cad_wl, 2 dump trucks | **Default**. Excavator and loader are rigid bodies. Rigid contact between machines and between machines and dump trucks | Excavator and loader are moved kinematically. Dump trucks are rigid in both motion models |
+| Any layout (`run_scene.py`) | Any machines, any number | **Default**. Every machine is a rigid body. The reaction force is returned only against the motion. Rigid contact between machines | The pose is computed. The reaction force is not returned. Machines pass through each other |
 
-How to choose: every script selects with `--motion dynamic|kinematic` (`run_dig.py`, `run_truck_loading.py`, `run_site.py`, `run_fleet.py`). The defaults are in the table above.
+How to choose: every script selects with `--motion dynamic|kinematic` (`run_dig.py`, `run_truck_loading.py`, `run_site.py`, `run_fleet.py`, `run_scene.py`). The default of every script is the dynamic motion model. The exception is a machine package (excavator, bulldozer, kind `custom`) without a `[dynamic]` table, which uses the kinematic one.
 
 What is the same in both motion models:
 
@@ -132,9 +133,9 @@ ROS 2: on the ROS 2 path, the wheel loader uses the default control_mode "machin
 
 ### 2.2 cad_backhoe, cad_backhoe20, cad_dozer and cad_truck (`run_site.py`, `genesis_site.py` and `site_physical.py`)
 
-A scene with only one machine. The default is the kinematic motion model. The dynamic motion model exists for cad_truck, cad_backhoe, cad_backhoe20 and cad_dozer (`site_physical.py`). The `SiteState` the policy receives is the simulation's ideal value in both motion models.
+A scene with only one machine. The default is the dynamic motion model. The dynamic motion model exists for cad_truck, cad_backhoe, cad_backhoe20 and cad_dozer (`site_physical.py`). The `SiteState` the policy receives is the simulation's ideal value in both motion models.
 
-| Item | Dynamic motion model | Kinematic motion model (default) |
+| Item | Dynamic motion model (default) | Kinematic motion model |
 |---|---|---|
 | Motion (crawler) | A rigid body built from the CAD URDF keeping only the actuated joints (display links are merged into the links that carry them). Travel uses velocity control of the left and right rollers (with torque limits). No sprockets or tracks. A yaw-rate PI is added for turning (without it, only 0.07 to 0.26 of the command is achieved) | Travel commands are limited by the maximum speed and maximum yaw rate, ramped at 0.8 m/s² and 0.6 rad/s², and integrated. Joints are integrated with per-role speed limits and clamped to the URDF range |
 | Work equipment | Genesis position PD (ω 20 rad/s). The target is at most 0.1 rad ahead of the joint. Torque limits (cad_backhoe: swing 42, boom 20, arm 33, bucket 12.5 kN·m, provisional). Feedforward supporting gravity and reaction force is added (in place of cylinders holding the load) | Speed limits only (hydraulic-like speed limits; no force model) |
@@ -166,9 +167,9 @@ ROS 2 bridge (cad_backhoe, cad_dozer, cad_truck, [ros2.md](ros2.md) §16.7): rea
 
 ### 2.3 Multi-machine (`run_fleet.py`, `genesis_fleet.py` and `fleet_physical.py`)
 
-A scene with cad_backhoe (excavator), cad_wl (wheel loader) and 2 dump trucks. The default is the kinematic motion model. The dynamic motion model requires `--models cad`. cad_backhoe20 is not in the multi-machine scene. The ground is the quarry collision height field (`gs.morphs.Terrain`), and the work areas are flat surfaces at z = 0.
+A scene with cad_backhoe (excavator), cad_wl (wheel loader) and 2 dump trucks. The default is the dynamic motion model. The dynamic motion model requires `--models cad`. cad_backhoe20 is not in the multi-machine scene. The ground is the quarry collision height field (`gs.morphs.Terrain`), and the work areas are flat surfaces at z = 0.
 
-| Item | Dynamic motion model | Kinematic motion model (default) |
+| Item | Dynamic motion model (default) | Kinematic motion model |
 |---|---|---|
 | Excavator | Same as the crawler of §2.2 in the dynamic motion model. On the quarry height field, the rollers use "sphere_pair" | Same as the kinematic motion model of §2.2 |
 | Wheel loader | The same action-mode machine as the digging machine in the dynamic motion model (docstring of `fleet_physical.py`). Torque limits: articulation 140 kN·m, boom 1.5 MN·m, bucket 550 kN·m (provisional). Unlike digging, the reaction force uses the same resisting-direction-only formula as the excavator, up to 1.25·W (252 kN) | `KinematicLoader` (§2.1) |

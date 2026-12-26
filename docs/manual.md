@@ -230,11 +230,11 @@ What each machine supports (from the scripts' options, `adapters/ros2/backend.py
 | Machine | Entry script | Tasks and scenes | Motion models | Command levels | Soil methods | ROS 2 bridge |
 |---|---|---|---|---|---|---|
 | `cad_wl` | `run_dig.py` and `run_truck_loading.py` (default `--machine`); the wheel loader of `run_fleet.py` | Digging; truck loading; multi-machine | `dynamic` (default), `kinematic` | Machine-level `MachineCommand` with the wheel loader drive model; joint-level commands through a converter (`--joint-converter`). Both need `dynamic` | T0, grain pool, MPM (digging; multi-machine with `--granular-config`) | Yes (`--model cad_wl`): machine-level or joint-level, `dynamic` only. Scenarios `pile`, `flat`, `truck_loading` |
-| `cad_backhoe` | `run_site.py --machine cad_backhoe` (default); the excavator of `run_fleet.py` | Site scene: dig → swing → dump; multi-machine | `kinematic` (default), `dynamic` | Joint-level commands through a converter only (no machine-level drive model) | T0, grain pool, MPM | Yes, joint-level only (`--joint-converter` required); `--motion kinematic\|dynamic` |
-| `cad_backhoe20` | `run_site.py --machine cad_backhoe20` | Site scene: dig → swing → dump | `kinematic` (default), `dynamic` | Joint-level only | T0, grain pool (no MPM scene) | Yes, joint-level only; `--motion kinematic\|dynamic` |
-| `cad_dozer` | `run_site.py --machine cad_dozer` | Site scene: pushes a windrow with the blade | `kinematic` (default), `dynamic` | Joint-level only | T0, grain pool, MPM | Yes, joint-level only; `--motion kinematic\|dynamic` |
-| `cad_truck` | `run_site.py --machine cad_truck`; `run_truck_loading.py` (default `--truck`); the two dump trucks of `run_fleet.py` | Site scene: conveyor loading → haul → tip; loading target in truck loading; multi-machine | Site scene: `kinematic` (default), `dynamic`. Truck loading: fixed obstacle. Multi-machine: rigid body in both motion models | Joint-level only (bed + 6 wheels) | T0, grain pool, MPM (unloading patch in the site scene only; no `cut`) | Yes, joint-level only; `--motion kinematic\|dynamic`. Also the fixed truck of the wheel loader's `truck_loading` scenario |
-| `fleet_cad` | `run_fleet.py --models cad` (default) | Multi-machine loading (cad_backhoe + cad_wl + 2 × cad_truck) | Excavator and wheel loader: `kinematic` (default), `dynamic`. Dump trucks: rigid bodies | No external command path (built-in `demo` / `idle` policies only) | T0, grain pool, MPM for the excavator and the wheel loader (`--granular-config`) | No (the bridge does not host multi-machine scenes, ros2.md §16.6) |
+| `cad_backhoe` | `run_site.py --machine cad_backhoe` (default); the excavator of `run_fleet.py` | Site scene: dig → swing → dump; multi-machine | `dynamic` (default), `kinematic` | Joint-level commands through a converter only (no machine-level drive model) | T0, grain pool, MPM | Yes, joint-level only (`--joint-converter` required); `--motion kinematic\|dynamic` |
+| `cad_backhoe20` | `run_site.py --machine cad_backhoe20` | Site scene: dig → swing → dump | `dynamic` (default), `kinematic` | Joint-level only | T0, grain pool (no MPM scene) | Yes, joint-level only; `--motion kinematic\|dynamic` |
+| `cad_dozer` | `run_site.py --machine cad_dozer` | Site scene: pushes a windrow with the blade | `dynamic` (default), `kinematic` | Joint-level only | T0, grain pool, MPM | Yes, joint-level only; `--motion kinematic\|dynamic` |
+| `cad_truck` | `run_site.py --machine cad_truck`; `run_truck_loading.py` (default `--truck`); the two dump trucks of `run_fleet.py` | Site scene: conveyor loading → haul → tip; loading target in truck loading; multi-machine | Site scene: `dynamic` (default), `kinematic`. Truck loading: fixed obstacle. Multi-machine: rigid body in both motion models | Joint-level only (bed + 6 wheels) | T0, grain pool, MPM (unloading patch in the site scene only; no `cut`) | Yes, joint-level only; `--motion kinematic\|dynamic`. Also the fixed truck of the wheel loader's `truck_loading` scenario |
+| `fleet_cad` | `run_fleet.py --models cad` (default) | Multi-machine loading (cad_backhoe + cad_wl + 2 × cad_truck) | Excavator and wheel loader: `dynamic` (default), `kinematic`. Dump trucks: rigid bodies | No external command path (built-in `demo` / `idle` policies only) | T0, grain pool, MPM for the excavator and the wheel loader (`--granular-config`) | No (the bridge does not host multi-machine scenes, ros2.md §16.6) |
 
 ![cad_wl dumping coarse rock](images/wl_cad_wl_coarse_dump.jpg)
 
@@ -246,10 +246,10 @@ Physics of each script:
 |---|---|---|
 | `scripts/run_dig.py` | A wheel loader digs into a pile and dumps | Genesis rigid bodies (wheel-ground contact) + T0 terrain |
 | `scripts/run_truck_loading.py` | A wheel loader loads the bed of a dump truck (V-shape) | Same as above. The truck is a static obstacle |
-| `scripts/run_site.py` | Work of an excavator, a bulldozer and a dump truck | Machines use the kinematic motion model by default (CAD machines are rigid bodies with `--motion dynamic`); terrain is T0 |
-| `scripts/run_fleet.py` | An excavator and a wheel loader load two arriving dump trucks | Dump trucks are rigid bodies (with suspension); the other machines use the kinematic motion model (rigid bodies with `--motion dynamic`) |
+| `scripts/run_site.py` | Work of an excavator, a bulldozer and a dump truck | Machines are Genesis rigid bodies (kinematic motion model with `--motion kinematic`); terrain is T0 |
+| `scripts/run_fleet.py` | An excavator and a wheel loader load two arriving dump trucks | All four machines are rigid bodies (the dump trucks with suspension). With `--motion kinematic` all but the dump trucks use the kinematic motion model |
 
-In the scripts of §4.1 to §4.4 the **motion model** of the machines is selected with `--motion dynamic|kinematic`: `dynamic` = Genesis solves the machine as rigid bodies under forces and torques, `kinematic` = the pose is set directly from the command. The default is `dynamic` for digging and truck loading, and `kinematic` for `run_site.py` and multi-machine.
+In the scripts of §4.1 to §4.5 the **motion model** of the machines is selected with `--motion dynamic|kinematic`: `dynamic` = Genesis solves the machine as rigid bodies under forces and torques, `kinematic` = the pose is set directly from the command. The default is `dynamic`; only a machine package (excavator, bulldozer, kind `custom`) without a `[dynamic]` table defaults to `kinematic`.
 Deprecated aliases (during 0.4.x): `--dynamics physical|kinematic` (`physical` = `dynamic`).
 
 | | `dynamic` | `kinematic` |
@@ -257,7 +257,7 @@ Deprecated aliases (during 0.4.x): `--dynamics physical|kinematic` (`physical` =
 | Machine motion | Genesis rigid bodies (wheel-ground contact, joint PD, terrain reaction force applied to the bucket) | The pose (body and joints) is set directly from the same command (`KinematicLoader` in `backends/parts/loader_kinematics.py`; no slip, no stalling, no reaction force) |
 | Terrain reaction force | Fed back to the machine | Computed and logged but not fed back (`terrain_reaction_fed_back: false` in `report.json`) |
 | Rigid grain pool | Grains hit the bucket, wheels and body | Grains hit only the proxy of the bucket plates (MeshSet, same as fleet) |
-| Supported in | `run_dig.py`, `run_truck_loading.py` (default), `run_site.py --machine cad_truck` / `cad_backhoe` / `cad_backhoe20` / `cad_dozer`, `run_fleet.py --models cad` | All four (default of `run_site.py` and `run_fleet.py`) |
+| Supported in | `run_dig.py`, `run_truck_loading.py`, `run_site.py --machine cad_truck` / `cad_backhoe` / `cad_backhoe20` / `cad_dozer`, `run_fleet.py --models cad`, `run_scene.py` (default of all) | All five |
 
 `run_site.py --machine cad_truck --motion dynamic`: the dump truck is the same rigid-body truck as in the multi-machine demo (6 wheels, suspension, driven by wheel speed), and the bed is tilted with PD on a rear hinge joint (`bed_tip`). The torque limit is an assumed value of 2.6e5 N·m (1.5 times the 1.74e5 N·m measured for tipping the 6.8 t full load of the default scene; the URDF effort of 1000 is not used). The wheels rest on the ground (z = 0) and on per-wheel support boxes that follow the height field. The CAD model is for rendering only (Kinematic). It is placed from the simulated truck's pose, wheels and bed angle, and the cylinders are placed by the display linkage. The dump truck has no tool, so the terrain reaction force is 0 (the feedback mechanism is `site_physical.dissipative_reaction`, which keeps only the component opposing the motion and clips it at 1.25 times the machine's weight). The `dynamic_summary` entry of `report.json` records the maximum bed torque, the number of times it hit the limit and so on. For the combination with particle mode (`--granular mpm`), see below.
 
@@ -265,7 +265,7 @@ Deprecated aliases (during 0.4.x): `--dynamics physical|kinematic` (`physical` =
 
 `run_fleet.py --motion dynamic`: the four machines move as rigid bodies in one Genesis scene. The excavator (cad_backhoe) is the crawler with track rollers above (`PhysicalSiteCrawler`, same values). The wheel loader (cad_wl) is the dynamic wheel loader of `run_dig.py` and `run_truck_loading.py` placed as is (genesis_wl action mode: wheel speed and torque limits, position PD for articulation, boom and bucket, suspension, per-wheel support boxes) (`fleet_physical.PhysicalLoader`). The two dump trucks are rigid bodies (§4.4). The joint torque limits of the wheel loader are assumed values (articulation 140 kN·m, boom 1.5 MN·m, bucket 550 kN·m; 1.5 times the requirement measured by running this scene without limits; the genesis_wl action mode keeps 1e7 N·m). For both machines the terrain reaction force is applied to the tool link, keeping only the component opposing the motion and clipping it at 1.25 times the machine's weight. Grains of the rigid grain pool hit the thin-plate bucket itself for the wheel loader and the bucket proxy for the excavator. The yaw-rate correction of dead reckoning uses the dynamic value (0.94, same as `run_truck_loading.py`). For the combination with `--granular-config`, see below. The `dynamic_summary` entry of `report.json` records, per joint of the excavator and the wheel loader, the maximum torque, the ticks at the limit, the maximum reaction force and so on. The wheel loader is pushed back by the pile, so the amount that goes into dump truck B is smaller than with the kinematic motion model.
 
-Non-default motion model × MPM particles: `run_site.py --motion dynamic` can be combined with `--granular mpm` and `--granular-config` (`region`, `cut` and 0.1 m for the three machine types); `run_dig.py --motion kinematic` with `--granular mpm` (`region`, `cut`, `coarse_0.1.yaml`); and `run_fleet.py --motion dynamic` with `--granular-config` (`fleet_loader_cut.yaml`, `fleet_region.yaml`, `fleet_cut_0.1.yaml`). The particles touch the same tool proxy bodies as with the kinematic motion model (cad_backhoe, cad_dozer and cad_truck, the bucket of the kinematic dig, the excavator in multi-machine); the bodies, track rollers and beds of the dynamic machines do not hit the particles. Each proxy is placed by extrapolating the motion since the previous tick to the next pose, and the difference from the tool after the step is written to `particle_mode.proxy_tool_err_max_m` in `report.json`. The dynamic wheel loader in multi-machine has no proxy; the machine's own bucket is coupled with the particles (as in the dynamic `run_dig.py`, the particle forces act on the bucket). Machines that use a proxy receive no reaction force from the particles, and inside a `region` patch the T0 reaction force is also 0. Kinematic motion model × PBD (`run_dig.py --motion kinematic --granular pbd`) is an error (exit code 2).
+Motion model × MPM particles: `run_site.py --motion dynamic` can be combined with `--granular mpm` and `--granular-config` (`region`, `cut` and 0.1 m for the three machine types); `run_dig.py --motion kinematic` with `--granular mpm` (`region`, `cut`, `coarse_0.1.yaml`); and `run_fleet.py --motion dynamic` with `--granular-config` (`fleet_loader_cut.yaml`, `fleet_region.yaml`, `fleet_cut_0.1.yaml`). The particles touch the same tool proxy bodies as with the kinematic motion model (cad_backhoe, cad_dozer and cad_truck, the bucket of the kinematic dig, the excavator in multi-machine); the bodies, track rollers and beds of the dynamic machines do not hit the particles. Each proxy is placed by extrapolating the motion since the previous tick to the next pose, and the difference from the tool after the step is written to `particle_mode.proxy_tool_err_max_m` in `report.json`. The dynamic wheel loader in multi-machine has no proxy; the machine's own bucket is coupled with the particles (as in the dynamic `run_dig.py`, the particle forces act on the bucket). Machines that use a proxy receive no reaction force from the particles, and inside a `region` patch the T0 reaction force is also 0. Kinematic motion model × PBD (`run_dig.py --motion kinematic --granular pbd`) is an error (exit code 2).
 
 The kinematic wheel loader does not have machine-level commands (`control_mode="machine"`), PBD particles or wheel support plates (the wheels do not touch the ground).
 
@@ -318,10 +318,10 @@ Keys of the file:
 | `[[machines]]` | `name` | Required. Letters, digits and `_`; each name once | – |
 | | `model` | Required. Built-in model or machine package | `--machine`, `--truck` |
 | | `pose` | Only in `free`, required there. `{ x = 0.0, y = 8.0, yaw_deg = 90.0 }` (m, degrees; 0 looks along +x). Point between the tracks or wheels; for a wheel loader the middle of the rear axle | – |
-| | `motion` | Only in `free`. `kinematic`; omitted = `method.motion` | – |
+| | `motion` | Only in `free`. `dynamic`, `kinematic`; omitted = `method.motion` | – |
 | | `demo` | `{ cycles = 3 }` for an excavator, `{ passes = 2 }` for a wheel loader that loads a truck. Not in `free` | `--cycles`, `--passes` |
 | `[[piles]]` | `name`, `x`, `y`, `radius`, `height`, `top_radius`, `length` | Only in `free`. A pile (m): cone with `radius` at the ground; `top_radius` makes its top flat, `length` stretches it along y. The last two may be omitted (0) | – |
-| `[method]` | `motion` | `dynamic`, `kinematic`. `free`: only `kinematic` | `--motion` |
+| `[method]` | `motion` | `dynamic`, `kinematic` | `--motion` |
 | | `resistance` | Digging resistance model of the terrain: `simple`, `wedge`. In the kinematic motion model the force of `wedge` is only logged. In the dynamic motion model `wedge` is available only for a single `cad_wl`, `cad_backhoe`, `cad_backhoe20` or `cad_dozer`, where it acts on the machine. Not in `free` | `--resistance` |
 | | `cell` | Terrain grid (m) | `--cell` |
 | | `grains` | Number of rigid grains. 0 = heightfield only. Omitted = automatic. Not in `free` | `--grains` |
@@ -502,9 +502,9 @@ The output goes to `outputs/site/<machine>[_<tag>]/`. It contains `site_grid.mp4
 | `--material` | `crushed_stone` | `soil`, `crushed_stone`, `coarse_rock` (§6). `coarse_rock` cannot be combined with `--granular mpm` |
 | `--cycles` | 3 | Number of excavator dig cycles |
 | `--policy` | `demo` | `demo` (work demo), `idle` (does nothing; "Idle mode" in §4) |
-| `--seconds` | 90 (180 with `--motion dynamic`, 30 with `--policy idle`) | |
+| `--seconds` | 180 (90 with `--motion kinematic`, 30 with `--policy idle`) | |
 | `--cameras` | none | `side,front,chase,closeup,overview,cab,orbit,ego` |
-| `--motion` | `kinematic` | Motion model. `dynamic` for `cad_truck`, `cad_backhoe`, `cad_backhoe20`, `cad_dozer` (below the table in §4). Can be combined with `--granular mpm` and `--granular-config` (below the table in §4) |
+| `--motion` | `dynamic` | Motion model: `dynamic`, `kinematic` (below the table in §4). Can be combined with `--granular mpm` and `--granular-config` (below the table in §4) |
 | `--resistance` | `simple` | Digging resistance model: `simple`, or `wedge` (soil wedge in front of the tool, uncalibrated soil values). In the kinematic motion model the force of `wedge` is only logged. In the dynamic motion model `wedge` is available only for a single `cad_wl`, `cad_backhoe`, `cad_backhoe20` or `cad_dozer`, where it acts on the machine. `wedge` with `cad_dozer` in the dynamic motion model is slow on the GPU. Use `--device cpu` (the default). `log.csv` then has the parts of the force (§9.6) |
 | `--grains`, `--grain-cohesion` | auto, 1.0 | Rigid grain pool. Auto = 60 when the material has a grain setting and `--granular` is `t0`, otherwise 0. `--grains 0` for the height field (T0) only |
 | `--cell` | scene default | Grid of the T0 height field (m). Default 0.1 m. A coarser grid means fewer cells to dig, collapse and draw, so it runs faster, and the terrain appearance and dig marks become coarser ("T0 grid size" in GALLERY.md). Tried: 0.1, 0.2 and 0.3 m |
@@ -541,7 +541,7 @@ PYTHONPATH=src python scripts/run_fleet.py --cameras overview,excavator,loader,f
 | `--seconds` | 150 (30 with `--policy idle`) | Upper limit. Ends when both dump trucks have left (with `idle` it runs to the end) |
 | `--cycles` | 6 | Number of passes the excavator puts into dump truck A |
 | `--passes` | 2 | Number of passes the wheel loader puts into dump truck B |
-| `--motion` | `kinematic` | Motion model of the excavator and the wheel loader. Below the table in §4. Can be combined with `--granular-config` |
+| `--motion` | `dynamic` | Motion model of the excavator and the wheel loader. Below the table in §4. Can be combined with `--granular-config` |
 | `--resistance` | `simple` | Digging resistance model of the excavator and the wheel loader: `simple`, or `wedge` (`--motion kinematic` only in this scene, force only logged). With `--telemetry`, `telemetry.csv` also has the parts of the force (`exc_R_*`, `wl_R_*`) |
 | `--cell` | scene default | Grid of the T0 height field (m). Default 0.2 m (`FleetConfig.cell`). A coarser grid means fewer cells to dig, collapse and draw, so it runs faster, and the terrain appearance and dig marks become coarser ("T0 grid size" in GALLERY.md). Tried: 0.1, 0.2 and 0.3 m |
 | `--material` | `crushed_stone` | Terrain material (§6) |
@@ -568,7 +568,7 @@ The dump trucks are rigid bodies.
 - The center of mass of the payload is computed from the shape of the payload in the bed.
 - If a truck cannot advance 0.5 m in 3 seconds, for example on a slope, it stops as `blocked`.
 
-The excavator and the wheel loader use the kinematic motion model by default and do not collide. With `--motion dynamic` (only `--models cad`) they move as rigid bodies (below the table in §4).
+The excavator and the wheel loader also move as rigid bodies by default (only `--models cad`; below the table in §4). With `--motion kinematic` they use the kinematic motion model and do not collide.
 
 The output goes to `outputs/fleet/` (with `--tag`, a subfolder). It contains `fleet_grid.mp4`, `fleet_<view>.mp4`, `frame_<time>s.png`, `config.toml`, `report.json` (loaded amount of each dump truck, departure times, volume balance) and `log.csv`.
 
@@ -608,28 +608,33 @@ print(digger.schema.named(obs["digger_1"].machine.values, outputs=True))
 ```
 
 - Every machine takes joint-level commands: the speed of each work joint and of each track or wheel. `schema.inputs` lists the names and limits. This also holds for a wheel loader; it does not take the 4 `Action` values here.
-- The machines move in the kinematic motion model. They have no collision bodies and can drive through each other. The report lists the pairs that came closer than 0.15 m under `machine_contacts`; keeping them apart is the task of the policy.
+- By default the machines move in the dynamic motion model (Genesis rigid bodies): their drive forces are limited and the reaction of the soil acts on them. Two dynamic machines that touch push each other.
+- `--motion kinematic`, or `motion` of one machine in the file, selects the kinematic motion model. A scene may hold both. A kinematic machine has no collision body, so it and any other machine pass through each other.
+- The report lists the pairs that came closer than 0.15 m under `machine_contacts`; keeping them apart is the task of the policy.
+- The soil reaction on a wheel loader keeps only the component that opposes its motion, as in the multi-machine demo. `run_dig.py` and `run_truck_loading.py` also return the component that pushes it back.
+- Cameras and the viewer do not change the motion.
 - All machines work on the same terrain. The bed of a dump truck moves, but it carries no load.
 - The run stops at the start with a message if a pile or a machine is not completely on the terrain, or if a machine stands on a pile or overlaps another machine.
-- Not available here: the dynamic motion model, rigid grains, particles, LiDAR, the ray tracer, Nyx and the ROS bridge.
+- Not available here: `--resistance wedge`, rigid grains, particles, LiDAR, the ray tracer, Nyx and the ROS bridge.
 
 | Option | Default | Description |
 |---|---|---|
 | `--policy` | `sample` | `sample`, `idle` (every machine stands still) |
+| `--motion` | `dynamic` | Motion model of the machines that set no `motion` in the file: `dynamic`, `kinematic` |
 | `--seconds` | 20 (30 with `--policy idle`) | Length of the run |
 | `--cameras` | None | `overview`, `top` (they stand still), `follow_<name>` (behind a machine), `ego_<name>` (fixed to its body, §5.1) |
 | `--viewer`, `--realtime` | None | Interactive window; not faster than the wall clock |
 | `--render` | `deferred` (`sync` with `--viewer`) | `sync`, `deferred` (§5.3) |
 | `--material`, `--cell`, `--field`, `--no-scenery`, `--res`, `--camera-hz`, `--renderer`, `--quality`, `--quality-set`, `--randomize-camera`, `--machine-file`, `--out`, `--tag` | | As above. `--cell` is 0.2 m; `--camera-hz` must divide 20. `--machine` and `--truck` are refused: the machines come from the file |
 
-RTF of 1 to 4 machines (`cad_wl`, `cad_backhoe`, `cad_dozer`, `cad_backhoe`) whose joints and drives all move, with three piles, 20 s, one run each (2026-12-26; computer: [rtf_matrix.md](rtf_matrix.md)):
+RTF of 1 to 4 machines (`cad_wl`, `cad_backhoe`, `cad_dozer`, `cad_backhoe`) whose joints and drives all move, with three piles, 20 s, one run each (dynamic 2026-12-27, kinematic 2026-12-26; camera 640x360, `fast`, `deferred`; computer: [rtf_matrix.md](rtf_matrix.md)):
 
-| Machines | Without camera | `overview`, 640x360, `fast`, `deferred` |
-|---|---|---|
-| 1 | 20.6 | 5.0 |
-| 2 | 10.3 | 3.1 |
-| 3 | 7.5 | 2.7 |
-| 4 | 5.0 | 2.1 |
+| Machines | Dynamic, without camera | Dynamic, `overview` | Kinematic, without camera | Kinematic, `overview` |
+|---|---|---|---|---|
+| 1 | 3.55 | 2.07 | 20.6 | 5.0 |
+| 2 | 2.42 | 1.56 | 10.3 | 3.1 |
+| 3 | 1.96 | 1.29 | 7.5 | 2.7 |
+| 4 | 1.57 | 1.10 | 5.0 | 2.1 |
 
 Output goes to `outputs/scene/` (to a folder below it with `--tag`): `scene_<camera>.mp4`, `frame_last_<camera>.png`, `config.toml`, `report.json` (by machine name: start and end pose, distance, load in the tool, feedback; also the volume balance and `machine_contacts`) and `log.csv`.
 
@@ -1001,7 +1006,7 @@ The dimensions of `cad_truck` (§7.4, 10 t class, 3 axles).
 ### 7.3 `cad_backhoe`, `cad_backhoe20`, `cad_dozer`, `cad_truck` in `run_site.py`
 
 - `run_site.py` (the site scene) drives the CAD models of §7.4 `cad_backhoe`, `cad_backhoe20`, `cad_dozer` and `cad_truck`.
-- By default they use the kinematic motion model; with `--motion dynamic` (dynamic motion model) they can also be rigid bodies (below the table in §4).
+- By default they are rigid bodies (dynamic motion model); `--motion kinematic` selects the kinematic motion model (below the table in §4).
 
 ### 7.4 Shipped CAD models (`assets/models`)
 
@@ -1195,7 +1200,7 @@ The background color shows the work phase (prepare, approach, crowd, curl, rever
 | Top center | Joint angles |
 | Top right | Body position, speed, tool height |
 | Bottom left | Material amounts: tool load, bed load, conveyor feed |
-| Bottom center | Resistance from the terrain (with the default kinematic motion model it is computed only and not returned to the machine) |
+| Bottom center | Resistance from the terrain (with the kinematic motion model it is computed only and not returned to the machine) |
 | Bottom right | Real-time performance: processing time of one control step and the 50 ms budget line |
 
 `plot_truck.png` of truck loading (`run_truck_loading.py`):
@@ -1358,7 +1363,7 @@ class MyPolicy:
   - The ray tracer (`--renderer raytracer`) is for offline rendering ([rtf_matrix.md](rtf_matrix.md) §4.1 (c)). On WSL2, the Linux OptiX must be kept locally (§5.5). Batch rendering (Madrona) is not verified.
   - The image post-processing values have not been matched to real cameras.
 - Multi-machine demo:
-  - With the default kinematic motion model, the excavator and the wheel loader do not collide with the trucks.
+  - With the kinematic motion model (`--motion kinematic`), the excavator and the wheel loader do not collide with the trucks.
   - The rear two axles of the dump truck have independent springs, not a bogie.
 - Loaded amounts, forces and material values are not calibrated.
 

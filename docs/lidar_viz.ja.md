@@ -27,10 +27,10 @@
 venv を有効にして、リポジトリのルートで実行する（[manual.ja.md §2.2](manual.ja.md#22-インストール)）。
 
 ```bash
-# cad_backhoe・cad_backhoe20・cad_dozer・cad_truck（SiteJointBackend、run_site のシナリオ）。運動学的な型（既定）か動力学的な型
+# cad_backhoe・cad_backhoe20・cad_dozer・cad_truck（SiteJointBackend、run_site のシナリオ）。既定は動力学的な型
 PYTHONPATH=src python scripts/viz_lidar.py --machine cad_backhoe
-PYTHONPATH=src python scripts/viz_lidar.py --machine cad_backhoe --motion dynamic
-PYTHONPATH=src python scripts/viz_lidar.py --machine cad_backhoe20 --motion dynamic
+PYTHONPATH=src python scripts/viz_lidar.py --machine cad_backhoe --motion kinematic
+PYTHONPATH=src python scripts/viz_lidar.py --machine cad_backhoe20
 PYTHONPATH=src python scripts/viz_lidar.py --machine cad_dozer
 PYTHONPATH=src python scripts/viz_lidar.py --machine cad_truck
 # ホイールローダーの積込み（GenesisWheelLoaderBackend、cad_wl + cad_truck、既定は動力学的な型）

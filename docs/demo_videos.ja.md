@@ -22,7 +22,7 @@
 
 | 部分 | 内容 |
 |---|---|
-| `[scripts]` | 場面ごとのデモスクリプトと既定の引数、カメラ（ego あり／なし）、場面の既定の運動モデル（`motion`） |
+| `[scripts]` | 場面ごとのデモスクリプトと既定の引数、カメラ（ego あり／なし）、場面の基本の運動モデル（`motion`） |
 | `[machines]` | 建機（表の行）。場面と表示名 |
 | `[methods]` | 土砂の手法（表の列）。場面ごとの追加引数。引数がない場面は非対応 |
 | `[qualities]` | 描画の品質 |
@@ -45,22 +45,22 @@
 | `materials` | 場面の既定以外の材料（土砂の粘着あり・なし、砕石、粗い岩）を fast で。粘着は剛体粒プールだけ、粗い岩は粒子モードと併用できない | 44 |
 | `variants` | 河川跡のフィールド、カメラ画像の後処理のばらつき、複数台の計測値の重ね描き。既定の手法、fast | 13 |
 | `truck_loading` | cad_wl から cad_truck への積込み。T0・剛体粒プール × 材料 | 7 |
-| `motion` | 場面の既定でない運動モデル。T0 と建機の既定の手法、fast、ego カメラ付き。いまは掘削の cad_wl の運動学的な型と、site の場面の cad_truck・cad_backhoe・cad_dozer・cad_backhoe20・複数台 fleet_cad の動力学的な型 | 12 |
+| `motion` | 場面の基本でない運動モデル。T0 と建機の既定の手法、fast、ego カメラ付き。いまは掘削の cad_wl の運動学的な型と、site の場面の cad_truck・cad_backhoe・cad_dozer・cad_backhoe20・複数台 fleet_cad の動力学的な型 | 12 |
 | `truck_loading_motion` | 同じことを積込みで（cad_wl の運動学的な型） | 2 |
-| `motion_mpm` | 既定でない運動モデル × MPM の粒子。建機が持つ `mpm_region`・`mpm_cut`・`mpm_coarse`、fast、ego カメラ付き。掘削の cad_wl の運動学的な型と、site の場面の cad_truck・cad_backhoe・cad_dozer と複数台 fleet_cad の動力学的な型 | 14 |
-| `cell` | T0 の高さ場の格子 0.1・0.2・0.3 m（`--cell`）。T0 だけ（`--grains 0`）、場面の既定の運動モデル、fast、ego カメラ付き。掘削・cad_backhoe・cad_backhoe20・cad_dozer・cad_truck・複数台 | 18 |
+| `motion_mpm` | 場面の基本でない運動モデル × MPM の粒子。建機が持つ `mpm_region`・`mpm_cut`・`mpm_coarse`、fast、ego カメラ付き。掘削の cad_wl の運動学的な型と、site の場面の cad_truck・cad_backhoe・cad_dozer と複数台 fleet_cad の動力学的な型 | 14 |
+| `cell` | T0 の高さ場の格子 0.1・0.2・0.3 m（`--cell`）。T0 だけ（`--grains 0`）、場面の基本の運動モデル、fast、ego カメラ付き。掘削・cad_backhoe・cad_backhoe20・cad_dozer・cad_truck・複数台 | 18 |
 | `truck_loading_cell` | 同じことを積込みで | 3 |
-| `cell_motion` | `cell` の 3 つの格子を、場面の既定でない運動モデルで（掘削は運動学的、cad_backhoe・cad_backhoe20・cad_dozer・cad_truck・複数台は動力学的） | 18 |
+| `cell_motion` | `cell` の 3 つの格子を、場面の基本でない運動モデルで（掘削は運動学的、cad_backhoe・cad_backhoe20・cad_dozer・cad_truck・複数台は動力学的） | 18 |
 | `truck_loading_cell_motion` | 同じことを積込みで（運動学的） | 3 |
 
 ## 機械の運動モデルの軸
 
-- どの機械にも動力学的（`--motion dynamic`）と運動学的（`--motion kinematic`）の型を用意する。場面の既定は、掘削・ダンプ積込みは動力学的、site の場面（`run_site.py`: cad_backhoe・cad_backhoe20・cad_dozer・cad_truck）・複数台は運動学的（`[scripts.*].motion`）。契約 0.4.0 より前のマニフェストのキーは `[dynamics.physical|kinematic]`・`[scripts.*].dynamics`・`[[unsupported_dynamics]]` で、古いキーもいまも読む（同じキーの新旧の両方があれば誤り）。
-- 既定の型のセルは、引数に `--motion` を付けず、id に型を付けない。既定でない型のセルは `--motion <型>` を足し、id に `_<id_suffix>` を付ける（例 `cad_wl_pool_kinematic_fast_ego`、`truck_loading_cad_wl_t0_kinematic_fast_ego`）。動力学的な型の接尾辞は `physical` のまま（`cad_backhoe_pool_physical_fast_ego`）。セル id が録画の鍵だから。
-- 撮るのは fast・ego カメラ付きで、T0 と建機の既定の手法と、MPM の手法（`mpm_region`・`mpm_cut`・`mpm_coarse`）だけ。ほかの品質・材料・条件は既定の型だけ。
-- 実行とセルは report.json の `motion` で突き合わせる（契約 0.4.0 より前の実行は `dynamics` で、`physical` は `dynamic` のこと。記録した引数の `--dynamics physical` は `--motion dynamic` と同じとみなす）。どちらのキーもない実行（古い実行）は場面の既定とみなす。
+- どの機械にも動力学的（`--motion dynamic`）と運動学的（`--motion kinematic`）の型を用意する。スクリプトの既定はどれも動力学的。マニフェストの場面の基本は、掘削・ダンプ積込みは動力学的、site の場面（`run_site.py`: cad_backhoe・cad_backhoe20・cad_dozer・cad_truck）・複数台は運動学的（`[scripts.*].motion`）。契約 0.4.0 より前のマニフェストのキーは `[dynamics.physical|kinematic]`・`[scripts.*].dynamics`・`[[unsupported_dynamics]]` で、古いキーもいまも読む（同じキーの新旧の両方があれば誤り）。
+- どのセルの引数にも `--motion <型>` を書く。基本の型のセルは、id に型を付けない。もう一方の型のセルは、id に `_<id_suffix>` を付ける（例 `cad_wl_pool_kinematic_fast_ego`、`truck_loading_cad_wl_t0_kinematic_fast_ego`）。動力学的な型の接尾辞は `physical` のまま（`cad_backhoe_pool_physical_fast_ego`）。セル id が録画の鍵だから。
+- 撮るのは fast・ego カメラ付きで、T0 と建機の既定の手法と、MPM の手法（`mpm_region`・`mpm_cut`・`mpm_coarse`）だけ。ほかの品質・材料・条件は基本の型だけ。
+- 実行とセルは report.json の `motion` で突き合わせる（契約 0.4.0 より前の実行は `dynamics` で、`physical` は `dynamic` のこと。記録した引数の `--dynamics physical` は `--motion dynamic` と同じとみなす）。どちらのキーもない実行（古い実行）は場面の基本とみなす。
 - 動力学的な型は site の場面の cad_truck・cad_backhoe・cad_dozer・cad_backhoe20・複数台 fleet_cad（`fleet_cad_t0_physical_fast_ego`、`fleet_cad_pool_physical_fast_ego`）。いまは全機種が両方の型を持つので、`[[unsupported_motion]]` の規則はない（規則があれば、表に「— 非対応」と理由を出す）。`[[unsupported_motion]]` には手法を絞る `methods` を書ける（書いた規則は、その手法のセル・行にだけ当たる）。
-- GALLERY.md には「機械の運動モデル：動力学的と運動学的」の表（場面 × 建機 × 手法、列が型）と、手法 × 建機の実施状況の 4 つ目の表（列が型）が出る。手法・品質・正面カメラの 3 つの表は既定の型の実行だけを数える。DEMOS.md の一覧には「運動モデル」の列がある。
+- GALLERY.md には「機械の運動モデル：動力学的と運動学的」の表（場面 × 建機 × 手法、列が型）と、手法 × 建機の実施状況の 4 つ目の表（列が型）が出る。手法・品質・正面カメラの 3 つの表は基本の型の実行だけを数える。DEMOS.md の一覧には「運動モデル」の列がある。
 - 自動検査（`scripts/demo_checks.py`）は、作業手順の段階がタイムアウトで終わった実行（report.json の `phase_timeouts`）を「注意」にする。
 - 自動検査は、接触の監視（report.json の `machine_contacts`、[contacts.ja.md](contacts.ja.md) §3）で作業具の衝突形状がダンプの部品の箱に入った実行を、深さ 0.05 m 超（`machine_contact_m`）で NG、0 超で「注意」にする。保守的な箱の重なりだけ（`box_overlap_ticks`）は出さない。動力学的な型で作業具に物理の接触力が出た実行（`machine_contacts.physics.ticks` > 0）は NG。
 
@@ -118,7 +118,7 @@ env -u PYTHONPATH PYTHONPATH=src python scripts/make_gallery.py                 
 - 切り出す範囲: 項目の `reel_start_s`・`reel_duration_s`（gallery.toml、省略すると GIF の `start_s` と `[reel].duration_s`）。映像が短いときは開始を前にずらし、それでも 10 秒に満たないときは最後のコマを止めて 10 秒にする（YouTube のチャプターは 1 つ 10 秒以上）。
 - 隅の重ね書き（既定は左上、半透明の箱。項目の `reel_box` で項目ごとに `tl`・`tr`・`bl`・`br` か `above` を選べる。`above` は映像を縮めて上に空けた帯に箱を置く。四隅に元の映像の文字や図がある `telemetry_overview` で使う）:
   1. 題目: 場面と項目の題（gallery.md と同じ）。例「掘削: ホイールローダー cad_wl・剛体粒プール」
-  2. 条件: 土砂の手法、画質、動力学的か運動学的か（場面の既定なら「（既定）」）、撮影したカメラの台数・解像度・周期
+  2. 条件: 土砂の手法、画質、動力学的か運動学的か（スクリプトの既定の動力学的なら「（既定）」）、撮影したカメラの台数・解像度・周期
   3. その撮影の RTF（report.json の `rtf`）と、計測の環境（`[reel].environment`）、Genesis の計算機（report.json の `device`。例「Genesis は CPU」）、撮影日
   4. 注記「シミュレーション時刻で等倍再生（RTF は計算の速さで、再生速度ではない）」
 - 書き出すもの（`--out` と同じフォルダ）: `chapters.txt`（YouTube のチャプター。最初は 0:00、1 つ 10 秒以上を確かめる）、`description.md`（概要欄の案。チャプター、条件の見方、計測環境、リポジトリへのリンクの空欄。5000 字を超えると警告）、`reel.json`（項目ごとの動画の中の開始時刻、セル、撮影のフォルダ、RTF、撮影のコード）。

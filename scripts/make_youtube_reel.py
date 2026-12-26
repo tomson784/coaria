@@ -132,7 +132,9 @@ def cameras_text(r: dict) -> str:
 def condition_line(e: mg.Entry, r: dict, m: dict) -> str:
     """条件: soil method, quality, motion model (default marked), cameras of the run."""
     c = e.cell
-    dlabel = mg.motion_text(c, m) + ("" if c.motion else "（既定）")
+    dlabel = mg.motion_text(c, m) + (
+        "（既定）" if (c.motion or demo_manifest.scene_motion(c.scene, m))
+        == demo_manifest.DEFAULT_MOTION else "")
     return (f"土砂: {mg._short(m['methods'][c.method]['label'])} ／ "
             f"画質: {mg.quality_label(c.quality)} ／ "
             f"{dlabel} ／ {cameras_text(r)}")

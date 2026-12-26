@@ -53,7 +53,7 @@ scripts/ros2_simple_teleop.sh down              # stop
 - When `ros2 topic pub` stops, the machine stops 0.5 s later (drives 0, joints hold).
 - The commands for each machine (topic names, joint names) are in [examples/ros2_simple_teleop/commands.sh](../examples/ros2_simple_teleop/commands.sh).
 - Machine packages ([extending/tutorial_own_machine.md](extending/tutorial_own_machine.md)) work too: `COARIA_MACHINE_DIR=<directory> scripts/ros2_simple_teleop.sh up <package>`.
-- A machine package with a torque-mode joint (kind `custom`, [extending/tutorial_own_machine.md](extending/tutorial_own_machine.md) §12) needs the dynamic model: add `--motion dynamic` to `up`. The kinematic model refuses torque joints.
+- A machine package with a torque-mode joint (kind `custom`, [extending/tutorial_own_machine.md](extending/tutorial_own_machine.md) §12) needs the dynamic model (the default). The kinematic model refuses torque joints.
 - The first start builds the scene and compiles kernels (minutes).
 - To watch the machine in the Genesis viewer window while you drive it: `scripts/ros2_simple_teleop.sh up --viewer cad_backhoe` (add `--wsl-gpu` on WSL2 for GPU OpenGL). It needs a display on the host and may lower the RTF (§19.5).
 
@@ -411,7 +411,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_wl --scenar
 | `--truck` | `cad_truck` | `--scenario truck_loading` only: a static truck or a dump-truck machine package |
 | `--device` | `cpu` | `cpu`. `gpu` can also be chosen, but this image has no CUDA torch (not verified) |
 | `--seed` | 0 | Genesis random seed |
-| `--motion` | machine default | Motion model: `kinematic` or `dynamic`. Unset: `dynamic` for the wheel loader, `kinematic` for cad_backhoe, cad_backhoe20, cad_dozer and cad_truck (§16.6). The wheel loader takes `dynamic` only: `--motion kinematic` is rejected (the kinematic wheel loader takes the 4-value `Action` only) |
+| `--motion` | `dynamic` | Motion model: `kinematic` or `dynamic` (§16.6). The wheel loader takes `dynamic` only: `--motion kinematic` is rejected (the kinematic wheel loader takes the 4-value `Action` only) |
 | `--resistance` | `simple` | Digging resistance model: `simple`, or `wedge`. In the kinematic motion model the force of `wedge` is only logged. In the dynamic motion model `wedge` is available only for a single `cad_wl`, `cad_backhoe`, `cad_backhoe20` or `cad_dozer`, where it acts on the machine. The wheel loader is always dynamic here, so the force acts on it. The parts of the force are not published. The same option exists in `shm_host` (`--frontend cpp`) |
 | `--field`, `--no-scenery` | `pit`, scenery drawn | Background field (`pit`, `river`); do not draw the scenery |
 | `--plant` | `field` | Wheel loaders only: `field` (the plant of the field) or `cad` (the conveyor of `assets/models`) |
@@ -1169,10 +1169,10 @@ class MyConverter:
 ```bash
 # Excavator (kinematic), sample conversion: vehicle speed, yaw rate, work joint angular velocities → left and right tracks
 python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_backhoe --machine backhoe \
-  --mode ros2_lockstep --joint-converter sample_skid_drive
+  --mode ros2_lockstep --motion kinematic --joint-converter sample_skid_drive
 # Dump truck (dynamic), joint commands as they are (bed + 6 wheels)
 python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_truck --machine truck \
-  --motion dynamic --joint-converter identity
+  --joint-converter identity
 ```
 
 | Machine | Work joints | Travel drive (rad/s) |
@@ -1679,7 +1679,7 @@ python3 -m coaria.adapters.ros2.samples.simple_teleop --model cad_dozer
 ### 19.4 Tests and what was checked
 
 - Host: `tests/test_simple_teleop_mapping.py` (no ROS, no Genesis): the relay builds the same joint schema as the backend, the mapping per machine, per-channel timeout, clamping (clamped values pass the bridge's range check), invalid inputs, sequence, the compose file's isolation.
-- Docker (`coaria:ros2-genesis`, CPU, Fast DDS): `scripts/ros2_simple_teleop.sh test` runs the host tests and `tests/test_ros2_simple_teleop.py`. For each of cad_wl, cad_backhoe, cad_backhoe20, cad_dozer, cad_truck (bridge in-process, `ros2_realtime`, motion model as the bridge default: cad_wl dynamic, the others kinematic), a test node publishes only `Twist` and `JointState` at 10 Hz.
+- Docker (`coaria:ros2-genesis`, CPU, Fast DDS): `scripts/ros2_simple_teleop.sh test` runs the host tests and `tests/test_ros2_simple_teleop.py`. For each of cad_wl, cad_backhoe, cad_backhoe20, cad_dozer, cad_truck (bridge in-process, `ros2_realtime`, motion model as the bridge default: dynamic), a test node publishes only `Twist` and `JointState` at 10 Hz.
 
 | Machine | `cmd_vel` 0.8 m/s, 3 s → drive speed | 1.5 s after the last message | `joint_cmd` 2 s | After the timeout (1 s apart) |
 |---|---|---|---|---|

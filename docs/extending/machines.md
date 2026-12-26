@@ -40,7 +40,7 @@ In the source tree there are four ways to add a machine. Those higher in the lis
 | Method | Suited to | Physics | Example |
 |---|---|---|---|
 | A. Wheel loader (chapter 2) | A wheel loader driven in Genesis (articulation, wheels) | Genesis rigid bodies (wheels, joint drives) | `cad_wl` |
-| B. Machine with a kinematic variant (chapter 3) | Crawler machines, when you want to see the work-tool motion | None in the kinematic variant (default; joint and body positions are set directly). In the dynamic variant (`motion="dynamic"`, `--motion dynamic`), Genesis rigid bodies | `cad_backhoe`, `cad_backhoe20`, `cad_dozer`, `cad_truck` |
+| B. Machine with a kinematic variant (chapter 3) | Crawler machines, when you want to see the work-tool motion | Genesis rigid bodies in the dynamic variant (default). None in the kinematic variant (`motion="kinematic"`, `--motion kinematic`; joint and body positions are set directly) | `cad_backhoe`, `cad_backhoe20`, `cad_dozer`, `cad_truck` |
 | C. Your own CAD URDF (chapter 4) | When you want a detailed appearance | Combined with A or B | `cad_wl`, `cad_dozer` |
 | D. Your own backend (policies_and_backends.md) | Fits none of the above | Free | — |
 
@@ -99,7 +99,7 @@ A wheel loader is a `WheelLoaderSpec` in `MODELS`. The shipped `cad_wl` is built
 
 ## 3. Machines with a kinematic variant (`robots/site_machines.py`)
 
-Excavators, bulldozers, and dump trucks are driven in the kinematic variant by default (the CAD machine types also have a dynamic variant).
+Excavators, bulldozers, and dump trucks are driven in the dynamic variant by default. This chapter builds the kinematic variant; a machine without a dynamic variant runs in it.
 
 - Body: the commanded speed and yaw rate are integrated with speed and acceleration limits. The body is placed by fitting a plane onto the height field.
 - Joints: angular-velocity commands are integrated and stopped at the URDF ranges.

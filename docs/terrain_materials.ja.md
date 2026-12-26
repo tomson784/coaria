@@ -232,7 +232,7 @@ T0 高さ場は NumPy の配列で、**Genesis の衝突体ではありません
 
 | | genesis_wl（ホイールローダー） | site（バックホウ・ドーザ・ダンプトラック） | fleet（複数台） |
 |---|---|---|---|
-| 機体の動き | Genesis の剛体（駆動・油圧のモデル） | 運動学的な型（既定）: 指令から姿勢を決めて置く（`collision=False`）。動力学的な型: Genesis の剛体（`site_physical`） | 運動学的な型（既定）: 掘削機・ローダーは運動学的に動かす。動力学的な型: 掘削機・ローダーも Genesis の剛体。**ダンプはどちらの型でも Genesis の剛体** |
+| 機体の動き | Genesis の剛体（駆動・油圧のモデル） | 動力学的な型（既定）: Genesis の剛体（`site_physical`）。運動学的な型: 指令から姿勢を決めて置く（`collision=False`） | 動力学的な型（既定）: 掘削機・ローダーも Genesis の剛体。運動学的な型: 掘削機・ローダーは運動学的に動かす。**ダンプはどちらの型でも Genesis の剛体** |
 | 地面 | `gs.morphs.Plane`（z = 0、**常に衝突あり**。scenery=True のときは非表示 `visualization=not c.scenery`） | 運動学的な型の機体: なし（`SiteUnit.place_base` で高さ場の上に置く）。動力学的な型の機体、剛体粒、粒子: `gs.morphs.Plane`（z = 0） | scenery=True（既定）: `add_quarry_collision` で背景と同じ場の静的な `gs.morphs.Terrain`（水平 1.5 m 格子、鉛直 0.01 m、±75 m、非表示）。scenery=False: `gs.morphs.Plane()` |
 | T0 の山との接触 | **車輪の支持の箱だけ**（下記） | 運動学的な型: なし（姿勢を高さ場に合わせるだけ）。動力学的な型: 車輪ごとの支持の箱（ダンプトラック）か、履帯ごとの支持の板（バックホウ）だけ。cad_dozer は支持の板を使わず、ローラーは地面の Plane に乗る | 運動学的な型: なし（掘削機は `place_base`、ローダーは `place` で高さ場に合わせる）。動力学的な型: 掘削機の履帯の支持の板と、ローダーの車輪の支持の箱だけ。どちらの型でも、トラックにとって山は衝突体ではない |
 | 反力を機体に作用 | **する**（`apply_links_external_wrench`） | 運動学的な型: しない（計算して記録だけ）。動力学的な型: **する**（切削の分は動きを妨げる向きだけ。`site_physical.py:tool_reaction`。ダンプトラックは道具がないのでなし） | 運動学的な型: しない（計算して記録だけ）。動力学的な型: 掘削機とローダーに**する**（site と同じ `tool_reaction`） |

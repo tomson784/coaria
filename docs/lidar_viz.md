@@ -27,10 +27,10 @@ This document summarizes the tools for checking, with videos and still images, h
 Run with the venv active, from the repository root ([manual.md §2.2](manual.md#22-installation)).
 
 ```bash
-# cad_backhoe, cad_backhoe20, cad_dozer, cad_truck (SiteJointBackend, run_site scenarios). Kinematic (default) or dynamic
+# cad_backhoe, cad_backhoe20, cad_dozer, cad_truck (SiteJointBackend, run_site scenarios); dynamic by default
 PYTHONPATH=src python scripts/viz_lidar.py --machine cad_backhoe
-PYTHONPATH=src python scripts/viz_lidar.py --machine cad_backhoe --motion dynamic
-PYTHONPATH=src python scripts/viz_lidar.py --machine cad_backhoe20 --motion dynamic
+PYTHONPATH=src python scripts/viz_lidar.py --machine cad_backhoe --motion kinematic
+PYTHONPATH=src python scripts/viz_lidar.py --machine cad_backhoe20
 PYTHONPATH=src python scripts/viz_lidar.py --machine cad_dozer
 PYTHONPATH=src python scripts/viz_lidar.py --machine cad_truck
 # Wheel loader truck loading (GenesisWheelLoaderBackend, cad_wl + cad_truck, dynamic by default)

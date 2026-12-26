@@ -171,7 +171,7 @@ def test_shared_text_names_the_motion_model_the_same_way():
     _, _, _, groups = _groups()
     g = groups["dozer"][1]           # rigid grain pool: motion models differ
     assert ys.shared_text(g, M) == ("rigid grain pool - rendering rasterizer, fast - "
-                                    "motion model: per tile (default kinematic)")
+                                    "motion model: per tile (default dynamic)")
     g = next(g for g in groups["dig"] if g.kind == "quality")
     assert ys.shared_text(g, M) == ("rendering rasterizer, balanced - soil - "
                                     "motion model: dynamic (default)")

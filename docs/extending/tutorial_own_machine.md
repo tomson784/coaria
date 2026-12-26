@@ -266,7 +266,7 @@ $PY scripts/run_site.py --machine sample_excavator --device gpu --granular mpm -
 
 ```bash
 export COARIA_MACHINE_PATH=$PWD/examples/machine_package     # or: --machine-file <package>
-$PY scripts/run_site.py --machine sample_excavator                          # kinematic, CPU
+$PY scripts/run_site.py --machine sample_excavator --motion kinematic       # kinematic, CPU
 $PY scripts/run_site.py --machine sample_excavator --motion dynamic         # Genesis crawler, CPU
 $PY scripts/run_site.py --machine sample_excavator --device gpu --cameras side,ego,chase
 ```
@@ -534,7 +534,7 @@ How to read it, with the sample: with `bed_torque = 100000` the hoist saturates 
 
 ```bash
 export COARIA_MACHINE_PATH=$PWD/examples/machine_package
-$PY scripts/run_site.py --machine sample_dump_truck                             # kinematic, CPU
+$PY scripts/run_site.py --machine sample_dump_truck --motion kinematic          # kinematic, CPU
 $PY scripts/run_site.py --machine sample_dump_truck --device gpu --cameras side,ego
 $PY scripts/run_site.py --machine sample_dump_truck --device gpu --granular mpm --cameras side   # the tip with particles
 $PY scripts/run_truck_loading.py --machine cad_wl --truck sample_dump_truck --motion kinematic
@@ -757,7 +757,7 @@ The sample's turn runs in reverse, away from the pile; driving forward, the buck
 
 ```bash
 export COARIA_MACHINE_PATH=$PWD/examples/machine_package
-$PY scripts/run_site.py --machine sample_mucking_loader --seconds 5                       # kinematic, CPU
+$PY scripts/run_site.py --machine sample_mucking_loader --motion kinematic --seconds 5    # kinematic, CPU
 $PY scripts/run_site.py --machine sample_mucking_loader --motion dynamic --device gpu --cameras side,ego --seconds 8
 ```
 

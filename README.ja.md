@@ -67,7 +67,7 @@
 |---|---|---|
 | 観測・指令の契約 | 指令と観測に取得時刻・epoch・sequence・有効期限。上位の制御の入力に Ground Truth を入れない（[interface_contract.ja.md](docs/interface_contract.ja.md)） | 暫定 |
 | 機械レベルの指令 | `MachineCommand` / `MachineFeedback`。ホイールローダーの駆動モデル（エンジン・油圧・走行）が Mock と Genesis で動く。`cad_wl`・cad_backhoe・cad_backhoe20・cad_dozer・cad_truck、機械パッケージの関節レベルの指令 | 値は推測で、実機データで合わせていない。バックホウ・ブルドーザー・ダンプの機種ごとの駆動モデルはない（ロードマップの M5） |
-| 物理 | Genesis の剛体。CAD の全機種に動力学的な型と運動学的な型（[dynamics_scope.ja.md](docs/dynamics_scope.ja.md)）。既定は、ホイールローダーの掘削とトラック積込みが動力学的、`run_site.py`（cad_backhoe・cad_backhoe20・cad_dozer・cad_truck）と複数台デモが運動学的 | 動力学的な型は実行ごとにビット単位では再現しない |
+| 物理 | Genesis の剛体。CAD の全機種に動力学的な型と運動学的な型（[dynamics_scope.ja.md](docs/dynamics_scope.ja.md)）。既定は動力学的な型。`--motion kinematic` で運動学的な型 | 動力学的な型は実行ごとにビット単位では再現しない |
 | T0 地形と剛体粒プール | 高さ場＋体積の台帳。掘削・トラック積込み・site・複数台のデモでは剛体粒プールが既定（`--grains 0` で切る） | 土の内部応力は扱わない。材料の値は校正していない |
 | 複数台の連携 | 1 枚の地形を複数の機械で共有し、配車の合図で協調する（`run_fleet.py`） | 配置はデモ用で、現場のデータではない |
 | カメラ | 多視点、非同期の描画と読み戻しの遅延（描画結果を 1 カメラ周期遅れで読み戻す。deferred shading ではない）、描画の設定 `--renderer` (`rasterizer` / `raytracer` / 実験的な `nyx`) × `--quality` (`fast` / `balanced` / `camera`)、カメラの見た目のばらつき、`ego` 視点。ROS 2 のブリッジで深度画像（opt-in） | カメラが多いと描画が費用の大半になる |
@@ -137,7 +137,7 @@ python scripts/run_dig.py --machine cad_wl --material coarse_rock \
     --cameras side,front,chase,closeup --tag views
 # ダンプトラックへの積込み（2杯）
 python scripts/run_truck_loading.py --machine cad_wl --truck cad_truck --cameras truck_side,bed,chase,overview
-# バックホウ。cad_backhoe20・cad_dozer・cad_truck も同じ（既定は運動学的な型）
+# バックホウ。cad_backhoe20・cad_dozer・cad_truck も同じ（`--motion kinematic` で運動学的な型）
 python scripts/run_site.py --machine cad_backhoe
 # 機械がフィールドに出てきて何もしない（デモの動きなし。4 つのスクリプトとも --policy idle）
 python scripts/run_site.py --machine cad_backhoe --policy idle --viewer --realtime

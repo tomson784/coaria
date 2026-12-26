@@ -266,7 +266,7 @@ $PY scripts/run_site.py --machine sample_excavator --device gpu --granular mpm -
 
 ```bash
 export COARIA_MACHINE_PATH=$PWD/examples/machine_package     # または --machine-file <package>
-$PY scripts/run_site.py --machine sample_excavator                          # 運動学的な型、CPU
+$PY scripts/run_site.py --machine sample_excavator --motion kinematic       # 運動学的な型、CPU
 $PY scripts/run_site.py --machine sample_excavator --motion dynamic         # Genesis の履帯、CPU
 $PY scripts/run_site.py --machine sample_excavator --device gpu --cameras side,ego,chase
 ```
@@ -534,7 +534,7 @@ $PY scripts/run_site.py --machine sample_dump_truck --motion dynamic
 
 ```bash
 export COARIA_MACHINE_PATH=$PWD/examples/machine_package
-$PY scripts/run_site.py --machine sample_dump_truck                             # 運動学的な型、CPU
+$PY scripts/run_site.py --machine sample_dump_truck --motion kinematic          # 運動学的な型、CPU
 $PY scripts/run_site.py --machine sample_dump_truck --device gpu --cameras side,ego
 $PY scripts/run_site.py --machine sample_dump_truck --device gpu --granular mpm --cameras side   # 粒子で荷台を傾ける
 $PY scripts/run_truck_loading.py --machine cad_wl --truck sample_dump_truck --motion kinematic
@@ -757,7 +757,7 @@ $PY -m coaria.machines.check examples/machine_package/sample_mucking_loader --ru
 
 ```bash
 export COARIA_MACHINE_PATH=$PWD/examples/machine_package
-$PY scripts/run_site.py --machine sample_mucking_loader --seconds 5                       # 運動学的な型、CPU
+$PY scripts/run_site.py --machine sample_mucking_loader --motion kinematic --seconds 5    # 運動学的な型、CPU
 $PY scripts/run_site.py --machine sample_mucking_loader --motion dynamic --device gpu --cameras side,ego --seconds 8
 ```
 
