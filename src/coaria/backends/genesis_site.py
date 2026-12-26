@@ -36,6 +36,7 @@ from __future__ import annotations
 import time
 import warnings
 import weakref
+from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -74,6 +75,7 @@ from coaria.backends.render_setup import (
     camera_kwargs,
     make_mirror,
     quality_of,
+    refuse_with_nyx,
     render_res,
     scene_kwargs,
     vis_options,
@@ -338,6 +340,9 @@ class SiteSimulator:
                              "(no show_viewer)")
         if cfg.render_mode == "split" and self.quality.renderer == "raytracer":
             raise ValueError("render_mode 'split' needs the rasterizer (not the ray tracer)")
+        refuse_with_nyx(self.quality, {
+            f"granular={cfg.granular!r}": cfg.granular != "t0",
+            "render_mode='split'": cfg.render_mode == "split", "show_viewer": cfg.show_viewer})
         # "split" hands the drawn images over as "deferred" does (CameraFrames), one step later
         self._cam_frames = CameraFrames(
             self.frames, self.frame_stamps,
@@ -747,7 +752,7 @@ class SiteSimulator:
         self.scene = gs.Scene(
             sim_options=sim_opts,
             vis_options=vis_options(self.quality),
-            **scene_kwargs(self.quality),
+            **scene_kwargs(self.quality, nyx=True),
             **extra,
             viewer_options=gs.options.ViewerOptions(camera_pos=(-8, -14, 9),
                                                     camera_lookat=(4, 0, 1),
@@ -783,14 +788,27 @@ class SiteSimulator:
             self._add_granular_entities()
         elif pool:
             self._add_pool_entities()
-        self.cams = {n: self.scene.add_camera(res=render_res(self.quality, c.camera_res),
-                                              pos=(0, -15, 5), lookat=(0, 0, 1),
-                                              fov=self.camera_fov(n), far=600,
-                                              **camera_kwargs(self.quality))
-                     for n in c.cameras}
+        static = self._static_meshes()
+        nyx = self.quality.renderer == "nyx"
+        if nyx:
+            from coaria.backends.nyx_mirror import NyxMirror, add_nyx_camera
+            # static meshes, every terrain cell, room for the loads and the conveyor flow
+            self.mirror = NyxMirror(sum(len(m.faces) for _, m in static if m is not None)
+                                    + 2 * self.terrain.nx * self.terrain.ny + 50_000,
+                                    Path(c.out_dir) / "nyx")
+            self.cams = {n: add_nyx_camera(self.scene, self.quality,
+                                           render_res(self.quality, c.camera_res),
+                                           self.camera_fov(n), far=600.0) for n in c.cameras}
+        else:
+            self.cams = {n: self.scene.add_camera(res=render_res(self.quality, c.camera_res),
+                                                  pos=(0, -15, 5), lookat=(0, 0, 1),
+                                                  fov=self.camera_fov(n), far=600,
+                                                  **camera_kwargs(self.quality))
+                         for n in c.cameras}
         self.pipe = CameraPipeline(self.quality, c.cameras, c.seed, depth=c.depth_cameras,
                                    far=600.0, res=c.camera_res)
-        self.scene.build()
+        with self.mirror.building() if nyx else nullcontext():
+            self.scene.build()
         self._dof_names = [j.name for j in self.robot.joints if j.n_dofs]
         self._dof_idx = [j.dofs_idx_local[0] for j in self.robot.joints if j.n_dofs]
         self._base_idx = [self.robot.base_link.idx]
@@ -802,24 +820,10 @@ class SiteSimulator:
             self.unit.post_build()
         from coaria.backends import scene_assets as A
         rng = np.random.default_rng(c.seed + 3)
-        self.mirror = make_mirror(self.scene, self.quality)
-        if c.scenery:
-            ctr = (c.terrain_origin[0] + c.terrain_size[0] / 2,
-                   c.terrain_origin[1] + c.terrain_size[1] / 2)
-            piles = [((ctr[0] - 22.0, ctr[1] + 20.0), 8.0, 4.5, (0.55, 0.53, 0.50)),
-                     ((ctr[0] + 24.0, ctr[1] + 22.0), 7.0, 4.0, (0.66, 0.55, 0.42))]
-            for i, m in enumerate(A.field_scenery(c.scenery_field, ctr, c.seed, piles)):
-                self._replace(f"scenery_{i}", m)
-        if c.conveyor is not None and c.conveyor.model == "cad":
-            self._replace("conveyor", A.cad_model_mesh(
-                "cad_conveyor", A.cad_conveyor_pose(c.conveyor.head, c.conveyor.tail)))
-        elif c.conveyor is not None:
-            self._replace("conveyor", A.conveyor_mesh(c.conveyor.tail, c.conveyor.head,
-                                                      c.conveyor.width))
-        if c.conveyor is not None:
-            tail = np.asarray(c.conveyor.tail)
-            self._replace("conveyor_pile", A.stockpile((tail[0] - 3.5, tail[1] - 2.5), 4.0, 2.4,
-                                                       self.material.color, 9))
+        if not nyx:
+            self.mirror = make_mirror(self.scene, self.quality)
+        for key, m in static:
+            self._replace(key, m)
         nx, ny = self.terrain.nx, self.terrain.ny
         self._noise = rng.normal(0, 1, (nx, ny))
         self._fnoise = (fractal_noise((nx, ny), np.random.default_rng(c.seed + 11))
@@ -847,6 +851,29 @@ class SiteSimulator:
         self.timing.update(saved)
         self._cam_frames.readback_s = saved_rb
 
+    def _static_meshes(self) -> list[tuple]:
+        """(key, mesh) of the background and the conveyor with its pile."""
+        from coaria.backends import scene_assets as A
+        c, out = self.cfg, []
+        if c.scenery:
+            ctr = (c.terrain_origin[0] + c.terrain_size[0] / 2,
+                   c.terrain_origin[1] + c.terrain_size[1] / 2)
+            piles = [((ctr[0] - 22.0, ctr[1] + 20.0), 8.0, 4.5, (0.55, 0.53, 0.50)),
+                     ((ctr[0] + 24.0, ctr[1] + 22.0), 7.0, 4.0, (0.66, 0.55, 0.42))]
+            for i, m in enumerate(A.field_scenery(c.scenery_field, ctr, c.seed, piles)):
+                out.append((f"scenery_{i}", m))
+        if c.conveyor is not None and c.conveyor.model == "cad":
+            out.append(("conveyor", A.cad_model_mesh(
+                "cad_conveyor", A.cad_conveyor_pose(c.conveyor.head, c.conveyor.tail))))
+        elif c.conveyor is not None:
+            out.append(("conveyor", A.conveyor_mesh(c.conveyor.tail, c.conveyor.head,
+                                                    c.conveyor.width)))
+        if c.conveyor is not None:
+            tail = np.asarray(c.conveyor.tail)
+            out.append(("conveyor_pile", A.stockpile((tail[0] - 3.5, tail[1] - 2.5), 4.0, 2.4,
+                                                         self.material.color, 9)))
+        return out
+
     def _replace(self, key: str, mesh, T=None) -> None:
         draw_mesh(self.scene, self.mirror, self._dbg, self._dbg_T, key, mesh, T)
 
@@ -865,8 +892,13 @@ class SiteSimulator:
             cf.begin(self.pipe)  # deferred: the images of the previous camera tick
             # acquisition: the state just drawn
             stamp = self._tick * (10**9 // self.cfg.physics_hz)
+            nyx = self.quality.renderer == "nyx"
+            if nyx:  # draws all its cameras at the first read: all are posed before it
+                for name, cam in self.cams.items():
+                    self._set_camera_pose(name, cam)
             for k, (name, cam) in enumerate(self.cams.items()):
-                self._set_camera_pose(name, cam)
+                if not nyx:
+                    self._set_camera_pose(name, cam)
                 # The machine is posed without scene.step(), so the simulation step counter
                 # does not advance; the ray tracer (LuisaRender) only re-reads link poses when
                 # it does, unless forced. Force the first camera of the frame (as genesis_fleet).
@@ -1004,7 +1036,11 @@ class SiteSimulator:
             solver.set_base_links_quat(_R_to_quat(T[:3, :3])[None], self._base_idx)
         self._draw()
         if self.pool is not None:
-            self.pool.show_active()
+            if self.quality.renderer != "nyx":
+                self.pool.show_active()
+            elif self.cfg.hide_parked_grains:
+                self.mirror.hide(e for e, on in zip(self.pool.entities, self.pool.active,
+                                                    strict=True) if not on)
 
     def timing_snapshot(self) -> dict[str, float]:
         """`timing` (cumulative wall time [s] per part) plus "readback": the part of "render"

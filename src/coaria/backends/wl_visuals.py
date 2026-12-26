@@ -9,6 +9,9 @@ Genesis objects are passed in (scene); scene_assets is imported lazily.
 """
 from __future__ import annotations
 
+from contextlib import nullcontext
+from pathlib import Path
+
 import numpy as np
 
 from coaria.backends.parts.scene_draw import (  # noqa: F401 - the PAYLOAD_*, payload_* re-exported
@@ -103,7 +106,8 @@ class WLVisuals:
         from coaria.backends.render_setup import quality_of
         self.quality = quality_of(cfg)
         self.pipe = None  # CameraPipeline, with the cameras
-        self.mirror = None  # RayTraceMirror (ray-traced preset), after build
+        self.mirror = None  # RayTraceMirror (ray-traced preset), after build; or NyxMirror
+        self._static = None  # static display meshes, built once (`_static_meshes`)
         self._fnoise = None
         self._dbg: dict[str, object] = {}
         self._dbg_T: dict = {}  # key -> transform each debug mesh was drawn with (marker_inplace)
@@ -122,7 +126,15 @@ class WLVisuals:
         """Before scene.build()."""
         from coaria.backends.render_setup import CameraPipeline, camera_kwargs, render_res
         res = render_res(self.quality, self.cfg.camera_res)
+        nyx = self.quality.renderer == "nyx"
+        if nyx:
+            from coaria.backends.nyx_mirror import NyxMirror, add_nyx_camera
+            self.mirror = NyxMirror(self._triangle_budget(), Path(self.cfg.out_dir) / "nyx")
         for name in self.cfg.cameras:
+            if nyx:
+                self.cams[name] = add_nyx_camera(self.scene, self.quality, res,
+                                                 camera_fov(self.cfg, name), far=600.0)
+                continue
             self.cams[name] = self.scene.add_camera(res=res, pos=(0, -15, 5),
                                                     lookat=(6, 0, 1),
                                                     fov=camera_fov(self.cfg, name), far=600,
@@ -130,6 +142,37 @@ class WLVisuals:
         self.pipe = CameraPipeline(self.quality, self.cfg.cameras, self.cfg.seed,
                                    depth=getattr(self.cfg, "depth_cameras", ()), far=600.0,
                                    res=self.cfg.camera_res)
+
+    def building(self):
+        """Context for scene.build(): Nyx needs its display slot in the built scene."""
+        return self.mirror.building() if self.mirror is not None else nullcontext()
+
+    def _static_meshes(self) -> list[tuple]:
+        """(key, mesh, transform) of the scenery and the parked truck body."""
+        if self._static is not None:
+            return self._static
+        from coaria.backends import scene_assets as A
+        cfg, out = self.cfg, []
+        if cfg.scenery:
+            piles = [((-14.0, 22.0), 8.0, 4.5, (0.55, 0.53, 0.50)),
+                     ((28.0, 24.0), 7.0, 4.0, (0.66, 0.55, 0.42)),
+                     ((-20.0, -22.0), 9.0, 5.0, (0.48, 0.47, 0.46))]
+            plant = "cad" if getattr(cfg, "plant", "field") == "cad" else True
+            out += [(f"scenery_{i}", m, None) for i, m in enumerate(
+                A.field_scenery(getattr(cfg, "scenery_field", "pit"), (8.0, 0.0), cfg.seed,
+                                piles, plant=plant))]
+        if cfg.truck is not None:
+            out.append(("truck_body", A.truck_mesh(cfg.truck), self.truck_T))
+        self._static = out
+        return out
+
+    def _triangle_budget(self) -> int:
+        """Triangles to reserve in Nyx: the static meshes, every terrain cell, and room for the
+        loads (and the surface rocks of rocky material)."""
+        cfg = self.cfg
+        cells = round(cfg.terrain_size[0] / cfg.cell) * round(cfg.terrain_size[1] / cfg.cell)
+        static = sum(len(m.faces) for _, m, _ in self._static_meshes() if m is not None)
+        return static + 2 * cells + 50_000 + (400_000 if self.rocky else 0)
 
     def setup(self) -> None:
         """After scene.build(): static scenery and the random display data (seeded)."""
@@ -139,17 +182,11 @@ class WLVisuals:
         from coaria.backends.render_setup import make_mirror
         from coaria.rendering.payload_heap import warm_up as warm_up_payload_heap
         warm_up_payload_heap()  # numba kernels of the payload heap: now, not at the first draw
-        self.mirror = make_mirror(self.scene, self.quality)
-        if cfg.scenery:
-            piles = [((-14.0, 22.0), 8.0, 4.5, (0.55, 0.53, 0.50)),
-                     ((28.0, 24.0), 7.0, 4.0, (0.66, 0.55, 0.42)),
-                     ((-20.0, -22.0), 9.0, 5.0, (0.48, 0.47, 0.46))]
-            plant = "cad" if getattr(cfg, "plant", "field") == "cad" else True
-            for i, m in enumerate(A.field_scenery(getattr(cfg, "scenery_field", "pit"), (8.0, 0.0),
-                                                  cfg.seed, piles, plant=plant)):
-                self._replace(f"scenery_{i}", m)
-        if cfg.truck is not None:
-            self._replace("truck_body", A.truck_mesh(cfg.truck), self.truck_T)
+        if self.mirror is None:
+            self.mirror = make_mirror(self.scene, self.quality)
+        for key, m, T in self._static_meshes():
+            self._replace(key, m, T)
+        self._static = None
         nx = round(cfg.terrain_size[0] / cfg.cell)
         ny = round(cfg.terrain_size[1] / cfg.cell)
         self._color_noise = rng.normal(0, 1, (nx, ny))
@@ -258,14 +295,23 @@ class WLVisuals:
             self._replace("payload_rocks", m, T)
 
     # ------------------------------------------------------------------ cameras
+    def _pose_nyx(self, poses: dict) -> None:
+        """Nyx draws all its cameras at the first read, so all are posed before it."""
+        if self.quality.renderer == "nyx":
+            for name, cam in self.cams.items():
+                pos, look, *up = poses[name]
+                cam.set_pose(pos=pos, lookat=look, up=tuple(up[0]) if up else (0.0, 0.0, 1.0))
+
     def render_submit(self, poses: dict, sync_scene: bool = False) -> dict[str, np.ndarray]:
         """Draw every camera with its colour read deferred (`deferred_readback`); the images
         come from `render_collect`. Cameras whose read cannot be deferred (depth for the
         sensor model, ray tracer) are returned now."""
         now = {}
+        self._pose_nyx(poses)
         for k, (name, cam) in enumerate(self.cams.items()):
             pos, look, *up = poses[name]
-            cam.set_pose(pos=pos, lookat=look, up=tuple(up[0]) if up else (0.0, 0.0, 1.0))
+            if self.quality.renderer != "nyx":
+                cam.set_pose(pos=pos, lookat=look, up=tuple(up[0]) if up else (0.0, 0.0, 1.0))
             img = self.pipe.submit(name, cam, force_render=sync_scene and k == 0)
             if img is not None:
                 now[name] = img
@@ -282,6 +328,8 @@ class WLVisuals:
 
     def render_discard(self) -> int:
         """Drop the deferred images not collected (reset); the number dropped."""
+        if self.quality.renderer == "nyx":
+            return 0
         from coaria.backends.deferred_readback import discard
         return sum(discard(cam) for cam in self.cams.values())
 
@@ -289,10 +337,12 @@ class WLVisuals:
         """RGB of every camera. sync_scene: force the renderer to re-read the entity poses
         (a visual-only scene is never stepped, so Genesis would keep the cached poses)."""
         out = {}
+        self._pose_nyx(poses)
         for k, (name, cam) in enumerate(self.cams.items()):
             pos, look, *up = poses[name]
             # explicit up: without it Genesis reuses the previous camera y axis, so the roll
             # depended on the history of poses (and differed between sync and async scenes)
-            cam.set_pose(pos=pos, lookat=look, up=tuple(up[0]) if up else (0.0, 0.0, 1.0))
+            if self.quality.renderer != "nyx":
+                cam.set_pose(pos=pos, lookat=look, up=tuple(up[0]) if up else (0.0, 0.0, 1.0))
             out[name] = self.pipe.render(name, cam, force_render=sync_scene and k == 0)
         return out

@@ -1,0 +1,3 @@
+# Build context: only the package list is needed (docker/Dockerfile.nyx).
+*
+!docker/nyx-requirements.txt

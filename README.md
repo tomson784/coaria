@@ -84,12 +84,13 @@ More demos, one per scene and machine with a GIF and a YouTube link: [docs/galle
 | Physics | Genesis rigid bodies. Dynamic and kinematic variants for every CAD machine ([dynamics_scope.md](docs/dynamics_scope.md)). Defaults: dynamic for wheel loader digging and truck loading, kinematic for `run_site.py` (cad_backhoe, cad_backhoe20, cad_dozer, cad_truck) and the multi-machine demo | Dynamic variants do not reproduce bit for bit from run to run |
 | T0 terrain and grain pool | Height field + volume ledger; rigid grain pool by default in the dig, truck-loading, site and fleet demos (`--grains 0` turns it off) | No internal soil stress; material parameters are not calibrated |
 | Multi-machine | One terrain shared by several machines that coordinate through dispatch signals (`run_fleet.py`) | Layout is a demo layout, not site data |
-| Cameras | Multiple views, asynchronous rendering and deferred readback (images read back one camera period later; not deferred shading), render settings `--renderer` (`rasterizer` / `raytracer`) × `--quality` (`fast` / `balanced` / `camera`), camera appearance variation, `ego` view; depth images on the ROS 2 bridge (opt-in) | Rendering dominates the cost with several cameras |
+| Cameras | Multiple views, asynchronous rendering and deferred readback (images read back one camera period later; not deferred shading), render settings `--renderer` (`rasterizer` / `raytracer` / experimental `nyx`) × `--quality` (`fast` / `balanced` / `camera`), camera appearance variation, `ego` view; depth images on the ROS 2 bridge (opt-in) | Rendering dominates the cost with several cameras |
 | LiDAR | Height-field ray casting, other objects opt-in (machines and trucks as their rendered triangle meshes, numba from `[sim]`), PointCloud2 with optional `ring` / `time`, a second LiDAR mount `rear` | Point layout and timing conventions are provisional |
 | IMU, GNSS, encoders | Machine I/O sensor suites: GNSS (with dual-antenna heading and velocity), IMU, joint encoders, wheel / track speed, for `cad_wl`, cad_backhoe, cad_backhoe20, cad_dozer and cad_truck | Mounts, noise, rates and delays are examples, not real-machine data |
 | ROS 2 SIM bridge | Realtime / lockstep, Mock or Genesis backend, cameras, joint states, reset, truck loading as a sample. Experimental C++ frontend with shared memory. Optional `/wl` topic remap | Runs in Docker (ROS 2 Jazzy). The bridge-overhead target (≤ 10 %) depends on machine, frontend and sensors; see [ros2.md](docs/ros2.md) |
 | Machine packages | Your own excavator, bulldozer, wheel loader or dump truck from a directory outside the source tree: URDF + `coaria_machine.toml` (joints, tool contact, cameras, LiDAR, dynamic values, converter, sensor suites); `COARIA_MACHINE_PATH`, `--machine-file`, Docker mount; check tool `python -m coaria.machines.check` ([tutorial](docs/extending/tutorial_own_machine.md)) | Kinds `excavator`, `dozer`, `wheel_loader`, `dump_truck`; a machine with its own mechanism is `custom` (`format = 2`, [§13](docs/extending/machine_package_format.md#13-kind-custom-a-machine-with-its-own-mechanism-format-2)); not in the multi-machine scene; the truck-loading demo's layout fits the built-in sizes |
 | Ray tracer | `--renderer raytracer` (look `camera`) for offline rendering | Slower than real time; needs a LuisaRender build |
+| Nyx (experimental) | `--renderer nyx`: path-traced images near real time for the wheel loader, the backhoes, the bulldozer, the dump truck and the fleet ([architecture.md §8.5](docs/architecture.md#85-nyx-experimental)) | Native Linux with a ray tracing GPU, in a separate venv or Docker image; slower than the rasterizer; no particles or depth images |
 | Measurement | RTF, step-time percentiles, overrun fraction and a time breakdown in `report.json` | Measured on one machine only (see [Requirements](#requirements-and-tested-environment)) |
 | Not implemented | LeRobot / VLA adapters, Replay | |
 
@@ -107,7 +108,7 @@ check those documents for what has been measured.
 
 | Item | Tested | Notes |
 |---|---|---|
-| OS | Ubuntu 22.04.5 on WSL2 | Native Linux has not been tested |
+| OS | Ubuntu 22.04.5 on WSL2 | Native Linux checked only with the Nyx environment (Ubuntu 24.04, numpy 2.3.5) |
 | GPU | NVIDIA RTX 4060 Ti 8 GB | Used for rendering; physics runs on the CPU by default. Not needed for the core and Mock |
 | Python | 3.12 (uv venv) for the simulator | Core, Mock and contract tests: Python 3.11 or newer, standard library only |
 | Simulator | genesis-world 1.5.0, torch 2.11.0 (cu128) | Pinned in the `sim` extra |

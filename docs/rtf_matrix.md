@@ -796,7 +796,7 @@ Mean per control step (50 ms) [ms].
 
 | Condition | Reason |
 |---|---|
-| Nyx (the high-quality renderer of Genesis) | Does not run on the measurement PC (WSL2, §2.1) (it also crashes in Docker because it cannot create the device; [rendering_basics.md §6.4](rendering_basics.md#64-nyx-and-madrona-not-used)) |
+| Nyx (the high-quality renderer of Genesis) | Does not run on the measurement PC (WSL2, §2.1) (it also crashes in Docker because it cannot create the device; [rendering_basics.md §6.4](rendering_basics.md#64-nyx-and-madrona)) |
 | `async` and `async-drop` for `cad_backhoe` / `cad_dozer` / `cad_truck` / `cad_backhoe20` / `fleet` | Not in `run_site.py` and `run_fleet.py` (only `sync` and `deferred`) |
 | 2 and 4 cameras, `balanced` / `photo` and 1280x720 for `cad_backhoe20` and loading. 2 cameras, `photo` and 1280x720 for `cad_dozer` and `cad_truck` | Conditions were narrowed (`cad_backhoe` was used as the representative of the `run_site.py` machines. For `cad_dozer` and `cad_truck`, only 4 cameras `fast` and 1 camera `balanced` with pool 60) |
 | `fleet` 2 cameras and 1280x720 with cell 0.1, 4 cameras and `balanced` with cell 0.2. `photo` only for 1 camera with cell 0.2 | Same as above |

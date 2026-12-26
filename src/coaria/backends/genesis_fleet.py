@@ -52,6 +52,7 @@ from __future__ import annotations
 import math
 import time
 import warnings
+from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -108,6 +109,7 @@ from coaria.backends.render_setup import (
     camera_kwargs,
     make_mirror,
     quality_of,
+    refuse_with_nyx,
     render_res,
     scene_kwargs,
     vis_options,
@@ -329,6 +331,7 @@ class FleetSimulator:
             raise ValueError(f"unknown truck {cfg.truck!r} (choose from {sorted(TRUCKS)}, or a "
                              "dump-truck machine package on $COARIA_MACHINE_PATH)")
         self.quality = quality_of(cfg)
+        refuse_with_nyx(self.quality, {"granular": cfg.granular is not None})
         self.cfg = cfg
         self.material = MATERIALS[cfg.material]
         self.dt = 1.0 / cfg.physics_hz
@@ -1207,7 +1210,7 @@ class FleetSimulator:
             # trucks: wheels hang from suspension hubs, never collide with their own chassis
             rigid_options=gs.options.RigidOptions(enable_self_collision=False, **pairs),
             vis_options=vis_options(self.quality),
-            **scene_kwargs(self.quality),
+            **scene_kwargs(self.quality, nyx=True),
             show_viewer=False)
         from coaria.backends import scene_assets as A
         ctr = (c.terrain_origin[0] + c.terrain_size[0] / 2,
@@ -1275,14 +1278,30 @@ class FleetSimulator:
             self._truck_ents = {tr.name: self.scene.add_entity(
                 gs.morphs.URDF(file=str(cad_urdf), fixed=True),
                 material=gs.materials.Kinematic()) for tr in self.trucks}
-        self.cams = {n: self.scene.add_camera(res=render_res(self.quality, c.camera_res),
-                                              pos=(0, -15, 5),
-                                              lookat=(0, 0, 1),
-                                              fov=self._ego[n].vfov_deg if n in self._ego else 55,
-                                              far=600,
-                                              **camera_kwargs(self.quality))
-                     for n in c.cameras}
-        self.scene.build()
+        self._truck_mesh = {tr.name: A.truck_mesh(tr.spec)
+                            for tr in self.trucks if tr.name not in self._truck_ents}
+        static = self._static_meshes(ctr)
+        nyx = self.quality.renderer == "nyx"
+        if nyx:
+            from coaria.backends.nyx_mirror import NyxMirror, add_nyx_camera
+            # static meshes, truck bodies, every terrain cell, room for the four loads
+            self.mirror = NyxMirror(
+                sum(len(m.faces) for m in [*(m for _, m in static), *self._truck_mesh.values()]
+                    if m is not None) + 2 * self.terrain.nx * self.terrain.ny + 50_000,
+                self.out / "nyx")
+            self.cams = {n: add_nyx_camera(
+                self.scene, self.quality, render_res(self.quality, c.camera_res),
+                self._ego[n].vfov_deg if n in self._ego else 55, far=600.0) for n in c.cameras}
+        else:
+            self.cams = {n: self.scene.add_camera(res=render_res(self.quality, c.camera_res),
+                                                  pos=(0, -15, 5),
+                                                  lookat=(0, 0, 1),
+                                                  fov=self._ego[n].vfov_deg if n in self._ego else 55,
+                                                  far=600,
+                                                  **camera_kwargs(self.quality))
+                         for n in c.cameras}
+        with self.mirror.building() if nyx else nullcontext():
+            self.scene.build()
         if self.particles:  # before the trucks are placed: the warm-up resets the scene
             self._granular_post_build()
         elif self.pool is not None:
@@ -1301,14 +1320,10 @@ class FleetSimulator:
             self._dofs[key] = ([j.name for j in ent.joints if j.n_dofs],
                                [j.dofs_idx_local[0] for j in ent.joints if j.n_dofs])
         rng = np.random.default_rng(c.seed + 3)
-        self.mirror = make_mirror(self.scene, self.quality)
-        if c.scenery:
-            # background stockpiles clear of the truck lanes (y = 5.3 and -34)
-            piles = [((ctr[0] - 26.0, ctr[1] + 40.0), 8.0, 4.5, (0.55, 0.53, 0.50)),
-                     ((ctr[0] + 30.0, ctr[1] + 42.0), 7.0, 4.0, (0.66, 0.55, 0.42))]
-            for i, m in enumerate(A.field_scenery(c.scenery_field, ctr, c.seed, piles,
-                                                  plant=c.plant or False)):
-                self._replace(f"scenery_{i}", m)
+        if not nyx:
+            self.mirror = make_mirror(self.scene, self.quality)
+        for key, m in static:
+            self._replace(key, m)
         self._noise = rng.normal(0, 1, self.terrain.height.shape)
         self._fnoise = (fractal_noise(self.terrain.height.shape, np.random.default_rng(c.seed + 11))
                         if self.quality.terrain_detail else None)
@@ -1318,10 +1333,20 @@ class FleetSimulator:
             from coaria.rendering.payload_heap import warm_up as warm_up_payload_heap
             warm_up_payload_heap()  # payload heap kernels: at setup, not at the first draw
         self._tiles = A.TerrainTiles(self.terrain.height.shape)
-        self._truck_mesh = {tr.name: A.truck_mesh(tr.spec)
-                            for tr in self.trucks if tr.name not in self._truck_ents}
         self._truck_drawn = {}
         self._built = True
+
+    def _static_meshes(self, ctr) -> list[tuple]:
+        """(key, mesh) of the background around `ctr`."""
+        from coaria.backends import scene_assets as A
+        c = self.cfg
+        if not c.scenery:
+            return []
+        # background stockpiles clear of the truck lanes (y = 5.3 and -34)
+        piles = [((ctr[0] - 26.0, ctr[1] + 40.0), 8.0, 4.5, (0.55, 0.53, 0.50)),
+                 ((ctr[0] + 30.0, ctr[1] + 42.0), 7.0, 4.0, (0.66, 0.55, 0.42))]
+        return [(f"scenery_{i}", m) for i, m in enumerate(A.field_scenery(
+            c.scenery_field, ctr, c.seed, piles, plant=c.plant or False))]
 
     def _replace(self, key: str, mesh, T=None) -> None:
         self._dbg_sig.pop(key, None)
@@ -1434,22 +1459,34 @@ class FleetSimulator:
                 self._truck_drawn[tr.name] = (T.copy(), h.revision)
         self._pose_entities(poses)
         if self.pool is not None:
-            self.pool.show_active()
+            if self.quality.renderer != "nyx":
+                self.pool.show_active()
+            elif self.cfg.hide_parked_grains:
+                self.mirror.hide(e for e, on in zip(self.pool.entities, self.pool.active,
+                                                    strict=True) if not on)
         t1 = time.perf_counter()
         cf = self._cam_frames
         # one current GL context for all the cameras of the tick (gl_context)
         with gl_context.holding(self.cams.values()):
             cf.begin(self.pipe)  # deferred: the images of the previous camera tick
+            nyx = self.quality.renderer == "nyx"
+            if nyx:  # draws all its cameras at the first read: all are posed before it
+                for name, cam in self.cams.items():
+                    self._set_camera_pose(name, cam)
             for k, (name, cam) in enumerate(self.cams.items()):
-                pos, look, *up = self.camera_pose(name)
-                cam.set_pose(pos=np.asarray(pos, float), lookat=np.asarray(look, float),
-                             up=tuple(up[0]) if up else (0.0, 0.0, 1.0))
+                if not nyx:
+                    self._set_camera_pose(name, cam)
                 # the scene is never stepped: force the renderer to re-read the entity poses.
                 # acquisition time: the state just drawn
                 cf.render(self.pipe, name, cam, self.t_ns, force_render=k == 0)
             cf.end(self.pipe)
         self.timing["vis"] += t1 - t0
         self.timing["render"] += time.perf_counter() - t1
+
+    def _set_camera_pose(self, name: str, cam) -> None:
+        pos, look, *up = self.camera_pose(name)
+        cam.set_pose(pos=np.asarray(pos, float), lookat=np.asarray(look, float),
+                     up=tuple(up[0]) if up else (0.0, 0.0, 1.0))
 
     def flush_render(self) -> int:
         """Read back the images still pending (render_mode "deferred": the last camera tick of a

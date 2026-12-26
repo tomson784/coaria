@@ -796,7 +796,7 @@ NumPy の行は、5 つの環境変数 `COARIA_TERRAIN_KERNEL`、`COARIA_WHEEL_S
 
 | 条件 | 理由 |
 |---|---|
-| Nyx（Genesis の高品質レンダラー） | 計測の PC（WSL2、§2.1）では動かない（Docker でもデバイスを作れずに落ちる。[rendering_basics.ja.md §6.4](rendering_basics.ja.md#64-nyx-と-madrona使っていない)） |
+| Nyx（Genesis の高品質レンダラー） | 計測の PC（WSL2、§2.1）では動かない（Docker でもデバイスを作れずに落ちる。[rendering_basics.ja.md §6.4](rendering_basics.ja.md#64-nyx-と-madrona)） |
 | `cad_backhoe` / `cad_dozer` / `cad_truck` / `cad_backhoe20` / `fleet` の `async`・`async-drop` | `run_site.py` と `run_fleet.py` にない（`sync`・`deferred` だけ） |
 | `cad_backhoe20`・積込みの 2・4 台、`balanced` / `photo`、1280x720。`cad_dozer`・`cad_truck` の 2 台、`photo`、1280x720 | 条件を絞った（`cad_backhoe` を `run_site.py` の建機の代表にした。`cad_dozer`・`cad_truck` はプール 60 の 4 台 `fast` と 1 台 `balanced` だけ） |
 | `fleet` のセル 0.1 の 2 台・1280x720、セル 0.2 の 4 台・`balanced`。`photo` はセル 0.2 の 1 台だけ | 同上 |

@@ -14,8 +14,10 @@ from coaria.rendering.camera_model import CameraModel, CameraModelRanges
 from coaria.rendering.quality import PRESETS, parse_overrides, pinhole_refusal, render_quality
 
 # (renderer, quality) pairs
-WARPED = (("rasterizer", "camera"), ("raytracer", "camera"))
-PINHOLE = (("rasterizer", "fast"), ("rasterizer", "balanced"))
+WARPED = (("rasterizer", "camera"), ("raytracer", "camera"), ("nyx", "camera"))
+# nyx: projection measured against the pinhole model (centre and corners within 0.5 px at
+# 640x360, gs-nyx-plugin 0.1.12, 2026-12-26)
+PINHOLE = (("rasterizer", "fast"), ("rasterizer", "balanced"), ("nyx", "balanced"))
 
 
 def test_presets_split_into_pinhole_and_warped():

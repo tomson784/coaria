@@ -36,7 +36,7 @@ COARIA（Construction Operations Architecture for Robotics Integration and Auton
   - [8.2 ラスタライザ（既定）](#82-ラスタライザ既定)
   - [8.3 描画の設定（`rendering/quality.py`）](#83-描画の設定renderingqualitypy)
   - [8.4 レイトレーサ（LuisaRender、`--renderer raytracer`）](#84-レイトレーサluisarender--renderer-raytracer)
-  - [8.5 Nyx（評価のみ、使えない）](#85-nyx評価のみ使えない)
+  - [8.5 Nyx（実験的）](#85-nyx実験的)
   - [8.6 その他](#86-その他)
 - [9. 設定と入口](#9-設定と入口)
   - [9.1 設定](#91-設定)
@@ -380,7 +380,7 @@ flowchart LR
 | fast_simplification | 0.2.0 | `pyproject.toml` の `[test]` で固定（Genesis の依存。CAD メッシュの間引き） |
 | LuisaRender | Genesis のサブモジュールと同じコミット `ac034080`、CUDA 12.3 でビルド | 確かめた版。リポジトリ外。Python の依存には入れない |
 | Mesa（WSL2 ホスト） | 23.2.1 | 確かめた版（[manual.ja.md §2.5](manual.ja.md#25-docker-で動かす)） |
-| gs-nyx-plugin / gs-nyx | 0.1.12（評価のみ、使っていない） | [§8.5](#85-nyx評価のみ使えない) |
+| gs-nyx-plugin / gs-nyx | 0.1.12（実験的、別の venv） | [§8.5](#85-nyx実験的) |
 
 ### 8.2 ラスタライザ（既定）
 
@@ -415,11 +415,60 @@ flowchart LR
 - OptiX: WSL2 のドライバには Linux 用の `libnvoptix` がありません。同じ系列の NVIDIA Linux ドライバから4つのファイルを取り出して手元のディレクトリに置き、環境変数 `COARIA_OPTIX_DIR` で指定します。COARIA が絶対パスと `RTLD_GLOBAL` で先に読み込みます（`render_setup.preload_optix`）。ファイルはリポジトリに入れず、再配布しません。
 - OptiX が使えない環境では、`--renderer raytracer` は説明付きの `RuntimeError` で止まります。
 
-### 8.5 Nyx（評価のみ、使えない）
+### 8.5 Nyx（実験的）
 
-- Nyx は Genesis のプラグイン（`gs-nyx-plugin`）で、Vulkan の GPU パストレーサです。
-- WSL2 では使えません。Vulkan で見えるデバイスが llvmpipe だけで、Mesa の dozen（Vulkan over D3D12）にはレイトレーシングの拡張がありません。
-- COARIA の debug メッシュを Nyx に渡す経路もありません。
+Nyx は Genesis のプラグイン（`gs-nyx-plugin`）で、Vulkan の GPU パストレーサです。ホイールローダー（`run_dig.py`、`run_truck_loading.py`）、バックホウ・ブルドーザー・ダンプトラックの 1 台の場面（`run_site.py`: `cad_backhoe`・`cad_backhoe20`・`cad_dozer`・`cad_truck`）、複数台の場面（`run_fleet.py`）が `--renderer nyx`（品質は `balanced`（既定）か `camera`）で使えます。既定の描画はラスタライザのままです。
+
+- **環境**: 素の Linux と、レイトレーシングの Vulkan 拡張を持つ GPU が要ります。WSL2 では使えません（見えるデバイスが llvmpipe だけで、Mesa の dozen にはレイトレーシングの拡張がありません）。プラグインは numpy 2.4 未満を求め、COARIA の固定は 2.5.5 なので、別の venv に入れます。Docker のイメージもあります（[manual.ja.md §2.6](manual.ja.md#26-docker-で-nyx-を使う実験的)）。
+
+  ```bash
+  python3 -m venv ../venv-nyx
+  ../venv-nyx/bin/pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cu128
+  ../venv-nyx/bin/pip install genesis-world==1.5.0 gs-nyx-plugin==0.1.12 trimesh==5.2.2 networkx==3.7 \
+      imageio==2.38.2 imageio-ffmpeg==0.8.2 matplotlib==3.11.2 pycollada==0.9.3 numba==0.68.1
+  PYTHONPATH=src ../venv-nyx/bin/python scripts/run_dig.py --machine cad_wl --renderer nyx --cameras ego
+  ```
+
+- **表示メッシュ**: Nyx は debug メッシュを描きません。`NyxMirror`（`backends/nyx_mirror.py`、`RayTraceMirror` と同じ `set`）が、プラグインが流体の表面に使う動的メッシュの枠を 1 つ借り、地形タイル・積荷・背景で分け合います。面の数の上限は構築時に決まり、超えると `ValueError` です。
+- **機体**: Nyx は URDF の部品をリンク名だけで区別し、1 リンクに visual が複数あると一部しか描きません。そこで visual を 1 つずつ別のインスタンスとして渡します。物理のシーンは変えません（`cad_wl` の掘削 14 s と、`run_site.py` の 4 機種と複数台の場面の運動学的・動力学的な型・剛体粒プールで、時間の計測を除く記録の全列と最後の地形がラスタライザと一致）。色は sRGB からリニア値に変換します。
+- **描画だけの機体**: `run_site.py` の `--motion dynamic` と複数台の場面は、表示用の機体を Kinematic ソルバーに置きますが、プラグインは剛体ソルバーしか読みません。`NyxMirror` が 2 つを 1 つに見せます。使っていない剛体粒は床の下へ動かして隠します。
+- **使えない組み合わせ**（`ValueError`）: 粒子、ビューア、深度カメラ。ホイールローダーでは運動学的な型・剛体粒プール・`async` の描画、`run_site.py` では `split` の描画も使えません。
+- **画像の時刻**: `deferred` でも画像をその場で読むので、`frames` に入るのはラスタライザの `deferred` より 1 枚早い画像です（取得時刻の印は正しい）。
+- **版とライセンス**: プラグインの内部に依存するので 0.1.12 だけを受け付けます。`gs-nyx` と `gs-nyx-plugin` 0.1.12 の PyPI の配布物には、ライセンスの記載が見つかりませんでした。COARIA には含めず、使う人が入れます。Nyx を入れた Docker のイメージも配布しないでください。
+- **見た目**: 太陽の強さは見た目で決めた暫定値です。山の裾に細い黒い点線が出ることがあります（地形の表示が床から 2 cm 浮いているための影と推測。未対応）。
+- **キャッシュ**: プラグインは実行したディレクトリに `__nyx_cache__/` を作ります（この環境で 134 MB、`.gitignore` 済み）。消しても作り直されます。
+- **環境変数**: ROS 2 の設定を読み込んだシェルでは、venv に ROS の Python とライブラリが混ざらないように `env -u LD_LIBRARY_PATH PYTHONNOUSERSITE=1` を付けます（`PYTHONPATH` は `src` だけにする）。
+- **未確認**: ROS 2 のブリッジ、ほかの GPU とドライバ、`--device gpu`。
+
+計測（2026-12-26、Ubuntu 24.04、RTX 2080 Ti、ドライバ 580.196.07、物理は CPU、`cad_wl` の土の掘削、640x360、`balanced`、`deferred`、制御 1 回 = 50 ms、ROS なし、最初の 1 s を除く 13 s）:
+
+| 描画 | カメラ | LiDAR | RTF | 制御 1 回の中央値 | うち描画 | 50 ms を超えた割合 |
+|---|---|---|---|---|---|---|
+| nyx（16 spp） | ego | なし | 1.10 | 45.3 ms | 13.7 ms | 32 % |
+| nyx（16 spp） | ego | roof | 1.08 | 45.9 ms | 14.0 ms | 37 % |
+| nyx（16 spp） | ego, chase | なし | 0.89 | 55.7 ms | 24.0 ms | 72 % |
+| rasterizer | ego | なし | 1.16 | 43.2 ms | 8.4 ms | 27 % |
+| rasterizer | ego | roof | 1.14 | 43.5 ms | 8.9 ms | 29 % |
+
+バックホウ・ブルドーザー・ダンプトラックの RTF（同じ PC、`run_site.py`、ego カメラ 1 台、剛体粒 60、材料は crushed_stone、640x360、`balanced`、`deferred`、ROS・LiDAR なし、最初の 10 s、各 1 回）:
+
+| 機械 | 運動学的 nyx | 運動学的 rasterizer | 動力学的 nyx | 動力学的 rasterizer |
+|---|---|---|---|---|
+| `cad_backhoe` | 1.38 | 1.56 | 1.09 | 1.20 |
+| `cad_backhoe20` | 1.25 | 1.34 | 0.99 | 1.08 |
+| `cad_dozer` | 1.27 | 1.44 | 1.12 | 1.22 |
+| `cad_truck` | 1.97 | 2.80 | 1.64 | 2.04 |
+
+ダンプの 10 s は積込の前の走行だけです。
+
+複数台の RTF（同じ PC、`run_fleet.py`、バックホウ・ホイールローダー・ダンプ 2 台、剛体粒 60、640x360、`balanced`、`deferred`、ROS なし、最初の 20 s、各 1 回）。物理だけで制御時間の大半を使うので、どちらの描画でも 1 に届きません:
+
+| カメラ | 運動学的 nyx | 運動学的 rasterizer | 動力学的 nyx | 動力学的 rasterizer |
+|---|---|---|---|---|
+| 1 台（ego_loader） | 0.83 | 0.91 | 0.63 | 0.71 |
+| 4 台（ego_loader, ego_excavator, ego_truck_a, overview） | 0.54 | 0.74 | 0.46 | 0.59 |
+
+描画だけの時間は `scripts/bench_render_methods.py`（静的な地形）と `scripts/bench_nyx_mirror.py`（全面を毎フレーム更新）で測れます。
 
 ### 8.6 その他
 
@@ -565,6 +614,6 @@ flowchart LR
 - 契約（`Action`、`wheel_loader/0.1`、時刻の規則）は暫定です。連携先（実機側）と合意していません。
 - `SensorFrame` は記述子だけです。バッファの所有権、lease、CUDA event は未実装です。小さなセンサー（GNSS、IMU、関節エンコーダ、車輪速）は `coaria.core.sensors` とセンサーセットで出せます（[machine_io.ja.md](machine_io.ja.md)）。
 - LiDAR: 地形は、表示用の高さ場（T0 に、粒子のパッチがあるときは粒子の代理の高さ場を重ねたもの。[granular_entities.ja.md](granular_entities.ja.md) §3.4）へのレイの投射です（`terrain/raycast.py`、`rendering/lidar_model.py`）。物体は `lidar_objects`（opt-in）で足します。機械のリンクとトラックは描画と同じ表示メッシュに投射し（`rendering/lidar_mesh.py` の BVH。numba、なければ NumPy）、剛体粒は球、荷台の積荷は荷台の座標の高さ場です（`rendering/lidar_objects.py`）。実時間ではスキャンをワーカースレッドで回します（`backends/lidar_producer.py`、`rendering/lidar_worker.py`）。取り付けは `robots/lidar_mounts.py` です。debug メッシュは Genesis のレイの対象にならないので、Genesis の `Raycaster` は使いません。
-- ネイティブ Linux での NVIDIA の EGL、OptiX（`COARIA_OPTIX_DIR` 不要の見込み）、Nyx は未確認です。
+- ネイティブ Linux での NVIDIA の EGL、OptiX（`COARIA_OPTIX_DIR` 不要の見込み）は未確認です。
 - コンテナの中のレイトレーサは未確認です。ROS 2 は Docker のイメージ（Jazzy）で動きます（[ros2.ja.md](ros2.ja.md) §12）。
 - 性能（RTF など）は、[realtime_performance.ja.md](realtime_performance.ja.md) と [rtf_matrix.ja.md](rtf_matrix.ja.md) の実測値を見てください。ほとんどが各1回の計測です。

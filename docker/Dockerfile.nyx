@@ -1,0 +1,40 @@
+# COARIA with the experimental Nyx renderer (docs/manual.md §2.6), kept small:
+# - no compiler, no triton (torch.compile), no cuDNN kernels (convolutions / RNNs on the GPU):
+#   COARIA's simulation and Nyx use none of them. --build-arg KEEP_CUDNN=1 keeps cuDNN.
+# - the Python environment only, as docker/Dockerfile: the repository is mounted at /workspace.
+# No NVIDIA driver libraries are installed; the NVIDIA container runtime provides them, with the
+# Vulkan driver and its ray tracing part (capability `graphics`). Native Linux only, not WSL2.
+FROM ubuntu:24.04
+
+ARG DEBIAN_FRONTEND=noninteractive
+# libdrm: loaded by gs_nyx at start; the GL / X11 libraries: Genesis and opencv
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        python3 python3-venv ca-certificates \
+        libegl1 libgl1 libgles2 libglu1-mesa libglib2.0-0 libsm6 libxext6 libxrender1 libx11-6 \
+        libdrm2 libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV VIRTUAL_ENV=/opt/venv PATH=/opt/venv/bin:$PATH PIP_NO_CACHE_DIR=1 PIP_NO_COMPILE=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+# What is not needed is deleted in the layer that installs it, so it takes no space.
+RUN python3 -m venv $VIRTUAL_ENV \
+    && pip install --no-deps torch==2.11.0 --index-url https://download.pytorch.org/whl/cu128 \
+    && rm -rf $VIRTUAL_ENV/lib/python3.12/site-packages/torch/include
+
+ARG KEEP_CUDNN=0
+COPY docker/nyx-requirements.txt /tmp/nyx-requirements.txt
+# libcudnn.so.9 itself stays: libtorch_cuda.so links to it; it loads the others when used
+RUN pip install --no-deps -r /tmp/nyx-requirements.txt \
+    && cd $VIRTUAL_ENV/lib/python3.12/site-packages/nvidia \
+    && if [ "$KEEP_CUDNN" = 0 ]; then \
+           find cudnn/lib -name 'libcudnn_*' -delete; rm -rf cudnn/include; fi \
+    && find . -name '*.a' -delete
+
+# Source comes from the bind mount; caches go to a writable HOME for any --user.
+ENV PYTHONPATH=/workspace/src HOME=/home/coaria PYTHONDONTWRITEBYTECODE=1 \
+    NUMBA_CACHE_DIR=/home/coaria/.cache/numba \
+    NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics
+RUN mkdir -p /home/coaria/.cache /workspace && chmod 1777 /home/coaria /home/coaria/.cache
+WORKDIR /workspace
+CMD ["python", "scripts/run_dig.py", "--machine", "cad_wl", "--renderer", "nyx", \
+     "--cameras", "ego", "--seconds", "5"]

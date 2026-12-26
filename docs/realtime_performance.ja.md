@@ -135,7 +135,7 @@
 | 読み戻しの非同期化（PBO等） | 1台あたり数msを削減 | pyrender/Genesisの改造が必要 |
 | 遠景の簡略化（`--no-scenery` 相当を既定に） | forward passの短縮 | 見た目が落ちる。`--no-scenery` の値は [rtf_matrix.ja.md](rtf_matrix.ja.md) §4.9 |
 | `run_site.py`（cad_backhoe・cad_backhoe20・cad_dozer・cad_truck）・fleet の別プロセス描画（`async`） | 物理・制御が描画に関係なく周期どおり | `run_site.py` と `run_fleet.py` は `sync`・`deferred` だけ |
-| Nyx（高品質レンダラ） | 写実性 | さらに重くなる見込み。重ければ高速な描画を既定にする |
+| Nyx（高品質レンダラ、実験的） | 写実性 | ホイールローダーのカメラ 1 台で、描画が約 5 ms 増える（RTF 1.16 → 1.10、RTX 2080 Ti。[architecture.ja.md §8.5](architecture.ja.md#85-nyx実験的)）。既定は高速な描画のまま |
 
 ---
 

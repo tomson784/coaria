@@ -865,7 +865,7 @@ def test_dynamic_site_body_gets_the_parameters_of_the_config(machine, own, monke
     monkeypatch.setitem(sys.modules, "genesis", MagicMock())
     monkeypatch.setattr(genesis_site, "_disable_marker_xray", lambda: None)
     monkeypatch.setattr(genesis_site, "vis_options", lambda q: None)
-    monkeypatch.setattr(genesis_site, "scene_kwargs", lambda q: {})
+    monkeypatch.setattr(genesis_site, "scene_kwargs", lambda q, **kw: {})
     monkeypatch.setattr(cls, "add_entities", add_entities)
     with pytest.raises(Reached):
         sim._build()

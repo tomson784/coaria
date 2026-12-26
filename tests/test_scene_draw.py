@@ -235,7 +235,8 @@ def _fleet():
     loader.slot = slot(0.0)
     sim.__dict__.update(
         _built=True, scene=None, mirror=None, _dbg={}, _dbg_T={}, _dbg_sig={},
-        terrain=t, material=SOIL, _drawn_rev=-1, quality=SimpleNamespace(terrain_detail=True),
+        terrain=t, material=SOIL, _drawn_rev=-1,
+        quality=SimpleNamespace(terrain_detail=True, renderer="rasterizer"),
         _tiles=scene_assets.TerrainTiles(t.height.shape), _h0=t.height.copy(),
         _noise=_noise(t.height.shape), _fnoise=_noise(t.height.shape, 1), exc=exc, loader=loader,
         exc_slot=slot(0.0), exc_robot=None, wl_robot=None, pool=None, cams={}, pipe=None,

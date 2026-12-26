@@ -154,6 +154,24 @@ Notes:
 - ROS 2 runs in separate images ([ros2.md](ros2.md) §2).
 - Do not take a container with mounted machine descriptions outside, for example with `docker commit`.
 
+### 2.6 Nyx in Docker (experimental)
+
+A small image for `--renderer nyx` ([architecture.md §8.5](architecture.md#85-nyx-experimental)). It needs native Linux, an NVIDIA GPU with the Vulkan ray tracing extensions and the NVIDIA Container Toolkit; it does not work on WSL2. Source and `outputs/` are handled as in §2.5.
+
+```bash
+export COARIA_UID=$(id -u) COARIA_GID=$(id -g)
+C="docker compose -f docker/compose.nyx.yaml"
+$C build
+$C run --rm coaria-nyx python scripts/run_dig.py --machine cad_wl --renderer nyx --cameras ego
+$C run --rm coaria-nyx python scripts/run_site.py --machine cad_backhoe --renderer nyx --cameras ego,chase
+$C run --rm coaria-nyx python scripts/run_fleet.py --renderer nyx --cameras overview
+```
+
+- **Disk space**: the image takes about 12.3 GB (8.2 GB unpacked and 4.1 GB of compressed layers; containerd storage of Docker 29). Right after the build about 19 GB are in use, with the build cache. The build cache can be removed if you do not rebuild (find the IDs with `docker buildx du --verbose`, then `docker buildx prune -a --filter id=<ID>`; `prune` without the filter also removes the cache of other projects).
+- **Left out**: the compiler, `triton` (for `torch.compile`) and the cuDNN kernels (convolutions and RNNs on the GPU). The simulation and Nyx do not use them. `build --build-arg KEEP_CUDNN=1` keeps cuDNN (about 1 GB more unpacked, estimated; not tested). ROS 2 and the ray tracer (LuisaRender) are not included either.
+- **First run**: compiling the kernels makes the scene build take about 100 s (about 23 s from the second run; `cad_wl`, RTX 2080 Ti). The result is kept in a volume.
+- **Checked** (2026-12-26, Ubuntu 24.04, driver 580.196.07, Docker 29.10.2): the logs of `run_dig.py` (8 s) and `run_site.py` (`cad_backhoe`, dynamic motion, 12 s) equal those of the venv except for the wall times; `run_fleet.py` ran for 16 s. RTF of `cad_wl`: 1.12 (one ego camera, 640x360, `balanced`, 14 s, one run).
+
 ---
 
 ## 3. Common conventions (rates, time, contract)
@@ -380,8 +398,8 @@ PYTHONPATH=src python scripts/run_dig.py --cameras side,front,chase,closeup --qu
 | `--res` | `640x360` | Camera resolution (size of the output images) |
 | `--camera-hz` | 20 | Rendering rate |
 | `--render` | `deferred` (`sync` with `--viewer`) | `deferred` (deferred readback: render within the `step()` call, the control step, read back at the next camera period), `sync` (render and read within the `step()` call), `async` (separate process, waits for the previous frame), `async-drop` (separate process, skips when busy). §5.3 |
-| `--renderer` | `rasterizer` | Rendering method: `rasterizer` (real time, §5.4) / `raytracer` (ray tracer, offline, §5.5) |
-| `--quality` | `fast` (rasterizer), `camera` (raytracer) | Look: `fast` / `balanced` / `camera` (§5.4). The ray tracer offers only `camera` |
+| `--renderer` | `rasterizer` | Rendering method: `rasterizer` (real time, §5.4) / `raytracer` (ray tracer, offline, §5.5) / `nyx` (experimental, [architecture.md §8.5](architecture.md#85-nyx-experimental)) |
+| `--quality` | `fast` (rasterizer), `camera` (raytracer), `balanced` (nyx) | Look: `fast` / `balanced` / `camera` (§5.4). The ray tracer offers only `camera`, nyx `balanced` and `camera` |
 | `--quality-set` | none | Individual overrides of the render settings (example `supersample=1,sky_haze=0`) |
 | `--randomize-camera` | none | Draws the image post-processing parameters from ranges per camera (reproducible with the seed). Changes only the look of the image, not the camera pose or field of view |
 | `--no-shadow` | none | Turns off shadow rendering (for any preset) |
@@ -607,7 +625,7 @@ Measured values per number of cameras and resolution are in [rtf_matrix.md](rtf_
 
 ### 5.4 Render settings: renderer and quality
 
-Two options set the rendering. `--renderer` is the rendering method: `rasterizer` (default, Genesis rasterizer, real time) or `raytracer` (§5.5, offline). `--quality` is the look and trades a closer-to-real appearance (camera-like post-processing) against real-time performance: `fast`, `balanced` or `camera`. Only the ray tracer computes physically based light transport; the rasterizer is not photorealistic with any quality. Physics, terrain, sensor timing and the contract do not change; only the pixels and the rendering time change.
+Two options set the rendering. `--renderer` is the rendering method: `rasterizer` (default, Genesis rasterizer, real time), `raytracer` (§5.5, offline) or `nyx` (experimental). `--quality` is the look and trades a closer-to-real appearance (camera-like post-processing) against real-time performance: `fast`, `balanced` or `camera`. Only the ray tracer and nyx compute physically based light transport; the rasterizer is not photorealistic with any quality. Physics, terrain, sensor timing and the contract do not change; only the pixels and the rendering time change.
 
 The ray tracer offers only `camera`: `--renderer raytracer` with `--quality fast` or `balanced` is an error, and without `--quality` it uses `camera`. Configs and the bridge use the same pair (`renderer`, `render_quality`). Deprecated aliases (during contract 0.4.x, with a deprecation message): the single-word presets. `--quality photo` is `--quality camera`, `--quality raytrace` is `--renderer raytracer --quality camera` (the settings are unchanged).
 
@@ -619,6 +637,7 @@ For the terms (rasterizer, ray tracer, OptiX, Nyx, post-processing) explained fr
 | `rasterizer` / `balanced` | Sun (elevation 42°, warm) + bluish ambient light | Detail | 1x | Exposure, white balance, vignetting, slight blur, noise | Training data that needs a closer-to-real appearance |
 | `rasterizer` / `camera` (deprecated alias `photo`) | Same as above | Detail | 2x (anti-aliasing) | In addition to the above: sky and haze from depth, lens distortion, chromatic aberration, JPEG | Appearance first, evaluation data |
 | `raytracer` / `camera` (deprecated alias `raytrace`) | Sun and sky as light sources (ray tracer) | Detail | 1x, `spp` samples per pixel | Same as `rasterizer` / `camera` without the depth-based sky and haze | Offline images (far slower than real time, §5.5) |
+| `nyx` / `balanced`, `camera` (experimental) | Sun and sky as light sources (Nyx) | Detail | 1x, 16 or 64 samples per pixel | Same as the rasterizer with that quality, without the depth-based sky and haze | Realistic images near real time; needs a separate venv ([architecture.md §8.5](architecture.md#85-nyx-experimental)) |
 
 "Terrain detail" is the following (display only; physics and the ledger are not changed).
 
@@ -1194,6 +1213,7 @@ Skipped items are those skipped when Genesis, a GPU, ROS 2 (rclpy), OptiX, local
 | `test_extension_points.py` | Terrain extension points (`terrain/protocol.py`) |
 | `test_numba_*.py` | Match between the numba kernels and the NumPy implementations (bit for bit for terrain), fallback to NumPy without numba or with `COARIA_*_KERNEL=numpy` |
 | `test_raytracer.py` | Meshes copied to the ray tracer (color, position, update, hiding). Skipped without OptiX. On WSL2 run it with `COARIA_OPTIX_DIR` |
+| `test_nyx_mirror.py`, `test_nyx_urdf.py` | Mesh conversion, triangle budget, the two solvers as one and the refused options of `--renderer nyx` (runs without Nyx; the images are not tested automatically) |
 
 ---
 

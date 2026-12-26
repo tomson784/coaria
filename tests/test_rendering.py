@@ -15,7 +15,8 @@ def _img(h=36, w=64, seed=0):
 
 def test_presets_and_overrides():
     assert set(PRESETS) == {("rasterizer", "fast"), ("rasterizer", "balanced"),
-                            ("rasterizer", "camera"), ("raytracer", "camera")}
+                            ("rasterizer", "camera"), ("raytracer", "camera"),
+                            ("nyx", "balanced"), ("nyx", "camera")}
     fast = render_quality("fast")
     assert fast.camera_model is None and fast.supersample == 1 and fast.sun is None
     cam = render_quality("camera")

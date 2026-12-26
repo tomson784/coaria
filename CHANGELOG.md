@@ -12,7 +12,7 @@ local work log, outside the repository.
 
 ## [Unreleased]
 
-Nothing yet.
+- Experimental renderer `--renderer nyx` for the wheel loader, the single site machines (`run_site.py`) and the fleet (`run_fleet.py`) (Nyx path tracing, native Linux, separate venv or the Docker image `docker/Dockerfile.nyx`).
 
 ## [0.1.0] - unreleased
 

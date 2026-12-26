@@ -154,6 +154,24 @@ $C run --rm coaria python scripts/run_dig.py --field river --quality fast --came
 - ROS 2 は別のイメージで動かします（[ros2.ja.md](ros2.ja.md) §2）。
 - 機械モデルをマウントしたコンテナを `docker commit` などで外に出さないこと。
 
+### 2.6 Docker で Nyx を使う（実験的）
+
+`--renderer nyx`（[architecture.ja.md §8.5](architecture.ja.md#85-nyx実験的)）用の小さめのイメージです。素の Linux、レイトレーシングの Vulkan 拡張を持つ NVIDIA の GPU、NVIDIA Container Toolkit が要ります。WSL2 では使えません。ソースと `outputs/` の扱いは §2.5 と同じです。
+
+```bash
+export COARIA_UID=$(id -u) COARIA_GID=$(id -g)
+C="docker compose -f docker/compose.nyx.yaml"
+$C build
+$C run --rm coaria-nyx python scripts/run_dig.py --machine cad_wl --renderer nyx --cameras ego
+$C run --rm coaria-nyx python scripts/run_site.py --machine cad_backhoe --renderer nyx --cameras ego,chase
+$C run --rm coaria-nyx python scripts/run_fleet.py --renderer nyx --cameras overview
+```
+
+- **容量**: イメージは約 12.3 GB（展開後 8.2 GB と圧縮された層 4.1 GB。Docker 29 の containerd のストレージ）。ビルドの直後は、ビルドキャッシュを合わせて約 19 GB を使います。作り直さないなら、ビルドキャッシュは消せます（`docker buildx du --verbose` で ID を見て `docker buildx prune -a --filter id=<ID>`。フィルタなしの `prune` は、ほかのプロジェクトのキャッシュも消します）。
+- **入れていないもの**: コンパイラ、`triton`（`torch.compile` 用）、cuDNN の本体（GPU での畳み込み・RNN 用）。シミュレーションと Nyx は使いません。cuDNN が要るときは `build --build-arg KEEP_CUDNN=1`（展開後で約 1 GB 増える見込み。未検証）。ROS 2 とレイトレーサ（LuisaRender）も入っていません。
+- **初回**: カーネルのコンパイルで、構築に約 100 s かかります（2 回目から約 23 s。`cad_wl`、RTX 2080 Ti）。コンパイルの結果は volume に残ります。
+- **確認**（2026-12-26、Ubuntu 24.04、ドライバ 580.196.07、Docker 29.10.2）: `run_dig.py` 8 s、`run_site.py`（`cad_backhoe`、動力学的な型）12 s の記録は、時間の計測を除いて venv と一致しました。`run_fleet.py` は 16 s 動くことを確認しました。`cad_wl` の RTF は 1.12（ego カメラ 1 台、640x360、`balanced`、14 s、1 回）です。
+
 ---
 
 ## 3. 共通の約束事（周期・時刻・契約）
@@ -380,8 +398,8 @@ PYTHONPATH=src python scripts/run_dig.py --cameras side,front,chase,closeup --qu
 | `--res` | `640x360` | カメラの解像度（出力画像の大きさ） |
 | `--camera-hz` | 20 | 描画の周期 |
 | `--render` | `deferred`（`--viewer` では `sync`） | `deferred`（読み戻しを遅らせる: `step()` の呼び出し（制御ステップ）の中で描画し、読み戻しは次のカメラ周期）、`sync`（`step()` の呼び出しの中で描画して読む）、`async`（別プロセス、前のフレームを待つ）、`async-drop`（別プロセス、忙しければ飛ばす）。5.3節 |
-| `--renderer` | `rasterizer` | 描画の方式: `rasterizer`（実時間、5.4節）/ `raytracer`（レイトレーサー、オフライン、5.5節） |
-| `--quality` | `fast`（rasterizer）、`camera`（raytracer） | 見た目: `fast` / `balanced` / `camera`（5.4節）。レイトレーサーは `camera` だけ |
+| `--renderer` | `rasterizer` | 描画の方式: `rasterizer`（実時間、5.4節）/ `raytracer`（レイトレーサー、オフライン、5.5節）/ `nyx`（実験的、[architecture.ja.md §8.5](architecture.ja.md#85-nyx実験的)） |
+| `--quality` | `fast`（rasterizer）、`camera`（raytracer）、`balanced`（nyx） | 見た目: `fast` / `balanced` / `camera`（5.4節）。レイトレーサーは `camera` だけ、nyx は `balanced` と `camera` |
 | `--quality-set` | なし | 描画の設定の個別の上書き（例 `supersample=1,sky_haze=0`） |
 | `--randomize-camera` | なし | 画像の後処理のパラメータを、カメラごとに範囲から引く（シードで再現）。画像の見た目だけを変え、カメラの姿勢と画角は変えない |
 | `--no-shadow` | なし | 影の描画を切る（どのプリセットでも） |
@@ -607,7 +625,7 @@ PYTHONPATH=src python scripts/run_fleet.py --cameras overview,excavator,loader,f
 
 ### 5.4 描画の設定: 描画の方式と見た目
 
-描画は 2 つのオプションで決めます。`--renderer` は描画の方式で、`rasterizer`（既定、Genesis のラスタライザー、実時間）か `raytracer`（5.5節、オフライン）です。`--quality` は見た目で、実物に近い見た目（カメラ風の後処理）とリアルタイム性を `fast`・`balanced`・`camera` で切り替えます。物理に基づいて光を計算するのはレイトレーサーだけで、ラスタライザーはどの見た目でも写実的（photorealistic）ではありません。物理・地形・センサーの時刻・契約は変わらず、画素と描画時間だけが変わります。
+描画は 2 つのオプションで決めます。`--renderer` は描画の方式で、`rasterizer`（既定、Genesis のラスタライザー、実時間）、`raytracer`（5.5節、オフライン）、`nyx`（実験的）のどれかです。`--quality` は見た目で、実物に近い見た目（カメラ風の後処理）とリアルタイム性を `fast`・`balanced`・`camera` で切り替えます。物理に基づいて光を計算するのはレイトレーサーと nyx だけで、ラスタライザーはどの見た目でも写実的（photorealistic）ではありません。物理・地形・センサーの時刻・契約は変わらず、画素と描画時間だけが変わります。
 
 レイトレーサーの見た目は `camera` だけです。`--renderer raytracer` に `--quality fast`・`balanced` を付けると誤りで、`--quality` を省くと `camera` になります。設定ファイルとブリッジも同じ組（`renderer`、`render_quality`）を使います。非推奨の別名（契約 0.4.x の間、使うと表示が出る）: 1 語のプリセット。`--quality photo` は `--quality camera`、`--quality raytrace` は `--renderer raytracer --quality camera` です（設定の値は同じ）。
 
@@ -619,6 +637,7 @@ PYTHONPATH=src python scripts/run_fleet.py --cameras overview,excavator,loader,f
 | `rasterizer` / `balanced` | 太陽（仰角42°、暖色）＋青みの環境光 | 詳細 | 等倍 | 露出・ホワイトバランス・周辺減光・弱いぼけ・ノイズ | 実物に近い見た目が要る学習データ |
 | `rasterizer` / `camera`（非推奨の別名 `photo`） | 同上 | 詳細 | 2倍（アンチエイリアス） | 上に加えて、深度からの空とかすみ、レンズ歪み、色収差、JPEG | 見た目重視、評価用データ |
 | `raytracer` / `camera`（非推奨の別名 `raytrace`） | 太陽と空を光源にする（レイトレーサー） | 詳細 | 等倍、画素ごとに `spp` 本 | `rasterizer` / `camera` と同じ（深度からの空とかすみは除く） | オフラインの画像（実時間よりずっと遅い、5.5節） |
+| `nyx` / `balanced`・`camera`（実験的） | 太陽と空を光源にする（Nyx） | 詳細 | 等倍、画素ごとに 16・64 本 | 同じ品質のラスタライザと同じ（深度からの空とかすみは除く） | 実時間に近い写実的な画像。別の venv が要る（[architecture.ja.md §8.5](architecture.ja.md#85-nyx実験的)） |
 
 「地形の詳細」は次のとおりです（表示のみ、物理・台帳は変えない）。
 
@@ -1194,6 +1213,7 @@ ruff check src tests scripts
 | `test_extension_points.py` | 地形の拡張点（`terrain/protocol.py`） |
 | `test_numba_*.py` | numba のカーネルと NumPy の実装の一致（地形はビット単位）、numba がない・`COARIA_*_KERNEL=numpy` のときの NumPy への切り替え |
 | `test_raytracer.py` | レイトレーサに写したメッシュ（色・位置・更新・非表示）。OptiX がなければスキップ。WSL2 では `COARIA_OPTIX_DIR` を付けて実行 |
+| `test_nyx_mirror.py`, `test_nyx_urdf.py` | `--renderer nyx` のメッシュの変換、面の数の枠、2 つのソルバーの連結、使えない組み合わせの拒否（Nyx なしで動く。画像は自動では試験していない） |
 
 ---
 

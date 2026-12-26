@@ -72,11 +72,12 @@ GRAIN_POOL_FIELDS: dict[str, tuple[str, None]] = {
 # Render settings: two axes instead of the four presets fast / balanced / photo /
 # raytrace. `renderer` is the rendering method, `quality` the look. "photo" was the rasterizer's
 # camera look, "raytrace" the ray tracer's (the only look the ray tracer has).
-RENDERERS: tuple[str, ...] = ("rasterizer", "raytracer")
+RENDERERS: tuple[str, ...] = ("rasterizer", "raytracer", "nyx")
 RENDER_QUALITIES: tuple[str, ...] = ("fast", "balanced", "camera")
 # looks each renderer offers; the first is its default (a quality left unset)
 RENDERER_QUALITIES: dict[str, tuple[str, ...]] = {"rasterizer": ("fast", "balanced", "camera"),
-                                                  "raytracer": ("camera",)}
+                                                  "raytracer": ("camera",),
+                                                  "nyx": ("balanced", "camera")}
 # old quality value -> (renderer it implies or None = unchanged, new quality)
 RENDER_QUALITY_LEGACY: dict[str, tuple[str | None, str]] = {
     "photo": (None, "camera"),
@@ -124,10 +125,10 @@ def normalize_render(renderer: str | None, quality: str | None, where: str = "re
     """Canonical (renderer, quality) for the given values.
 
     None means unset: the renderer defaults to "rasterizer", the quality to the renderer's
-    first look (rasterizer: "fast", raytracer: "camera"). The old qualities "photo" / "raytrace"
-    map with a DeprecationWarning ("raytrace" also sets renderer="raytracer"; ValueError when
-    another renderer is given with it). The ray tracer offers only "camera": "fast" / "balanced"
-    with it raise ValueError, as do unknown values."""
+    first look (rasterizer: "fast", raytracer: "camera", nyx: "balanced"). The old
+    qualities "photo" / "raytrace" map with a DeprecationWarning ("raytrace" also sets renderer="raytracer"; ValueError when
+    another renderer is given with it). A quality the renderer does not offer (`RENDERER_QUALITIES`)
+    raises ValueError, as do unknown values."""
     if quality in RENDER_QUALITY_LEGACY:
         implied, new_q = RENDER_QUALITY_LEGACY[quality]
         if implied is not None and renderer not in (None, implied):
@@ -150,8 +151,8 @@ def normalize_render(renderer: str | None, quality: str | None, where: str = "re
                          f"{', '.join(RENDER_QUALITIES)})")
     if quality not in looks:
         raise ValueError(f"{where}: the {renderer} offers only the quality "
-                         f"{', '.join(map(repr, looks))}, not {quality!r} (the ray tracer is an "
-                         "offline camera look; use the rasterizer for fast / balanced)")
+                         f"{', '.join(map(repr, looks))}, not {quality!r} (use the rasterizer "
+                         "for the other qualities)")
     return renderer, quality
 
 
@@ -160,6 +161,8 @@ def legacy_preset_name(renderer: str | None, quality: str | None) -> str:
     a (renderer, quality) pair: the names demo cell IDs and the RTF tables keep. Old names pass
     through; no warning (for readers of recorded runs)."""
     q = quality or "fast"
+    if renderer == "nyx":  # newer than the old names
+        return f"nyx_{quality or RENDERER_QUALITIES['nyx'][0]}"
     if q in RENDER_QUALITY_LEGACY:
         return q
     if q == "camera":
