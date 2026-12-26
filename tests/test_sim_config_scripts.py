@@ -19,6 +19,8 @@ from coaria.machines import package as P
 
 ROOT = Path(__file__).resolve().parents[1]
 SHIPPED = sorted((ROOT / "configs" / "sim").glob("*.toml"))
+DEMO_FILES = [p for p in SHIPPED if p.stem != "free_scene"]  # the machines of a scene script
+FREE = ROOT / "configs" / "sim" / "free_scene.toml"
 SAMPLES = ROOT / "examples" / "machine_package"
 
 
@@ -55,9 +57,10 @@ def _run(monkeypatch, tmp_path, script: str, *argv: str) -> dict:
     from coaria.backends.genesis_fleet import FleetSimulator
     from coaria.backends.genesis_site import SiteSimulator
     from coaria.backends.genesis_wl import GenesisWheelLoaderBackend
+    from coaria.backends.machine_scene import MachineScene
     path = str(ROOT / "scripts" / script)
     with monkeypatch.context() as m:
-        for cls in (FleetSimulator, SiteSimulator, GenesisWheelLoaderBackend):
+        for cls in (FleetSimulator, SiteSimulator, GenesisWheelLoaderBackend, MachineScene):
             def init(self, *a, _init=cls.__init__, **k):
                 _init(self, *a, **k)
                 if sys._getframe(1).f_code.co_filename != path:
@@ -93,7 +96,7 @@ def _as_arguments(path: Path) -> tuple[str, list[str], set[str]]:
     return script, argv, dests
 
 
-@pytest.mark.parametrize("path", SHIPPED, ids=lambda p: p.stem)
+@pytest.mark.parametrize("path", DEMO_FILES, ids=lambda p: p.stem)
 def test_shipped_file_equals_the_same_arguments(monkeypatch, tmp_path, path):
     script, argv, dests = _as_arguments(path)
     if script == S.FLEET:
@@ -130,7 +133,7 @@ def test_no_file_gives_the_plain_parse_for_every_manifest_cell(monkeypatch):
         ap = parsers[script]
         assert vars(S.parse_with_config(ap, script, list(c.argv[1:]))) == {
             **vars(ap.parse_args(list(c.argv[1:]))), "config": ""}, c.id
-    assert seen == set(S.ALL)
+    assert seen == set(S.DEMOS)
 
 
 def _file(tmp_path, layout: str, models: dict, rest: str = "", top: str = "") -> str:
@@ -360,6 +363,7 @@ def _build_error(monkeypatch, tmp_path, script: str, *argv: str) -> BaseExceptio
     from coaria.backends.genesis_fleet import FleetSimulator
     from coaria.backends.genesis_site import SiteSimulator
     from coaria.backends.genesis_wl import GenesisWheelLoaderBackend
+    from coaria.backends.machine_scene import MachineScene
 
     def build(self, *a, **k):
         raise RuntimeError("no scene")
@@ -367,6 +371,7 @@ def _build_error(monkeypatch, tmp_path, script: str, *argv: str) -> BaseExceptio
     monkeypatch.setattr(SiteSimulator, "_build", build)
     monkeypatch.setattr(FleetSimulator, "_build", build)
     monkeypatch.setattr(GenesisWheelLoaderBackend, "connect", build)
+    monkeypatch.setattr(MachineScene, "connect", build)
     path = str(ROOT / "scripts" / script)
     monkeypatch.setattr(sys, "argv", [path, *argv, "--out", str(tmp_path)])
     with pytest.raises((SystemExit, RuntimeError)) as e:
@@ -381,9 +386,75 @@ def test_error_of_the_scene_build(monkeypatch, tmp_path, capsys, path):
     e = _build_error(monkeypatch, tmp_path, script, "--config", str(path))
     assert isinstance(e, SystemExit) and e.code == 2
     assert capsys.readouterr().err == f"{path} (with the typed arguments): no scene\n"
+    if script == S.SCENE:  # it needs a file
+        return
     e = _build_error(monkeypatch, tmp_path, script, "--cameras", "ego_loader"
                      if script == S.FLEET else "ego")
     assert isinstance(e, RuntimeError)  # without a file as before
+
+
+@pytest.mark.parametrize("old, new, message", [
+    ("x = 3.0, y = 2.5", "x = 0.0, y = -7.0", "machines 'loader_1' and 'digger_1' overlap"),
+    ("x = 3.0, y = 2.5", "x = 6.5, y = -7.0", "machine 'digger_1': starts with a wheel or track"),
+    ("x = 3.0, y = 2.5", "x = 60.0, y = 2.5", "machine 'digger_1': starts outside the terrain"),
+    ("[40.0, 30.0]", "[80.0, 60.0]", "the terrain of 80 x 60 m does not fit on the floor"),
+    ('"overview"]', '"side"]', "unknown cameras ['side'] (choose from overview, top, follow_"),
+    ('model = "cad_dozer"', 'model = "cad_dozer"\nmotion = "dynamic"',
+     "machine 'dozer_1': a scene of several machines moves them in the kinematic"),
+    ("x          = 6.5", "x = 650", "the pile at (650, -7) reaches outside the terrain"),
+    ('["overview"]', '["overview"]\ncamera_hz = 50', "camera_hz must divide 20"),
+    ('name  = "dozer_1"', 'name  = "1_dozer"', "machine name '1_dozer': use letters"),
+    ('["overview"]', '["overview"]\nrenderer = "nyx"', "a scene of several machines is drawn by"),
+])
+def test_free_scene_that_cannot_start(monkeypatch, tmp_path, capsys, old, new, message):
+    content = FREE.read_text()
+    assert content.count(old) == 1
+    path = tmp_path / "free.toml"
+    path.write_text(content.replace(old, new))
+    assert _exit(monkeypatch, tmp_path, capsys, str(path)).startswith(message)
+    assert not list((tmp_path / "out").rglob(S.CONFIG_NAME))  # results of an earlier run stay
+
+
+def test_free_scene_reaches_the_simulator_as_written(monkeypatch, tmp_path):
+    from coaria.backends.genesis_site import Pile
+    from coaria.backends.machine_scene import MachineEntry
+    cfg = _run(monkeypatch, tmp_path, S.SCENE, "--config", str(FREE))["cfg"]
+    for part in (MachineEntry("digger_2", "cad_backhoe", (11.0, 2.5, 3.141592653589793)),
+                 Pile((6.5, -7.0), 2.0, 1.1, 0.5), "terrain_size=(40.0, 30.0)",
+                 "cameras=('overview',)", "render_mode='deferred'"):
+        assert (part if isinstance(part, str) else repr(part)) in cfg
+
+
+def test_free_scene_run_and_repeat(tmp_path):
+    from coaria.robots.cad_models import CAD_MODELS
+    if not all(m.available() for m in CAD_MODELS.values()):
+        pytest.skip("assets/models not present")
+
+    def run(file: str, *argv: str) -> tuple[dict, list]:
+        out = tmp_path / str(len(list(tmp_path.iterdir())))
+        r = subprocess.run([sys.executable, str(ROOT / "scripts" / "simulate.py"), file,
+                            "--out", str(out), *argv], capture_output=True, text=True,
+                           check=False, cwd=ROOT, timeout=300)
+        assert r.returncode == 0, r.stderr[-3000:]
+        with open(out / "log.csv", newline="") as f:
+            rows = [{k: v for k, v in row.items() if k != "wall_step_s"}
+                    for row in csv.DictReader(f)]
+        return json.loads((out / "report.json").read_text()), rows
+
+    typed = ("--cameras", "", "--seconds", "8", "--material", "soil")
+    report, log = run(str(FREE), *typed)
+    names = ["loader_1", "digger_1", "digger_2", "dozer_1"]
+    assert list(report["machines"]) == names and len(log) == 160
+    for m in report["machines"].values():  # one period of the sample: to and fro
+        assert m["command_state"] == "active" and m["travel_m"] > 1.0
+        assert abs(m["pose_end"][0] - m["pose_start"][0]) < 0.2
+    assert report["volume_error_max_m3"] < 1e-9 and report["machine_contacts"] == {}
+    assert report["config"]["settings"]["world"]["material"] == "soil"
+    again, log2 = run(str(tmp_path / "0" / S.CONFIG_NAME))
+    assert log2 == log and again["config"]["settings"] == report["config"]["settings"]
+    idle, still = run(str(FREE), *typed, "--policy", "idle")
+    assert {m["travel_m"] for m in idle["machines"].values()} == {0.0}
+    assert all(row["loader_1_x"] == still[0]["loader_1_x"] for row in still)
 
 
 def test_granular_region_that_is_no_number(monkeypatch, tmp_path, capsys):

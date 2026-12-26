@@ -22,7 +22,7 @@ from coaria.machines import package as P
 ROOT = Path(__file__).resolve().parents[1]
 SHIPPED = sorted((ROOT / "configs" / "sim").glob("*.toml"))
 SCRIPT_OF = {"backhoe": S.SITE, "dozer": S.SITE, "dump_truck": S.SITE, "fleet": S.FLEET,
-             "truck_loading": S.TRUCK, "wheel_loader": S.DIG}
+             "truck_loading": S.TRUCK, "wheel_loader": S.DIG, "free_scene": S.SCENE}
 
 
 @pytest.fixture(autouse=True)
@@ -186,9 +186,9 @@ WORLD_KEYS = "(valid: field, layout, material, plant, scenery)"
     (text(rest='[method]\nparticles = ""'), 'method.particles must be a path (got "")'),
     (f'format = "{S.FORMAT}"\nworld = 1', "world must be a table ([world])"),
     (f'format = "{S.FORMAT}"\n[world]\nfield = "pit"',
-     "world.layout is required (single_machine, truck_loading, fleet)"),
+     "world.layout is required (single_machine, truck_loading, fleet, free)"),
     (text(layout="yard"), ('world.layout = "yard": choose from single_machine, truck_loading, '
-                          "fleet")),
+                          "fleet, free")),
     (text(models=()), "machines: at least one [[machines]] table is required"),
     (text(models=(), rest='[machines]\nname = "a"'),
      "machines must be written as [[machines]] tables"),
@@ -235,6 +235,74 @@ def test_layout_table(tmp_path, layout, models, extra, message):
                                 "machine package manifest not found")
     else:
         assert str(e.value) == f"{path}: {message}"
+
+
+def free(machine="pose = { x = 0, y = 1.5 }", **kw) -> str:
+    return text("free", **{"models": ("cad_wl",), "demo": machine, **kw})
+
+
+PILE = '[[piles]]\nname = "p"\nx = 5\ny = 0\nradius = 2\nheight = 1'
+
+
+@pytest.mark.parametrize("content, message", [
+    (free(""), "machines[0].pose is required"),
+    (free("pose = [0, 1]"), "machines[0].pose must be a table (got [0, 1])"),
+    (free("pose = { x = 0 }"), "machines[0].pose.y is required"),
+    (free('pose = { x = "0", y = 0 }'), 'machines[0].pose.x must be a number (got "0")'),
+    (free("pose = { x = 0, y = inf }"), "machines[0].pose.y must be a number (got Infinity)"),
+    (free("pose = { x = 0, y = 0, yaw = 1 }"),
+     "unknown key 'yaw' in machines[0].pose (valid: x, y, yaw_deg)"),
+    (free("demo = { passes = 1 }"),
+     "unknown key 'demo' in machines[0] (valid: model, motion, name, pose)"),
+    (free('pose = { x = 0, y = 0 }\nmotion = "physical"'),
+     'machines[0].motion = "physical": choose from kinematic, dynamic'),
+    (free(world="terrain_size = [40.0, 0]"),
+     "world.terrain_size must be [length x, length y] in m (got [40.0, 0])"),
+    (free(world="terrain_origin = 3"), "world.terrain_origin must be [x, y] in m (got 3)"),
+    (free(world="terain_size = 3"), ("unknown key 'terain_size' in [world] (valid: field, layout, "
+                                    "material, plant, scenery, terrain_origin, terrain_size)")),
+    (free(rest="[piles]\nx = 1"), "piles must be written as [[piles]] tables"),
+    (free(rest="[[piles]]\nx = 1"), "piles[0].name is required"),
+    (free(rest='[[piles]]\nname = "a b"'),
+     'piles[0].name must have only letters, digits and _ (got "a b")'),
+    (free(rest='[[piles]]\nname = "p"\nx = 1'), "piles[0].y is required"),
+    (free(rest=PILE.replace("height = 1", "height = 0")),
+     "piles[0].height must be greater than 0 (got 0)"),
+    (free(rest=PILE + "\nlength = -1"), "piles[0].length must be at least 0 (got -1)"),
+    (free(rest=PILE + "\nslope = 1"), ("unknown key 'slope' in piles[0] (valid: height, length, "
+                                       "name, radius, top_radius, x, y)")),
+    (free(rest=PILE + "\n" + PILE), "piles: name 'p' is used twice"),
+    (free(models=("cad_x",)), ("machines[0].model 'cad_x': unknown machine (built in: cad_wl, "
+                              "cad_backhoe, cad_backhoe20, cad_dozer, cad_truck; packages: none)")),
+    (free(world='plant = "cad"'), "world.plant is not used in layout free"),
+    (free(rest="[method]\ngrains = 60"), "method.grains is not used in layout free"),
+    (free(rest='[method]\nresistance = "wedge"'), "method.resistance is not used in layout free"),
+    (free(rest='[method]\nparticles = "p.yaml"'), "method.particles is not used in layout free"),
+    (free(rest='[run]\ndevice = "gpu"'), "run.device is not used in layout free"),
+])
+def test_free_layout_messages(tmp_path, content, message):
+    path = write(tmp_path, content)
+    with pytest.raises(S.ConfigError) as e:
+        S.script_for(path, [])
+    assert str(e.value) == f"{path}: {message}"
+
+
+@pytest.mark.parametrize("option", ["--machine", "--model", "--truck"])
+def test_free_layout_refuses_a_typed_machine(tmp_path, option):
+    path = write(tmp_path, free())
+    with pytest.raises(S.ConfigError, match="is not used in layout free; its machines come"):
+        S.script_for(path, [option, "cad_wl"])
+
+
+def test_free_layout_keeps_what_the_file_sets(tmp_path):
+    path = write(tmp_path, free('pose = { x = 0, y = 1.5, yaw_deg = -90 }\nmotion = "kinematic"',
+                                world="terrain_origin = [-5, 0]", rest=PILE))
+    assert S.script_for(path, ["--tag", "a"]) == (S.SCENE, ["--config", path, "--tag", "a"])
+    sim = S.read(path)
+    assert sim.machines == ({"name": "m0", "model": "cad_wl", "demo": {}, "motion": "kinematic",
+                             "pose": {"x": 0.0, "y": 1.5, "yaw_deg": -90.0}},)
+    assert sim.scene == {"terrain_origin": [-5.0, 0.0], "piles": [
+        {"name": "p", "x": 5.0, "y": 0.0, "radius": 2.0, "height": 1.0}]}
 
 
 def test_unreadable_files(tmp_path):

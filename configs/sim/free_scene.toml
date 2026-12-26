@@ -1,0 +1,56 @@
+# Four machines at free places on one terrain. Every machine takes commands under its own name.
+# Start: python scripts/simulate.py configs/sim/free_scene.toml   (keys: docs/manual.md)
+format = "coaria.sim/0.1"
+
+[world]
+layout         = "free"             # any machines at any place
+field          = "pit"              # pit | river
+material       = "crushed_stone"
+terrain_origin = [-10.0, -15.0]     # m; corner of the terrain with the smallest x and y
+terrain_size   = [40.0, 30.0]       # m
+
+[[machines]]
+name  = "loader_1"
+model = "cad_wl"
+pose  = { x = -1.0, y = -7.0, yaw_deg = 0.0 }   # m, degrees; yaw 0 looks along +x
+
+[[machines]]
+name  = "digger_1"
+model = "cad_backhoe"
+pose  = { x = 3.0, y = 2.5, yaw_deg = 0.0 }
+
+[[machines]]
+name  = "digger_2"
+model = "cad_backhoe"
+pose  = { x = 11.0, y = 2.5, yaw_deg = 180.0 }
+
+[[machines]]
+name  = "dozer_1"
+model = "cad_dozer"
+pose  = { x = 0.0, y = 9.0, yaw_deg = 0.0 }
+
+[[piles]]
+name       = "pile_1"
+x          = 6.5
+y          = -7.0
+radius     = 2.0                    # m, at the ground
+height     = 1.1                    # m
+top_radius = 0.5                    # m; 0 = a cone
+
+[[piles]]
+name       = "pile_2"
+x          = 7.0
+y          = 2.5
+radius     = 2.0
+height     = 1.1
+top_radius = 0.5
+
+[method]
+motion = "kinematic"                # the only motion model of this layout
+cell   = 0.2                        # m
+
+[render]
+cameras = ["overview"]              # overview | top | follow_<name> | ego_<name>
+
+[run]
+policy = "sample"                   # sample (joints move to and fro) | idle

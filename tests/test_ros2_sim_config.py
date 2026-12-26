@@ -360,8 +360,9 @@ def test_refusals_are_one_line(bridge, capsys, tmp_path):
         assert f in line
         return line
 
-    assert "layout fleet cannot be used with the ROS bridge" in error(
-        bridge, capsys, *genesis, str(SIM / "fleet.toml"))
+    for layout, name in ("fleet", "fleet"), ("free", "free_scene"):
+        assert f"layout {layout} cannot be used with the ROS bridge" in error(
+            bridge, capsys, *genesis, str(SIM / f"{name}.toml"))
     (tmp_path / "p.yaml").write_text("{}")
     assert "method.particles cannot be used with the ROS bridge" in refused(
         text(rest='[method]\nparticles = "p.yaml"'))
@@ -416,7 +417,8 @@ def test_start_failure_prints_a_traceback_without_a_file_only(bridge, monkeypatc
 
 
 @needs_genesis
-@pytest.mark.parametrize("name", sorted(p.stem for p in SIM.glob("*.toml") if p.stem != "fleet"))
+@pytest.mark.parametrize("name", sorted(p.stem for p in SIM.glob("*.toml")
+                                        if p.stem not in ("fleet", "free_scene")))
 def test_shipped_file_reaches_the_simulator(bridge, monkeypatch, capsys, name):
     path = str(SIM / f"{name}.toml")
     sim = S.read(path)

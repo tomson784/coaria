@@ -1,0 +1,184 @@
+"""Any number of machines at free places on one terrain (layout `free` of a configuration file).
+
+  PYTHONPATH=src .venv/bin/python scripts/simulate.py configs/sim/free_scene.toml
+  PYTHONPATH=src .venv/bin/python scripts/simulate.py configs/sim/free_scene.toml --policy idle
+
+The machines, their poses and the piles come from the file; scripts/simulate.py starts this script.
+Every machine takes joint-level commands under its name (`coaria.backends.machine_scene`); your own
+program can send them the same way as the loop below. The machines move in the kinematic motion
+model. They have no collision bodies: they can pass through each other, and the report lists the
+pairs that came close (`machine_contacts`).
+
+Outputs in outputs/scene[/<tag>]: config.toml (settings of the run, for scripts/simulate.py),
+report.json (results by machine name), log.csv (one row per control step), scene_<camera>.mp4 and
+frame_last_<camera>.png.
+"""
+import argparse
+import csv
+import json
+import math
+import time
+from pathlib import Path
+
+import numpy as np
+
+from coaria.backends.genesis_site import Pile
+from coaria.backends.machine_scene import MachineEntry, MachineScene, MachineSceneConfig
+from coaria.cli_compat import add_render_options, camera_resolution, check_renamed
+from coaria.machines.package import add_machine_file_option
+from coaria.policies.scene_sample import SceneSample
+from coaria.provenance import run_provenance
+from coaria.sim_config import add_config_options, file_errors, parse_with_config, save_config
+
+CONTROL_HZ = 20
+
+ap = argparse.ArgumentParser()
+add_machine_file_option(ap)
+ap.add_argument("--policy", default="sample", choices=["sample", "idle"],
+                help="sample: every joint and drive moves slowly to and fro (default); idle: every "
+                     "machine stands still")
+ap.add_argument("--seconds", type=float, default=None,
+                help="length of the run (default 20 s; 30 s with --policy idle)")
+ap.add_argument("--cameras", default="", help="comma list: overview,top (they stand still), "
+                "follow_<machine>, ego_<machine> (fixed to its body)")
+ap.add_argument("--res", default="640x360")
+ap.add_argument("--camera-hz", type=int, default=20)
+add_render_options(ap)  # --renderer, --quality (resolved by check_renamed)
+ap.add_argument("--quality-set", default="",
+                help="override preset fields, e.g. supersample=1,sky_haze=0,camera_model=none")
+ap.add_argument("--randomize-camera", action="store_true",
+                help="sample the camera image post-processing per camera (seeded)")
+ap.add_argument("--render", default=None, choices=["sync", "deferred"],
+                help="default deferred (sync with --viewer). sync: read each camera image in the "
+                     "step; deferred: read it back at the next camera tick (frames one render late "
+                     "with their acquisition stamp)")
+ap.add_argument("--no-scenery", action="store_true")
+ap.add_argument("--field", default="pit", choices=["pit", "river"],
+                help="background field: open-pit mine type or former-river gravel pit")
+ap.add_argument("--viewer", action="store_true", help="interactive Genesis viewer")
+ap.add_argument("--realtime", action="store_true", help="not faster than the wall clock")
+ap.add_argument("--motion", default="kinematic", choices=["kinematic"],
+                help="motion model of the machines (kinematic only)")
+ap.add_argument("--material", default="crushed_stone",
+                help="terrain material (coaria.terrain.heightfield.MATERIALS)")
+ap.add_argument("--cell", type=float, default=0.2, help="T0 heightfield cell (m)")
+ap.add_argument("--out", default="outputs/scene")
+ap.add_argument("--tag", default="")
+add_config_options(ap)
+ap.set_defaults(machines=(), piles=(), terrain_origin=None, terrain_size=None)  # from the file
+args = parse_with_config(ap, "run_scene.py")
+check_renamed(ap, args)
+res = camera_resolution(ap, args.res)
+if not args.machines:
+    ap.error("the machines come from a configuration file: scripts/simulate.py FILE")
+if args.render is None:
+    args.render = "sync" if args.viewer else "deferred"
+if args.seconds is None:
+    args.seconds = 30.0 if args.policy == "idle" else 20.0
+
+cams = tuple(c for c in args.cameras.split(",") if c)
+out = Path(args.out) / args.tag if args.tag else Path(args.out)
+area = {k: tuple(v) for k in ("terrain_origin", "terrain_size") if (v := getattr(args, k))}
+cfg = MachineSceneConfig(
+    machines=tuple(MachineEntry(m["name"], m["model"],
+                                (m["pose"]["x"], m["pose"]["y"],
+                                 math.radians(m["pose"].get("yaw_deg", 0.0))),
+                                m.get("motion", args.motion)) for m in args.machines),
+    piles=tuple(Pile((p["x"], p["y"]), p["radius"], p["height"], p.get("top_radius", 0.0),
+                     p.get("length", 0.0))
+                for p in args.piles),
+    material=args.material, cell=args.cell, **area, out_dir=str(out),
+    cameras=cams, camera_res=res, camera_hz=args.camera_hz,
+    render_mode=args.render, renderer=args.renderer, render_quality=args.quality,
+    render_overrides=args.quality_set, render_randomize=args.randomize_camera,
+    scenery=not args.no_scenery, scenery_field=args.field, show_viewer=args.viewer)
+t_build = time.perf_counter()
+with file_errors(args):
+    if cams and CONTROL_HZ % args.camera_hz:  # one image per control step at most is recorded
+        raise ValueError(f"camera_hz must divide {CONTROL_HZ} (the control rate)")
+    scene = MachineScene(cfg)
+out.mkdir(parents=True, exist_ok=True)
+run_config = save_config(ap, args, out)  # after the checks of the settings
+with file_errors(args):
+    scene.connect()
+t_build = time.perf_counter() - t_build
+
+names = list(scene.machines)
+policy = SceneSample({n: m.schema for n, m in scene.machines.items()},
+                     **({"fraction": 0.0} if args.policy == "idle" else {}))
+writers = {}
+if cams:
+    import imageio
+    writers = {c: imageio.get_writer(out / f"scene_{c}.mp4", fps=args.camera_hz,
+                                     macro_block_size=8) for c in cams}
+v0 = scene.total_volume()
+start_pose = {n: g["pose"] for n, g in scene.ground_truth().items()}
+timing0 = dict(scene.timing)
+travel, load_max = dict.fromkeys(names, 0.0), dict.fromkeys(names, 0.0)
+last = start_pose
+rows, wall_steps, ledger_err, written = [], [], 0.0, {}
+obs = scene.observe()
+start = time.perf_counter()
+for k in range(max(1, round(args.seconds * CONTROL_HZ))):
+    t0 = time.perf_counter()
+    for name, cmd in policy.act(obs).items():
+        scene.machines[name].send_command(cmd)
+    obs = scene.step(cfg.physics_hz // CONTROL_HZ)
+    wall_steps.append(time.perf_counter() - t0)
+    # for the report only, never an input of the policy
+    gt = scene.ground_truth()
+    ledger_err = max(ledger_err, abs(scene.total_volume() - v0))
+    for n in names:
+        travel[n] += math.dist(gt[n]["pose"][:2], last[n][:2])
+        load_max[n] = max(load_max[n], gt[n]["payload_volume"])
+    last = {n: gt[n]["pose"] for n in names}
+    t = scene.stamp().ns / 1e9
+    rows.append([round(t, 3), wall_steps[-1]]
+                + [v for n in names for v in (*gt[n]["pose"], gt[n]["payload_volume"])])
+    for c, w in writers.items():
+        if written.get(c) != scene.frame_stamps[c]:  # a new image
+            w.append_data(scene.frames[c])
+            written[c] = scene.frame_stamps[c]
+    if args.realtime:
+        time.sleep(max(0.0, t - (time.perf_counter() - start)))
+wall = time.perf_counter() - start
+scene.flush_render()
+for c, w in writers.items():
+    if written.get(c) != scene.frame_stamps[c]:
+        w.append_data(scene.frames[c])
+    w.close()
+    imageio.imwrite(out / f"frame_last_{c}.png", scene.frames[c])
+
+sim_s, steps = scene.stamp().ns / 1e9, np.array(wall_steps)
+report = {
+    "scene": "free", "policy": args.policy, "motion": args.motion, "material": cfg.material,
+    "cell": cfg.cell, "terrain_origin": cfg.terrain_origin, "terrain_size": cfg.terrain_size,
+    "machines": {n: {"model": m.model, "motion": m.entry.motion, "pose_start": start_pose[n],
+                     "pose_end": last[n], "travel_m": travel[n], "payload_max_m3": load_max[n],
+                     "payload_end_m3": m.slot.payload_volume,
+                     "command_state": obs[n].machine.command_state.value,
+                     "feedback": m.schema.named(obs[n].machine.values, outputs=True)}
+                 for n, m in scene.machines.items()},
+    "machine_contacts": scene.machine_contacts(),
+    "cameras": list(cams), "camera_res": cfg.camera_res, "camera_hz": cfg.camera_hz,
+    "render": args.render, "renderer": args.renderer, "quality": args.quality,
+    "field": args.field, "scenery": cfg.scenery,
+    "sim_s": sim_s, "wall_s": wall, "build_s": t_build,
+    # simulated time / time of the control steps (commands, step, pictures; no video writing)
+    "rtf_steps": sim_s / float(steps.sum()),
+    "step_ms": {"p50": 1e3 * float(np.median(steps)), "p95": 1e3 * float(np.quantile(steps, 0.95)),
+                "max": 1e3 * float(steps.max())},
+    "timing_s": {k: round(v - timing0[k], 3) for k, v in scene.timing.items()},
+    "volume_initial_m3": v0, "volume_error_max_m3": ledger_err,
+}
+report["provenance"] = run_provenance()  # commit and time
+report["config"] = run_config  # input file and settings (coaria.sim_config.save_config)
+(out / "report.json").write_text(json.dumps(report, indent=1, default=float))
+with open(out / "log.csv", "w", newline="") as f:
+    w = csv.writer(f)
+    w.writerow(["t", "wall_step_s"] + [f"{n}_{c}" for n in names
+                                       for c in ("x", "y", "yaw", "payload_m3")])
+    w.writerows(rows)
+print(json.dumps({k: report[k] for k in ("policy", "machines", "machine_contacts", "sim_s",
+                                         "rtf_steps", "step_ms", "volume_error_max_m3")},
+                 indent=1, default=float))
