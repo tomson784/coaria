@@ -252,7 +252,7 @@ def test_contacts_name_the_pair_that_met(tmp_path):
     ({"model": "cad_nothing"}, "unknown model 'cad_nothing'.*cad_wl"),
     ({"name": "loader-1"}, "letters, digits"),
     ({"name": "1st"}, "letters, digits"),
-    ({"motion": "dynamic"}, "kinematic motion model only"),
+    ({"motion": "rigid"}, "unknown motion model 'rigid'"),
     ({"pose": (0.0, float("nan"), 0.0)}, "finite"),
     ({"joints": {"no_role": 0.1}}, "no joints.*no_role.*boom"),
     ({"joints": {"boom": 9.0}}, r"'m': joints\['boom'\] = 9 is outside"),
@@ -263,6 +263,14 @@ def test_refused_machines(entry, match, tmp_path):
     e = MachineEntry(**{"name": "m", "model": "cad_backhoe", **entry})
     with pytest.raises(ValueError, match=match):
         _scene(tmp_path, (e,))
+
+
+def test_a_machine_without_a_dynamic_model_is_refused(tmp_path, monkeypatch):
+    from coaria.backends import machine_scene
+    monkeypatch.setattr(machine_scene, "is_physical_site_machine", lambda model: False)
+    _scene(tmp_path, (MachineEntry("m", "cad_dozer"),))
+    with pytest.raises(ValueError, match="'m': cad_dozer has no dynamic motion model"):
+        _scene(tmp_path, (MachineEntry("m", "cad_dozer", motion="dynamic"),))
 
 
 def test_refused_settings(tmp_path):
@@ -287,6 +295,9 @@ def test_torque_joints_are_refused(tmp_path, monkeypatch):
     _package(monkeypatch, "sample_mucking_loader")
     with pytest.raises(ValueError, match="torque"):
         _scene(tmp_path, (MachineEntry("m", "sample_mucking_loader"),))
+    m = _scene(tmp_path, (MachineEntry("m", "sample_mucking_loader", motion="dynamic"),),
+               piles=()).machines["m"]
+    assert m.dynamic
 
 
 def test_no_genesis_import(tmp_path):

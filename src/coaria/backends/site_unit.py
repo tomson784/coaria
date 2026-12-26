@@ -20,7 +20,7 @@ import numpy as np
 
 from coaria.backends.parts.tool import lift_tool, tool_pose, tool_step
 from coaria.backends.parts.truck_body import cad_truck_wheel_q
-from coaria.backends.parts.util import _np, _rot_x, _rot_y, _rot_z
+from coaria.backends.parts.util import _np, _rot_x, _rot_y, _rot_z, _write_atomic
 from coaria.core.naming import normalize_motion
 from coaria.robots.site_commands import SiteDriveCommand, SiteJointCommand, SiteState
 from coaria.terrain.heightfield import BucketPose, StepReport
@@ -239,6 +239,10 @@ class SiteUnit(ABC):
             out.update(self._cad_solver({**q, **out}))
         return out
 
+    def display_urdf(self, out_dir: Path) -> Path:
+        """URDF to draw, written below `out_dir`; its joints get the values of `display_q`."""
+        return self.spec.urdf_path(Path(out_dir))
+
     def display_q(self) -> dict:
         """Joint values for display: `q` with the `linkage` joints (a new dict)."""
         return {**self.q, **self.linkage(self.q)}
@@ -353,6 +357,11 @@ class DynamicSiteUnit(SiteUnit):
         self.phys.post_build()
         self.sync()
         self.track_tool()
+
+    def supports_parked(self) -> None:
+        """The host has put the wheel boxes or track plates back to where they were built (a
+        scene reset)."""
+        self.phys.supports_parked()
 
     def restart(self) -> None:
         """After `reset`: put the body to the start pose and read it; the next edge velocity
@@ -484,7 +493,8 @@ class TruckUnit(DynamicSiteUnit):
 
     def support(self, terrain: HeightfieldTerrain) -> None:
         """The bed load as it is now onto the bed, then the wheel boxes onto the terrain."""
-        self.phys.update_payload(self.vessel, self.material.density)
+        if self.vessel is not None:
+            self.phys.update_payload(self.vessel, self.material.density)
         self.phys.update_support(terrain)
 
     def sync(self) -> None:
@@ -499,6 +509,16 @@ class TruckUnit(DynamicSiteUnit):
         from coaria.robots.wheel_suspension import SUFFIX
         wheels = truck_wheel_joints(self.cfg.machine)
         return wheels, [f"{w}{SUFFIX}" for w in wheels]
+
+    def display_urdf(self, out_dir: Path) -> Path:
+        """With a sliding joint above every wheel: the drawn wheels follow the suspension."""
+        from coaria.backends.site_physical import truck_wheel_joints
+        from coaria.robots.wheel_suspension import add_wheel_suspension
+        path = Path(out_dir) / f"{self.cfg.machine}_susp.urdf"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _write_atomic(path, add_wheel_suspension(self.spec.urdf_text(),
+                                                 truck_wheel_joints(self.cfg.machine)))
+        return path
 
     def display_q(self) -> dict:
         """Also the wheel spin and the suspension travel of the body, read now."""

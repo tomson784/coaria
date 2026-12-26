@@ -1018,6 +1018,12 @@ SCENARIOS = {
         run_site_joint, {"machine": None, "motion": "kinematic", "torque_as_position": True,
                          "package": "examples/machine_package/sample_mucking_loader"}, 150,
         False),
+    # the four machines as simulated bodies
+    "scene_four_machines_dynamic_reset": (run_scene, {"motion": "dynamic", "episodes": 2}, 140,
+                                          True),
+    "draw_scene_four_machines_dynamic": (
+        run_scene, {"motion": "dynamic", "render": "deferred",
+                    "cameras": ("overview", "ego_digger_2")}, 100, True),
 }
 
 

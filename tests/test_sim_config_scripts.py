@@ -399,8 +399,6 @@ def test_error_of_the_scene_build(monkeypatch, tmp_path, capsys, path):
     ("x = 3.0, y = 2.5", "x = 60.0, y = 2.5", "machine 'digger_1': starts outside the terrain"),
     ("[40.0, 30.0]", "[80.0, 60.0]", "the terrain of 80 x 60 m does not fit on the floor"),
     ('"overview"]', '"side"]', "unknown cameras ['side'] (choose from overview, top, follow_"),
-    ('model = "cad_dozer"', 'model = "cad_dozer"\nmotion = "dynamic"',
-     "machine 'dozer_1': a scene of several machines moves them in the kinematic"),
     ("x          = 6.5", "x = 650", "the pile at (650, -7) reaches outside the terrain"),
     ('["overview"]', '["overview"]\ncamera_hz = 50', "camera_hz must divide 20"),
     ('name  = "dozer_1"', 'name  = "1_dozer"', "machine name '1_dozer': use letters"),

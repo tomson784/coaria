@@ -786,17 +786,11 @@ class SiteSimulator:
             self.scene.add_entity(gs.morphs.Plane(visualization=not c.scenery))
         elif not c.scenery:  # the quarry floor replaces the plane in the picture
             self.scene.add_entity(gs.morphs.Plane(collision=False))
-        urdf = self.spec.urdf_path(Path(c.out_dir) / "urdf")
+        urdf = self.unit.display_urdf(Path(c.out_dir) / "urdf")
         # particle mode: the display URDF does not fall between the poses (it is never driven)
         umat = ({"material": gs.materials.Rigid(gravity_compensation=1.0)}
                 if self.particles or pool else {})
         if phys:  # drawn only (Kinematic: no display joint is dynamic), posed from the body
-            if not self._crawler:  # the drawn wheels follow the suspension
-                from coaria.backends.site_physical import truck_wheel_joints
-                from coaria.robots.wheel_suspension import add_wheel_suspension
-                urdf = Path(c.out_dir) / "urdf" / f"{c.machine}_susp.urdf"
-                _write_atomic(urdf, add_wheel_suspension(self.spec.urdf_text(),
-                                                         truck_wheel_joints(c.machine)))
             self.robot = self.scene.add_entity(gs.morphs.URDF(file=str(urdf), fixed=True),
                                                material=gs.materials.Kinematic())
             self.unit.add_entities(self.scene, gs, Path(c.out_dir), c.physical_params,

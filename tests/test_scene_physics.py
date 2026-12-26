@@ -1,0 +1,121 @@
+"""`MachineScene` with machines in the dynamic motion model: against the single-machine simulator,
+and simulated machines that meet. Genesis on the CPU."""
+import pytest
+
+np = pytest.importorskip("numpy")
+pytest.importorskip("trimesh")
+pytest.importorskip("genesis")
+
+from coaria.backends.genesis_site import Pile, SiteSimulator
+from coaria.backends.machine_scene import MachineEntry, MachineScene, MachineSceneConfig
+from coaria.backends.site_joint import SiteJointBackend
+from coaria.backends.site_scenarios import build_scenario
+from coaria.robots.cad_models import CAD_MODELS
+from coaria.robots.registry import list_machines
+
+PILE = Pile((6.0, 0.0), 2.0, 1.1, 0.5)
+STEPS, TICKS = 60, 5
+
+
+@pytest.fixture(autouse=True)
+def _models_present():
+    if not all(CAD_MODELS[m].available() for m in list_machines()):
+        pytest.skip("assets/models not present")
+
+
+def _command(schema, obs, k):
+    """Scripted inputs by step: none first, dig and drive, a gap in which the command expires,
+    back off."""
+    if k < 3 or 35 <= k < 42:
+        return None
+    work, drive = (0.4, 0.3) if k < 35 else (-0.3, -0.3)
+    f = {c.name: work if f"{c.name}_position" in schema._out_index else drive
+         for c in schema.inputs}
+    return schema.command(obs.stamp, obs.stamp.ns + 100_000_000, k,
+                          **{c.name: f[c.name] * (c.hi if f[c.name] > 0 else -c.lo)
+                             for c in schema.inputs})
+
+
+def _record(schema, obs, send, step, terrain):
+    out = []
+    for k in range(STEPS):
+        if (cmd := _command(schema, obs, k)) is not None:
+            send(cmd)
+        obs = step()
+        out.append((np.array(obs.machine.values), terrain().height.copy()))
+    return out
+
+
+def _same(a, b):
+    return all((x == y).all() and (h == g).all() for (x, h), (y, g) in zip(a, b, strict=True))
+
+
+def _scene(tmp_path, *machines, piles=(PILE,), **kw):
+    scene = MachineScene(MachineSceneConfig(machines=machines, piles=piles,
+                                            out_dir=str(tmp_path / "scene"), **kw))
+    scene.connect()
+    return scene
+
+
+def _episode(scene, name="m"):
+    m = scene.machines[name]
+    return _record(m.schema, scene.reset()[name], m.send_command,
+                   lambda: scene.step(TICKS)[name], lambda: scene.terrain)
+
+
+@pytest.mark.parametrize("model", ["cad_backhoe", "cad_dozer", "cad_truck"])
+def test_alone_as_in_the_single_machine_simulator(model, tmp_path):
+    scene = _scene(tmp_path, MachineEntry("m", model, motion="dynamic"))
+    v0 = scene.total_volume()
+    first = _episode(scene)
+    assert scene.total_volume() == pytest.approx(v0, rel=1e-9)
+    assert _same(first, _episode(scene))  # a reset leaves nothing of the episode before
+    assert max(np.abs(v).max() for v, _ in first) > 0.1
+
+    cfg, _ = build_scenario(model, grain_pool=0, motion="dynamic", material=scene.cfg.material,
+                            out_dir=str(tmp_path / "alone"))
+    cfg.start, cfg.conveyor = (0.0, 0.0, 0.0), None
+    cfg.piles, cfg.cell = [PILE], scene.cfg.cell
+    cfg.terrain_origin, cfg.terrain_size = scene.cfg.terrain_origin, scene.cfg.terrain_size
+    alone = SiteJointBackend(SiteSimulator(cfg))
+    alone.connect()
+    assert _same(first, _record(alone.schema, alone.reset(seed=0), alone.send_command,
+                                lambda: alone.step(TICKS), lambda: alone.sim.terrain))
+
+
+def test_wheel_loader_digs_and_a_camera_changes_nothing(tmp_path):
+    entry = MachineEntry("m", "cad_wl", motion="dynamic")
+    scene = _scene(tmp_path, entry)
+    v0 = scene.total_volume()
+    first = _episode(scene)
+    obs = scene.observe()["m"]
+    values = scene.machines["m"].schema.named(obs.machine.values, outputs=True)
+    assert values["boom_joint_position"] > 0.02
+    assert scene.total_volume() == pytest.approx(v0, rel=1e-9)
+    assert _same(first, _episode(scene))
+    seen = _scene(tmp_path, entry, cameras=("follow_m",), camera_res=(160, 90))
+    assert _same(first, _episode(seen))
+    assert seen.frames["follow_m"].std() > 5.0
+
+
+def test_simulated_machines_push_each_other_and_pass_a_kinematic_one(tmp_path):
+    ms = (MachineEntry("dozer", "cad_dozer", (0.0, 0.0, 0.0), "dynamic"),
+          MachineEntry("digger", "cad_backhoe", (7.5, 0.0, 0.0), "dynamic"),
+          MachineEntry("loader", "cad_wl", (0.0, 8.0, 0.0), "dynamic"),
+          MachineEntry("ghost", "cad_backhoe", (9.0, 8.0, 0.0), "kinematic"))
+    scene = _scene(tmp_path, *ms, piles=())
+    start = {n: g["pose"][0] for n, g in scene.ground_truth().items()}
+    obs = scene.observe()
+    for k in range(160):
+        for n in ("dozer", "loader"):
+            m, st = scene.machines[n], obs[n].stamp
+            hi = {c.name: c.hi for c in m.schema.inputs}
+            m.send_command(m.schema.command(st, st.ns + 100_000_000, k,
+                                            **{d: 0.5 * hi[d] for d in m.drives}))
+        obs = scene.step(TICKS)
+    moved = {n: g["pose"][0] - start[n] for n, g in scene.ground_truth().items()}
+    assert moved["dozer"] > 4.0 and moved["loader"] > 6.0
+    assert moved["digger"] > 1.0  # pushed: it got no command
+    assert moved["ghost"] == 0.0
+    met = scene.machine_contacts()
+    assert {"dozer/digger", "loader/ghost"} <= set(met)
