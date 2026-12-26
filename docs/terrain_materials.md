@@ -218,7 +218,7 @@ A provisional force is produced from the cutting-edge velocity $\mathbf v$ and t
 - Passive earth pressure (Rankine; when a full, buried bucket is pushed into the pile, and every tick in push mode (dozer)): $0.5\,K_p\,\rho g H_s^2 W$, opposite to the horizontal motion. $H_s$ is the front height − the cutting-edge height, limited to 0 to the opening height and filtered with τ 0.1 s. $K_p$ treats the angle of repose as the internal friction angle.
 - Load weight: $F_z \mathrel{-}= V_\text{payload}\rho g$.
 
-Where this force goes is in §3 (**only genesis_wl applies it to the machine**).
+Where this force goes is in §3 (**only the dynamic motion model applies it to the machine**).
 
 ![Terms of the simple reaction force](images/terrain_materials/reaction_terms.png)
 
@@ -228,15 +228,15 @@ Where this force goes is in §3 (**only genesis_wl applies it to the machine**).
 
 ## 3. Coupling with Genesis (what is a collider)
 
-The T0 height field is a NumPy array and **not a Genesis collider**. The mechanisms that let Genesis rigid bodies (machine, truck, rocks) touch the pile are as follows for each backend.
+The T0 height field is a NumPy array and **not a Genesis collider**. The mechanisms that let Genesis rigid bodies (machine, truck, rocks) touch the pile are as follows for each backend. The genesis_wl column is its default, the dynamic motion model.
 
 | | genesis_wl (wheel loader) | site (excavator, dozer, dump truck) | fleet (multiple machines) |
 |---|---|---|---|
-| Machine motion | Genesis rigid body (drive and hydraulics models) | Kinematic motion model (default): physics is not stepped for the machines (`gravity 0`, `collision=False`). Dynamic motion model: Genesis rigid bodies (`site_physical`) | Kinematic motion model (default): excavator and loader moved kinematically. Dynamic motion model: excavator and loader are Genesis rigid bodies too. **The dump trucks are Genesis rigid bodies in both motion models** |
-| Ground | `gs.morphs.Plane` (z = 0, **always collides**; hidden when scenery=True, `visualization=not c.scenery`) | None (placed on the height field with `SiteUnit.place_base`) | scenery=True (default): a static `gs.morphs.Terrain` of the same field as the background via `add_quarry_collision` (horizontal 1.5 m grid, vertical 0.01 m, ±75 m, hidden). scenery=False: `gs.morphs.Plane()` |
-| Contact with the T0 pile | **Only the wheel support boxes** (below) | None (the pose is only fitted to the height field) | None (the pile is not a collider for the trucks; the loader fits its axles to the height field with `place`) |
-| Reaction force applied to the machine | **Yes** (`apply_links_external_wrench`) | No (computed and logged only) | No (computed and logged only) |
-| Rigid grains | Default for all materials, up to 60 (none with `grain_pool=0`) | Default in `run_site.py` for all materials, up to 60 (the library default `SiteConfig.grain_pool` is 0). Grains hit the ground Plane and the tool proxies (§4) | Default for all materials, up to 60 shared by the two tools (none with `grain_pool=0`, 0 with particles). The tools hit the grains through hidden proxies (`ToolProxy`) |
+| Machine motion | Genesis rigid body (drive and hydraulics models) | Kinematic motion model (default): the pose is set from the command (`collision=False`). Dynamic motion model: Genesis rigid bodies (`site_physical`) | Kinematic motion model (default): excavator and loader moved kinematically. Dynamic motion model: excavator and loader are Genesis rigid bodies too. **The dump trucks are Genesis rigid bodies in both motion models** |
+| Ground | `gs.morphs.Plane` (z = 0, **always collides**; hidden when scenery=True, `visualization=not c.scenery`) | Machine in the kinematic motion model: none (placed on the height field with `SiteUnit.place_base`). Machine in the dynamic motion model, rigid grains, particles: `gs.morphs.Plane` (z = 0) | scenery=True (default): a static `gs.morphs.Terrain` of the same field as the background via `add_quarry_collision` (horizontal 1.5 m grid, vertical 0.01 m, ±75 m, hidden). scenery=False: `gs.morphs.Plane()` |
+| Contact with the T0 pile | **Only the wheel support boxes** (below) | Kinematic motion model: none (the pose is only fitted to the height field). Dynamic motion model: only one support box per wheel (dump truck) or one support plate per track (excavator). cad_dozer has no support plates; its rollers stand on the ground Plane | Kinematic motion model: none (the excavator is fitted to the height field with `place_base`, the loader with `place`). Dynamic motion model: only the excavator's support plates under the tracks and the loader's support boxes under the wheels. In both motion models the pile is not a collider for the trucks |
+| Reaction force applied to the machine | **Yes** (`apply_links_external_wrench`) | Kinematic motion model: no (computed and logged only). Dynamic motion model: **yes** (the cutting part only against the motion, `site_physical.py:tool_reaction`; none for the dump truck, which has no tool) | Kinematic motion model: no (computed and logged only). Dynamic motion model: **yes**, on the excavator and the loader (the same `tool_reaction` as site) |
+| Rigid grains | Default for all materials, up to 60 (none with `grain_pool=0`) | Default in `run_site.py` for all materials, up to 60 (the library default `SiteConfig.grain_pool` is 0). Grains hit the ground Plane and the tool proxies (§4) | Default for all materials, up to 60 shared by the two tools (none with `grain_pool=0`, 0 with particles). The tools hit the grains through hidden proxies (`ToolProxy`). In the dynamic motion model the loader has no proxy; its own hollow bucket hits them |
 
 - **Wheel support** (`parts/loader_dynamics.py:LoaderBody.support`, called by `genesis_wl.py:_update_support` every physics tick): there are 4 hidden fixed boxes (2.0 × 0.8 × 1.0 m) (`_build`). For each wheel, heights are sampled at ±0.9 m fore-aft (9 points) × ±0.25 m lateral (3 points); the lateral maximum is taken, a least-squares line is fitted, and it is raised until the highest column fits below it (the slope is limited by arctan(±0.9)). That plane becomes the top face of the box; when there is no pile (h_max ≤ base mean + 0.03), the box is moved away to (−120 − 3k, 30, −2). Ground contact and friction are solved by Genesis. `HeightfieldTerrain.support_plane` does the same processing, but genesis_wl uses its own version that handles all 4 wheels together.
 - **Applying the reaction force** (`genesis_wl.py:_terrain_tick`): if |F| exceeds 250 kN, the whole force is scaled down by the same ratio; the cutting part is placed at the cutting edge and the weight at the mean of the profile vertices (not the area centroid), and the force and torque are applied to the bucket link.
@@ -244,7 +244,7 @@ The T0 height field is a NumPy array and **not a Genesis collider**. The mechani
 
 ![Support boxes under the wheels](images/algorithms/wheel_support_boxes.jpg)
 
-*Figure 3-1 (existing Genesis screen, reproduced from [algorithms.md](algorithms.md)): hidden boxes moved under each wheel to fit the height field (4 boxes, shown for the screenshot). **These boxes are the only way the pile acts as a Genesis collider**.*
+*Figure 3-1 (existing Genesis screen, reproduced from [algorithms.md](algorithms.md)): hidden boxes moved under each wheel to fit the height field (4 boxes, shown for the screenshot). **In genesis_wl, these boxes are the only way the pile acts as a Genesis collider**.*
 
 ![Display-only background and the pile that holds the ledger](images/terrain_materials/scenery_vs_ledger.jpg)
 
@@ -398,24 +398,26 @@ Rendering affects neither the ledger nor physics. However, `scene_assets.py` has
 
 ## 8. Rates and cost
 
+The genesis_wl column is its default, the dynamic motion model. The site and fleet columns apply to both motion models unless one is named.
+
 | Process | genesis_wl | site | fleet |
 |---|---|---|---|
-| Genesis step | 100 Hz (substeps 2) | Not stepped | 100 Hz (trucks, rigid grains, tool proxies) |
+| Genesis step | 100 Hz (substeps 2) | 100 Hz with rigid grains (default of `run_site.py`), with particles or in the dynamic motion model; otherwise not stepped | 100 Hz (trucks, rigid grains, tool proxies; in the dynamic motion model also the excavator and the loader) |
 | `interact` (cutting) | 100 Hz | 100 Hz | 100 Hz (per tool) |
 | `relax_local` | Ticks with changes | Same | Same |
 | Global `relax` | 20 Hz (terrain_hz) | 20 Hz | 20 Hz (in `_tools_tick`, after the excavator's `tick`) |
-| Wheel support | 100 Hz | — | — |
-| `GrainPool.update` | 20 Hz | — | 20 Hz (`update_tools`, two tools) |
-| `GrainPool.apply_cohesion` (soil cohesion and viscous damping) | 100 Hz (when 2 or more grains are active) | — | 100 Hz (same) |
-| Tool proxy (`ToolProxy`) | — | — | 100 Hz (with a pool or particles) |
+| Wheel / track support | 100 Hz | Dynamic motion model: 100 Hz (not cad_dozer) | Dynamic motion model: 100 Hz (excavator and loader) |
+| `GrainPool.update` | 20 Hz | 20 Hz (`update_tools`, with a pool) | 20 Hz (`update_tools`, two tools) |
+| `GrainPool.apply_cohesion` (soil cohesion and viscous damping) | 100 Hz (when 2 or more grains are active) | 100 Hz (same) | 100 Hz (same) |
+| Tool proxy (`ToolProxy`) | — | 100 Hz (with a pool or particles; dump truck: only with particles, a proxy of the bed) | 100 Hz (with a pool or particles; in the dynamic motion model only the excavator) |
 | Bed relaxation | 20 Hz | 100 Hz | 20 Hz |
 | Display mesh and rendering | camera_hz 20 Hz | camera_hz 20 Hz | Control period 20 Hz |
 
-Source: `genesis_wl.py:GenesisWheelLoaderBackend.step`, `genesis_site.py:SiteSimulator._tick_once`, `genesis_fleet.py:FleetSimulator.step`.
+Source: `genesis_wl.py:GenesisWheelLoaderBackend.step`, `genesis_site.py:SiteSimulator._tick_once`, `_tick_dynamic` and `_pool_tick`, `genesis_fleet.py:FleetSimulator.step`.
 
 ![Assignment of processes per tick](images/terrain_materials/rates_timeline.png)
 
-*Figure 8-1 (schematic, made from code defaults, not a measurement): in which of 10 ticks at 100 Hz (100 ms) each process runs. Rows are in code execution order (interact, relax_local, global relax and bed relax, wheel support, GrainPool.update, scene.step, display and rendering). The purple `_update_support` and `GrainPool.update` are not Genesis physics; they are COARIA code that writes and reads Genesis state (`terrain_materials.py rates`).*
+*Figure 8-1 (schematic, made from code defaults, not a measurement): in which of 10 ticks at 100 Hz (100 ms) each process runs. site and fleet are shown in the kinematic motion model without rigid grains (`--grains 0`). Rows are in code execution order (interact, relax_local, global relax and bed relax, wheel support, GrainPool.update, scene.step, display and rendering). The purple `_update_support` and `GrainPool.update` are not Genesis physics; they are COARIA code that writes and reads Genesis state (`terrain_materials.py rates`).*
 
 **Cost (quoted from existing measurements; not measured for this document)**
 - The time breakdown of one control step (dynamic motion model, T0 terrain, display mesh update, camera rendering) is in [rtf_matrix.md](rtf_matrix.md) §6 (Genesis CPU backend, 640×360).
@@ -439,7 +441,7 @@ Source: `genesis_wl.py:GenesisWheelLoaderBackend.step`, `genesis_site.py:SiteSim
 - The load is a single scalar, and the distribution inside the bucket is not held.
 
 **Coupling limits**
-- The height field is not a collider for rigid grains, trucks or buckets (only the genesis_wl wheel support boxes).
+- The height field is not a collider for rigid grains, trucks or buckets (only the support boxes / plates under machines in the dynamic motion model are, §3).
 - The reaction force uses provisional, uncalibrated coefficients and is not returned to machines in the kinematic motion model (site, fleet). In the dynamic motion model it is applied to the tool only in the direction that opposes motion.
 - Rigid grains disappear when they land and merge into the height field, so all stones visible on the ground surface are for display. The mass of the coarse_rock rigid rocks (ρ 2650) is not made to match the ledger bulk density (soil and crushed_stone match).
 - Rigid grains appear in genesis_wl, fleet and site (all materials, default; site through `run_site.py`). They do not appear on the conveyor. Dozer and dump truck grains in site do not become load. Grains that enter a bed go back to VesselLoad immediately. In fleet, grains that enter the other tool's bucket do not become that tool's load (decided only by the owner's bucket).

@@ -316,6 +316,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 | | `model` | 必須。組み込みのモデルか機械パッケージ | `--machine`、`--truck` |
 | | `demo` | バックホウは `{ cycles = 3 }`、トラックに積むホイールローダーは `{ passes = 2 }` | `--cycles`、`--passes` |
 | `[method]` | `motion` | `dynamic`（動力学的な型）、`kinematic`（運動学的な型） | `--motion` |
+| | `resistance` | 掘削抵抗のモデル: `simple`、`wedge`。`wedge` の力は、運動学的な型では記録するだけ。動力学的な型では `cad_backhoe`、`cad_backhoe20`、`cad_dozer` のどれか 1 台の場面だけで使え、力を機械に加える | `--resistance` |
 | | `cell` | 地形の格子（m） | `--cell` |
 | | `grains` | 剛体粒の数。0 は高さ場だけ。書かなければ自動 | `--grains` |
 | | `particles` | 粒子のプロファイルのパス（実験、6.4節）。`truck_loading` では使えない | `--granular-config` |
@@ -417,6 +418,7 @@ PYTHONPATH=src python scripts/run_dig.py --cameras side,front,chase,closeup --qu
 | `--substeps` | 2 | 物理の 1 刻みの substeps |
 | `--log-contacts` | なし | 剛体の接触数を記録する（計測用） |
 | `--motion` | `dynamic` | 機械の運動モデル: `dynamic`（Genesis の剛体）、`kinematic`（同じ指令から姿勢を直接決める、地形の反力は返さない）。4章の表 |
+| `--resistance` | `simple` | 掘削抵抗のモデル: `simple`、`wedge`（道具の前の土のくさび。土の値は未校正）。`wedge` の力は、運動学的な型では記録するだけ。動力学的な型では `cad_backhoe`、`cad_backhoe20`、`cad_dozer` のどれか 1 台の場面だけで使え、力を機械に加える。`log.csv` に力の内訳が加わる（9.6節） |
 | `--cell` | 場面の既定 | T0 の高さ場の格子（m）。既定は 0.1 m。粗いほど掘る・崩す・描く格子が減って速くなり、地形の見た目と掘り跡は粗くなる（GALLERY.md の「T0 の格子の大きさ」）。試したのは 0.1・0.2・0.3 m |
 | `--no-plots` | なし | グラフを作らない |
 | `--out`, `--tag` | `outputs/dig`、なし | 出力先は `<out>/<machine>_<material>[_<tag>]/` |
@@ -447,6 +449,7 @@ PYTHONPATH=src python scripts/run_truck_loading.py --material coarse_rock
 | `--seconds` | 160（`--policy idle` では 30） | 上限 |
 | `--cameras` | なし | 固定の `truck_side`、`bed`、`overview` と、`side,front,chase,closeup,cab,ego` |
 | `--motion` | `dynamic` | `run_dig.py` と同じ。`kinematic` では推測航法のヨーレートの補正 `yaw_rate_scale` を 1.0（滑りなし、fleet と同じ）にする |
+| `--resistance` | `simple` | `run_dig.py` と同じ。このスクリプトは掘削の力を記録しないので、`wedge` は `report.json` に載るだけ |
 | `--cell` | 場面の既定 | T0 の高さ場の格子（m）。既定は 0.1 m。粗いほど掘る・崩す・描く格子が減って速くなり、地形の見た目と掘り跡は粗くなる（GALLERY.md の「T0 の格子の大きさ」）。試したのは 0.1・0.2・0.3 m |
 | `--no-truck-walls` | なし | 荷台の 4 枚の壁を衝突形状として置かない（9.2節の `truck_wall_colliders`、[contacts.ja.md](contacts.ja.md)） |
 | `--out` | `outputs/truck` | |
@@ -496,6 +499,7 @@ PYTHONPATH=src python scripts/run_site.py --machine cad_truck --cameras side,fro
 | `--seconds` | 90（`--motion dynamic` では 180、`--policy idle` では 30） | |
 | `--cameras` | なし | `side,front,chase,closeup,overview,cab,orbit,ego` |
 | `--motion` | `kinematic` | 機械の運動モデル。`dynamic` は `cad_truck`・`cad_backhoe`・`cad_backhoe20`・`cad_dozer`（4章の表の下）。`--granular mpm`・`--granular-config` と併用できる（4章の表の下） |
+| `--resistance` | `simple` | 掘削抵抗のモデル: `simple`、`wedge`（道具の前の土のくさび。土の値は未校正）。`wedge` の力は、運動学的な型では記録するだけ。動力学的な型では `cad_backhoe`、`cad_backhoe20`、`cad_dozer` のどれか 1 台の場面だけで使え、力を機械に加える。`cad_dozer` の動力学的な型の `wedge` は、GPU では遅い。`--device cpu`（既定）を使う。`log.csv` に力の内訳が加わる（9.6節） |
 | `--grains`, `--grain-cohesion` | 自動、1.0 | 剛体粒プール。自動 = 材料に粒の設定があり `--granular` が `t0` のとき 60、ほかは 0。`--grains 0` で高さ場（T0）だけ |
 | `--cell` | 場面の既定 | T0 の高さ場の格子（m）。既定は 0.1 m。粗いほど掘る・崩す・描く格子が減って速くなり、地形の見た目と掘り跡は粗くなる（GALLERY.md の「T0 の格子の大きさ」）。試したのは 0.1・0.2・0.3 m |
 | `--device` | `cpu` | Genesis のバックエンド。粒子（`--granular mpm`）には `gpu` が要る |
@@ -532,6 +536,7 @@ PYTHONPATH=src python scripts/run_fleet.py --cameras overview,excavator,loader,f
 | `--cycles` | 6 | バックホウがダンプAに入れる回数 |
 | `--passes` | 2 | ホイールローダーがダンプBに入れる回数 |
 | `--motion` | `kinematic` | バックホウとホイールローダーの運動モデル。4章の表の下。`--granular-config` と併用できる |
+| `--resistance` | `simple` | バックホウとホイールローダーの掘削抵抗のモデル: `simple`、`wedge`（この場面では `--motion kinematic` だけ。力は記録するだけ）。`--telemetry` を付けると、`telemetry.csv` に力の内訳（`exc_R_*`、`wl_R_*`）も入る |
 | `--cell` | 場面の既定 | T0 の高さ場の格子（m）。既定は 0.2 m（`FleetConfig.cell`）。粗いほど掘る・崩す・描く格子が減って速くなり、地形の見た目と掘り跡は粗くなる（GALLERY.md の「T0 の格子の大きさ」）。試したのは 0.1・0.2・0.3 m |
 | `--material` | `crushed_stone` | 地形の材料（6章） |
 | `--grains`, `--grain-cohesion` | 自動、1.0 | `run_dig.py` と同じ（剛体粒プール） |
@@ -1005,7 +1010,7 @@ finally:
 |---|---|
 | 機械・材料 | `model="cad_wl"`, `material="soil"` |
 | 周期 | `physics_hz=100`, `substeps=2`, `terrain_hz=20`, `camera_hz=20` |
-| 地形 | `terrain_origin=(-4,-10)`, `terrain_size=(24,20)`, `cell=0.1`、山の形 `pile_center`, `pile_radius`, `pile_height`, `pile_top_radius`, `pile_length` |
+| 地形 | `terrain_origin=(-4,-10)`, `terrain_size=(24,20)`, `cell=0.1`、山の形 `pile_center`, `pile_radius`, `pile_height`, `pile_top_radius`, `pile_length`、`resistance="simple"`\|`"wedge"`（掘削抵抗のモデル。`motion="dynamic"` の `"wedge"` は `cad_backhoe`、`cad_backhoe20`、`cad_dozer` のどれか 1 台の場面だけ。それ以外は、作成時と reset のたびに ValueError。動力学的な型の `cad_backhoe20` と `cad_dozer` は、場面を作ったあとに `resistance` を変えて reset しても ValueError。シミュレータを作り直す） |
 | 粒 | `grain_pool=None`（自動: 60 / 0）, `grain_cohesion=1.0`, `hide_parked_grains=True`, `grain_spawn_rate=60`, `grain_cut_fraction=0.5`, `grain_settle_time=0.8`, `grain_bucket_max=12` |
 | カメラ | `cameras=()`, `camera_res=(640,360)`, `camera_fixed={}` |
 | 描画 | `render_mode="sync"\|"async"\|"deferred"`, `render_wait=True`（False で async-drop）, `shadow=True`, `scenery=True` |
@@ -1073,6 +1078,7 @@ ta, tb = sim.trucks                            # DumpTruck: phase, load.volume, 
 | `quality`, `quality_set`, `randomize_camera`, `camera_model`, `camera_post_s` | 品質プリセットと画像の後処理（`camera_post_s` は同期描画の後処理の累計） |
 | `volume_rel_error` | 体積の収支の相対誤差 |
 | `motion`, `terrain_reaction_fed_back` | 機械の運動モデル（`dynamic` か `kinematic`）と、地形の反力を機械に返したか。運動学的な型の genesis_wl は `proxy`（バケットの代理の追従誤差、姿勢の飛び）も書く |
+| `resistance` | 掘削抵抗のモデル（`simple` か `wedge`） |
 | `phase_timeouts` | 作業手順の段階のうち、タイムアウトで終わったもの（時刻と段階）。空なら発火していない |
 | `machine_contacts` | `run_fleet.py`・`run_truck_loading.py`: 機械の作業具とダンプの接触の監視（報告だけ、[contacts.ja.md](contacts.ja.md) §3）。組ごとの `contact_ticks`・`max_depth_m`（作業具の衝突形状の点がダンプの部品の箱に入った深さ）・`worst`・`box_overlap_ticks`（保守的な箱の重なり。接触ではない）。複数台の動力学的な型は `physics`（ショベルの作業具の衝突形状に物理エンジンが出した接触力の tick 数・最大の力） |
 | `truck_wall_colliders` | `run_truck_loading.py`: 荷台の 4 枚の壁を固定の衝突形状として置いたか（`GenesisWLConfig.truck_walls`、`--no-truck-walls` で外す）。運動学的な型のローダーは壁に当たらない（当たるのは粒と動力学的なローダー） |
@@ -1156,6 +1162,8 @@ import csv
 rows = list(csv.DictReader(open("outputs/site/cad_backhoe/log.csv")))
 print(rows[100]["t"], rows[100]["phase"], rows[100]["q_boom"], rows[100]["payload_m3"])
 ```
+
+`--resistance wedge` を付けると、`run_dig.py` と `run_site.py` は掘削の力の内訳を加えます（どれも最後の物理 tick の値）: `R_wedge_kN`（土のくさび）、`R_speed_kN`（土の加速）、`R_edge_kN`（刃先か歯の貫入）、`R_fill_kN`（バケットに滑り込む土）、`R_breakout_kN`（上に動く刃先がせん断する土）。掘削の力は、この合計に `R_low_speed`（停止の近くの係数）を掛けた値です。`R_vertical_kN` はくさびの力の鉛直の成分で、掘削の力には入りません。`R_depth_m`、`R_edge_depth_m`、`R_rake_deg`、`R_failure_deg` は計算に使った形です。動力学的な型で機械に加わる力は、上限と変化の速さの制限のため、この値と違うことがあります。土の値は未校正です。
 
 ---
 

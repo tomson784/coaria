@@ -19,12 +19,12 @@
 
 ## 1. 概要
 
-- テストは `tests/` にある pytest のテストです。テストファイルは 168 本、パラメーター展開後のテスト項目は約 2400 個です（§7 の実行では 2410 個。数は環境で変わります）。
+- テストは `tests/` にある pytest のテストです。テスト項目の数は環境で変わります。今の数は `pytest --collect-only -q` で分かります。
 - 環境に無いものが要るテストは、失敗ではなくスキップになります（§3）。`[dev]` だけの環境でも、すべてのテストモジュールを収集できます。
 - pytest のほかに、ruff（lint）といくつかの確認コマンドを使います（§6）。
 - ベンチマーク（`scripts/bench_*`、`scripts/rtf_sweep.py`）は性能を測るものです。合否は無く、テストには含めません。結果は [rtf_matrix.ja.md](rtf_matrix.ja.md) にあります。
 
-最後に全体を実行した結果（§7）: 成功 2179、スキップ 231、失敗 0。
+全体を実行した結果は §7 にあります。
 
 ## 2. 環境と実行方法
 
@@ -78,22 +78,20 @@ ROS 2 のテストはコンテナの中で実行します。引数にテスト�
 
 ## 4. 何をテストしているか
 
-項目数は、§2 のシミュレーターの環境で収集したパラメーター展開後の数です（合計 2407）。`test_ros2_bridge.py`、`test_ros2_tracking.py`、`test_ros2_ext_topics_samples.py` は import の時に rclpy が要るので、この環境では 0 個です（§7 の実行ではそれぞれスキップ 1 件）。
-
-| 分野 | ファイル | 項目 | 確かめていること | 例 |
-|---|---|---|---|---|
-| 契約と Core | 8 | 156 | Action / Observation の契約、実行ループ、Mock、CLI、契約 0.4.0 の非推奨の名前、時間の内訳、フェーズのタイムアウト、ファイルの書き込み、Backend の共通部品の import のルールと import のパス | `test_contract.py`、`test_cli.py`、`test_naming_compat.py` |
-| 機械と運動 | 25 | 249 | 組み込みの機械の表、駆動モデル、関節指令（期限切れ、拒否、保持）、各 CAD 機の運動学的な型と動力学的な型、ダンプトラック、車輪の支持、サスペンション、経路追従、目標値の追従、トラック積み込み、接触、何もしない上位の制御（`--policy idle`） | `test_machine_contract.py`、`test_genesis_machine.py`、`test_site_dynamic.py`、`test_dump_truck_physics.py` |
-| 地形 | 9 | 127 | T0 の高さ場、体積台帳（保存）、作業具のモード、高速経路、道具 1 つの地形の 1 ステップ、荷台の材料の出入り、荷台の縁、隙間 | `test_terrain_t0.py`、`test_terrain_modes.py` |
-| 粒と粒子 | 19 | 327 | 剛体粒プール、シーンの中の粒プールと道具の代理、粗い粒、MPM の設定、再利用とリセット、積荷の山、バケットの中の岩 | `test_rigid_grain_pool.py`、`test_granular_coarse.py`、`test_payload_heap.py` |
-| センサー | 19 | 274 | カメラ（フレーム、内部パラメーター、符号化）、深度、LiDAR（高さ場への光線計算、機械とトラックのメッシュへの光線計算、ラベル、ワーカー）、IMU、センサー構成 | `test_lidar_mesh.py`、`test_depth_camera.py`、`test_sensor_suite.py` |
-| 描画 | 15 | 219 | 描画の軸（`--renderer`、`--quality`）、非同期と遅延の読み出し、レイトレーサーのメッシュ、表示用メッシュ、作業具の板と外形、描画の分割と再利用 | `test_render_axes.py`、`test_async_render.py`、`test_raytracer.py` |
-| numba のカーネル | 7 | 97 | numba のカーネルが NumPy の実装と同じ結果になること（地形はビット単位で一致）、NumPy への切り替え、スレッド、キャッシュ | `test_numba_terrain_heightfield.py`、`test_numba_kinematics_fk.py` |
-| 機械パッケージ | 6 | 150 | パッケージの形式 1 と 2（custom の種類）、確認ツール、パッケージの読み込み、拡張点、手元の機械モデルのルール | `test_machine_package.py`、`test_machine_package_custom.py`、`test_private_models_optin.py` |
-| 機械 I/O | 11 | 204 | RAW 指令のプロファイルとスキーマ、アクチュエーター、エンコーダー、較正、閉ループ、CAN の符号化 | `test_machine_io_profile.py`、`test_machine_io_closed_loop.py`、`test_can_codec.py` |
-| ROS 2 | 32 | 436 | ドメインの確認、ブリッジ、メッセージの変換、センサーのバッファ、C++ のフロントエンド、機械 I/O のノード、外部トピックブリッジ、簡単な遠隔操作、上位の制御の側に Ground Truth を渡さないこと | `test_ros2_config.py`、`test_ros2_bridge.py`、`test_gt_isolation.py` |
-| デモと開発用のツール | 13 | 135 | デモの一覧と自動確認、動画集、YouTube のリールとシリーズ、動画の網羅、RTF 計測ツール、岩のベンチマークの集計、動きの記録、実行の記録 | `test_demo_manifest.py`、`test_gallery.py`、`test_youtube_series.py` |
-| リポジトリのルール | 4 | 33 | 利用者向けの文書が両方の言語で同じ見出しを持つこと、相対リンクの先が追跡されたファイルであること、目次が最新であること、追跡されたファイルにコミット ID が無いこと、文書サイトのページの準備とリンク | `test_docs_pairing.py`、`test_docs_toc.py`、`test_no_commit_ids.py` |
+| 分野 | 確かめていること | 例 |
+|---|---|---|
+| 契約と Core | Action / Observation の契約、実行ループ、Mock、CLI、契約 0.4.0 の非推奨の名前、時間の内訳、フェーズのタイムアウト、ファイルの書き込み、Backend の共通部品の import のルールと import のパス | `test_contract.py`、`test_cli.py`、`test_naming_compat.py` |
+| 機械と運動 | 組み込みの機械の表、駆動モデル、関節指令（期限切れ、拒否、保持）、各 CAD 機の運動学的な型と動力学的な型、ダンプトラック、車輪の支持、サスペンション、経路追従、目標値の追従、トラック積み込み、接触、何もしない上位の制御（`--policy idle`） | `test_machine_contract.py`、`test_genesis_machine.py`、`test_site_dynamic.py`、`test_dump_truck_physics.py` |
+| 地形 | T0 の高さ場、体積台帳（保存）、作業具のモード、高速経路、道具 1 つの地形の 1 ステップ、荷台の材料の出入り、荷台の縁、隙間 | `test_terrain_t0.py`、`test_terrain_modes.py` |
+| 粒と粒子 | 剛体粒プール、シーンの中の粒プールと道具の代理、粗い粒、MPM の設定、再利用とリセット、積荷の山、バケットの中の岩 | `test_rigid_grain_pool.py`、`test_granular_coarse.py`、`test_payload_heap.py` |
+| センサー | カメラ（フレーム、内部パラメーター、符号化）、深度、LiDAR（高さ場への光線計算、機械とトラックのメッシュへの光線計算、ラベル、ワーカー）、IMU、センサー構成 | `test_lidar_mesh.py`、`test_depth_camera.py`、`test_sensor_suite.py` |
+| 描画 | 描画の軸（`--renderer`、`--quality`）、非同期と遅延の読み出し、レイトレーサーのメッシュ、表示用メッシュ、作業具の板と外形、描画の分割と再利用 | `test_render_axes.py`、`test_async_render.py`、`test_raytracer.py` |
+| numba のカーネル | numba のカーネルが NumPy の実装と同じ結果になること（地形はビット単位で一致）、NumPy への切り替え、スレッド、キャッシュ | `test_numba_terrain_heightfield.py`、`test_numba_kinematics_fk.py` |
+| 機械パッケージ | パッケージの形式 1 と 2（custom の種類）、確認ツール、パッケージの読み込み、拡張点、手元の機械モデルのルール | `test_machine_package.py`、`test_machine_package_custom.py`、`test_private_models_optin.py` |
+| 機械 I/O | RAW 指令のプロファイルとスキーマ、アクチュエーター、エンコーダー、較正、閉ループ、CAN の符号化 | `test_machine_io_profile.py`、`test_machine_io_closed_loop.py`、`test_can_codec.py` |
+| ROS 2 | ドメインの確認、ブリッジ、メッセージの変換、センサーのバッファ、C++ のフロントエンド、機械 I/O のノード、外部トピックブリッジ、簡単な遠隔操作、上位の制御の側に Ground Truth を渡さないこと | `test_ros2_config.py`、`test_ros2_bridge.py`、`test_gt_isolation.py` |
+| デモと開発用のツール | デモの一覧と自動確認、動画集、YouTube のリールとシリーズ、動画の網羅、RTF 計測ツール、岩のベンチマークの集計、動きの記録、実行の記録 | `test_demo_manifest.py`、`test_gallery.py`、`test_youtube_series.py` |
+| リポジトリのルール | 利用者向けの文書が両方の言語で同じ見出しを持つこと、相対リンクの先が追跡されたファイルであること、目次が最新であること、追跡されたファイルにコミット ID が無いこと、文書サイトのページの準備とリンク | `test_docs_pairing.py`、`test_docs_toc.py`、`test_no_commit_ids.py` |
 
 ## 5. 確かめ方の種類
 
@@ -117,7 +115,7 @@ ROS 2 のテストはコンテナの中で実行します。引数にテスト�
 
 ## 7. 結果
 
-- [manual.ja.md](manual.ja.md) §2.1 のシミュレーターの環境（GPU あり、OptiX なし、ホストに ROS 2 なし）で `pytest -q`: 成功 2179、スキップ 231、失敗 0。ファイルを 4 つに分けて同時に実行し、10 分 27 秒。スキップのほとんどは rclpy が要る ROS 2 のテストです。これらは Docker イメージで実行します（§2）。
+- [manual.ja.md](manual.ja.md) §2.1 のシミュレーターの環境（GPU あり、OptiX なし、ホストに ROS 2 なし）で `pytest -q`: 成功 2521、スキップ 229、失敗 0。ファイルを 4 つに分けて同時に実行し、約 8 分。スキップのほとんどは rclpy が要る ROS 2 のテストです。これらは Docker イメージで実行します（§2）。
 - CI（`.github/workflows/ci.yml`）は、`main` への push と `main` への pull request のたびに、`lint`、`core`、`test` のジョブを実行します。CI には GPU、Genesis、ROS 2 がありません。
 - Docker イメージの中の ROS 2 のテスト（WSL2、Docker Desktop。ソースはマウント）。「ROS 2 の一式」は、外部トピックブリッジのファイルを除くすべての `tests/test_ros2_*.py` と、`test_target_tracking.py`、`test_truck_loading.py`、`test_camera_info_pinhole.py`、`test_ego_camera.py`、`test_gt_isolation.py`、`test_machine_contract.py` です。
 

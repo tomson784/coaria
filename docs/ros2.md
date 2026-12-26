@@ -104,7 +104,7 @@ RMW_IMPLEMENTATION=rmw_cyclonedds_cpp python3 -m coaria.adapters.ros2.bridge
 | `--tick-profile` | | Measurement only (opt-in): adds the time per tick of the backend timer to `bridge_status` and prints a `tick_profile` line on stop. In realtime, also the delay from each tick's deadline and its breakdown (§16.7.2). Rejected with `--frontend cpp` |
 | `--no-lockstep-prepare` | | lockstep: do not run the terrain work of the next tick ahead after the response (by default it runs; only effective for Genesis; §12.10) |
 | `--config` | | Configuration file of the simulator (§12.1) |
-| `--model`, `--motion`, `--material`, `--scenario`, `--truck`, `--device`, `--seed`, `--grains`, `--field`, `--no-scenery`, `--plant`, `--cell` | | Genesis only (§12, §15.1) |
+| `--model`, `--motion`, `--resistance`, `--material`, `--scenario`, `--truck`, `--device`, `--seed`, `--grains`, `--field`, `--no-scenery`, `--plant`, `--cell` | | Genesis only (§12, §15.1). The Mock computes no digging force, but refuses `wedge` for the same machines and motion models as the Genesis backend. |
 
 ## 3. Topics and services
 
@@ -412,6 +412,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_wl --scenar
 | `--device` | `cpu` | `cpu`. `gpu` can also be chosen, but this image has no CUDA torch (not verified) |
 | `--seed` | 0 | Genesis random seed |
 | `--motion` | machine default | Motion model: `kinematic` or `dynamic`. Unset: `dynamic` for the wheel loader, `kinematic` for cad_backhoe, cad_backhoe20, cad_dozer and cad_truck (§16.6). The wheel loader takes `dynamic` only: `--motion kinematic` is rejected (the kinematic wheel loader takes the 4-value `Action` only) |
+| `--resistance` | `simple` | Digging resistance model: `simple`, or `wedge`. In the kinematic motion model the force of `wedge` is only logged. In the dynamic motion model `wedge` is available only for a single `cad_backhoe`, `cad_backhoe20` or `cad_dozer`, where it acts on the machine. `wedge` is refused for the wheel loader, which is always dynamic here. The parts of the force are not published. The same option exists in `shm_host` (`--frontend cpp`) |
 | `--field`, `--no-scenery` | `pit`, scenery drawn | Background field (`pit`, `river`); do not draw the scenery |
 | `--plant` | `field` | Wheel loaders only: `field` (the plant of the field) or `cad` (the conveyor of `assets/models`) |
 | `--cell` | 0.1 | Terrain grid (m) |
@@ -1699,7 +1700,7 @@ scripts/ros2_simple_teleop.sh up --viewer cad_backhoe             # software Ope
 scripts/ros2_simple_teleop.sh up --viewer --wsl-gpu cad_backhoe   # WSL2: GPU OpenGL (Mesa D3D12)
 ```
 
-- The bridge option `--viewer` (`BridgeConfig.viewer`, off by default) opens the Genesis interactive viewer window of the hosted machine: cad_wl and the site machines (cad_backhoe, cad_backhoe20, cad_dozer, cad_truck, machine packages). Then drive it with `ros2 topic pub` from `shell` as usual. Closing the window stops the bridge (then `down`).
+- The bridge option `--viewer` (`BridgeConfig.viewer`, off by default) opens the Genesis interactive viewer window of the hosted machine: cad_wl and the other machines (cad_backhoe, cad_backhoe20, cad_dozer, cad_truck, machine packages). Then drive it with `ros2 topic pub` from `shell` as usual. Closing the window stops the bridge (then `down`).
 - The viewer draws on the physics thread (as `scripts/run_site.py --viewer`), so the RTF may drop. Genesis' own real-time pacing of the viewer is off in the bridge (the bridge paces the physics itself).
 - Refused: with the Mock backend, with `--cameras` (the camera render modes of the bridge render offscreen), with `--frontend cpp`. lockstep is accepted but not verified.
 - `up --viewer` refuses to start when `DISPLAY` is not set on the host. It connects the display to the bridge container only; the network stays `none` and the ROS domain SIM 42:

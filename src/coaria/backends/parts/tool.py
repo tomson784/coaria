@@ -25,6 +25,8 @@ class _ToolSlot:
         self.blade_v = None  # HeightfieldTerrain.blade_v (a blade's low-passed velocity)
         self.shove_hold = False  # HeightfieldTerrain.shove_hold
         self.shove_blocked = None  # HeightfieldTerrain.shove_blocked
+        self.resistance_state = None  # HeightfieldTerrain.resistance_state (of its model)
+        self.last_resistance = None  # HeightfieldTerrain.last_resistance (logs)
 
     def swap_in(self, t: HeightfieldTerrain) -> None:
         t.payload_volume = self.payload_volume
@@ -35,6 +37,8 @@ class _ToolSlot:
         t.blade_v = self.blade_v
         t.shove_hold = self.shove_hold
         t.shove_blocked = self.shove_blocked
+        t.resistance_state = self.resistance_state
+        t.last_resistance = self.last_resistance
 
     def swap_out(self, t: HeightfieldTerrain) -> None:
         self.payload_volume = t.payload_volume
@@ -45,12 +49,15 @@ class _ToolSlot:
         self.blade_v = getattr(t, "blade_v", None)
         self.shove_hold = getattr(t, "shove_hold", False)
         self.shove_blocked = getattr(t, "shove_blocked", None)
+        self.resistance_state = getattr(t, "resistance_state", None)
+        self.last_resistance = getattr(t, "last_resistance", None)
         t.payload_volume = 0.0
         t.blocked = None
         t.sweep_dir = None
         t.blade_v = None
         t.shove_hold = False
         t.shove_blocked = None
+        t.resistance_state = None  # last_resistance stays readable until the next tool
 
 
 def tool_edge(geom: BucketGeometry, origin: np.ndarray, rotation: np.ndarray) -> np.ndarray:
@@ -88,7 +95,9 @@ def tool_step(terrain: HeightfieldTerrain, geom: BucketGeometry, pose: BucketPos
 
 def lift_tool(terrain: HeightfieldTerrain) -> None:
     """A tick without T0 interaction of the tool whose state the terrain holds: it occupies no
-    cells for the relaxation, and a blade's velocity low-pass restarts when it is back. Its
-    payload, resistance filters and last sweep direction stay."""
+    cells for the relaxation, and a blade's velocity low-pass and the state of the resistance model
+    restart when it is back. Its payload, `depth_filtered`, `surcharge_filtered` and last sweep
+    direction stay."""
     terrain.blocked, terrain.shove_blocked, terrain.shove_hold = None, None, False
     terrain.blade_v = None
+    terrain.resistance_state, terrain.last_resistance = None, None

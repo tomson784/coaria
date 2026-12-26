@@ -84,6 +84,7 @@ from coaria.backends.site_unit import SiteGroundTruth, make_site_unit
 from coaria.core.naming import (
     GRAIN_POOL_FIELDS,
     LEGACY_MOTION,
+    check_resistance,
     module_aliases,
     normalize_motion,
     renamed_fields,
@@ -265,6 +266,10 @@ class SiteConfig:
     # (truck) / CrawlerParams (backhoe, dozer) or None (defaults)
     motion: str = "kinematic"  # motion model; was `dynamics`
     physical_params: object = None
+    # digging resistance model of the terrain (coaria.terrain.resistance): "simple" | "wedge"
+    # (kinematic motion model: its force is only logged; dynamic: cad_backhoe,
+    # cad_backhoe20 and cad_dozer only, it acts on the machine)
+    resistance: str = "simple"
     # LiDAR: mount names of coaria.robots.lidar_mounts (e.g. ("roof",)),
     # scan rate (divides physics_hz), pattern preset (coaria.rendering.lidar_model.PRESETS) and
     # lidar_wait (True = lockstep: scanned inline on the physics thread, none lost; False =
@@ -380,8 +385,17 @@ class SiteSimulator:
     # ------------------------------------------------------------------ state
     def reset(self) -> SiteState:
         c = self.cfg
+        # the configuration can have changed since the motion model was taken from it
+        check_resistance(c.resistance, "dynamic" if self.physical else "kinematic",
+                         "SiteConfig.resistance", c.machine)
+        if self.physical and self._built and c.resistance != self._built_resistance:
+            from coaria.backends.site_physical import built_for_resistance
+            if built_for_resistance(c.machine):
+                raise ValueError(f"SiteConfig.resistance: the scene of {c.machine} was built for "
+                                 f"{self._built_resistance!r}; {c.resistance!r} needs a new "
+                                 "simulator")
         t = HeightfieldTerrain(c.terrain_size[0], c.terrain_size[1], c.cell, c.terrain_origin,
-                               self.material)
+                               self.material, resistance=c.resistance)
         for p in c.piles:
             t.add_pile(p.center, p.radius, p.height, p.top_radius, p.length)
         self.terrain = t
@@ -573,6 +587,7 @@ class SiteSimulator:
         if motion != c.motion:
             self.cfg = c = replace(c, motion=motion)
         self.physical = motion == "dynamic"
+        check_resistance(c.resistance, motion, "SiteConfig.resistance", c.machine)
         self._crawler = self.physical and is_physical_crawler(c.machine)
         if not self.physical:
             return
@@ -729,23 +744,28 @@ class SiteSimulator:
         self.gs = gs
         pool = self.n_grains > 0
         phys = self.physical
+        from coaria.backends.site_physical import ELLIPTIC_FRICTION
+        cone = ({"friction_cone": gs.friction_cone.elliptic}
+                if phys and c.resistance != "simple" and c.machine in ELLIPTIC_FRICTION else {})
         if self.particles:
             # particle mode only: gravity, stepped every tick, no
             # rigid-rigid collision (the proxies must not hit the ground plane)
             sim_opts = gs.options.SimOptions(dt=self.dt, substeps=self._substeps)
             extra = self._granular_solver_kwargs()
             if phys:  # rigid collision on (machine on the plane, MeshSet proxies)
-                extra["rigid_options"] = gs.options.RigidOptions(enable_self_collision=False)
+                extra["rigid_options"] = gs.options.RigidOptions(enable_self_collision=False,
+                                                                 **cone)
         elif pool:
             # grain pool: gravity, stepped every tick, rigid
             # collision between the grains, the ground plane and the tool proxies (the fleet's
             # substeps and contact bound)
             sim_opts = gs.options.SimOptions(dt=self.dt, substeps=2)
             extra = {"rigid_options": gs.options.RigidOptions(
-                enable_self_collision=False, max_collision_pairs=max(300, 12 * self.n_grains))}
+                enable_self_collision=False, max_collision_pairs=max(300, 12 * self.n_grains),
+                **cone)}
         elif phys:  # the truck on its wheels (the fleet's options)
             sim_opts = gs.options.SimOptions(dt=self.dt, substeps=2)
-            extra = {"rigid_options": gs.options.RigidOptions(enable_self_collision=False)}
+            extra = {"rigid_options": gs.options.RigidOptions(enable_self_collision=False, **cone)}
         else:
             sim_opts = gs.options.SimOptions(dt=self.dt, gravity=(0.0, 0.0, 0.0))
             extra = {}
@@ -840,7 +860,7 @@ class SiteSimulator:
         if self.spec.tool is not None and (c.cameras or c.show_viewer):
             from coaria.rendering.payload_heap import warm_up as warm_up_payload_heap
             warm_up_payload_heap()  # payload heap kernels: at setup, not at the first draw
-        self._built = True
+        self._built, self._built_resistance = True, c.resistance
         if self.particles:
             self._granular_reset()  # e.g. the small pile becomes particles
             self.v0 = self.total_volume()

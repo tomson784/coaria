@@ -11,7 +11,8 @@ pool, T1);
 `outside_volume` records material deposited outside the grid so nothing disappears silently.
 Hooks `cut_sink` / `spill_sink` let a particle layer take part of the cut / spilled volume; the
 part they do not take is handled by the heightfield as before (no double counting).
-This is an operability model (scoop / carry / dump), not a soil-mechanics model.
+This is an operability model (scoop / carry / dump), not a soil-mechanics model. The force on the
+tool is a separate, exchangeable model (terrain/resistance.py) that only reads the heights.
 References: docs/references.md [1] [2] [6] (heightfield + dynamic soil only where the tool
 works, after AGX Terrain and OperaSim-PhysX; no voxels, failure wedge or aggregate bodies
 here) and docs/algorithms.md section 12.
@@ -25,6 +26,12 @@ from functools import lru_cache
 import numpy as np
 
 from coaria.core.naming import renamed_fields
+from coaria.terrain.resistance import (
+    DiggingResistance,
+    ResistanceParts,
+    SoilStrength,
+    resistance_model,
+)
 
 GRAIN_SHAPES = ("angular", "clod")
 # Smallest rigid grain diameter (m): the hollow-bucket plates are 5 cm thick and a substep is
@@ -93,6 +100,9 @@ class Material:
     porosity: float = 0.4  # bulk volume = solid volume / (1 - porosity)
     # rigid grains of the default dynamic layer; None = no rigid pool (T0 only)
     grain: GrainSpec | None = None
+    # shear strength for the "wedge" digging resistance (uncalibrated); None = from the angle of
+    # repose (`resistance.soil_strength`)
+    strength: SoilStrength | None = None
 
 
 MATERIALS: dict[str, Material] = {
@@ -100,15 +110,18 @@ MATERIALS: dict[str, Material] = {
     "soil": Material("soil", 1600.0, 34.0, 40e3, 8e3, (0.45, 0.33, 0.22),
                      grain=GrainSpec((0.06, 0.12), porosity=0.0, friction=0.8, shape="clod",
                                      cohesion=4000.0, cohesion_range=0.02,
-                                     viscous_damping=10.0)),
+                                     viscous_damping=10.0),
+                     strength=SoilStrength(34.0, 22.0, cohesion=3e3, adhesion=1.5e3)),
     # representative crushed-stone grains (larger than real C-40 aggregate; provisional)
     "crushed_stone": Material("crushed_stone", 1700.0, 40.0, 70e3, 12e3, (0.55, 0.55, 0.53),
-                              grain=GrainSpec((0.06, 0.10), porosity=0.4, friction=0.9)),
+                              grain=GrainSpec((0.06, 0.10), porosity=0.4, friction=0.9),
+                              strength=SoilStrength(40.0, 26.0)),
     # blasted / primary-crusher feed, 10-20 cm rocks (illustrative values)
     "coarse_rock": Material("coarse_rock", 1750.0, 42.0, 110e3, 15e3, (0.52, 0.49, 0.45),
                             display_stone_diameter=(0.10, 0.20), porosity=0.42,
                             grain=GrainSpec((0.10, 0.20), porosity=0.42, friction=0.9,
-                                            rho=2650.0, legacy_shape_factor=0.55)),
+                                            rho=2650.0, legacy_shape_factor=0.55),
+                            strength=SoilStrength(42.0, 28.0)),
 }
 
 
@@ -180,6 +193,11 @@ class BucketGeometry:
     # roll, and the spill lands along the lower side plate. False (every built-in tool): roll is taken as
     # small, as before (bit-identical).
     side_pour: bool = False
+    # for the "wedge" digging resistance only (a machine package's [tool] keys of the same names);
+    # None = its default thickness, the angle and the width it derives from the outline
+    edge_thickness: float | None = None  # m, cutting edge or teeth
+    rake_deg: float | None = None  # floor plate (blade: its face) to the horizontal, zero rotation
+    edge_width: float | None = None  # m, whole edge, or all teeth together
 
     @property
     def struck_capacity(self) -> float:
@@ -848,8 +866,8 @@ class StepReport:
     spilled: float = 0.0  # payload returned to the heightfield
     force: np.ndarray = field(default_factory=lambda: np.zeros(3))  # on bucket, world, N
     # parts of `force` (world, N; force == force_cut + force_passive + force_weight): cutting /
-    # filling resistance, Rankine passive pressure of a full bucket pushed into the pile, payload
-    # weight (see HeightfieldTerrain._reaction)
+    # filling resistance, Rankine passive pressure of a full bucket pushed into the pile (zero with
+    # the "wedge" resistance: all in force_cut), payload weight (HeightfieldTerrain._reaction)
     force_cut: np.ndarray = field(default_factory=lambda: np.zeros(3))
     force_passive: np.ndarray = field(default_factory=lambda: np.zeros(3))
     force_weight: np.ndarray = field(default_factory=lambda: np.zeros(3))
@@ -989,7 +1007,8 @@ class HeightfieldTerrain:
     """Regular grid heightfield. Index [i, j] -> x = x0 + (i + .5) * cell, y = y0 + (j + .5) * cell."""
 
     def __init__(self, size_x: float, size_y: float, cell: float, origin=(0.0, 0.0),
-                 material: Material = MATERIALS["soil"], base_height: float = 0.0) -> None:
+                 material: Material = MATERIALS["soil"], base_height: float = 0.0,
+                 resistance: str | DiggingResistance = "simple") -> None:
         if cell <= 0 or size_x <= 0 or size_y <= 0:
             raise ValueError("invalid terrain dimensions")
         self.cell = float(cell)
@@ -1002,8 +1021,14 @@ class HeightfieldTerrain:
         self.outside_volume = 0.0
         self.dynamic_volume = 0.0  # owned by a particle layer (see module doc)
         self.blocked: np.ndarray | None = None
-        self.depth_filtered = 0.0  # low-passed cut depth used for the resistance force
-        self.surcharge_filtered = 0.0  # low-passed surcharge height (passive pressure)
+        # the force on the tool: a name of resistance.RESISTANCE_MODELS, or an own object
+        self.resistance = resistance_model(resistance)
+        # what the model keeps of the tool from tick to tick; None = a new one at the next
+        # interact (per-tool state)
+        self.resistance_state = None
+        self.last_resistance: ResistanceParts | None = None  # of the last interact (logs)
+        self.depth_filtered = 0.0  # low-passed height removed per tick (every model; per tool)
+        self.surcharge_filtered = 0.0  # low-passed surcharge height (the same)
         self.cut_sink = None  # callable(volume, geom, pose) -> volume taken
         # cut_exclusive: what the cut_sink does not take is pushed ahead, never put into
         # payload_volume (hybrid particle "cut" scheme: the tool's load is particles only).
@@ -1418,6 +1443,7 @@ class HeightfieldTerrain:
         capacity = 0.0 if geom.mode == "push" else self.bucket_capacity(geom, pose)
         if driving:
             capacity = max(capacity, geom.struck_capacity)
+        ahead = self.resistance.observe(self, geom, pose)  # before the cut changes the heights
         # buried: the pile in front of the opening holds the payload in. Then nothing spills
         # forward even if the confined capacity fluctuates with the surface in front (spilling
         # there would only feed the cut again: a recirculation loop that piles material up).
@@ -1572,7 +1598,7 @@ class HeightfieldTerrain:
                                      geom.lip_xz[1] - geom.edge_xz[1]))
             rep.surcharge_height = float(np.clip(self.front_level(geom, pose) - e[2], 0.0,
                                                  opening))
-        rep.force = self._reaction(geom, pose, rep, dt)
+        rep.force = self._reaction(geom, pose, rep, dt, ahead)
         if rep.cut_volume or rep.spilled:
             self.revision += 1
         return rep
@@ -1830,43 +1856,27 @@ class HeightfieldTerrain:
         self._fill_repose(i0, i1, j0, j1, dist, ok, volume)
 
     def _reaction(self, geom: BucketGeometry, pose: BucketPose, rep: StepReport,
-                  dt: float) -> np.ndarray:
-        """Provisional resistance opposing edge motion while cutting + payload weight.
+                  dt: float, ahead=None) -> np.ndarray:
+        """Force on the tool: the resistance of `self.resistance` + the payload weight.
 
-        F_cut = cut_resistance * width * depth + fill_resistance * payload_volume, opposite to
-        edge velocity (depth: per-tick cut depth, low-passed with tau 0.1 s), smoothed near zero
-        speed. A full bucket pushed into the pile adds Rankine passive pressure on its front.
-        References: docs/references.md [9] (passive pressure); the cut term is not the FEE [13].
-        Gravity of payload (-V * rho * g, along -z) is included in the returned force only; this
-        function returns no torque or point of application. The Genesis wheel loader
-        (genesis_wl._terrain_tick) applies it at the mean of the profile_xz outline points (not
-        the area centroid) and the remaining cutting force at the edge."""
-        m = self.material
-        f_cut, f_pas, f_w = np.zeros(3), np.zeros(3), np.zeros(3)
-        v = pose.velocity
-        speed = float(np.linalg.norm(v))
+        ahead: what the model observed before the cut. Gravity of the payload (-V * rho * g,
+        along -z) is included in the returned force only; this function returns no torque or
+        point of application. The Genesis wheel loader (genesis_wl._terrain_tick) applies it at
+        the mean of the profile_xz outline points (not the area centroid) and the remaining
+        cutting force at the edge."""
         # cuts arrive in bursts (one grid column at a time): low-pass the depth (tau 0.1 s) so
         # the force follows the mean cutting rate, not the grid
         a = min(dt / 0.1, 1.0)
         self.depth_filtered += a * (min(rep.contact_depth, 1.5) - self.depth_filtered)
-        if self.depth_filtered > 1e-4:
-            mag = m.cut_resistance * geom.width * self.depth_filtered \
-                + m.fill_resistance * self.payload_volume
-            f_cut -= mag * v / np.sqrt(speed * speed + 0.05 ** 2)
-        # full bucket pushed into the pile: Rankine passive pressure on the front,
-        # 0.5 * Kp * rho * g * H^2 * width, opposing horizontal edge motion (low-passed, tau 0.1 s)
         self.surcharge_filtered += a * (rep.surcharge_height - self.surcharge_filtered)
-        hs = self.surcharge_filtered
-        if hs > 1e-3:
-            sphi = np.sin(np.radians(m.repose_angle_deg))
-            kp = (1 + sphi) / (1 - sphi)
-            mag_s = 0.5 * kp * m.density * 9.81 * hs * hs * geom.width
-            vh = np.array([v[0], v[1], 0.0])
-            sh = float(np.linalg.norm(vh))
-            f_pas -= mag_s * vh / np.sqrt(sh * sh + 0.05 ** 2)
-        f_w[2] -= self.payload_volume * m.density * 9.81
-        rep.force_cut, rep.force_passive, rep.force_weight = f_cut, f_pas, f_w
-        return f_cut + f_pas + f_w
+        if self.resistance_state is None:
+            self.resistance_state = self.resistance.new_state()
+        parts = self.last_resistance = self.resistance.force(
+            self, geom, pose, rep, ahead, self.resistance_state, dt)
+        f_w = np.zeros(3)
+        f_w[2] -= self.payload_volume * self.material.density * 9.81
+        rep.force_cut, rep.force_passive, rep.force_weight = parts.cut, parts.passive, f_w
+        return parts.cut + parts.passive + f_w
 
     # ---------------- relaxation ----------------
     def relax_local(self, center, half: float = 3.0, max_iter: int = 12,

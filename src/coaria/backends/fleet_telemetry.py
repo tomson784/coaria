@@ -8,6 +8,8 @@ What the quantities are (see `COLUMNS` for units and sources):
   uncalibrated coefficients) and is NOT applied to the machine,
 - the dump trucks are Genesis rigid bodies: speed, pose, tyre contact force, wheel drive torque
   and suspension travel are read from Genesis (contact solver output, not validated),
+- with a digging resistance other than "simple", `RESISTANCE_COLUMNS` add what the cutting force
+  of each tool is made of,
 - joint angles are URDF joint coordinates, not the maker's angle conventions; the signs in
   `JOINT_SIGN` were checked numerically (URDFKinematics, cutting-edge motion) at the median pose
   of one cad_backhoe / cad_wl run,
@@ -28,6 +30,8 @@ from collections import deque
 from pathlib import Path
 
 import numpy as np
+
+from coaria.terrain.resistance import PART_COLUMNS, part_values
 
 FORCE_NOTE = ("computed by the COARIA T0 terrain model (provisional, uncalibrated coefficients); "
               "NOT applied to the machine (kinematic); the magnitude is what the model computes for "
@@ -130,6 +134,12 @@ COLUMNS["truck_rim_overflow_m3"] = ("m3", ("cumulative volume that fell over the
                                            "sim.stats['rim_overflow']), moved to the T0 terrain"))
 
 
+# further columns with a digging resistance model other than "simple"
+RESISTANCE_COLUMNS: dict[str, tuple[str, str]] = {
+    f"{m}_{c}": (unit, f"digging resistance: {what} (last physics tick); {FORCE_NOTE}")
+    for m in ("exc", "wl") for c, (unit, what) in PART_COLUMNS.items()}
+
+
 def _np(x) -> np.ndarray | None:
     """Tensor / array -> numpy (None stays None)."""
     if x is None:
@@ -172,6 +182,8 @@ class FleetTelemetry:
     def __init__(self, sim, truck_genesis: bool = True, window_s: float = 1.0) -> None:
         self.truck_genesis = truck_genesis
         self.period = 1.0 / sim.cfg.control_hz
+        self.resistance = getattr(sim.cfg, "resistance", "simple")
+        self.columns = COLUMNS if self.resistance == "simple" else {**COLUMNS, **RESISTANCE_COLUMNS}
         self.rows: list[dict] = []
         self._prev = self._timing(sim)  # excludes the build / warm-up render before the loop
         self._wall_sum = 0.0
@@ -230,6 +242,10 @@ class FleetTelemetry:
         r["wl_speed_mps"] = float(lo.v)
         r["wl_payload_m3"] = float(lo.slot.payload_volume)
         self._tool_cols(r, "wl", lo.last)
+        if self.resistance != "simple":
+            for m, slot in (("exc", sim.exc_slot), ("wl", lo.slot)):
+                r.update(zip((f"{m}_{c}" for c in PART_COLUMNS),
+                             part_values(slot.last_resistance), strict=True))
         # trucks
         rho = sim.material.density
         for key, tr in zip(("truck_a", "truck_b"), sim.trucks, strict=True):
@@ -293,7 +309,7 @@ class FleetTelemetry:
         """telemetry.csv (one row per control period) and telemetry_meta.json (units, sources,
         notes, `meta` from the caller: run configuration, host, date)."""
         out = Path(out)
-        cols = list(COLUMNS)
+        cols = list(self.columns)
         with open(out / "telemetry.csv", "w", newline="") as f:
             w = csv.writer(f)
             w.writerow(cols)
@@ -301,7 +317,7 @@ class FleetTelemetry:
                 w.writerow([_fmt(r.get(c, math.nan)) for c in cols])
         info = {
             "rows": len(self.rows), "control_period_s": self.period,
-            "columns": {c: {"unit": u, "source": s} for c, (u, s) in COLUMNS.items()},
+            "columns": {c: {"unit": u, "source": s} for c, (u, s) in self.columns.items()},
             "notes": [
                 ("excavator and wheel loader: kinematic (poses set, no dynamics); bucket forces are "
                 "computed by the COARIA T0 terrain model and NOT applied to the machine"),
@@ -317,6 +333,7 @@ class FleetTelemetry:
                 "real-time factors of one run; the first step includes warm-up",
             ],
             "truck_genesis_reads": self.truck_genesis,
+            **({} if self.resistance == "simple" else {"resistance": self.resistance}),
             **(meta or {}),
         }
         (out / "telemetry_meta.json").write_text(json.dumps(info, indent=1, default=str))
@@ -334,4 +351,4 @@ def truck_struck_m3(spec) -> float:
     return (x1 - x0) * (y1 - y0) * spec.side_height
 
 
-__all__ = ["COLUMNS", "JOINT_SIGN", "FleetTelemetry", "truck_struck_m3"]
+__all__ = ["COLUMNS", "JOINT_SIGN", "RESISTANCE_COLUMNS", "FleetTelemetry", "truck_struck_m3"]

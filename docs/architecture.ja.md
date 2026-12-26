@@ -163,7 +163,7 @@ flowchart TD
 |---|---|---|---|
 | 上位の目標値 | `Action`（4値） | `coaria.policies` のスクリプト、学習 | Genesis の WL・Mock・複数台デモで動く |
 | 機械レベル | `MachineCommand`（`wheel_loader/0.1`） | ROS 2 側の追従制御から、シミュレータ・実機へ | `MockMachineBackend` と、Genesis の WL（`control_mode="machine"`、§11.1）で動く。機械 I/O の RAW のプロファイル（`coaria.machine_io`）も同じ型 |
-| 関節レベル | `MachineCommand`（`<model>_joints/0.1`。駆動する関節ごとの角速度） | ROS 2 の `--joint-converter`（`coaria.joint_io`）から、駆動モデルを通さずに関節へ | Genesis の WL（`control_mode="joint"`）と、現場の機械（`site_joint.SiteJointBackend`）で動く |
+| 関節レベル | `MachineCommand`（`<model>_joints/0.1`。駆動する関節ごとの角速度） | ROS 2 の `--joint-converter`（`coaria.joint_io`）から、駆動モデルを通さずに関節へ | Genesis の WL（`control_mode="joint"`）と、`genesis_site` の機械（`site_joint.SiteJointBackend`）で動く |
 
 目標値を機械レベルの指令に変える追従制御は `coaria.control.TargetTracker` です（§11.3）。ROS 2 の tracker ノードと、ROS なしの直接経路で、同じものを使います。
 
@@ -200,8 +200,8 @@ flowchart TD
 | `mock` | `backends/mock.py` | なし（玩具の状態遷移） | `Action` | なし | なし |
 | `mock_machine` | `backends/mock_machine.py` | なし。駆動モデル（`machines.wheel_loader`）＋質点の速度＋関節角の積分 | `MachineCommand` | なし | なし |
 | `genesis_wl` | `backends/genesis_wl.py` | 既定の動力学的な型（`motion="dynamic"`）は Genesis の剛体（ホイールローダー、車輪支持の箱、剛体粒プール、トラックの箱）。運動学的な型（`motion="kinematic"`）は車体と関節の姿勢を指令から直接置く。実験的な粒子のパッチ（`granular`、[granular_entities.ja.md](granular_entities.ja.md)）もある | `Action`、`MachineCommand`（`control_mode="machine"`、§11.1）、関節の指令（`control_mode="joint"`） | T0 | sync / async（ワーカー） / deferred |
-| `genesis_site` | `backends/genesis_site.py` | 既定の運動学的な型ではなし（Genesis は描画のみで step しない）。動力学的な型（`motion="dynamic"`、`run_site.py --motion dynamic`）では Genesis の剛体（`backends/site_physical.py`） | 暫定の `SiteDriveCommand`（`robots/site_commands.py`）。関節ごとの指令（`SiteJointCommand`）は `backends/site_joint.py` | T0 | sync / deferred / split |
-| `genesis_fleet` | `backends/genesis_fleet.py` | Genesis の剛体: ダンプトラックと、既定の剛体粒プール、両方の道具の非表示の代理（粒とだけ当たる）。バックホウ（油圧ショベル）とホイールローダーは既定で運動学的な型。動力学的な型（`motion="dynamic"`、`run_fleet.py --motion dynamic`）では両方とも Genesis の剛体（バックホウは `backends/site_physical.py`、ホイールローダーは `backends/fleet_physical.py`） | バックホウ: 暫定の `SiteDriveCommand`。ホイールローダー: `Action` | T0（共有）＋剛体粒（`--grains 0` で T0 だけ） | sync / deferred |
+| `genesis_site` | `backends/genesis_site.py` | 既定の運動学的な型では、機械の物理はなし（Genesis は描画に使い、剛体粒プールか粒子があるときだけ step する）。動力学的な型（`motion="dynamic"`、`run_site.py --motion dynamic`）では Genesis の剛体（`backends/site_physical.py`） | 暫定の `SiteDriveCommand`（`robots/site_commands.py`）。関節ごとの指令（`SiteJointCommand`）は `backends/site_joint.py` | T0＋剛体粒（`run_site.py` の既定。`--grains 0` で T0 だけ） | sync / deferred / split |
+| `genesis_fleet` | `backends/genesis_fleet.py` | Genesis の剛体: ダンプトラックと、既定の剛体粒プール、両方の道具の非表示の代理（粒とだけ当たる。動力学的な型のホイールローダーは代理を使わず、バケット自身が粒に当たる）。バックホウ（油圧ショベル）とホイールローダーは既定で運動学的な型。動力学的な型（`motion="dynamic"`、`run_fleet.py --motion dynamic`）では両方とも Genesis の剛体（バックホウは `backends/site_physical.py`、ホイールローダーは `backends/fleet_physical.py`） | バックホウ: 暫定の `SiteDriveCommand`。ホイールローダー: `Action` | T0（共有）＋剛体粒（`--grains 0` で T0 だけ） | sync / deferred |
 
 補足:
 
@@ -216,7 +216,7 @@ flowchart TD
   - ダンプトラック: `cad_truck`（assets/models。寸法は `robots/dump_truck.py`）。
   - 機械パッケージ: ソースの外の機械（URDF と `coaria_machine.toml`）を、`$COARIA_MACHINE_PATH` かスクリプトの `--machine-file` で足します（`machines/package.py`）。種類は excavator・dozer・wheel_loader・dump_truck と、独自の機構の `custom` です。形式は [extending/machine_package_format.ja.md](extending/machine_package_format.ja.md)、手順は [extending/tutorial_own_machine.ja.md](extending/tutorial_own_machine.ja.md) にあります。
 - `genesis_site` の建機の動力学的な型: 対象は `cad_truck`（車輪・サスペンション・ヒンジの荷台）と、`cad_backhoe` / `cad_backhoe20` / `cad_dozer`（ローラーで支えるクローラー、トルク上限つきの関節）と、クローラー（excavator・dozer・custom）とダンプトラックの機械パッケージです（`site_physical.is_physical_site_machine`）。ほかの機種で `dynamic` を指定するとエラーです。T0 の道具の反力は、動きを妨げる向きの力としてだけ道具のリンクに加えます。トルク上限などの値は暫定です。
-- 関節ごとの指令: `site_joint.SiteJointBackend` は、駆動する関節と左右の履帯・車輪の角速度を受け取ります。対象は `cad_backhoe` / `cad_backhoe20` / `cad_dozer` / `cad_truck` と、現場の種類の機械パッケージです。ROS 2 の Adapter（`adapters/ros2/backend.py`）から使います。
+- 関節ごとの指令: `site_joint.SiteJointBackend` は、駆動する関節と左右の履帯・車輪の角速度を受け取ります。対象は `cad_backhoe` / `cad_backhoe20` / `cad_dozer` / `cad_truck` と、`genesis_site` で動く種類の機械パッケージです。ROS 2 の Adapter（`adapters/ros2/backend.py`）から使います。
 - CLI（`coaria run`）が使えるのは `mock` だけです。`configs/genesis.example.toml` と `configs/real.example.toml` は設計例で、`RunConfig` は `mock` 以外を拒否します。
 
 ## 5. メインループ
@@ -270,14 +270,17 @@ flowchart TD
 
 ### 5.3 `genesis_site` と `genesis_fleet`
 
-- `genesis_site`（`SiteSimulator._tick_once`、運動学的な型）: 走行・関節を積分 → 車体を高さ場に置く → 道具の姿勢 → `interact` → 局所緩和 → 荷台（ダンプトラック cad_truck） → 20 Hz で全体の緩和。描画はカメラの周期で同じプロセス内で行います。運動学的な型では Genesis の物理を回しません（動力学的な型と MPM の粒子のパッチでは step します）。
-- `genesis_fleet`（`FleetSimulator.step`、制御周期ごと）: 配車の合図 → 上位の制御 → 物理 tick ごとに（トラックの車輪指令 → `scene.step` → トラックの姿勢を読む → バックホウの tick → ホイールローダーの tick → 5 tick ごとに荷台の緩和） → カメラがあれば描画。
+- `genesis_site`（`SiteSimulator._tick_once`、運動学的な型）: 走行・関節を積分 → 車体を高さ場に置く → 道具の姿勢 → `interact` → 局所緩和 → 荷台（ダンプトラック cad_truck） → 20 Hz で全体の緩和。剛体粒プール（`run_site.py` の既定）か粒子があるときは、続けて道具の代理を動かし、`scene.step` を呼びます。どちらもなければ step しません。描画はカメラの周期で同じプロセス内で行います。
+  - 動力学的な型（`_tick_dynamic`）: 前の step の姿勢で道具と地形を計算 → 反力を道具に加え、指令を車輪・ローラーと関節の目標にする → 荷台（ダンプトラック） → 20 Hz で全体の緩和 → 支持の箱・板を動かす → `scene.step` → 機械の姿勢と関節を読む。
+- `genesis_fleet`（`FleetSimulator.step`、制御周期ごと）: 配車の合図 → 上位の制御 → 物理 tick を繰り返す → カメラがあれば描画。物理 tick の中の順は、型によって違います。
+  - 運動学的な型: トラックの車輪指令 → `scene.step` → トラックの姿勢を読む → バックホウの tick → ホイールローダーの tick → 5 tick ごとに荷台の緩和。
+  - 動力学的な型: トラックの車輪指令 → バックホウの tick → ホイールローダーの tick → `scene.step` → トラック・バックホウ・ホイールローダーの状態を読む → 5 tick ごとに荷台の緩和。
   - 1枚の地形を複数の道具で共有します。`HeightfieldTerrain` が持つ道具1つ分の状態（積載、フィルタ、塞いだセル、押し出しの状態）を、道具ごとの `_ToolSlot` に入れ替えます。
 
 ## 6. プロセスとスレッド
 
 - 既定は1プロセスです。上位の制御、物理、地形、描画を同じスレッドで順に実行します。
-- ほかに並行して動くもの: 実時間の LiDAR のスキャン（LiDAR ごとのワーカースレッド、`backends/lidar_producer.py`）、numba の並列カーネルのスレッド（`COARIA_LIDAR_MESH_THREADS`）、ROS 2 ブリッジの C++ のフロントエンド（任意、`--frontend cpp`。共有メモリでつながる別プロセス）。現場の機械の `split` 描画は、カメラの仕事を物理 tick に分けるだけで、同じスレッドです。
+- ほかに並行して動くもの: 実時間の LiDAR のスキャン（LiDAR ごとのワーカースレッド、`backends/lidar_producer.py`）、numba の並列カーネルのスレッド（`COARIA_LIDAR_MESH_THREADS`）、ROS 2 ブリッジの C++ のフロントエンド（任意、`--frontend cpp`。共有メモリでつながる別プロセス）。`genesis_site` の `split` 描画は、カメラの仕事を物理 tick に分けるだけで、同じスレッドです。
 - `genesis_wl` の非同期描画（`render_mode="async"`）は、描画ワーカーのプロセスを1つ足します。描画にスレッドは使いません。
   - 理由: Genesis / pyrender のスレッド安全性は未確認。OpenGL のコンテキストは作ったスレッドに結びつく。Python のスレッドでは CPU 処理が GIL で並列にならない。
   - 起動: `python -m coaria.backends.wl_render_worker <fd>` を subprocess で起動し、socketpair を multiprocessing の `Connection` で包みます。spawn（呼び出し側の main を再 import する）と fork（Genesis / GL の状態がある）は使いません。
@@ -581,7 +584,7 @@ flowchart TD
 
 - メッセージは `ros2/coaria_msgs`（`MachineCommand.msg`、`MachineFeedback.msg`、`Step.srv`、`Reset.srv`）と `ros2/coaria_io_msgs`（`MachineIoInfo`、`SensorSync`、`SensorFrameInfo`）です。`schema_id` と、名前・値の配列で運びます。時刻は `stamp_ns`、`clock_domain`、`epoch` の整数です。
 - トピック（`/<machine>/`）: `command`、`feedback`、`joint_states`、`bridge_status`（ブリッジの状態）、`target`（tracker）、`/clock`。サービスは `reset` と、lockstep の `step`。センサーセット・カメラ・LiDAR を付けると `sensors/...`（GNSS・IMU・関節・車輪速、`camera/<cam>/image_raw`・`camera_info`、`lidar/<name>`）、`machine_io/info`・`machine_io/status`・`machine_io/sensor_sync`（プロファイルなしは `sensors/sync`）、`/tf_static` も出します。Ground Truth は出しません（評価用の opt-in のトピックだけは例外で、`--publish-eval-gt` と `COARIA_EVAL_GT=1` の両方が要ります）。
-- 関節レベルの指令は `--joint-converter`（`coaria.joint_io`）で受けます。描画は `--render-mode auto|sync|deferred|split`（既定 `auto`。`async` は `auto` の非推奨の別名）。`auto` は、ホイールローダーでは描画ワーカー、現場の機械では realtime で `split`、lockstep で `deferred` です。
+- 関節レベルの指令は `--joint-converter`（`coaria.joint_io`）で受けます。描画は `--render-mode auto|sync|deferred|split`（既定 `auto`。`async` は `auto` の非推奨の別名）。`auto` は、ホイールローダーでは描画ワーカー、`genesis_site` の機械では realtime で `split`、lockstep で `deferred` です。
 - スレッド:
   - realtime: 物理のスレッドが壁時計の周期で進みます。指令は `LatestSlot` で受け、状態は別の `LatestSlot` と guard condition で executor に渡し、publish は executor のスレッドが行います。物理のスレッドは ROS を待ちません。
   - lockstep: 物理のスレッドはありません。`step` サービスが、キューの指令を届いた順に適用し、要求の中の指令を適用し、進めます。executor の既定は single で、指定の sequence が届くまでの待ちは `await` で行います。`--executor multi` も選べます。

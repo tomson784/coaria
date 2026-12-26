@@ -10,6 +10,7 @@ the limits.
 """
 
 import re
+from dataclasses import replace
 
 import pytest
 
@@ -304,11 +305,11 @@ def test_physical_crawler_takes_every_mpm_scheme(machine, profile, kw):
 
 
 # ---------------------------------------------------------------- Genesis (CPU)
-def _episode(machine, tmp_path, rocks, seconds):
+def _episode(machine, tmp_path, rocks, seconds, **kw):
     pytest.importorskip("trimesh")
     pytest.importorskip("genesis")
     cfg, policy = build_scenario(machine, motion="dynamic", grain_pool=rocks,
-                                 out_dir=str(tmp_path))
+                                 out_dir=str(tmp_path), **kw)
     sim = SiteSimulator(cfg)
     st = sim.state()
     xs, phases, payload = [], [], []
@@ -341,40 +342,79 @@ def _common_checks(sim, policy, xs):
     return ph
 
 
-def test_physical_backhoe_episode_digs_and_keeps_the_ledger(tmp_path):
-    sim, policy, xs = _episode("cad_backhoe", tmp_path, 20, 90)
+@pytest.mark.parametrize("resistance", ["simple", "wedge"])
+def test_physical_backhoe_episode_digs_and_keeps_the_ledger(tmp_path, resistance):
+    sim, policy, xs = _episode("cad_backhoe", tmp_path, 20, 90, resistance=resistance)
+    assert sim.terrain.resistance.name == resistance
     ph = _common_checks(sim, policy, xs)
     assert [p for p, _ in policy.log].count("dump") == 3
     assert ph["reaction_max_N"] > 0  # the tool reaction was fed back
     assert np.hypot(xs[:, 0], xs[:, 1]).max() < 0.3  # stands where it was put
 
 
-def test_physical_backhoe20_episode_stays_level_and_carries_its_loads(tmp_path):
+@pytest.mark.parametrize("resistance", ["simple", "wedge"])
+def test_physical_backhoe20_episode_stays_level_and_carries_its_loads(tmp_path, resistance):
     """The 20 t backhoe with its provisional torque limits and rate slew. Bounds
     with margin from the runs of 2026-12-15 (export mass, old limits: roll / pitch 0.05 /
     0.08 deg, az_max about 22 m/s^2 at the settle of t = 0, 0.98-1.08 m3 carried with 60
     grains), still met after the mass fix and the torque review of 2026-12-16 (default dig:
     roll / pitch 0.06 / 0.02 deg, az 22 m/s^2, 1.06 m3); before the rate slew the return swing
-    lifted a track (roll 4.6 deg, az 85 m/s^2)."""
-    sim, policy, xs = _episode("cad_backhoe20", tmp_path, 20, 90)
+    lifted a track (roll 4.6 deg, az 85 m/s^2). The wedge resistance has higher arm and bucket
+    limits and meets the same bounds."""
+    sim, policy, xs = _episode("cad_backhoe20", tmp_path, 20, 90, resistance=resistance)
+    assert sim.terrain.resistance.name == resistance
     ph = _common_checks(sim, policy, xs)
     assert [p for p, _ in policy.log].count("dump") == 3
+    lim = ph["joint_torque_limit_Nm"]
+    assert (lim["arm"], lim["bucket"]) == ((2.6e5, 1.3e5) if resistance == "simple"
+                                           else (3.9e5, 1.95e5))
     assert np.hypot(xs[:, 0], xs[:, 1]).max() < 0.3
     assert abs(xs[:, 5]).max() < np.radians(1.5) and abs(xs[:, 6]).max() < np.radians(1.5)
     assert ph["az_max_m_s2"] < 40.0, ph["az_max_at"]
     carried = [v for v, a, b in zip(sim.payload_logged, sim.phases_logged,
                                     sim.phases_logged[1:]) if a == "swing_dump" and b == "dump"]
     assert len(carried) == 3 and min(carried) > 0.7, carried
+    sim.reset()  # the built scene serves its own resistance only
+    sim.cfg.resistance = {"simple": "wedge", "wedge": "simple"}[resistance]
+    with pytest.raises(ValueError, match=f"was built for '{resistance}'"):
+        sim.reset()
 
 
-def test_physical_dozer_episode_pushes_and_keeps_the_ledger(tmp_path):
-    sim, policy, xs = _episode("cad_dozer", tmp_path, 20, 180)
+@pytest.mark.parametrize("resistance", ["simple", "wedge"])
+def test_physical_dozer_episode_pushes_and_keeps_the_ledger(tmp_path, resistance):
+    sim, policy, xs = _episode("cad_dozer", tmp_path, 20, 180, resistance=resistance)
+    assert sim.terrain.resistance.name == resistance
     ph = _common_checks(sim, policy, xs)
     assert [p for p, _ in policy.log].count("push") == 2
     assert xs[:, 0].max() > 14.0  # reached the end of the second pass
     assert ph["reaction_max_N"] > 0.5 * ph["reaction_clamp_N"]  # pushed against the berm
     push = np.array([p == "push" for p in sim.phases_logged])
     assert abs(xs[push, 1]).max() < 0.5  # kept the lane while pushing
+
+
+def test_slipping_dozer_tracks_stay_on_the_ground(tmp_path):
+    """A push above the grip of the tracks: they slip, and the machine stays down (with the
+    contacts of the "wedge" resistance)."""
+    pytest.importorskip("genesis")
+    cfg, _ = build_scenario("cad_dozer", motion="dynamic", grain_pool=0,
+                            resistance="wedge", out_dir=str(tmp_path))
+    sim = SiteSimulator(replace(cfg, piles=()))
+    sim.step(1)  # builds the scene
+    ph, solver = sim.unit.phys, sim.scene.sim.rigid_solver
+    grip, weight = 0.8 * ph.mass * 9.81, ph.mass * 9.81
+    push, ph.reaction = 0.0, lambda *a: solver.apply_links_external_wrench(
+        force=np.array([[-push, 0.0, 0.0]]), torque=np.zeros((1, 3)), links_idx=[ph.tool_idx])
+    sim.send(SiteDriveCommand(1.0, 0.0, {}))
+    lifted, speed = 0, []
+    for k in range(400):
+        push = 0.0 if k < 200 else 1.15 * grip
+        st = sim.step(1)
+        if k >= 220:
+            f = np.asarray(ph.entity.get_links_net_contact_force().cpu())[ph.roller_links, 2].sum()
+            lifted += f < 0.5 * weight
+            speed.append(st.v)
+    assert lifted == 0
+    assert speed[-1] < speed[0] - 0.5  # it does slip back
 
 
 @pytest.mark.parametrize("machine", ["cad_backhoe", "cad_dozer"])

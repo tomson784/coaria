@@ -37,13 +37,14 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 from coaria.cli_compat import _reset, canonical_argv
-from coaria.core.naming import RENDER_QUALITY_LEGACY, RENDERER_QUALITIES
+from coaria.core.naming import RENDER_QUALITY_LEGACY, RENDERER_QUALITIES, check_resistance
 from coaria.machines.package import PackageError, add_machine_file, find, packages
 from coaria.robots import registry
 
 __all__ = ["BRIDGE", "CONFIG_NAME", "FORMAT", "KEYS", "LAYOUTS", "MATERIALS", "ConfigError",
-           "Key", "SimFile", "add_config_options", "fail", "file_errors", "is_setting_error",
-           "not_in_bridge", "parse_with_config", "read", "save_config", "script_for"]
+           "Key", "SimFile", "add_config_options", "check_method", "fail", "file_errors",
+           "is_setting_error", "not_in_bridge", "parse_with_config", "read", "save_config",
+           "script_for"]
 
 FORMAT = "coaria.sim/0.1"
 CONFIG_NAME = "config.toml"  # the file that every run writes into its output folder
@@ -109,6 +110,7 @@ KEYS: tuple[Key, ...] = (
     Key("demo", "cycles", "integer", "--cycles", (SITE, FLEET), minimum=0, bridge=SKIPPED),
     Key("demo", "passes", "integer", "--passes", (TRUCK, FLEET), minimum=0, bridge=SKIPPED),
     Key("method", "motion", "string", "--motion"),
+    Key("method", "resistance", "string", "--resistance"),
     Key("method", "cell", "number", "--cell", minimum=0),
     Key("method", "grains", "integer", "--grains", minimum=0),
     Key("method", "particles", "path", "--granular-config", (DIG, SITE, FLEET), bridge=REFUSED),
@@ -677,6 +679,18 @@ def parse_with_config(ap: argparse.ArgumentParser, script: str,
     ap._coaria_set = (script, sim, {**values, **typed})
     ap.set_defaults(**values)
     return ap.parse_args(argv)
+
+
+def check_method(ap: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """End a run script with one error line if --resistance does not fit --motion. Call it after
+    `check_renamed`."""
+    try:
+        with file_errors(args):
+            # scripts of other scenes than one site machine have no --machine
+            check_resistance(args.resistance, args.motion, "--resistance",
+                             getattr(args, "machine", None))
+    except ValueError as e:
+        ap.error(str(e))
 
 
 # ----------------------------------------------------------------------------------- writing

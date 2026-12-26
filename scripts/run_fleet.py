@@ -26,12 +26,19 @@ from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
 from coaria.cli_compat import (
     add_renamed_option,
     add_render_options,
+    add_resistance_option,
     camera_resolution,
     check_renamed,
 )
 from coaria.core.naming import LEGACY_MOTION
 from coaria.provenance import run_provenance
-from coaria.sim_config import add_config_options, file_errors, parse_with_config, save_config
+from coaria.sim_config import (
+    add_config_options,
+    check_method,
+    file_errors,
+    parse_with_config,
+    save_config,
+)
 from coaria.terrain.protocol import ledger_errors
 
 ap = argparse.ArgumentParser()
@@ -93,9 +100,11 @@ add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION, default="kinemat
                         "dynamic = roller-crawler backhoe and genesis_wl's dynamic wheel "
                         "loader in the same scene (CAD models only; also with --granular-config). "
                         "Formerly --dynamics physical|kinematic")
+add_resistance_option(ap)
 add_config_options(ap)
 args = parse_with_config(ap, "run_fleet.py")
 check_renamed(ap, args)
+check_method(ap, args)
 if args.render is None:  # default: deferred (RTF first, frames one render late)
     args.render = "deferred"
 if args.seconds is None:
@@ -115,6 +124,7 @@ cfg = FleetConfig(cameras=cams, camera_res=(w, h), excavator_cycles=args.cycles,
                   device=args.device, granular_substeps=args.granular_substeps,
                   grain_pool=args.grains, grain_cohesion=args.grain_cohesion,
                   material=args.material, motion=args.motion, policy=args.policy,
+                  resistance=args.resistance,
                   **({"cell": args.cell} if args.cell else {}),
                   excavator="cad_backhoe", loader="cad_wl", truck="cad_truck", plant="cad")
 if args.granular_config:
@@ -252,6 +262,7 @@ report = {
     # rigid bodies), timeouts of the demo policies that fired
     "motion": cfg.motion, "terrain_reaction_fed_back": cfg.motion == "dynamic",
     "cell": cfg.cell,  # T0 heightfield cell (m)
+    "resistance": cfg.resistance,  # digging resistance model
     # dynamic: actuator limits / peaks / time at the limits, reactions (None when kinematic;
     # key `physical` before contract 0.4.0)
     "dynamic_summary": sim.dynamic_summary(),

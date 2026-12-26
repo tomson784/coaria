@@ -162,6 +162,9 @@ Excavator, dozer, wheel loader and custom machine (a dump truck has no `[tool]`;
 | `mouth_lip_xz` | none | Bucket: the MPM collision plates follow the inner outline, with the opening from the edge to this point |
 | `teeth` | false | Bucket with a row of teeth at `edge_xz` (needs `mouth_lip_xz`): floor plate from the base edge, one plate per tooth |
 | `side_pour` | false | Bucket that pours over a side plate when it rolls (side-dump bucket): the struck capacity's overflow level goes down by (width / 2) sin(roll), the heap goes linearly between 0 and 0.1 rad of roll, the spill lands along the lower side plate. Not with `push` |
+| `edge_thickness` | none | Thickness of the cutting edge or the teeth (m, above 0, up to 0.5). None: the default of the model. This key and the next two are used by `--resistance wedge` only |
+| `rake_deg` | none | Angle of the floor plate (blade: its face) to the horizontal at zero joint rotation, positive when the plate rises away from the edge (degrees). At most 45 degrees from the angle of the outline, which `python -m coaria.machines.check` prints beside it. None: from the outline |
+| `edge_width` | none | Width of the cutting edge, or of all teeth together (m, not wider than the tool). None: the teeth, or the tool width |
 | `extra_xz` | none | Extra outline points (e.g. the load wedge in front of a blade) |
 | `work_links` | [link] | Links with colliders against trucks / clearance checks (default: the tool link) |
 

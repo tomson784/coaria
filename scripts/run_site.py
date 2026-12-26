@@ -38,6 +38,7 @@ from coaria.backends.site_scenarios import build_scenario
 from coaria.cli_compat import (
     add_renamed_option,
     add_render_options,
+    add_resistance_option,
     camera_resolution,
     check_renamed,
 )
@@ -46,8 +47,15 @@ from coaria.machines.package import add_machine_file_option, apply_machine_files
 from coaria.provenance import run_provenance
 from coaria.robots.registry import SITE_KINDS, builtin_kind, list_machines
 from coaria.robots.site_machines import is_site_machine, site_machine
-from coaria.sim_config import add_config_options, file_errors, parse_with_config, save_config
+from coaria.sim_config import (
+    add_config_options,
+    check_method,
+    file_errors,
+    parse_with_config,
+    save_config,
+)
 from coaria.terrain.heightfield import MATERIALS
+from coaria.terrain.resistance import PART_COLUMNS, part_values
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--machine", default="cad_backhoe",
@@ -137,9 +145,11 @@ add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION, default="kinemat
                         "torque-limited joints, tool reaction fed back; the other machines: "
                         "error). Combines with --granular mpm (cad_backhoe / "
                         "cad_dozer / cad_truck). Formerly --dynamics physical|kinematic")
+add_resistance_option(ap)
 add_config_options(ap)
 args = parse_with_config(ap, "run_site.py")
 check_renamed(ap, args)
+check_method(ap, args)
 apply_machine_files(ap, args)
 if not is_site_machine(args.machine):
     ap.error(f"--machine {args.machine!r}: not a site machine "
@@ -159,7 +169,8 @@ spec = site_machine(args.machine)
 gkw = {"material": args.material, "grain_pool": args.grains,
        "grain_cohesion": args.grain_cohesion, "granular": args.granular, "particle_budget": args.particle_budget,
        "granular_psize": args.granular_psize, "granular_grid_density": args.granular_grid_density,
-       "motion": args.motion, **({"cell": args.cell} if args.cell else {})}
+       "motion": args.motion, "resistance": args.resistance,
+       **({"cell": args.cell} if args.cell else {})}
 _pkg_kind = None if builtin_kind(args.machine) else spec.kind  # machine package
 if args.machine == "cad_backhoe" or _pkg_kind == "excavator":
     gkw.update(granular_scheme=args.granular_scheme, granular_spawn=args.granular_spawn)
@@ -224,6 +235,9 @@ if crawler:  # joint torques, applied tool reaction (kinematic log.csv unchanged
     cols += [f"tau_{r}" for r in roles] + ["reaction_N", "roll"]
 elif physical:  # bed hoist PD target / torque (kinematic log.csv unchanged)
     cols += ["bed_target", "bed_torque_Nm"]
+parts = cfg.resistance != "simple"  # what the digging force is made of
+if parts:
+    cols += PART_COLUMNS
 rows = []
 frames = {c: [] for c in cams}
 st = sim.state()
@@ -257,7 +271,8 @@ for k in range(int(args.seconds * control_hz)):
                                        g.ledger_rel_err, tm["grains"],
                                        int(sim.pool.active.sum()) if sim.pool else 0]
                 + (list(sim._phys.tau_last) + [sim._phys.reaction_last, g.roll] if crawler
-                   else [sim._phys.q_target, sim._phys.tau_last] if physical else []))
+                   else [sim._phys.q_target, sim._phys.tau_last] if physical else [])
+                + (part_values(sim.terrain.last_resistance) if parts else []))
     for c in cams:
         frames[c].append(sim.frames[c])
     late = (time.perf_counter() - start) - (k + 1) / control_hz  # >0: behind wall clock
@@ -304,6 +319,7 @@ report = {
     "grain_cohesion": cfg.grain_cohesion, "grain_pool": sim.pool_summary(),
     # motion model (key `motion`), timeouts of the demo policy that fired
     "motion": cfg.motion, "terrain_reaction_fed_back": physical, "cell": cfg.cell,
+    "resistance": cfg.resistance,  # digging resistance model
     "phase_timeouts": policy.timeouts,
 }
 if crawler:

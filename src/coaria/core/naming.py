@@ -22,6 +22,8 @@ from typing import Any
 __all__ = [
     "BRIDGE_RENDER_MODES",
     "BRIDGE_RENDER_MODE_LEGACY",
+    "DIGGING_RESISTANCES",
+    "DYNAMIC_RESISTANCE_MACHINES",
     "GRAIN_POOL_FIELDS",
     "KIND_LEGACY",
     "LEGACY_MOTION",
@@ -31,6 +33,7 @@ __all__ = [
     "RENDER_QUALITIES",
     "RENDER_QUALITY_LEGACY",
     "STATE_SOURCES_LEGACY",
+    "check_resistance",
     "legacy_preset_name",
     "module_aliases",
     "motion_arg",
@@ -46,6 +49,12 @@ __all__ = [
 # through the physics engine). "physical" was the old name of "dynamic".
 MOTION_MODELS: tuple[str, ...] = ("kinematic", "dynamic")
 LEGACY_MOTION: dict[str, str] = {"physical": "dynamic"}
+
+# Digging resistance models that a configuration can name (coaria.terrain.resistance has them)
+DIGGING_RESISTANCES: tuple[str, ...] = ("simple", "wedge")
+# Machines on which the force of a model other than "simple" acts in the dynamic motion model, in a
+# scene with one machine
+DYNAMIC_RESISTANCE_MACHINES: tuple[str, ...] = ("cad_backhoe", "cad_backhoe20", "cad_dozer")
 
 # Contract values renamed in revision 0.4.0 (used from S1/S2 on).
 STATE_SOURCES_LEGACY: dict[str, str] = {"privileged": "ideal"}
@@ -105,6 +114,23 @@ def normalize_motion(v: str, where: str = "motion") -> str:
         return new
     raise ValueError(f"{where}: unknown motion model {v!r} (expected one of "
                      f"{', '.join(MOTION_MODELS)})")
+
+
+def check_resistance(resistance: str, motion: str, where: str = "resistance",
+                     machine: str | None = None) -> None:
+    """ValueError for a digging resistance that is unknown, or that the (canonical) motion model
+    does not take: in the dynamic motion model, "simple" is for every machine and the others for
+    `DYNAMIC_RESISTANCE_MACHINES`. `machine`: the model name in a scene with one machine; None in
+    other scenes."""
+    if resistance not in DIGGING_RESISTANCES:
+        raise ValueError(f"{where}: unknown digging resistance {resistance!r} (one of "
+                         f"{', '.join(DIGGING_RESISTANCES)})")
+    if resistance != "simple" and motion != "kinematic" \
+            and machine not in DYNAMIC_RESISTANCE_MACHINES:
+        raise ValueError(f"{where}: {resistance!r} needs the kinematic motion model, not "
+                         f"{motion!r} (in the dynamic motion model it is available only for a "
+                         f"single {', '.join(DYNAMIC_RESISTANCE_MACHINES[:-1])} or "
+                         f"{DYNAMIC_RESISTANCE_MACHINES[-1]})")
 
 
 def motion_arg(motion: str | None, dynamics: str | None, where: str,

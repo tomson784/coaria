@@ -149,6 +149,7 @@ MAPPED = {
     "world.plant": ('"cad"', "plant", "cad"),
     "world.material": ('"coarse_rock"', "material", "coarse_rock"),
     "method.motion": ('"dynamic"', "motion", "dynamic"),
+    "method.resistance": ('"wedge"', "resistance", "wedge"),
     "method.cell": ("0.2", "cell", 0.2),
     "method.grains": ("7", "grain_pool", 7),
     "render.cameras": ('["ego", "side"]', "cameras", ("ego", "side")),
@@ -161,10 +162,10 @@ MAPPED = {
 SKIPPED = {"run.policy": '"idle"', "run.seconds": "5.0"}
 
 
-def one_key(label: str, value: str) -> str:
+def one_key(label: str, value: str, **kw) -> str:
     section, name = label.split(".")
     line = f"{name} = {value}"
-    return text(world=line) if section == "world" else text(rest=f"[{section}]\n{line}")
+    return text(world=line, **kw) if section == "world" else text(rest=f"[{section}]\n{line}", **kw)
 
 
 def test_every_key_is_mapped_skipped_or_refused():
@@ -179,11 +180,30 @@ def test_every_key_is_mapped_skipped_or_refused():
 @pytest.mark.parametrize("label", MAPPED)
 def test_mapped_key(bridge, monkeypatch, tmp_path, label):
     value, field, want = MAPPED[label]
-    base = config(bridge, monkeypatch, "--config", write(tmp_path, text()))
-    got = config(bridge, monkeypatch, "--config", write(tmp_path, one_key(label, value)))
+    # "wedge" needs a machine with the kinematic motion model
+    kw = {"models": ("cad_backhoe",)} if label == "method.resistance" else {}
+    base = config(bridge, monkeypatch, "--config", write(tmp_path, text(**kw)))
+    got = config(bridge, monkeypatch, "--config", write(tmp_path, one_key(label, value, **kw)))
     assert getattr(got, field) == want != getattr(base, field)
     changed = {f for f in vars(got) if getattr(got, f) != getattr(base, f)}
     assert changed - {field} <= {"apply_material", "render_quality"}, changed
+
+
+def test_resistance_reaches_the_backend(bridge, monkeypatch, tmp_path):
+    got = []
+
+    def make(name, tick_ns, **kw):
+        got.append((kw["model"], kw["resistance"]))
+        raise _Stop
+
+    monkeypatch.setattr(bridge, "make_backend", make)
+    argv = ("--backend", "genesis", "--joint-converter", "sample_skid_drive")
+    f = write(tmp_path, one_key("method.resistance", '"wedge"', models=("cad_backhoe",)))
+    for more in (("--model", "cad_backhoe"), ("--model", "cad_backhoe", "--resistance", "wedge"),
+                 ("--config", f)):
+        with pytest.raises(_Stop):
+            bridge.main([*argv, *more])
+    assert got == [("cad_backhoe", r) for r in ("simple", "wedge", "wedge")]
 
 
 def test_machine_keys(bridge, monkeypatch, tmp_path):

@@ -29,6 +29,7 @@ Exit code 0 when every step passed, 1 otherwise (the failing step is printed).
 from __future__ import annotations
 
 import argparse
+import math
 import sys
 from pathlib import Path
 
@@ -355,6 +356,16 @@ def main(argv: list[str] | None = None) -> int:
               f"{len(g.profile_xz)} points, inner outline "
               f"{'yes' if g.inner_profile_xz else 'no'}, MPM plate outline "
               f"{'yes' if g.plate_outline_xz else 'no (envelope / shell)'}")
+        given = [f"{k} {v:g}" for k in ("edge_thickness", "rake_deg", "edge_width")
+                 if (v := getattr(g, k)) is not None]
+        if given:
+            if g.rake_deg is not None:
+                from dataclasses import replace
+
+                from coaria.terrain.resistance import tool_shape
+                drawn = math.degrees(tool_shape(replace(g, rake_deg=None)).floor_angle)
+                given.append(f"plate angle of the outline {drawn:.1f} deg")
+            print(f"  tool for the wedge digging resistance: {', '.join(given)}")
     if pkg.kind == "wheel_loader":
         print("\n".join(wheel_loader_report(spec, pkg)))
     else:

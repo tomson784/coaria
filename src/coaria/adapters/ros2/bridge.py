@@ -189,7 +189,12 @@ from rclpy.task import Future
 from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import JointState
 
-from coaria.cli_compat import add_renamed_option, add_render_options, check_renamed
+from coaria.cli_compat import (
+    add_renamed_option,
+    add_render_options,
+    add_resistance_option,
+    check_renamed,
+)
 from coaria.core.naming import (
     BRIDGE_RENDER_MODE_LEGACY,
     BRIDGE_RENDER_MODES,
@@ -324,7 +329,7 @@ class SimBridge:
             grain_pool=cfg.grain_pool,
             depth_cameras=cfg.depth_cameras,
             control_mode="joint" if cfg.joint_converter else "machine",
-            motion=cfg.motion, lidars=cfg.lidars, lidar_hz=cfg.lidar_hz,
+            motion=cfg.motion, resistance=cfg.resistance, lidars=cfg.lidars, lidar_hz=cfg.lidar_hz,
             lidar_pattern=cfg.lidar_pattern, lidar_wait=lockstep, truck=cfg.truck,
             lidar_fields=cfg.lidar_fields, lidar_objects=cfg.lidar_objects,
             show_viewer=cfg.viewer, scenery_field=cfg.scenery_field, scenery=cfg.scenery,
@@ -1797,7 +1802,7 @@ def _cli_config(a) -> BridgeConfig:
                                 "status_period_s": a.status_period,
                                 "machine_io_profile": a.machine_io_profile,
                                 "joint_converter": a.joint_converter,
-                                "motion": a.motion,
+                                "motion": a.motion, "resistance": a.resistance,
                                 "sensor_suite": a.sensor_suite,
                                 "publish_tf_static": a.publish_tf_static,
                                 "publish_eval_gt": a.publish_eval_gt,
@@ -1896,6 +1901,7 @@ def main(argv: list[str] | None = None) -> int:
     add_renamed_option(g, "--grains", "--rocks", type=int, default=None,
                    help="rigid grain pool size (default: material default); "
                         "0 = T0 height field only")
+    add_resistance_option(g)
     g.add_argument("--field", default=None, choices=list(SCENERY_FIELDS),
                    help="background field (default pit)")
     g.add_argument("--no-scenery", action="store_true", help="do not draw the scenery")

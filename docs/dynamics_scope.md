@@ -140,7 +140,7 @@ A scene with only one machine. The default is the kinematic motion model. The dy
 | Work equipment | Genesis position PD (ω 20 rad/s). The target is at most 0.1 rad ahead of the joint. Torque limits (cad_backhoe: swing 42, boom 20, arm 33, bucket 12.5 kN·m, provisional). Feedforward supporting gravity and reaction force is added (in place of cylinders holding the load) | Speed limits only (hydraulic-like speed limits; no force model) |
 | Motion (cad_truck) | The same rigid 6 wheels as the multi-machine dump trucks (sprung, turns by left–right speed difference, no steering linkage). The bed is a Genesis revolute joint (hinge) tilted by position PD (torque limit 2.6e5 N·m, provisional) | Pose is placed by computation. When the bed tilts, payload spills over the edge (computed) |
 | Ground support | Rollers and wheels stand on the plane (z = 0). cad_backhoe and cad_backhoe20 have a support plate per track (appears where T0 is 0.15 m or more above the reference; rises at most 0.5 cm per tick). cad_truck has a support box per wheel. cad_dozer has no support plates and ignores the soil under its tracks | A least-squares plane is fitted to the points under both tracks and raised to the highest point. The plane gradient is clamped to ±0.6 (about ±31° in pitch and roll; `site_unit.py`) |
-| Sinking, tilting, slipping | Rollover, slip and roll can occur. The top of a support plate rises by at most 0.5 cm per tick (`plate_rise`), so a plate does not throw the machine up when it appears. cad_backhoe20 on coarse_rock: pitch 0.44°, slip 0.39 m. On spills smaller than 0.15 m, the tracks pass along the ground (z = 0) and look sunken. No soil sinkage or track shear | Does not sink, roll over or slip |
+| Sinking, tilting, slipping | Rollover, slip and roll can occur. The top of a support plate rises by at most 0.5 cm per tick (`plate_rise`), so a plate does not throw the machine up when it appears. cad_backhoe20 on coarse_rock (resistance `simple`): pitch 0.44°, slip 0.39 m. On spills smaller than 0.15 m, the tracks pass along the ground (z = 0) and look sunken. No soil sinkage or track shear | Does not sink, roll over or slip |
 | Reaction force | Fed back only in the resisting direction. The cutting and passive earth pressure forces act at the cutting edge, opposite to the cutting-edge velocity (0.1 s low-pass), up to m·v/dt. No pushing back. The total is capped at 1.25·W. Computed with the tool pose of the previous step and takes effect in the next step (1-tick delay). Inside the patch of the MPM `region`, T0 is stopped, so there is no resistance (with `cut`, the T0 reaction force is fed back) | Computed and logged but not fed back (`terrain_reaction_fed_back` in report.json is False) |
 | Payload | The payload in the excavator bucket is an external force (weight) only. cad_truck puts the bed payload into the mass, center of mass and inertia of the `payload` link (every 50 kg change) | Does not affect motion |
 | Grains, MPM | Grains hit the work tool proxy (grain forces do not reach the machine). The reaction force of MPM particles does not reach it either | Grains hit the proxy, and the body passes through |
@@ -222,7 +222,7 @@ Neither motion model predicts the behavior of a real machine. The differences ar
 
 ### 3.4 Soil (T0)
 
-- The terrain is a height field, with collapse by the angle of repose and uncalibrated analytical resistance (cutting, passive earth pressure, payload weight). No shear failure wedge, compaction or T0 cohesion. The cohesion value of soil grains was chosen by appearance.
+- The terrain is a height field, with collapse by the angle of repose and uncalibrated analytical resistance (cutting, passive earth pressure, payload weight). The default resistance (`simple`) has no shear failure wedge, compaction or T0 cohesion. The model `wedge` (`--resistance wedge`) computes a failure wedge with cohesion. In the kinematic motion model the force is only logged. In the dynamic motion model it is available only for a single `cad_backhoe`, `cad_backhoe20` or `cad_dozer`, where it acts on the machine. Soil values are uncalibrated. The cohesion value of soil grains was chosen by appearance.
 - No moisture content, differences in compaction or spatial variation. No rocks larger than the grain pool grains.
 - The T0 pile is not a vehicle collision shape. Wheels and rollers are supported by support boxes and plates. Wheels do not deform T0, and there are no ruts or sinkage.
 - How the reaction force is fed back differs by scene. The loader in digging and truck loading feeds back the force capped at 250 kN as is. The dynamic motion model in the site and multi-machine scenes use the resisting-direction-only formula that does not push back (up to 1.25·W).
@@ -258,7 +258,7 @@ Neither motion model predicts the behavior of a real machine. The differences ar
 
 ### 3.8 Command loss, people and obstacles
 
-- When no command (`Action`) arrives or it expires, the Mock stops the wheels and holds the work equipment (`genesis_wl.py`).
+- When no command (`Action`) arrives or it expires, the Mock sets the travel speed to 0 and holds the joint angles (`mock.py`). The wheel loader of `genesis_wl.py` also stops the wheels and holds the work equipment.
 - People, obstacles, ROPS (rollover protective structure) and rollover margin are not handled.
 
 ### 3.9 Calibration

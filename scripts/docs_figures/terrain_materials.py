@@ -803,12 +803,12 @@ def fig_rates():
             ("relax_local (only on ticks with a change)", LEDGER, range(n), "change"),
             ("relax() whole grid + bed relax", LEDGER, [k for k in range(n) if k % every == 0]),
             ("_update_support (4 wheel boxes)", BRIDGE, range(n)),
-            ("GrainPool.update (coarse_rock only)", BRIDGE,
+            ("GrainPool.update (with a grain pool)", BRIDGE,
              [k for k in range(n) if k % every == 0]),
             ("scene.step (Genesis rigid, 2 substeps)", PHYS, range(n)),
             ("display meshes + camera render", DISP, [k for k in range(n) if (k + 1) % every == 0]),
         ],
-        "site (kinematic; order in _tick_once)": [
+        "site (kinematic, --grains 0; order in _tick_once)": [
             ("machine kinematics (no Genesis step)", DISP, range(n)),
             ("interact", LEDGER, range(n)),
             ("relax_local (change only)", LEDGER, range(n), "change"),
@@ -816,9 +816,9 @@ def fig_rates():
             ("relax() whole grid", LEDGER, [k for k in range(n) if k % every == 0]),
             ("display meshes + camera render", DISP, [k for k in range(n) if (k + 1) % every == 0]),
         ],
-        "fleet (order in step())": [
+        "fleet (kinematic, --grains 0; order in step())": [
             ("trucks: tick + scene.step (Genesis rigid)", PHYS, range(n)),
-            ("excavator: site _tick_once (interact)", LEDGER, range(n)),
+            ("excavator: interact", LEDGER, range(n)),
             ("excavator: relax_local", LEDGER, range(n), "change"),
             ("excavator: relax() whole grid", LEDGER, [k for k in range(n) if k % every == 0]),
             ("loader: interact", LEDGER, range(n)),

@@ -53,7 +53,7 @@ import traceback
 from pathlib import Path
 from typing import Self
 
-from coaria.cli_compat import add_renamed_option, check_renamed
+from coaria.cli_compat import add_renamed_option, add_resistance_option, check_renamed
 from coaria.core.contracts import Observation
 from coaria.core.machine import CommandState, MachineCommand
 from coaria.core.naming import LEGACY_MOTION
@@ -160,7 +160,8 @@ class ShmHost:
                                         device=cfg.device, seed=cfg.seed,
                                         grain_pool=cfg.grain_pool, truck=cfg.truck,
                                         control_mode="joint" if cfg.joint_converter
-                                        else "machine", motion=cfg.motion)
+                                        else "machine", motion=cfg.motion,
+                                        resistance=cfg.resistance)
         check_hosted_backend(inner)
         if cfg.joint_converter:  # as SimBridge (topic = the converter's schema)
             from coaria.joint_io import ConvertingBackend, load_converter, wheel_loader_info
@@ -713,6 +714,7 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--seed", type=int, default=0)
     add_renamed_option(g, "--grains", "--rocks", type=int, default=None,
                    help="rigid grain pool size (default: material default); 0 = T0 only")
+    add_resistance_option(g)
     p.add_argument("--status-period", type=float, default=1.0)
     p.add_argument("--spin-us", type=float, default=0.0,
                    help="lockstep: poll the shared memory for up to this many µs before "
@@ -739,7 +741,7 @@ def _config(a: argparse.Namespace) -> BridgeConfig:
                                "publish_joint_states": not a.no_joint_states,
                                "model": a.model, "material": a.material,
                                "joint_converter": a.joint_converter,
-                               "motion": a.motion,
+                               "motion": a.motion, "resistance": a.resistance,
                                "scenario": a.scenario, "truck": a.truck,
                                "device": a.device, "seed": a.seed,
                                "grain_pool": a.grains,

@@ -42,6 +42,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from coaria.backends.parts.tool_wrench import tool_wrench
 from coaria.backends.parts.truck_body import CAD_TRUCK_WHEELS, DumpTruck, TruckRoute
 from coaria.backends.parts.util import _np, _write_atomic
 from coaria.backends.parts.wheel_support import warm_up_wheel_support, wheel_support_poses
@@ -49,6 +50,12 @@ from coaria.backends.parts.wheel_support import warm_up_wheel_support, wheel_sup
 # machines with a dynamic variant in the site scene (others: ValueError)
 PHYSICAL_SITE_MACHINES = ("cad_truck", "cad_backhoe", "cad_backhoe20", "cad_dozer")
 PHYSICAL_CRAWLERS = ("cad_backhoe", "cad_backhoe20", "cad_dozer")
+# Machines whose scene solves contacts with the elliptic friction cone of Genesis when the digging
+# resistance is not "simple". With its default cone a sliding contact gets a larger normal force:
+# tracks that slip under a push above their grip then throw the machine off the ground for some
+# ticks. "simple" keeps the default cone: its force can stay above the grip of the dozer, which
+# then does not get through its piles
+ELLIPTIC_FRICTION = ("cad_dozer",)
 GRAVITY = 9.81
 # Bed hoist torque limit (N m, provisional, not a product value): 1.5 x the largest PD torque
 # measured while tipping the conveyor load of the default scene (crushed_stone, 4.0 m3, 6.8 t)
@@ -76,6 +83,11 @@ REACTION_CLAMP_W = 1.25
 # 410 / 210 kN m) is the 9.7 deg coarse_rock case above. Before the mass fix: 150 / 320 /
 # 160 / 80.
 BH20_TORQUE = {"swing": 2.0e5, "boom": 3.2e5, "arm": 2.6e5, "bucket": 1.3e5}
+# The same with a digging resistance other than "simple" (provisional, not machine data): arm and
+# bucket 1.5 x. That resistance holds the bucket back while it digs. At the limits above the soil
+# turned the bucket back against its command, and at times the force dropped out with it; a dig
+# in coarse_rock asked for up to about 305 / 160 kN m. "simple" keeps the limits above
+BH20_TORQUE_RESISTANCE = {**BH20_TORQUE, "arm": 3.9e5, "bucket": 1.95e5}
 # Rate-command slew (rad/s^2, provisional, CrawlerParams.rate_accel). Without it the rate
 # command steps at phase changes, the stiff PD (omega 20 rad/s) puts out the torque limit,
 # and on the return swing (front sideways, boom lowering) the boom's +-320 kN m reaction
@@ -393,8 +405,15 @@ class CrawlerParams:
     reaction_rise_w: float = 0.0
 
 
-def crawler_params(machine: str) -> CrawlerParams:
-    """Default parameters of the physical crawlers."""
+def built_for_resistance(machine: str) -> bool:
+    """Whether the scene of the dynamic `machine` differs between the "simple" digging resistance
+    and the others (contacts or torque limits), so that a built one cannot change over."""
+    return machine in ELLIPTIC_FRICTION or machine == "cad_backhoe20"
+
+
+def crawler_params(machine: str, resistance: str = "simple") -> CrawlerParams:
+    """Default parameters of the physical crawlers. `resistance`: the digging resistance model of
+    the scene (cad_backhoe20 has other torque limits when it is not "simple")."""
     if machine == "cad_backhoe":
         # swing: P5 (42 kN m, fixed base). boom / arm / bucket: 1.5 x the largest torque of the
         # site dig with unlimited actuators (20 Hz samples, from 0.5 s after each phase change;
@@ -410,11 +429,13 @@ def crawler_params(machine: str) -> CrawlerParams:
         # the export's mass, lifted its rear). drawbar 2.5: with 1.0 the rigid chassis rested on a few rollers at a time, their
         # torque limits gave way and the dig dragged the machine 0.9 m toward the pile (the T0
         # reaction was 50-70 kN, 0.25-0.35 W); with 2.5 it moved at most 0.26 m. Roller mass
-        # 100 kg (1.4 t of the 7 t base). Joint torque limits: BH20_TORQUE (see there).
+        # 100 kg (1.4 t of the 7 t base). Joint torque limits: BH20_TORQUE,
+        # BH20_TORQUE_RESISTANCE (see there).
         # Re-checked with the fixed mass (2026-12-16, coarse_rock dig): 5 x 0.3 m pitched
         # 8-17 deg; drawbar 1.0 pitch 13.7 deg / slide 2.6 m, 1.5 roll 6.2 deg / 1.6 m, 2.0
         # stable but 0.7-0.8 m, 2.5 pitch 0.5 deg / 0.43 m. Kept.
-        return CrawlerParams(0.20, 100.0, 0.60, (2.6, 1.6, 0.5), dict(BH20_TORQUE), n_rollers=7,
+        torque = BH20_TORQUE if resistance == "simple" else BH20_TORQUE_RESISTANCE
+        return CrawlerParams(0.20, 100.0, 0.60, (2.6, 1.6, 0.5), dict(torque), n_rollers=7,
                              drawbar=2.5, rate_accel=dict(BH20_RATE_ACCEL))
     if machine == "cad_dozer":
         # 1.5 x the push with unlimited actuators (lift 176 kN m, tilt 13.5 kN m), rounded.
@@ -912,7 +933,7 @@ class PhysicalSiteCrawler:
     def __init__(self, sim, params: CrawlerParams | None = None) -> None:
         self.sim = sim
         spec = sim.spec
-        self.p = params or crawler_params(spec.name)
+        self.p = params or crawler_params(spec.name, sim.cfg.resistance)
         self.roles = list(spec.joints)
         self.driven = [spec.joints[r] for r in self.roles]
         self.group_of, self.props = lump_groups(sim.kin, parse_inertials(spec.urdf_text()),
@@ -948,6 +969,9 @@ class PhysicalSiteCrawler:
         self.roller_sat_ticks = 0  # ticks with any roller at its torque limit
         self.reaction_max = 0.0
         self.reaction_last = 0.0
+        # of `parts.tool_wrench`
+        self.resist_last, self.resist_full, self.resist_clamped = 0.0, 0.0, False
+        self.v_edge_last = None  # edge velocity of the tick before, same use
         self.plate_ticks = 0
         self.plate_rise_ticks = 0  # ticks a plate top was rate-limited
         self.az_max = 0.0
@@ -1081,6 +1105,8 @@ class PhysicalSiteCrawler:
         m = self.p.tool_reaction_mass or self.mass
         a = min(dt / self.p.reaction_tau, 1.0) if self.p.reaction_tau > 0 else 1.0
         self.v_edge_f = self.v_edge_f + a * (np.asarray(pose.velocity, float) - self.v_edge_f)
+        if self.sim.cfg.resistance != "simple":
+            return self._wedge_reaction(rep, pose, edge, centroid, dt)
         f, torque, self.loads = tool_reaction(rep, edge, centroid, pose.origin, pose.velocity,
                                               m, dt, self.p.reaction_clamp_w * self.mass
                                               * GRAVITY, v_dir=self.v_edge_f)
@@ -1097,6 +1123,43 @@ class PhysicalSiteCrawler:
             self.sim.scene.sim.rigid_solver.apply_links_external_wrench(
                 force=f[None], torque=torque[None], links_idx=[self.tool_idx])
         return f
+
+    def _edge_mass(self, edge: np.ndarray, direction: np.ndarray) -> float:
+        """Mass (kg) that a force on the cutting edge along `direction` moves when the joints give
+        way: the work links through their joints and the whole machine, one after the other."""
+        n = float(np.linalg.norm(direction))
+        if n < 1e-6:
+            return self.mass
+        lever = holding_torques(self.sim.kin, self.driven, self.sim.q, self.sim.base_T(),
+                                self.props, [(self.tool_link, edge, direction / n)], gravity=0.0)
+        M = _np(self.entity.get_mass_mat())[np.ix_(self.jdof, self.jdof)].astype(float)
+        return 1.0 / (1.0 / self.mass + float(lever @ np.linalg.solve(M, lever)))
+
+    def _wedge_reaction(self, rep, pose, edge, centroid, dt: float) -> np.ndarray:
+        """`reaction` with a digging resistance other than "simple" (`parts.tool_wrench`): the
+        limits hold for the resistance, not for the payload weight."""
+        clamp, rise = (k * self.mass * GRAVITY for k in (self.p.reaction_clamp_w,
+                                                         self.p.reaction_rise_w))
+        v = np.asarray(pose.velocity, float)
+        last = v if self.v_edge_last is None else self.v_edge_last
+        self.v_edge_last = v
+        mass = self.p.tool_reaction_mass or self.mass
+        # reading the mass matrix is slow, and under a resistance below 1 N (the low-passed rest of
+        # the last contact) the mass does not matter
+        if not self.p.tool_reaction_mass and max(
+                self.resist_last, np.abs(rep.force_cut).max(), np.abs(rep.force_passive).max()) > 1:
+            mass = self._edge_mass(edge, self.v_edge_f)
+        w = tool_wrench(rep, edge, centroid, pose.origin, v, last, self.v_edge_f,
+                        self.resist_last, self.resist_full, mass, dt, clamp,
+                        self.resist_last + rise if rise > 0 else np.inf)
+        self.loads = w.loads
+        self.resist_last, self.resist_full, self.resist_clamped = w.resistance, w.full, w.clamped
+        self.reaction_last = n = float(np.linalg.norm(w.force))
+        self.reaction_max = max(self.reaction_max, n)
+        if n > 0:
+            self.sim.scene.sim.rigid_solver.apply_links_external_wrench(
+                force=w.force[None], torque=w.torque[None], links_idx=[self.tool_idx])
+        return w.force
 
     def command(self, v: float, w: float, w_meas: float, rates: np.ndarray, dt: float) -> None:
         """Roller speeds for (v, w) with the yaw-rate feedback, and the joint PD targets: rate
