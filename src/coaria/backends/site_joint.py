@@ -68,6 +68,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from coaria.core.command_slot import CommandSlot
 from coaria.core.contracts import (
     Capabilities,
     ClockDomain,
@@ -77,12 +78,10 @@ from coaria.core.contracts import (
     Stamp,
 )
 from coaria.core.machine import (
-    CommandState,
     MachineCommand,
     MachineFeedback,
     MachineSchema,
     joint_rate_schema,
-    validate_command,
 )
 from coaria.rendering.depth_image import depth_sensor_frame
 from coaria.robots.camera_mounts import EGO_CAMERA
@@ -216,6 +215,19 @@ def site_joint_schema(machine: str) -> MachineSchema:
                              [(n, lay.limit) for n in lay.names])
 
 
+def joint_feedback(schema: MachineSchema, joints, q: dict, dq: dict, drives, speeds
+                   ) -> tuple[float, ...]:
+    """Feedback values in the order of the outputs of `schema`: positions `q` and velocities `dq`
+    of the work `joints` by name, then the `speeds` of the wheel / track `drives`."""
+    values = [0.0] * len(schema.outputs)
+    for j in joints:
+        values[schema.output_index(f"{j}_position")] = float(q[j])
+        values[schema.output_index(f"{j}_velocity")] = float(dq[j])
+    for n, w in zip(drives, speeds, strict=True):
+        values[schema.output_index(f"{n}_velocity")] = float(w)
+    return tuple(values)
+
+
 def articulated_yaw_rate(lay: DriveLayout, v: float, gamma: float) -> float:
     """Yaw rate (rad/s, left positive) of the rear frame (the base) of an articulated machine
     at rear-axle speed v and articulation angle gamma (+: front frame turned left), steady
@@ -273,6 +285,7 @@ class SiteJointBackend:
                                          + tuple(f"lidar_{n}" for n in sim.cfg.lidars),
                                          state_source="ideal")
         self._epoch = 0
+        self._commands = CommandSlot(self.schema)
         # camera hand-over
         self._drain: deque | None = None
         self.drain_dropped = 0  # drain full: oldest dropped
@@ -304,7 +317,7 @@ class SiteJointBackend:
         self.reset()
 
     def disconnect(self) -> None:
-        self._cmd = None
+        self._commands.clear()
         if self._lidar is not None:
             self._lidar.close()  # restarted by the next scan
 
@@ -319,10 +332,7 @@ class SiteJointBackend:
 
     def _reset_state(self) -> None:
         self._tick = 0
-        self._cmd: MachineCommand | None = None
-        self._last_sequence = -1
-        self._state = CommandState.NO_COMMAND
-        self._applied = self.schema.fallback_inputs()
+        self._commands.reset()
         self._dq = {j: 0.0 for j in self.work_joints}
         self._base_v = np.zeros(3)  # kinematic: base twist of the last tick (finite difference)
         self._base_w = np.zeros(3)
@@ -332,9 +342,7 @@ class SiteJointBackend:
 
     # --- commands ------------------------------------------------------------------------
     def send_command(self, cmd: MachineCommand) -> None:
-        validate_command(cmd, self.schema, self._stamp(), self._last_sequence)
-        self._last_sequence = cmd.sequence
-        self._cmd = cmd
+        self._commands.send(cmd, self._stamp())
 
     def send_action(self, action) -> None:
         raise TypeError("SiteJointBackend takes joint-level commands: use send_command")
@@ -364,21 +372,12 @@ class SiteJointBackend:
             raise ValueError("ticks must be a positive integer")
         names = [c.name for c in self.schema.inputs]
         for _ in range(ticks):
-            cmd = self._cmd
-            hold = False
-            if cmd is not None and cmd.valid_at(self._stamp()):
-                self._applied, self._state = cmd.values, CommandState.ACTIVE
-            else:
-                if cmd is not None:
-                    self._state = CommandState.EXPIRED
-                    self._cmd = None
-                self._applied = self.schema.fallback_inputs()
-                hold = True  # position / torque joints hold where they are
+            hold = not self._commands.take(self._stamp())
             q0 = {j: self.sim.q[j] for j in self.work_joints}
             kin = not self.sim.physical
             T0 = self.sim.base_T() if kin else None
-            self.sim.send(SiteJointCommand(dict(zip(names, self._applied, strict=True)),
-                                           hold=hold))
+            self.sim.send(SiteJointCommand(
+                dict(zip(names, self._commands.applied, strict=True)), hold=hold))
             t0 = time.perf_counter()
             self.sim.step(1)
             self._dq = {j: (self.sim.q[j] - q0[j]) / self.sim.dt for j in self.work_joints}
@@ -408,16 +407,10 @@ class SiteJointBackend:
     def observe(self) -> Observation:
         st = self._stamp()
         sim, S = self.sim, self.schema
-        values = [0.0] * len(S.outputs)
-        dq = self._joint_velocity()
-        drives = self._drive_velocity()
-        for j in self.work_joints:
-            values[S.output_index(f"{j}_position")] = float(sim.q[j])
-            values[S.output_index(f"{j}_velocity")] = float(dq[j])
-        for n, w in zip(self.layout.names, drives, strict=True):
-            values[S.output_index(f"{n}_velocity")] = float(w)
-        fb = MachineFeedback(st, S.id, tuple(values), self._state, self._last_sequence,
-                             tuple(self._applied))
+        values = joint_feedback(S, self.work_joints, sim.q, self._joint_velocity(),
+                                self.layout.names, self._drive_velocity())
+        fb = MachineFeedback(st, S.id, values, self._commands.state,
+                             self._commands.last_sequence, tuple(self._commands.applied))
         # sim.frames holds the current epoch's images only (SiteSimulator.reset clears them)
         sensors = tuple(
             SensorFrame(f"camera_{name}",
@@ -701,5 +694,5 @@ def machine_info_of(machine: str):
 
 __all__ = ["JOINT_SITE_MACHINES", "DriveLayout", "SiteJointBackend", "articulated_yaw_rate",
            "drive_layout", "drive_travel", "is_joint_site_machine", "joint_drives",
-           "machine_info_of",
+           "joint_feedback", "machine_info_of",
            "site_joint_schema", "site_machine_info", "skid_travel"]

@@ -190,6 +190,7 @@ be.disconnect()
 - `step` の中で、指令が有効ならその値、無ければ `schema.fallback_inputs()` を駆動モデルに入れる。
 - `observe` で `Observation.machine` に `MachineFeedback`（出力の値、`command_state`、最後の sequence、効いている入力）を入れる。
 - ROS 2 の SIM ブリッジ（M3、[../ros2.ja.md](../ros2.ja.md)）は、`CommandSimBackend`（`core/interfaces.py`。`connect`、`disconnect`、`observe`、`send_command`、`step`、`schema`、`tick_ns`）を満たすバックエンドを載せます。`make_backend`（`adapters/ros2/backend.py`）が、`MockMachineBackend`（`mock`）、`GenesisWheelLoaderBackend`（`genesis`）、cad_backhoe・cad_backhoe20・cad_dozer・cad_truck と機械パッケージでは `SiteJointBackend` を作ります。
+- 複数の機械を持つバックエンドは `SceneBackend`（`core/interfaces.py`）を満たします。時計・`step`・`reset` は全体で 1 つで、`machines` に名前ごとの `MachinePort`（`name`、`model`、`schema`、`send_command`）があります。時計と指令の規則は `coaria.core.scene` と `coaria.core.command_slot` にあります。例は `backends/mock_scene.py`（標準ライブラリだけ）と `backends/machine_scene.py` です。
 
 ### 3.4 Genesis を使うとき
 

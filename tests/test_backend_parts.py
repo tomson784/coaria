@@ -27,6 +27,8 @@ HOST_IMPORTS = {
     "genesis_site": {"site_physical", "site_unit"}, "site_scenarios": {"genesis_site"},
     "fleet_physical": {"site_physical"},
     "genesis_fleet": {"genesis_site", "site_physical", "site_unit", "fleet_physical"},
+    "scene_view": set(),
+    "machine_scene": {"genesis_site", "scene_view", "site_joint", "site_scenarios", "site_unit"},
 }
 LAZY_PAIR = {"site_physical", "site_joint"}
 # what a part may import from coaria.backends: other parts, and modules that import none of it

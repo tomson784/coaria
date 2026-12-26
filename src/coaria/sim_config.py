@@ -1,7 +1,7 @@
 """Simulator configuration files (TOML, `configs/sim/`): reading, checks and precedence.
 
 `scripts/simulate.py FILE` starts the run script that belongs to the layout and the machines of
-the file (`script_for`) and hands the file over with `--config FILE`. The four run scripts parse
+the file (`script_for`) and hands the file over with `--config FILE`. The run scripts parse
 their options with `parse_with_config`. The order is: default of the script < file < typed
 argument. An omitted key is an argument that was not given, so the scripts keep their defaults
 and derived values; this module does not repeat them.
@@ -32,12 +32,17 @@ import re
 import sys
 import tomllib
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, NoReturn
 
 from coaria.cli_compat import _reset, canonical_argv
-from coaria.core.naming import RENDER_QUALITY_LEGACY, RENDERER_QUALITIES, check_resistance
+from coaria.core.naming import (
+    MOTION_MODELS,
+    RENDER_QUALITY_LEGACY,
+    RENDERER_QUALITIES,
+    check_resistance,
+)
 from coaria.machines.package import PackageError, add_machine_file, find, packages
 from coaria.robots import registry
 
@@ -48,12 +53,14 @@ __all__ = ["BRIDGE", "CONFIG_NAME", "FORMAT", "KEYS", "LAYOUTS", "MATERIALS", "C
 
 FORMAT = "coaria.sim/0.1"
 CONFIG_NAME = "config.toml"  # the file that every run writes into its output folder
-LAYOUTS = ("single_machine", "truck_loading", "fleet")
+LAYOUTS = ("single_machine", "truck_loading", "fleet", "free")
 # names of coaria.terrain.heightfield.MATERIALS (a copy, readable without NumPy)
 MATERIALS = ("soil", "crushed_stone", "coarse_rock")
 
 DIG, SITE, TRUCK, FLEET = ("run_dig.py", "run_site.py", "run_truck_loading.py", "run_fleet.py")
-ALL = (DIG, SITE, TRUCK, FLEET)
+SCENE = "run_scene.py"  # layout free
+DEMOS = (DIG, SITE, TRUCK, FLEET)
+ALL = (*DEMOS, SCENE)
 BRIDGE = "bridge"  # the ROS bridge, as the `script` of `parse_with_config`
 SKIPPED, REFUSED = "skipped", "refused"  # `Key.bridge` of a key without an option of the bridge
 # the fleet scene fixes names and models
@@ -102,7 +109,7 @@ class Key:
 
 
 KEYS: tuple[Key, ...] = (
-    Key("", "machine_files", "paths", "--machine-file", (DIG, SITE, TRUCK)),
+    Key("", "machine_files", "paths", "--machine-file", (DIG, SITE, TRUCK, SCENE)),
     Key("world", "field", "string", "--field"),
     Key("world", "scenery", "boolean", "--no-scenery", inverted=True),
     Key("world", "plant", "string", "--plant", (DIG, TRUCK)),
@@ -110,13 +117,14 @@ KEYS: tuple[Key, ...] = (
     Key("demo", "cycles", "integer", "--cycles", (SITE, FLEET), minimum=0, bridge=SKIPPED),
     Key("demo", "passes", "integer", "--passes", (TRUCK, FLEET), minimum=0, bridge=SKIPPED),
     Key("method", "motion", "string", "--motion"),
-    Key("method", "resistance", "string", "--resistance"),
+    Key("method", "resistance", "string", "--resistance", DEMOS),
     Key("method", "cell", "number", "--cell", minimum=0),
-    Key("method", "grains", "integer", "--grains", minimum=0),
+    Key("method", "grains", "integer", "--grains", DEMOS, minimum=0),
     Key("method", "particles", "path", "--granular-config", (DIG, SITE, FLEET), bridge=REFUSED),
     Key("render", "cameras", "names", "--cameras"),
     Key("render", "resolution", "size", "--res", bridge="--camera-res"),
-    Key("render", "camera_hz", "integer", "--camera-hz", (DIG, SITE, TRUCK), minimum=1),
+    Key("render", "camera_hz", "integer", "--camera-hz", (DIG, SITE, TRUCK, SCENE),
+        minimum=1),
     Key("render", "renderer", "string", "--renderer"),
     Key("render", "quality", "string", "--quality", bridge="--render-quality"),
     Key("run", "policy", "string", "--policy", bridge=SKIPPED),
@@ -126,6 +134,12 @@ KEYS: tuple[Key, ...] = (
 SECTIONS = ("world", "method", "render", "run")
 # keys that are not a plain option of a script
 _EXTRA = {"": ("format", "args", "machines", *SECTIONS), "world": ("layout",)}
+# keys of layout free: numbers by name, with the smallest value (None: any; it is excluded for a
+# required one) and the default of run_scene.py (None: required)
+_POSE = {"x": (None, None), "y": (None, None), "yaw_deg": (None, 0.0)}
+_PILE = {"x": (None, None), "y": (None, None), "radius": (0, None), "height": (0, None),
+         "top_radius": (0.0, 0.0), "length": (0.0, 0.0)}
+_TERRAIN = ("terrain_origin", "terrain_size")
 # options that a particle profile overrides
 _PROFILE_OPTIONS = ("granular", "granular_scheme", "granular_spawn", "granular_psize",
                     "granular_grid_density", "particle_budget")
@@ -139,10 +153,11 @@ class SimFile:
     """A configuration file after the checks that need no script option."""
     path: str  # as given
     layout: str
-    machines: tuple[dict, ...]  # name, model, demo
+    machines: tuple[dict, ...]  # name, model, demo; layout free: also pose and, if set, motion
     values: dict[Key, Any]  # without `demo`
     args: tuple[str, ...]
     sha256: str = ""  # of the bytes that were read
+    scene: dict[str, Any] = field(default_factory=dict)  # layout free: piles, terrain_*
 
     def get(self, label: str) -> Any:
         """The value of a key (for example "method.motion"), None if the file does not set it."""
@@ -216,11 +231,71 @@ def _check_names(table: dict, valid: Sequence[str], where: str) -> None:
             raise _Invalid(f"unknown key {name!r} {where} (valid: {', '.join(sorted(valid))})")
 
 
-def _machine(i: int, m: Any, base: Path) -> dict:
+def _finite(v: Any) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _numbers(table: Any, spec: dict, where: str) -> dict[str, float]:
+    """The numbers of a table (`_POSE`, `_PILE`) that are set."""
+    if not isinstance(table, dict):
+        raise _Invalid(f"{where} must be a table (got {_show(table)})")
+    out = {}
+    for name, (least, default) in spec.items():
+        if name not in table:
+            if default is None:
+                raise _Invalid(f"{where}.{name} is required")
+            continue
+        v = table[name]
+        if not _finite(v):
+            raise _Invalid(f"{where}.{name} must be a number (got {_show(v)})")
+        if least is not None and (v < least or (v == 0 and default is None)):
+            raise _Invalid(f"{where}.{name} must be "
+                           f"{'greater than' if default is None else 'at least'} 0 "
+                           f"(got {_show(v)})")
+        out[name] = float(v)
+    return out
+
+
+def _unique(names: list[str], where: str) -> None:
+    for n in names:
+        if names.count(n) > 1:
+            raise _Invalid(f"{where}: name {n!r} is used twice")
+
+
+def _scene(data: dict) -> dict[str, Any]:
+    """Piles and terrain area of layout free (only what the file sets)."""
+    out: dict[str, Any] = {}
+    for name in _TERRAIN:
+        if name not in data["world"]:
+            continue
+        v = data["world"][name]
+        size = name == "terrain_size"
+        if not (isinstance(v, list) and len(v) == 2 and all(map(_finite, v))
+                and not (size and min(v) <= 0)):
+            raise _Invalid(f"world.{name} must be {'[length x, length y]' if size else '[x, y]'}"
+                           f" in m (got {_show(v)})")
+        out[name] = [float(x) for x in v]
+    piles = data.get("piles", [])
+    if not isinstance(piles, list) or not all(isinstance(p, dict) for p in piles):
+        raise _Invalid("piles must be written as [[piles]] tables")
+    for i, p in enumerate(piles):
+        where = f"piles[{i}]"
+        _check_names(p, ("name", *_PILE), f"in {where}")
+        name = p.get("name")
+        if not isinstance(name, str) or not _NAME.fullmatch(name):
+            raise _Invalid(f"{where}.name must have only letters, digits and _ "
+                           f"(got {_show(name)})" if "name" in p else f"{where}.name is required")
+        out.setdefault("piles", []).append({"name": name, **_numbers(p, _PILE, where)})
+    _unique([p["name"] for p in out.get("piles", [])], "piles")
+    return out
+
+
+def _machine(i: int, m: Any, base: Path, free: bool) -> dict:
     where = f"machines[{i}]"
     if not isinstance(m, dict):
         raise _Invalid("machines must be written as [[machines]] tables")
-    _check_names(m, ("name", "model", "demo"), f"in {where}")
+    _check_names(m, ("name", "model", *(("pose", "motion") if free else ("demo",))),
+                 f"in {where}")
     for name in ("name", "model"):
         if name not in m:
             raise _Invalid(f"{where}.{name} is required")
@@ -229,6 +304,19 @@ def _machine(i: int, m: Any, base: Path) -> dict:
     if not _NAME.fullmatch(m["name"]):
         raise _Invalid(f"{where}.name must have only letters, digits and _ "
                        f"(got {_show(m['name'])})")
+    if free:
+        if "pose" not in m:
+            raise _Invalid(f"{where}.pose is required")
+        if isinstance(m["pose"], dict):
+            _check_names(m["pose"], tuple(_POSE), f"in {where}.pose")
+        out = {"name": m["name"], "model": m["model"], "demo": {},
+               "pose": _numbers(m["pose"], _POSE, f"{where}.pose")}
+        if "motion" in m:
+            if m["motion"] not in MOTION_MODELS:
+                raise _Invalid(f"{where}.motion = {_show(m['motion'])}: choose from "
+                               f"{', '.join(MOTION_MODELS)}")
+            out["motion"] = m["motion"]
+        return out
     demo = m.get("demo", {})
     if not isinstance(demo, dict):
         raise _Invalid(f"{where}.demo must be a table (got {_show(demo)})")
@@ -247,13 +335,17 @@ def _parse(path: str, data: dict) -> SimFile:
         got = data["format"]
         raise _Invalid(f"format {repr(got) if isinstance(got, str) else _show(got)} is not "
                        f"supported (supported: {FORMAT})")
+    world = data.get("world", {})
+    free = isinstance(world, dict) and world.get("layout") == "free"
+    extra = {**_EXTRA, **({"": (*_EXTRA[""], "piles"), "world": (*_EXTRA["world"], *_TERRAIN)}
+                          if free else {})}
     values: dict[Key, Any] = {}
     for section in ("", *SECTIONS):
         table = data.get(section, {}) if section else data
         if not isinstance(table, dict):
             raise _Invalid(f"{section} must be a table ([{section}])")
         keys = _known(section)
-        _check_names(table, (*keys, *_EXTRA.get(section, ())),
+        _check_names(table, (*keys, *extra.get(section, ())),
                      f"in [{section}]" if section else "at the top level")
         for name, v in table.items():
             if name in keys:
@@ -268,18 +360,16 @@ def _parse(path: str, data: dict) -> SimFile:
         raise _Invalid("machines: at least one [[machines]] table is required")
     if not isinstance(raw, list):
         raise _Invalid("machines must be written as [[machines]] tables")
-    machines = tuple(_machine(i, m, base) for i, m in enumerate(raw))
-    names = [m["name"] for m in machines]
-    for n in names:
-        if names.count(n) > 1:
-            raise _Invalid(f"machines: name {n!r} is used twice")
+    machines = tuple(_machine(i, m, base, free) for i, m in enumerate(raw))
+    _unique([m["name"] for m in machines], "machines")
     args = data.get("args", [])
     if not isinstance(args, list):
         raise _Invalid(f"args must be a list of strings (got {_show(args)})")
     for i, a in enumerate(args):
         if not isinstance(a, str):
             raise _Invalid(f"args[{i}] must be a string (got {_show(a)})")
-    return SimFile(path, layout, machines, values, tuple(args))
+    return SimFile(path, layout, machines, values, tuple(args),
+                   scene=_scene(data) if free else {})
 
 
 def read(path: str) -> SimFile:
@@ -331,8 +421,9 @@ def _count(kinds: Sequence[str]) -> str:
 
 
 def _resolve(sim: SimFile, machine: str | None, truck: str | None,
-             bridge: bool = False) -> tuple[str, dict[str, str]]:
-    """(script, machine options {dest: model}) with the typed machine (`--machine`, for the ROS
+             bridge: bool = False) -> tuple[str, dict[str, Any]]:
+    """(script, machine options {dest: model}; layout free: the machines, piles and terrain
+    area) with the typed machine (`--machine`, for the ROS
     bridge `--model`) and --truck applied. Also checks that the script uses every key of the
     file. The bridge skips `demo`, so there a typed machine does not have to fit it."""
     machine_option = "--model" if bridge else "--machine"
@@ -352,7 +443,7 @@ def _resolve(sim: SimFile, machine: str | None, truck: str | None,
         models = {"machine": model}
         where = f"for {model} in layout single_machine"
     else:
-        script = TRUCK if sim.layout == "truck_loading" else FLEET
+        script = {"truck_loading": TRUCK, "fleet": FLEET, "free": SCENE}[sim.layout]
         models = {}
         where = f"in layout {sim.layout}"
     if sim.layout == "truck_loading":
@@ -373,6 +464,13 @@ def _resolve(sim: SimFile, machine: str | None, truck: str | None,
                 return ", ".join(f"{k} = {v}" for k, v in d.items())
             raise _Invalid(f"layout fleet needs the machines {text(FLEET_MACHINES)} "
                            f"(got: {text(got)})")
+    if sim.layout == "free":
+        for option, typed in ((machine_option, machine), ("--truck", truck)):
+            if typed is not None:
+                raise _Invalid(f"{option} is not used in layout free; its machines come from "
+                               "the file")
+        models = {"machines": [{k: v for k, v in m.items() if k != "demo"} for m in sim.machines],
+                  **sim.scene}
     for key in sim.values:
         if script not in key.scripts:
             raise _Invalid(f"{key.label} is not used {where}{remedy}")
@@ -575,9 +673,9 @@ def _bridge_values(ap: argparse.ArgumentParser, path: str, typed: dict[str, Any]
     sim, script, models = _open(path, typed.get("model"), typed.get("truck"),
                                 typed.get("machine_file", []), bridge=True)
     try:
-        if script == FLEET:
-            raise _Invalid("layout fleet cannot be used with the ROS bridge (one machine per "
-                           "bridge)")
+        if script in (FLEET, SCENE):
+            raise _Invalid(f"layout {sim.layout} cannot be used with the ROS bridge (one machine "
+                           "per bridge)")
         values = _key_values(ap, sim, typed, bridge=True)
         host = 0  # the machine that receives the commands
         if script == TRUCK:
@@ -709,17 +807,18 @@ def _toml_value(v: Any) -> str:
 
 
 def _toml(data: dict[str, Any]) -> str:
-    """TOML text of the settings: top-level keys, sections and [[machines]]."""
+    """TOML text of the settings: top-level keys, sections, [[machines]] and [[piles]]."""
     def lines(table: dict) -> list[str]:
         return [f"{k} = {_toml_value(v)}" for k, v in table.items()]
 
-    out = lines({k: v for k, v in data.items() if k not in (*SECTIONS, "machines")})
+    lists = ("machines", "piles")
+    out = lines({k: v for k, v in data.items() if k not in (*SECTIONS, *lists)})
     for name, v in data.items():
         if name in SECTIONS:
             out += ["", f"[{name}]", *lines(v)]
-        elif name == "machines":
+        elif name in lists:
             for m in v:
-                out += ["", "[[machines]]", *lines(m)]
+                out += ["", f"[[{name}]]", *lines(m)]
     return "\n".join(out) + "\n"
 
 
@@ -755,6 +854,8 @@ def _run_machines(script: str, sim: SimFile | None, args: argparse.Namespace) ->
     """Name and model of the machines of a run. Names come from the input file if there is one."""
     if script == FLEET:
         return [{"name": n, "model": m} for n, m in FLEET_MACHINES.items()]
+    if script == SCENE:
+        return [dict(m) for m in args.machines]
     models = [args.machine] + ([args.truck] if script == TRUCK else [])
     if sim is None:
         names = [_MACHINE_NAMES.get(_kind(m), "machine") for m in models]
@@ -797,9 +898,11 @@ def _settings(ap: argparse.ArgumentParser, args: argparse.Namespace) -> dict[str
             for dest in _profile_options(profile):
                 given.pop(dest, None)
     machines = _run_machines(script, sim, args)
-    layout = {TRUCK: "truck_loading", FLEET: "fleet"}.get(script, "single_machine")
+    layout = {TRUCK: "truck_loading", FLEET: "fleet", SCENE: "free"}.get(script, "single_machine")
     data: dict[str, Any] = {"format": FORMAT, "machine_files": [], "args": [],
-                            "world": {"layout": layout}, "machines": machines,
+                            "world": {"layout": layout,
+                                      **{k: given[k] for k in _TERRAIN if k in given}},
+                            "machines": machines, "piles": given.get("piles", []),
                             **{s: {} for s in SECTIONS if s != "world"}}
 
     def usable(what: str, check: Any) -> bool:
@@ -833,7 +936,8 @@ def _settings(ap: argparse.ArgumentParser, args: argparse.Namespace) -> dict[str
         for m in machines:  # a machine of another kind does not use the option
             if _kind(m["model"]) == _DEMO_KINDS[key.name]:
                 m["demo"] = {key.name: v}
-    own = {k.dest for k in KEYS} | {"machine", "truck", "out", "tag", "config"}
+    own = {k.dest for k in KEYS} | {"machine", "truck", "out", "tag", "config", "machines",
+                                    "piles", *_TERRAIN}
     for dest, v in given.items():
         if dest not in own:
             tokens = _tokens(ap, dest, v)

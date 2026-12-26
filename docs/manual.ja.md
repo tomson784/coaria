@@ -211,7 +211,7 @@ $C run --rm coaria-nyx python scripts/run_fleet.py --renderer nyx --cameras over
 
 ## 4. シナリオとスクリプト
 
-何ができるか（機種ごとに 1 つのコマンド。オプションは 4.1〜4.4節）:
+何ができるか（機種ごとに 1 つのコマンド。オプションは 4.1〜4.5節）:
 
 | 機種 | コマンド | 作業 | 画面例 |
 |---|---|---|---|
@@ -221,8 +221,9 @@ $C run --rm coaria-nyx python scripts/run_fleet.py --renderer nyx --cameras over
 | ダンプトラック `cad_truck`（単独、コンベヤの場面） | `scripts/run_site.py --machine cad_truck` | ベルトコンベヤの下で積込み → 運搬 → ダンプ（4.3節） | ![](images/demo_motion/cad_truck_conveyor.jpg) |
 | ホイールローダー → ダンプトラック | `scripts/run_truck_loading.py` | 砕石をすくってダンプトラックの荷台へ積込み（2杯、4.2節） | ![](images/truck_dump_cad_wl.jpg) |
 | 複数台の連携（バックホウ＋ホイールローダー＋ダンプ2台） | `scripts/run_fleet.py` | ダンプ2台が到着し、バックホウとホイールローダーがそれぞれ積み込み、ダンプが出ていく（4.4節） | ![](images/demo_motion/fleet_cad_overview.jpg) |
+| 好きな機械を好きな場所に | `scripts/simulate.py configs/sim/free_scene.toml` | どの機械も、自分の名前あての指令を受ける。付属のサンプルは関節を往復させるだけ（4.5節） | – |
 
-4 つのスクリプトとも、材料は `--material` で選びます（既定は `run_dig.py` が `soil`、ほかは `crushed_stone`。6.2節）。剛体粒プールは既定で使います（6.3節）。
+どのスクリプトも、材料は `--material` で選びます（既定は `run_dig.py` が `soil`、ほかは `crushed_stone`。6.2節）。剛体粒プールは既定で使います（6.3節）。`run_scene.py` に粒はありません。
 
 機種ごとにできること（スクリプトのオプション、`adapters/ros2/backend.py`、`configs/demos/manifest.toml`、[ros2.ja.md](ros2.ja.md) 12章・16章から。MPM は実験で `--device gpu` が要る。[granular_entities.ja.md](granular_entities.ja.md)）:
 
@@ -248,7 +249,7 @@ $C run --rm coaria-nyx python scripts/run_fleet.py --renderer nyx --cameras over
 | `scripts/run_site.py` | バックホウ・ブルドーザー・ダンプトラックの作業 | 機械は既定で運動学的な型（CAD の機械は `--motion dynamic` で剛体）、地形は T0 |
 | `scripts/run_fleet.py` | バックホウとホイールローダーが、到着したダンプ2台に積む | ダンプは剛体（サスペンション付き）、他の機械は運動学的な型（`--motion dynamic` で剛体） |
 
-機械の**運動モデル**は 4 つのスクリプトとも `--motion dynamic|kinematic` で選ぶ。`dynamic`（動力学的）は Genesis が力・トルクから剛体として解き、`kinematic`（運動学的）は指令から姿勢を直接決める。既定は、掘削・ダンプ積込みは `dynamic`、`run_site.py`・複数台は `kinematic`。
+機械の**運動モデル**は、4.1〜4.4節のスクリプトでは `--motion dynamic|kinematic` で選ぶ。`dynamic`（動力学的）は Genesis が力・トルクから剛体として解き、`kinematic`（運動学的）は指令から姿勢を直接決める。既定は、掘削・ダンプ積込みは `dynamic`、`run_site.py`・複数台は `kinematic`。
 非推奨の別名（0.4.x の間）: `--dynamics physical|kinematic`（`physical` は `dynamic`）。
 
 | | `dynamic` | `kinematic` |
@@ -286,7 +287,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --no-sce
 PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 ```
 
-- `configs/sim/` に 6 つのファイルがあります: `wheel_loader.toml`、`backhoe.toml`、`dozer.toml`、`dump_truck.toml`、`truck_loading.toml`、`fleet.toml`。自分用のファイルは、どれかをコピーして書き換えて作ります。
+- `configs/sim/` に 7 つのファイルがあります: `wheel_loader.toml`、`backhoe.toml`、`dozer.toml`、`dump_truck.toml`、`truck_loading.toml`、`fleet.toml`、`free_scene.toml`。自分用のファイルは、どれかをコピーして書き換えて作ります。
 - ファイルを最初に書きます。その後ろの引数は、すべて起動するスクリプトの引数です。
 - 優先の順は、スクリプトの既定値 < ファイル < 打った引数です。打った引数は、既定値と同じ値でも優先されます。
 - 書かなかったキーは、起動するスクリプトの既定値になります。`material`・`motion`・`cell` の既定値はスクリプトごとに違うので、同梱のファイルはこの 3 つを書いています。
@@ -299,6 +300,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 | `single_machine` | 1 台。機種は問わない（機械パッケージも可） | ホイールローダーは `run_dig.py`、ほかの機械は `run_site.py` |
 | `truck_loading` | ホイールローダー 1 台と、停まったままのダンプトラック 1 台 | `run_truck_loading.py` |
 | `fleet` | `excavator` = `cad_backhoe`、`loader` = `cad_wl`、`truck_a` と `truck_b` = `cad_truck` の 4 台だけ | `run_fleet.py` |
+| `free` | 1 台以上。機種は問わない。それぞれに `pose` を書く | `run_scene.py`（4.5節） |
 
 ファイルのキー:
 
@@ -308,26 +310,30 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 | | `machine_files` | 機械パッケージ（マニフェストかフォルダ）のリスト。`fleet` では使えない | `--machine-file` |
 | | `args` | 起動するスクリプトのほかのオプションのリスト。例: `["--substeps", "4"]` | – |
 | `[world]` | `layout` | 必須。上の表 | – |
+| | `terrain_origin`、`terrain_size` | `free` だけ。地形の範囲（m）: x と y が最小の角と、`[x の長さ, y の長さ]`。既定は `[-10, -15]` と `[40, 30]` | – |
 | | `field` | `pit`、`river` | `--field` |
 | | `scenery` | `true`、`false` | `--scenery`、`--no-scenery` |
 | | `plant` | `field`、`cad`。`run_dig.py` と `run_truck_loading.py` だけ | `--plant` |
 | | `material` | `soil`、`crushed_stone`、`coarse_rock` | `--material` |
 | `[[machines]]` | `name` | 必須。英字・数字・`_`。同じ名前は使えない | – |
 | | `model` | 必須。組み込みのモデルか機械パッケージ | `--machine`、`--truck` |
-| | `demo` | バックホウは `{ cycles = 3 }`、トラックに積むホイールローダーは `{ passes = 2 }` | `--cycles`、`--passes` |
-| `[method]` | `motion` | `dynamic`（動力学的な型）、`kinematic`（運動学的な型） | `--motion` |
-| | `resistance` | 掘削抵抗のモデル: `simple`、`wedge`。`wedge` の力は、運動学的な型では記録するだけ。動力学的な型では `cad_wl`、`cad_backhoe`、`cad_backhoe20`、`cad_dozer` のどれか 1 台の場面だけで使え、力を機械に加える | `--resistance` |
+| | `pose` | `free` だけ、そこでは必須。`{ x = 0.0, y = 8.0, yaw_deg = 90.0 }`（m、度。0 は +x の向き）。履帯や車輪の真ん中の点。ホイールローダーは後軸の中心 | – |
+| | `motion` | `free` だけ。`kinematic`。書かなければ `method.motion` | – |
+| | `demo` | バックホウは `{ cycles = 3 }`、トラックに積むホイールローダーは `{ passes = 2 }`。`free` では使えない | `--cycles`、`--passes` |
+| `[[piles]]` | `name`、`x`、`y`、`radius`、`height`、`top_radius`、`length` | `free` だけ。山（m）: 地面での半径が `radius` の円錐。`top_radius` で上を平らにし、`length` で y の向きに伸ばす。この 2 つは省ける（0） | – |
+| `[method]` | `motion` | `dynamic`（動力学的な型）、`kinematic`（運動学的な型）。`free` では `kinematic` だけ | `--motion` |
+| | `resistance` | 掘削抵抗のモデル: `simple`、`wedge`。`wedge` の力は、運動学的な型では記録するだけ。動力学的な型では `cad_wl`、`cad_backhoe`、`cad_backhoe20`、`cad_dozer` のどれか 1 台の場面だけで使え、力を機械に加える。`free` では使えない | `--resistance` |
 | | `cell` | 地形の格子（m） | `--cell` |
-| | `grains` | 剛体粒の数。0 は高さ場だけ。書かなければ自動 | `--grains` |
-| | `particles` | 粒子のプロファイルのパス（実験、6.4節）。`truck_loading` では使えない | `--granular-config` |
+| | `grains` | 剛体粒の数。0 は高さ場だけ。書かなければ自動。`free` では使えない | `--grains` |
+| | `particles` | 粒子のプロファイルのパス（実験、6.4節）。`truck_loading` と `free` では使えない | `--granular-config` |
 | `[render]` | `cameras`、`resolution` | カメラ名のリスト、`[幅, 高さ]`（px） | `--cameras`、`--res` |
 | | `camera_hz` | 描画の周期（Hz）。`fleet` では使えない | `--camera-hz` |
-| | `renderer`、`quality` | 5.4節 | `--renderer`、`--quality` |
-| `[run]` | `policy`、`seconds` | `demo` か `idle`、長さ（s） | `--policy`、`--seconds` |
-| | `device` | `cpu`、`gpu`。`truck_loading` では使えない | `--device` |
+| | `renderer`、`quality` | 5.4節。`free` ではラスタライザだけ | `--renderer`、`--quality` |
+| `[run]` | `policy`、`seconds` | `demo` か `idle`（`free` では `sample` か `idle`）、長さ（s） | `--policy`、`--seconds` |
+| | `device` | `cpu`、`gpu`。`truck_loading` と `free` では使えない | `--device` |
 
-- ROS のブリッジも `--config` で同じファイルを読みます（[ros2.ja.md](ros2.ja.md) §12.1）。
-- 出力先・カメラ名・ほかのオプションは、起動するスクリプトと同じです（4.1〜4.4節）。`cameras` を書かなければ動画は出ません。
+- ROS のブリッジも `--config` で同じファイルを読みます（[ros2.ja.md](ros2.ja.md) §12.1）。`layout` が `fleet` と `free` のファイルは使えません。
+- 出力先・カメラ名・ほかのオプションは、起動するスクリプトと同じです（4.1〜4.5節）。`cameras` を書かなければ動画は出ません。
 - ファイルの中のパスは、そのファイルからの相対パスです。打った引数のパスは、今いるフォルダからの相対パスです。
 - `args` には、専用のキーがないオプションを書きます。`--out` と `--tag` は引数でだけ指定できます。
 - ファイルに書けるのは今の名前だけです。オプションと値の古い名前は、打った引数でだけ使えます。
@@ -338,7 +344,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 
 #### 実行をもう一度行う（`config.toml`）
 
-4 つのスクリプトは、どの実行でも出力フォルダに `config.toml` を書きます。ファイルなしで起動したときも書きます。そこから同じ実行を起動できます。
+どのスクリプトも、実行のたびに出力フォルダに `config.toml` を書きます。ファイルなしで起動したときも書きます。そこから同じ実行を起動できます。
 
 ```bash
 PYTHONPATH=src python scripts/simulate.py outputs/dig/cad_wl_soil/config.toml --tag repeat
@@ -353,7 +359,7 @@ PYTHONPATH=src python scripts/simulate.py outputs/dig/cad_wl_soil/config.toml --
 
 ### 何もしないモード（`--policy idle`）
 
-4 つのスクリプトとも、`--policy idle` で機械がフィールドに出てきて何もしない場面になります（既定は `--policy demo` で、デモの動き）。場面の配置（山・機械の初期姿勢・カメラ）はデモと同じで（`run_fleet.py` のダンプの位置だけは違う、下記）、上位の制御だけが `coaria.policies.idle` に替わります。
+4.1〜4.4節のスクリプトでは、`--policy idle` で機械がフィールドに出てきて何もしない場面になります（既定は `--policy demo` で、デモの動き）。場面の配置（山・機械の初期姿勢・カメラ）はデモと同じで（`run_fleet.py` のダンプの位置だけは違う、下記）、上位の制御だけが `coaria.policies.idle` に替わります。
 
 - 走行は 0、作業機の関節は初期姿勢のまま（指令の角速度 0）。ホイールローダーの屈曲は最初の観測の角度を保つ。
 - `kinematic` は姿勢がそのまま変わらない。`dynamic` は関節の PD の目標が初期姿勢のまま残るので、機械自身の制御で姿勢を保つ（腕は落ちない。PD の定常偏差の分だけ少し下がりうる）。車体は接地して落ち着くだけで、走らない。`--no-scenery` で 10 s ずつ 1 回測った値（`log.csv` の最初の行からの最大の変化）: 作業機の関節は 5 機種とも 0.0011 rad 以下。車体の水平の位置は、`cad_wl` だけが出現の直後の接地で約 2 cm 後ろへ動いて 2 s ほどで止まり、ほかの機種は 0.3 mm 以下。動力学的なダンプはサスペンションが縮んで約 1.3 cm 沈む。
@@ -566,6 +572,67 @@ PYTHONPATH=src python scripts/run_fleet.py --cameras overview,excavator,loader,f
 
 出力は `outputs/fleet/`（`--tag` があればその下のフォルダ）に出ます。中身は `fleet_grid.mp4`、`fleet_<視点>.mp4`、`frame_<時刻>s.png`、`config.toml`、`report.json`（ダンプごとの積載量、出発時刻、体積の収支）、`log.csv` です。
 
+### 4.5 `run_scene.py`（好きな機械を好きな場所に置く）
+
+機械、初期の位置と向き、山は、`layout = "free"` の設定ファイルに書きます。
+
+```bash
+PYTHONPATH=src python scripts/simulate.py configs/sim/free_scene.toml
+# カメラ 2 台: ある機械の後ろからと、別の機械の車載カメラ
+PYTHONPATH=src python scripts/simulate.py configs/sim/free_scene.toml --cameras follow_loader_1,ego_digger_1
+# 対話ウィンドウ
+PYTHONPATH=src python scripts/simulate.py configs/sim/free_scene.toml --viewer --realtime
+```
+
+同じモデルを何台でも置けます。機械の名前が宛先になります。指令、フィードバック、カメラ名、レポートは、この名前を使います。
+
+`--policy sample`（既定）は、すべての関節と走行をゆっくり往復させるだけで、作業はしません。作業をさせるには、自分のプログラムから指令を送ります。Python の例:
+
+```python
+from coaria.backends.genesis_site import Pile
+from coaria.backends.machine_scene import MachineEntry, MachineScene, MachineSceneConfig
+
+scene = MachineScene(MachineSceneConfig(
+    machines=(MachineEntry("loader_1", "cad_wl", (0.0, 0.0, 0.0)),       # x, y [m]、ヨー [rad]
+              MachineEntry("digger_1", "cad_backhoe", (2.0, 8.0, 0.0))),
+    piles=(Pile((8.0, 0.0), radius=2.0, height=1.1),)))
+scene.connect()
+obs = scene.reset()                              # {名前: Observation}
+digger = scene.machines["digger_1"]
+for k in range(100):
+    st = obs["digger_1"].stamp
+    digger.send_command(digger.schema.command(   # 書かなかった入力は 0
+        st, st.ns + 100_000_000, k, boom_joint=-0.2))
+    obs = scene.step(5)                          # 10 ms の tick を 5 回
+print(digger.schema.named(obs["digger_1"].machine.values, outputs=True))
+```
+
+- どの機械も、関節ごとの指令を受けます。作業機の各関節と、左右の履帯または各車輪の速さです。名前と上限は `schema.inputs` にあります。ホイールローダーも同じで、ここでは 4 つの値の `Action` は受けません。
+- 機械は運動学的な型で動きます。衝突の形を持たないので、互いにすり抜けます。0.15 m より近づいた組は、レポートの `machine_contacts` に出ます。ぶつからないように動かすのは、上位の制御の仕事です。
+- すべての機械が同じ地形で作業します。ダンプトラックの荷台は動きますが、荷は載りません。
+- 山か機械の一部が地形の外にある、機械が山の上に立っている、機械どうしが重なっている、のどれかなら、理由を表示して、始める前に止まります。
+- ここでは使えないもの: 動力学的な型、剛体粒、粒子、LiDAR、レイトレーサー、Nyx、ROS のブリッジ。
+
+| オプション | 既定 | 説明 |
+|---|---|---|
+| `--policy` | `sample` | `sample`、`idle`（どの機械も動かない） |
+| `--seconds` | 20（`--policy idle` では 30） | 実行の長さ |
+| `--cameras` | なし | `overview`・`top`（固定）、`follow_<名前>`（機械の後ろから）、`ego_<名前>`（機械に固定、5.1節） |
+| `--viewer`, `--realtime` | なし | 対話ウィンドウ。実時間より速く進めない |
+| `--render` | `deferred`（`--viewer` では `sync`） | `sync`・`deferred`（5.3節） |
+| `--material`, `--cell`, `--field`, `--no-scenery`, `--res`, `--camera-hz`, `--renderer`, `--quality`, `--quality-set`, `--randomize-camera`, `--machine-file`, `--out`, `--tag` | | 上と同じ。`--cell` は 0.2 m。`--camera-hz` は 20 を割り切る値だけ。`--machine` と `--truck` は使えない（機械はファイルに書く） |
+
+1〜4 台（`cad_wl`、`cad_backhoe`、`cad_dozer`、`cad_backhoe`）のすべての関節と走行を動かしたときの RTF です。山は 3 つ、長さは 20 s、計測は各 1 回です（2026-12-26。計算機は [rtf_matrix.ja.md](rtf_matrix.ja.md)）。
+
+| 台数 | カメラなし | `overview`、640x360、`fast`、`deferred` |
+|---|---|---|
+| 1 | 20.6 | 5.0 |
+| 2 | 10.3 | 3.1 |
+| 3 | 7.5 | 2.7 |
+| 4 | 5.0 | 2.1 |
+
+出力は `outputs/scene/`（`--tag` があればその下のフォルダ）に出ます。中身は `scene_<カメラ>.mp4`、`frame_last_<カメラ>.png`、`config.toml`、`report.json`（機械の名前ごとに、初めと終わりの位置と向き、走った距離、道具の中の量、フィードバック。ほかに体積の収支と `machine_contacts`）、`log.csv` です。
+
 ---
 
 ## 5. カメラと描画
@@ -609,7 +676,7 @@ PYTHONPATH=src python scripts/run_fleet.py --cameras overview,excavator,loader,f
 
 | `--render` | 動き | 向いている用途 |
 |---|---|---|
-| `deferred`（既定） | `step()` の呼び出し（制御ステップ）の中でカメラ周期ごとに描画し、画像の読み戻しは次のカメラ周期に行う。フレームは落ちない | 既定（RTF を優先）。`run_dig.py`・`run_truck_loading.py`・`run_site.py`・`run_fleet.py` |
+| `deferred`（既定） | `step()` の呼び出し（制御ステップ）の中でカメラ周期ごとに描画し、画像の読み戻しは次のカメラ周期に行う。フレームは落ちない | 既定（RTF を優先）。`run_dig.py`・`run_truck_loading.py`・`run_site.py`・`run_fleet.py`・`run_scene.py` |
 | `sync` | `step()` の呼び出しの中で描画して、その場で読む | ビューアー（`--viewer` の既定）、デバッグ |
 | `async` | 別プロセス（描画ワーカー）で描画する。次のカメラ周期で前のフレームを待つので、フレームは落ちない | 学習データの記録（lockstep） |
 | `async-drop` | 別プロセスで描画する。ワーカーが忙しければ、そのカメラ周期は飛ばす（最新優先） | 実時間で動かす |

@@ -1,0 +1,384 @@
+"""`MachineScene`: several machines on one terrain, against the single-machine backends and
+against each other. No Genesis."""
+import os
+import shutil
+import subprocess
+import sys
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+np = pytest.importorskip("numpy")
+pytest.importorskip("trimesh")
+
+from coaria.backends.genesis_site import Pile, SiteSimulator
+from coaria.backends.machine_scene import MachineEntry, MachineScene, MachineSceneConfig
+from coaria.backends.parts.loader_kinematics import KinematicLoader, KinematicLoaderConfig
+from coaria.backends.site_joint import SiteJointBackend
+from coaria.backends.site_scenarios import build_scenario
+from coaria.core.contracts import Action, ClockDomain, Stamp
+from coaria.robots.cad_models import CAD_MODELS
+from coaria.robots.registry import list_machines
+from coaria.robots.site_commands import SiteJointCommand
+from coaria.terrain.heightfield import MATERIALS, HeightfieldTerrain
+
+ROOT = Path(__file__).resolve().parents[1]
+STEPS, TICKS = 60, 5
+
+
+@pytest.fixture(autouse=True)
+def _models_present():
+    if not all(CAD_MODELS[m].available() for m in list_machines()):
+        pytest.skip("assets/models not present")
+
+
+def _inputs(k, schema):
+    """Scripted inputs by step: none first, dig and drive, a gap in which the command expires,
+    back off."""
+    if k < 3 or 35 <= k < 42:
+        return None
+    work, drive = (0.4, 0.3) if k < 35 else (-0.3, -0.3)
+    frac = {c.name: work if f"{c.name}_position" in schema._out_index else drive
+            for c in schema.inputs}
+    return {c.name: frac[c.name] * (c.hi if frac[c.name] > 0 else -c.lo) for c in schema.inputs}
+
+
+def _drive(schema, obs, k, send):
+    inputs = _inputs(k, schema)
+    if inputs is not None:
+        st = obs.stamp
+        send(schema.command(st, st.ns + 100_000_000, k, **inputs))
+
+
+def _run(scene, steps=STEPS, drive=None):
+    """Per step the feedback of every machine and the heights, over two episodes."""
+    scene.connect()
+    out = []
+    for _ in range(2):
+        obs = scene.reset()
+        for k in range(steps):
+            for n, m in scene.machines.items():
+                if drive is None or n in drive:
+                    _drive(m.schema, obs[n], k, m.send_command)
+            obs = scene.step(TICKS)
+            out.append(({n: o.machine for n, o in obs.items()}, scene.terrain.height.copy()))
+    scene.disconnect()
+    return out
+
+
+def _scene(tmp_path, machines, **kw):
+    kw = {"piles": (Pile((6.0, 0.0), 2.0, 1.1, 0.5), Pile((6.0, 10.0), 2.0, 1.1, 0.5)), **kw}
+    return MachineScene(MachineSceneConfig(machines=tuple(machines), out_dir=str(tmp_path), **kw))
+
+
+def _package(monkeypatch, name, copy_to=None):
+    """The sample package on the machine path; copy_to: a copy whose torque joint takes
+    positions."""
+    d = ROOT / "examples" / "machine_package" / name
+    if copy_to is not None:
+        d = Path(shutil.copytree(d, copy_to / name))
+        manifest = d / "coaria_machine.toml"
+        text = manifest.read_text()
+        assert text.count('\nmode = "torque"') == 1
+        manifest.write_text(text.replace('\nmode = "torque"', '\nmode = "position"'))
+    monkeypatch.setenv("COARIA_MACHINE_PATH", str(d))
+
+
+@pytest.mark.parametrize("model", ["cad_backhoe", "cad_backhoe20", "cad_dozer", "cad_truck",
+                                   "sample_excavator", "sample_mucking_loader"])
+def test_one_machine_equals_the_single_machine_backend(model, tmp_path, monkeypatch):
+    if model.startswith("sample"):
+        _package(monkeypatch, model, tmp_path if model == "sample_mucking_loader" else None)
+    cfg, _ = build_scenario(model, grain_pool=0, out_dir=str(tmp_path))
+    cfg = replace(cfg, conveyor=None)
+    if model == "cad_truck":  # the scene wants the whole truck on the terrain
+        cfg = replace(cfg, terrain_origin=(-20.0, -8.0), terrain_size=(42.0, 16.0))
+    be = SiteJointBackend(SiteSimulator(cfg))
+    scene = MachineScene(MachineSceneConfig(
+        machines=(MachineEntry("m", model, cfg.start),), piles=cfg.piles, material=cfg.material,
+        terrain_origin=cfg.terrain_origin, terrain_size=cfg.terrain_size, cell=cfg.cell,
+        out_dir=str(tmp_path / "scene")))
+    assert scene.machines["m"].schema == be.schema
+    new = _run(scene)
+    be.connect()
+    k0, moved = 0, 0.0
+    for _ in range(2):
+        obs = be.reset()
+        for k in range(STEPS):
+            _drive(be.schema, obs, k, be.send_command)
+            obs = be.step(TICKS)
+            fb, height = new[k0]
+            a, b = fb["m"], obs.machine
+            assert (a.values, a.command_state, a.last_sequence, a.applied_inputs) == \
+                (b.values, b.command_state, b.last_sequence, b.applied_inputs)
+            assert a.stamp.ns == b.stamp.ns
+            assert np.array_equal(height, be.sim.terrain.height)
+            moved = max(moved, abs(b.values[0]))
+            k0 += 1
+    assert moved > 0.05
+
+
+def _same(a, b, name):
+    for (fa, _), (fb, _) in zip(a, b, strict=True):
+        x, y = fa[name], fb[name]
+        assert (x.values, x.command_state, x.stamp) == (y.values, y.command_state, y.stamp)
+
+
+@pytest.mark.parametrize("models", [("cad_backhoe", "cad_dozer"), ("cad_wl", "cad_backhoe"),
+                                    ("cad_backhoe", "cad_backhoe"), ("cad_wl", "cad_wl")],
+                         ids="-".join)
+def test_machines_far_apart_do_not_change_each_other(models, tmp_path):
+    a = MachineEntry("a", models[0], (0.0, 0.0, 0.0))
+    b = MachineEntry("b", models[1], (0.0, 10.0, 0.0))
+    both, only_a, only_b = (_run(_scene(tmp_path, m)) for m in ((a, b), (a,), (b,)))
+    _same(both, only_a, "a")
+    _same(both, only_b, "b")
+    # y < 5 belongs to machine a, the rest to b
+    j = int((5.0 + 15.0) / 0.2)
+    for (_, h), (_, ha), (_, hb) in zip(both, only_a, only_b, strict=True):
+        assert np.array_equal(h[:, :j], ha[:, :j]) and np.array_equal(h[:, j:], hb[:, j:])
+
+
+def test_empty_scene_runs(tmp_path):
+    scene = _scene(tmp_path, ())
+    scene.connect()
+    assert scene.reset() == {} and scene.step(7) == {}
+    assert scene.stamp().ns == 7 * scene.tick_ns and scene.machine_contacts() == {}
+
+
+def test_every_kind_digs_with_a_closed_ledger(tmp_path):
+    ms = [MachineEntry("loader", "cad_wl", (0.0, 0.0, 0.0)),
+          MachineEntry("digger", "cad_backhoe", (2.4, 10.0, 0.0)),
+          MachineEntry("dozer", "cad_dozer", (0.0, -9.0, 0.0)),
+          MachineEntry("truck", "cad_truck", (22.0, 8.0, 0.0))]
+    scene = _scene(tmp_path, ms, piles=(Pile((8.0, 0.0), 2.0, 1.1, 0.5),
+                                        Pile((6.0, 10.0), 2.0, 1.1, 0.5),
+                                        Pile((5.0, -9.0), 1.5, 0.8, 0.3)))
+    scene.connect()
+    v0, h0 = scene.total_volume(), scene.terrain.height.copy()
+    assert v0 > 5.0
+    low = {"digger": {"boom": -0.5, "bucket": 0.4}, "dozer": {"lift": 0.5}}
+    obs, full = scene.observe(), dict.fromkeys(scene.machines, 0.0)
+    for k in range(120):
+        for n, m in scene.machines.items():
+            roles = low.get(n, {})
+            spec = m.unit.spec
+            inputs = {}
+            for c in m.schema.inputs:
+                role = next((r for r, j in getattr(spec, "joints", {}).items() if j == c.name),
+                            None)
+                inputs[c.name] = (roles.get(role, 0.0) if c.name in m.work_joints
+                                  else 0.0 if n == "digger" else 0.4) * c.hi
+            st = obs[n].stamp
+            m.send_command(m.schema.command(st, st.ns + 100_000_000, k, **inputs))
+        obs = scene.step(TICKS)
+        for n, gt in scene.ground_truth().items():
+            full[n] = max(full[n], gt["payload_volume"])
+        assert scene.total_volume() == pytest.approx(v0, abs=1e-6)
+    assert not np.array_equal(scene.terrain.height, h0)
+    assert full["loader"] > 0.1 and full["digger"] > 0.02 and full["truck"] == 0.0
+    assert all(o.machine.values != obs["truck"].machine.values for n, o in obs.items()
+               if n != "truck")
+
+
+# ------------------------------------------------------------------ the wheel loader
+def _loader(out_dir):
+    u = KinematicLoader(KinematicLoaderConfig(), MATERIALS["crushed_stone"], out_dir)
+    t = HeightfieldTerrain(40.0, 30.0, 0.2, (-10.0, -15.0), MATERIALS["crushed_stone"])
+    t.add_pile((8.0, 0.0), 2.0, 1.1, 0.5)
+    u.reset(t)
+    u.place(t)
+    return u, t
+
+
+def test_loader_moves_alike_under_an_action_and_joint_rates(tmp_path):
+    (a, ta), (b, tb) = _loader(tmp_path / "a"), _loader(tmp_path / "b")
+    s, r = a.spec, a.spec.wheel_radius
+    dt, period = 0.01, 10_000_000
+    rates = {s.steer_joint: 0.2, s.boom_joint: 0.1, s.bucket_joint: 0.3,
+             **dict.fromkeys(s.wheel_joints, 1.5 / r)}
+    b.send(SiteJointCommand(rates))
+    for k in range(400):
+        a.action = Action(Stamp(k * period, ClockDomain.SIM, 0), (k + 1) * period, k, 1.5,
+                          a.q[s.steer_joint] + 0.2 * dt, 0.1, 0.3)
+        for u, t in ((a, ta), (b, tb)):
+            u.tick(dt, k * period, t)
+    assert a.x > 4.0 and a.yaw > 0.1
+    assert (b.x, b.y, b.yaw, b.v) == pytest.approx((a.x, a.y, a.yaw, a.v), abs=1e-9)
+    assert b.q == pytest.approx(a.q, abs=1e-9)
+    assert np.allclose(ta.height, tb.height, atol=1e-9)
+
+
+def test_loader_rates_are_limited_and_the_fallback_stops_it(tmp_path):
+    u, t = _loader(tmp_path)
+    s, c = u.spec, u.cfg
+    u.send(SiteJointCommand({s.boom_joint: 9.0, s.steer_joint: -9.0,
+                             **dict.fromkeys(s.wheel_joints, 99.0)}))
+    for k in range(250):
+        u.tick(0.01, k * 10_000_000, t)
+        assert abs(u.v) <= c.max_speed + 1e-9
+        assert u.q[s.boom_joint] <= c.boom_rate * (k + 1) * 0.01 + 1e-9
+    assert u.v == pytest.approx(c.max_speed)
+    assert u.drive_velocity() == pytest.approx([c.max_speed / s.wheel_radius] * 4)
+    held = {j: u.q[j] for j in (s.steer_joint, s.boom_joint, s.bucket_joint)}
+    u.send(SiteJointCommand({}, hold=True))
+    for k in range(250):
+        u.tick(0.01, k * 10_000_000, t)
+    assert u.v == 0.0 and {j: u.q[j] for j in held} == held
+
+
+# ------------------------------------------------------------------ configuration
+def test_contacts_name_the_pair_that_met(tmp_path):
+    ms = [MachineEntry("a", "cad_dozer", (0.0, 0.0, 0.0)),
+          MachineEntry("b", "cad_backhoe", (9.0, 0.0, 0.0)),
+          MachineEntry("c", "cad_dozer", (0.0, 10.0, 0.0))]
+    scene = _scene(tmp_path, ms, piles=())
+    _run(scene, steps=1)
+    assert scene.machine_contacts() == {}
+    scene.connect()
+    obs = scene.reset()
+    for k in range(120):
+        m, st = scene.machines["a"], obs["a"].stamp
+        m.send_command(m.schema.command(st, st.ns + 100_000_000, k,
+                                        **{d: m.schema.inputs[-1].hi * 0.5 for d in m.drives}))
+        obs = scene.step(TICKS)
+    met = scene.machine_contacts()
+    assert list(met) == ["a/b"] and met["a/b"]["min_gap_m"] < 0.15
+    assert 0.0 < met["a/b"]["first_s"] <= met["a/b"]["last_s"]
+
+
+@pytest.mark.parametrize("entry, match", [
+    ({"model": "cad_nothing"}, "unknown model 'cad_nothing'.*cad_wl"),
+    ({"name": "loader-1"}, "letters, digits"),
+    ({"name": "1st"}, "letters, digits"),
+    ({"motion": "dynamic"}, "kinematic motion model only"),
+    ({"pose": (0.0, float("nan"), 0.0)}, "finite"),
+    ({"joints": {"no_role": 0.1}}, "no joints.*no_role.*boom"),
+    ({"joints": {"boom": 9.0}}, r"'m': joints\['boom'\] = 9 is outside"),
+    ({"joints": {"boom": float("nan")}}, r"joints\['boom'\] = nan is outside"),
+    ({"model": "cad_wl", "joints": {"boom": 0.1}}, "starts with its joints"),
+])
+def test_refused_machines(entry, match, tmp_path):
+    e = MachineEntry(**{"name": "m", "model": "cad_backhoe", **entry})
+    with pytest.raises(ValueError, match=match):
+        _scene(tmp_path, (e,))
+
+
+def test_refused_settings(tmp_path):
+    twice = (MachineEntry("m", "cad_backhoe"), MachineEntry("m", "cad_dozer"))
+    with pytest.raises(ValueError, match="more than once: m"):
+        _scene(tmp_path, twice)
+    with pytest.raises(ValueError, match="unknown material 'butter'"):
+        _scene(tmp_path, (), material="butter")
+    with pytest.raises(ValueError, match="physics_hz"):
+        _scene(tmp_path, (), physics_hz=110)
+
+
+def test_a_wheel_loader_package_joins(tmp_path, monkeypatch):
+    _package(monkeypatch, "sample_wheel_loader")
+    scene = _scene(tmp_path, (MachineEntry("m", "sample_wheel_loader"),), piles=())
+    out = _run(scene, steps=20)
+    assert scene.machines["m"].schema.id == "sample_wheel_loader_joints/0.1"
+    assert max(abs(v) for v in out[-1][0]["m"].values) > 0.05
+
+
+def test_torque_joints_are_refused(tmp_path, monkeypatch):
+    _package(monkeypatch, "sample_mucking_loader")
+    with pytest.raises(ValueError, match="torque"):
+        _scene(tmp_path, (MachineEntry("m", "sample_mucking_loader"),))
+
+
+def test_no_genesis_import(tmp_path):
+    code = ("import sys\nfrom coaria.backends.machine_scene import *\n"
+            "s = MachineScene(MachineSceneConfig(machines=(MachineEntry('a', 'cad_wl'),\n"
+            f"    MachineEntry('b', 'cad_dozer', (0., 9., 0.))), out_dir={str(tmp_path)!r}))\n"
+            "s.connect(); s.step(5)\nassert 'genesis' not in sys.modules\n")
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+    r = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True,
+                       check=False)
+    assert r.returncode == 0, r.stderr
+
+
+@pytest.mark.parametrize("poses, match", [
+    ({"a": (-4.0, 6.0, 0.0), "b": (-2.0, 6.5, 0.3)}, "'a' and 'b' overlap at the start"),
+    ({"a": (0.0, 0.0, 0.0), "b": (6.0, 0.0, 0.0)}, "'b': starts with a wheel or track on a pile"),
+    ({"a": (-10.5, 0.0, 0.0)}, "'a': starts outside the terrain .x -10 to 30 m, y -15 to 15 m"),
+    ({"a": (0.0, 14.8, 0.0)}, "'a': starts outside the terrain"),
+])
+@pytest.mark.parametrize("model", ["cad_wl", "cad_backhoe20", "cad_truck"])
+def test_refused_start(poses, match, model, tmp_path):
+    with pytest.raises(ValueError, match=match):
+        _scene(tmp_path, [MachineEntry(n, model, p) for n, p in poses.items()])
+
+
+@pytest.mark.parametrize("kw, match", [
+    ({"piles": (Pile((3.6, 0.0), 1.2, 0.8, 1.0),)}, "starts with a wheel or track on a pile"),
+    ({"terrain_size": (13.2, 30.0)}, "'t': starts outside the terrain"),
+])
+def test_front_wheels_of_a_truck_are_checked(kw, match, tmp_path):
+    with pytest.raises(ValueError, match=match):
+        _scene(tmp_path, (MachineEntry("t", "cad_truck"),), **{"piles": (), **kw})
+
+
+@pytest.mark.parametrize("pile", [Pile((650.0, 0.0), 2.0, 1.0), Pile((29.0, 0.0), 2.0, 1.0),
+                                  Pile((0.0, 10.0), 2.0, 1.0, 0.0, 8.0)])
+def test_refused_pile(pile, tmp_path):
+    with pytest.raises(ValueError, match=r"the pile at \(.*\) reaches outside the terrain"):
+        _scene(tmp_path, (), piles=(pile,))
+
+
+def test_time_of_every_machine_is_measured(tmp_path):
+    for model in ("cad_wl", "cad_backhoe"):
+        scene = _scene(tmp_path, (MachineEntry("m", model),), piles=())
+        scene.connect()
+        scene.step(20)
+        assert scene.timing["machine"] > 0.0, model
+
+
+def test_a_tool_may_start_over_another_machine(tmp_path):
+    ms = (MachineEntry("a", "cad_backhoe20", (0.0, 0.0, 0.0)),
+          MachineEntry("b", "cad_dozer", (6.5, 0.0, 1.57)))
+    _scene(tmp_path, ms, piles=())
+
+
+def test_fixed_camera_with_the_name_of_an_own_one(tmp_path):
+    with pytest.raises(ValueError, match=r"camera_fixed: \['ego_m'\] are names"):
+        _scene(tmp_path, (MachineEntry("m", "cad_backhoe"),), piles=(), cameras=("ego_m",),
+               camera_fixed={"ego_m": ((0.0, -20.0, 5.0), (0.0, 0.0, 1.0))})
+
+
+def test_sample_policy_holds_and_swings_position_joints_around_their_start(tmp_path, monkeypatch):
+    from coaria.policies.scene_sample import SceneSample
+    _package(monkeypatch, "sample_mucking_loader", tmp_path)
+    e = MachineEntry("m", "sample_mucking_loader", joints={"steer": 0.3, "side_dump": 0.2})
+    for fraction in (0.0, 0.1):
+        scene = _scene(tmp_path, (e,), piles=())
+        scene.connect()
+        obs = scene.observe()
+        q0, policy = dict(scene.machines["m"].unit.q), SceneSample(
+            {"m": scene.machines["m"].schema}, fraction)
+        far = 0.0
+        for _ in range(160):
+            for n, cmd in policy.act(obs).items():
+                scene.machines[n].send_command(cmd)
+            obs = scene.step(TICKS)
+            q = scene.machines["m"].unit.q
+            far = max(far, *(abs(q[j] - q0[j]) for j in scene.machines["m"].work_joints))
+        assert far == 0.0 if fraction == 0.0 else far > 0.02
+        assert all(abs(q[j] - q0[j]) < 0.05 for j in scene.machines["m"].work_joints)
+
+
+@pytest.mark.parametrize("kw, match", [
+    ({"cameras": ("side",)}, r"unknown cameras \['side'\].*overview, top, follow_m, ego_m, gate"),
+    ({"cameras": ("top", "top")}, "named twice"),
+    ({"cameras": ("top",), "camera_hz": 30}, "camera_hz must divide physics_hz"),
+    ({"cameras": ("top",), "render_mode": "split"}, "render_mode must be one of"),
+    ({"cameras": ("top",), "render_mode": "deferred", "show_viewer": True}, "no show_viewer"),
+    ({"cameras": ("top",), "renderer": "nyx"}, "rasterizer only, not by 'nyx'"),
+    ({"cameras": ("top",), "terrain_size": (70.0, 50.0)}, "does not fit on the floor.*'pit'"),
+])
+def test_refused_pictures(kw, match, tmp_path):
+    with pytest.raises(ValueError, match=match):
+        _scene(tmp_path, (MachineEntry("m", "cad_backhoe"),), piles=(),
+               camera_fixed={"gate": ((0.0, -20.0, 5.0), (0.0, 0.0, 1.0))}, **kw)

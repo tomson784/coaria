@@ -7,6 +7,7 @@ import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 FILES = sorted(SCRIPTS.glob("run_*.py")) + [SCRIPTS / "viz_lidar.py"]
+NO_OLD_NAMES = {"run_scene.py"}  # its options never had other names
 # old flag -> its new spelling
 RENAMED = {"--dynamics": "--motion", "--rocks": "--grains"}
 
@@ -34,6 +35,9 @@ def test_old_flags_only_through_add_renamed_option(path):
         new, old = call.args[1].value, call.args[2].value
         assert RENAMED[old] == new, (path.name, call.lineno, new, old)
         pairs.add((new, old))
+    if path.name in NO_OLD_NAMES:
+        assert not pairs, path.name
+        return
     assert ("--motion", "--dynamics") in pairs, path.name
     assert ("--grains", "--rocks") in pairs, path.name
 

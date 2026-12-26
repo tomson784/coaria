@@ -193,7 +193,8 @@ def test_drawing_scenarios_cover_machines_motions_and_render_modes():
             ("run_wl", "dynamic"), ("run_fleet", "dynamic")} <= seen
     modes = {(dg.SCENARIOS[n][0].__name__, kw.get("render", "sync")) for n, kw in draws.items()}
     assert {("run_site", "deferred"), ("run_site", "split"), ("run_wl", "deferred"),
-            ("run_wl", "async"), ("run_fleet", "deferred")} <= modes
+            ("run_wl", "async"), ("run_fleet", "deferred"),
+            ("run_scene", "deferred")} <= modes
 
 
 def test_reset_scenario_runs_two_episodes(tmp_path, monkeypatch, capsys):
@@ -283,7 +284,7 @@ def test_telemetry_wall_columns_are_left_out():
 def test_new_scenarios_cover_the_states_added_for():
     S = {n: kw for n, (_, kw, _, _) in dg.SCENARIOS.items()}
     resets = {n for n, kw in S.items() if kw.get("episodes", 1) > 1}
-    assert resets == {n for n in S if n.endswith("_reset")} and len(resets) == 7
+    assert resets == {n for n in S if n.endswith("_reset")} and len(resets) == 8
     assert [n for n, kw in S.items() if kw.get("prepare")] == ["wl_dynamic_machine_prepared"]
     assert {n for n in S if "taps" in S[n].get("record", ())} == {
         n for n in S if n.endswith("_taps")}

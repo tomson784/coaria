@@ -190,6 +190,7 @@ This example prints `ACTIVE` and the vehicle speed. The vehicle speed comes from
 - In `step`, feed the drive model with the command's values if the command is valid, and with `schema.fallback_inputs()` otherwise.
 - In `observe`, put `MachineFeedback` (output values, `command_state`, last sequence, inputs in effect) into `Observation.machine`.
 - The ROS 2 SIM bridge (M3, [../ros2.md](../ros2.md)) hosts a backend that satisfies `CommandSimBackend` (`core/interfaces.py`; `connect`, `disconnect`, `observe`, `send_command`, `step`, `schema`, `tick_ns`). `make_backend` (`adapters/ros2/backend.py`) builds `MockMachineBackend` (`mock`), `GenesisWheelLoaderBackend` (`genesis`) or, for cad_backhoe, cad_backhoe20, cad_dozer, cad_truck and machine packages, `SiteJointBackend`.
+- A backend with several machines satisfies `SceneBackend` (`core/interfaces.py`): one clock, `step` and `reset` for all, and `machines`, a `MachinePort` by name (`name`, `model`, `schema`, `send_command`). `coaria.core.scene` and `coaria.core.command_slot` hold the clock and the command rules. Examples: `backends/mock_scene.py` (standard library only) and `backends/machine_scene.py`.
 
 ### 3.4 When using Genesis
 

@@ -1,5 +1,6 @@
-"""Display meshes of a Genesis scene, the same steps for every scene: draw or replace a mesh, the
-changed terrain tiles, the payload heap in a bucket and the load of a truck bed or vessel.
+"""Display meshes of a Genesis scene, the same steps for every scene: draw or replace a mesh, move
+a kept one, pose the drawn entities, the changed terrain tiles, the payload heap in a bucket and
+the load of a truck bed or vessel.
 
 What differs between the scenes (colours, thresholds, when to redraw) is an argument or stays in
 the scene. Display only: nothing here changes the volume ledger or the contacts. The mesh
@@ -12,6 +13,7 @@ from dataclasses import replace
 import numpy as np
 
 from coaria.backends import marker_inplace
+from coaria.backends.parts.util import _R_to_quat
 from coaria.rendering.shading import terrain_tile_colors
 from coaria.terrain.heightfield import BucketPose, polygon_area
 
@@ -26,6 +28,45 @@ def draw_mesh(scene, mirror, drawn: dict, poses: dict, key: str, mesh, T=None) -
     # the drawn mesh is rewritten in place when it can be: no new renderer node, so no rebuild
     # of the renderer's primitive table
     marker_inplace.replace(scene, drawn, poses, key, mesh, T)
+
+
+def place_mesh(scene, mirror, drawn: dict, poses: dict, sigs: dict, key: str, same, build,
+               T: np.ndarray, replace) -> None:
+    """Draw the debug mesh `key` at `T`, keeping the drawn mesh when `same(signature)` holds for
+    the signature it was built with: then only its pose is updated
+    (`scene.update_debug_objects`), without a new mesh upload and renderer node. `build()`
+    returns (mesh, signature); the mesh None removes it. `sigs`: key -> (signature, T);
+    `replace(key, mesh, T)` draws the new mesh and drops the entry of `key` in `sigs`."""
+    held = sigs.get(key)
+    if mirror is None and held is not None and key in drawn and same(held[0]):
+        if not np.array_equal(held[1], T):
+            scene.update_debug_objects([drawn[key]], [T])
+            poses[key] = np.array(T, float, copy=True)
+            sigs[key] = (held[0], np.array(T, copy=True))
+        return
+    mesh, sig = build()
+    replace(key, mesh, T)
+    if mesh is not None and mirror is None:
+        sigs[key] = (sig, np.array(T, copy=True))
+
+
+def pose_entities(poses) -> None:
+    """Pose the drawn kinematic entities: (entity, dof values, local dof indices, T) each.
+    One solver call each for the dofs, the base positions and the base orientations of all
+    of them (instead of three calls per entity), per solver."""
+    by_solver: dict = {}
+    for ent, q, idx, T in poses:
+        by_solver.setdefault(id(ent._solver), (ent._solver, []))[1].append((ent, q, idx, T))
+    for solver, items in by_solver.values():
+        dofs = np.concatenate([ent._dof_start + np.asarray(idx, int)
+                               for ent, _, idx, _ in items])
+        solver.set_dofs_position(np.concatenate([np.asarray(q, float)
+                                                 for _, q, _, _ in items]), dofs)
+        links = [ent.base_link_idx for ent, *_ in items]
+        solver.set_base_links_pos(np.stack([T[:3, 3] for *_, T in items]), links,
+                                  relative=True)
+        solver.set_base_links_quat(np.stack([_R_to_quat(T[:3, :3]) for *_, T in items]),
+                                   links, relative=True)
 
 
 # ---------------------------------------------------------------- terrain

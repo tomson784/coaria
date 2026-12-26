@@ -211,7 +211,7 @@ This is a **provisional version** until agreement with the real-machine integrat
 
 ## 4. Scenarios and scripts
 
-What you can do (one command per machine type; the options are in §4.1 to §4.4):
+What you can do (one command per machine type; the options are in §4.1 to §4.5):
 
 | Machine type | Command | Work | Screen example |
 |---|---|---|---|
@@ -221,8 +221,9 @@ What you can do (one command per machine type; the options are in §4.1 to §4.4
 | Dump truck `cad_truck` (alone, conveyor scene) | `scripts/run_site.py --machine cad_truck` | Loading under a belt conveyor → hauling → dumping (§4.3) | ![](images/demo_motion/cad_truck_conveyor.jpg) |
 | Wheel loader → dump truck | `scripts/run_truck_loading.py` | Scoops crushed stone and loads it into the dump truck bed (2 passes, §4.2) | ![](images/truck_dump_cad_wl.jpg) |
 | Multi-machine (excavator + wheel loader + 2 dump trucks) | `scripts/run_fleet.py` | 2 dump trucks arrive, the excavator and the wheel loader each load one, and the dump trucks leave (§4.4) | ![](images/demo_motion/fleet_cad_overview.jpg) |
+| Any machines at any place | `scripts/simulate.py configs/sim/free_scene.toml` | Every machine takes commands under its own name; the sample only moves the joints to and fro (§4.5) | – |
 
-All four scripts select the material with `--material` (default `soil` for `run_dig.py` and `crushed_stone` for the others; §6.2) and use the rigid grain pool by default (§6.3).
+All scripts select the material with `--material` (default `soil` for `run_dig.py` and `crushed_stone` for the others; §6.2) and use the rigid grain pool by default (§6.3); `run_scene.py` has no grains.
 
 What each machine supports (from the scripts' options, `adapters/ros2/backend.py`, `configs/demos/manifest.toml` and [ros2.md](ros2.md) §12 and §16; MPM is experimental and needs `--device gpu`, [granular_entities.md](granular_entities.md)):
 
@@ -248,7 +249,7 @@ Physics of each script:
 | `scripts/run_site.py` | Work of an excavator, a bulldozer and a dump truck | Machines use the kinematic motion model by default (CAD machines are rigid bodies with `--motion dynamic`); terrain is T0 |
 | `scripts/run_fleet.py` | An excavator and a wheel loader load two arriving dump trucks | Dump trucks are rigid bodies (with suspension); the other machines use the kinematic motion model (rigid bodies with `--motion dynamic`) |
 
-In all four scripts the **motion model** of the machines is selected with `--motion dynamic|kinematic`: `dynamic` = Genesis solves the machine as rigid bodies under forces and torques, `kinematic` = the pose is set directly from the command. The default is `dynamic` for digging and truck loading, and `kinematic` for `run_site.py` and multi-machine.
+In the scripts of §4.1 to §4.4 the **motion model** of the machines is selected with `--motion dynamic|kinematic`: `dynamic` = Genesis solves the machine as rigid bodies under forces and torques, `kinematic` = the pose is set directly from the command. The default is `dynamic` for digging and truck loading, and `kinematic` for `run_site.py` and multi-machine.
 Deprecated aliases (during 0.4.x): `--dynamics physical|kinematic` (`physical` = `dynamic`).
 
 | | `dynamic` | `kinematic` |
@@ -286,7 +287,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --no-sce
 PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 ```
 
-- `configs/sim/` has six files: `wheel_loader.toml`, `backhoe.toml`, `dozer.toml`, `dump_truck.toml`, `truck_loading.toml` and `fleet.toml`. Copy one and edit it to make your own.
+- `configs/sim/` has seven files: `wheel_loader.toml`, `backhoe.toml`, `dozer.toml`, `dump_truck.toml`, `truck_loading.toml`, `fleet.toml` and `free_scene.toml`. Copy one and edit it to make your own.
 - The file comes first. All arguments after it are arguments of the started script.
 - The order is: default of the script < file < typed argument. A typed argument also wins when it equals the default.
 - An omitted key keeps the default of the started script. The defaults of `material`, `motion` and `cell` differ between the scripts, so the shipped files write these three.
@@ -299,6 +300,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 | `single_machine` | One, of any kind (also a machine package) | Wheel loader: `run_dig.py`. Other machines: `run_site.py` |
 | `truck_loading` | One wheel loader and one dump truck, which stays parked | `run_truck_loading.py` |
 | `fleet` | Exactly `excavator` = `cad_backhoe`, `loader` = `cad_wl`, `truck_a` and `truck_b` = `cad_truck` | `run_fleet.py` |
+| `free` | One or more, of any kind, each at its own `pose` | `run_scene.py` (§4.5) |
 
 Keys of the file:
 
@@ -308,26 +310,30 @@ Keys of the file:
 | | `machine_files` | List of machine packages (manifest or folder). Not in `fleet` | `--machine-file` |
 | | `args` | List of other options of the started script, for example `["--substeps", "4"]` | – |
 | `[world]` | `layout` | Required. See the table above | – |
+| | `terrain_origin`, `terrain_size` | Only in `free`. Terrain area (m): corner with the smallest x and y, `[length x, length y]`. Default `[-10, -15]` and `[40, 30]` | – |
 | | `field` | `pit`, `river` | `--field` |
 | | `scenery` | `true`, `false` | `--scenery`, `--no-scenery` |
 | | `plant` | `field`, `cad`. Only with `run_dig.py` and `run_truck_loading.py` | `--plant` |
 | | `material` | `soil`, `crushed_stone`, `coarse_rock` | `--material` |
 | `[[machines]]` | `name` | Required. Letters, digits and `_`; each name once | – |
 | | `model` | Required. Built-in model or machine package | `--machine`, `--truck` |
-| | `demo` | `{ cycles = 3 }` for an excavator, `{ passes = 2 }` for a wheel loader that loads a truck | `--cycles`, `--passes` |
-| `[method]` | `motion` | `dynamic`, `kinematic` | `--motion` |
-| | `resistance` | Digging resistance model of the terrain: `simple`, `wedge`. In the kinematic motion model the force of `wedge` is only logged. In the dynamic motion model `wedge` is available only for a single `cad_wl`, `cad_backhoe`, `cad_backhoe20` or `cad_dozer`, where it acts on the machine | `--resistance` |
+| | `pose` | Only in `free`, required there. `{ x = 0.0, y = 8.0, yaw_deg = 90.0 }` (m, degrees; 0 looks along +x). Point between the tracks or wheels; for a wheel loader the middle of the rear axle | – |
+| | `motion` | Only in `free`. `kinematic`; omitted = `method.motion` | – |
+| | `demo` | `{ cycles = 3 }` for an excavator, `{ passes = 2 }` for a wheel loader that loads a truck. Not in `free` | `--cycles`, `--passes` |
+| `[[piles]]` | `name`, `x`, `y`, `radius`, `height`, `top_radius`, `length` | Only in `free`. A pile (m): cone with `radius` at the ground; `top_radius` makes its top flat, `length` stretches it along y. The last two may be omitted (0) | – |
+| `[method]` | `motion` | `dynamic`, `kinematic`. `free`: only `kinematic` | `--motion` |
+| | `resistance` | Digging resistance model of the terrain: `simple`, `wedge`. In the kinematic motion model the force of `wedge` is only logged. In the dynamic motion model `wedge` is available only for a single `cad_wl`, `cad_backhoe`, `cad_backhoe20` or `cad_dozer`, where it acts on the machine. Not in `free` | `--resistance` |
 | | `cell` | Terrain grid (m) | `--cell` |
-| | `grains` | Number of rigid grains. 0 = heightfield only. Omitted = automatic | `--grains` |
-| | `particles` | Path of a particle profile (experimental, §6.4). Not in `truck_loading` | `--granular-config` |
+| | `grains` | Number of rigid grains. 0 = heightfield only. Omitted = automatic. Not in `free` | `--grains` |
+| | `particles` | Path of a particle profile (experimental, §6.4). Not in `truck_loading` and `free` | `--granular-config` |
 | `[render]` | `cameras`, `resolution` | List of camera names, `[width, height]` (px) | `--cameras`, `--res` |
 | | `camera_hz` | Rendering rate (Hz). Not in `fleet` | `--camera-hz` |
-| | `renderer`, `quality` | §5.4 | `--renderer`, `--quality` |
-| `[run]` | `policy`, `seconds` | `demo` or `idle`, episode length (s) | `--policy`, `--seconds` |
-| | `device` | `cpu`, `gpu`. Not in `truck_loading` | `--device` |
+| | `renderer`, `quality` | §5.4. `free`: only the rasterizer | `--renderer`, `--quality` |
+| `[run]` | `policy`, `seconds` | `demo` or `idle` (`free`: `sample` or `idle`), episode length (s) | `--policy`, `--seconds` |
+| | `device` | `cpu`, `gpu`. Not in `truck_loading` and `free` | `--device` |
 
-- The ROS bridge takes the same files with `--config` ([ros2.md](ros2.md) §12.1).
-- Output folder, camera names and all other options are those of the started script (§4.1 to 4.4). Without `cameras` no video is written.
+- The ROS bridge takes the same files with `--config` ([ros2.md](ros2.md) §12.1), except those with the layout `fleet` or `free`.
+- Output folder, camera names and all other options are those of the started script (§4.1 to 4.5). Without `cameras` no video is written.
 - Paths in a file are relative to that file. Paths in typed arguments are relative to the current folder.
 - `args` takes options that have no key of their own. `--out` and `--tag` are typed arguments only.
 - The file takes the current names only. Old names of options and values work only as typed arguments.
@@ -338,7 +344,7 @@ Keys of the file:
 
 #### Repeating a run (`config.toml`)
 
-Every run of the four scripts writes `config.toml` into its output folder, also when it was started without a file. A run can be started again from it:
+Every run of the scripts writes `config.toml` into its output folder, also when it was started without a file. A run can be started again from it:
 
 ```bash
 PYTHONPATH=src python scripts/simulate.py outputs/dig/cad_wl_soil/config.toml --tag repeat
@@ -353,7 +359,7 @@ PYTHONPATH=src python scripts/simulate.py outputs/dig/cad_wl_soil/config.toml --
 
 ### Idle mode (`--policy idle`)
 
-In all four scripts, `--policy idle` gives a scene in which the machines appear in the field and do nothing (the default is `--policy demo`, the demo motion). The scene layout (pile, initial machine poses, cameras) is the same as in the demo (only the dump truck positions of `run_fleet.py` differ, see below); only the policy is replaced by `coaria.policies.idle`.
+In the scripts of §4.1 to §4.4, `--policy idle` gives a scene in which the machines appear in the field and do nothing (the default is `--policy demo`, the demo motion). The scene layout (pile, initial machine poses, cameras) is the same as in the demo (only the dump truck positions of `run_fleet.py` differ, see below); only the policy is replaced by `coaria.policies.idle`.
 
 - Travel is 0, and the work equipment joints stay at the initial pose (commanded angular velocity 0). The wheel loader articulation keeps the angle of the first observation.
 - With `kinematic` the pose does not change at all. With `dynamic` the joint PD targets stay at the initial pose, so the machine holds its pose with its own control (the arm does not drop; it may sink slightly by the PD steady-state error). The body only settles on the ground and does not travel. Values from one 10 s run per machine with `--no-scenery` (maximum change from the first row of `log.csv`): the work equipment joints are 0.0011 rad or less for all 5 machine types. The horizontal body position moves about 2 cm backward only for `cad_wl`, as it touches down right after appearing, and stops within about 2 s; for the other machine types it is 0.3 mm or less. The dynamic dump truck sinks about 1.3 cm as its suspension compresses.
@@ -566,6 +572,67 @@ The excavator and the wheel loader use the kinematic motion model by default and
 
 The output goes to `outputs/fleet/` (with `--tag`, a subfolder). It contains `fleet_grid.mp4`, `fleet_<view>.mp4`, `frame_<time>s.png`, `config.toml`, `report.json` (loaded amount of each dump truck, departure times, volume balance) and `log.csv`.
 
+### 4.5 `run_scene.py` (any machines at any place)
+
+The machines, their start poses and the piles come from a configuration file with `layout = "free"`:
+
+```bash
+PYTHONPATH=src python scripts/simulate.py configs/sim/free_scene.toml
+# two cameras: from behind one machine, and the view of another
+PYTHONPATH=src python scripts/simulate.py configs/sim/free_scene.toml --cameras follow_loader_1,ego_digger_1
+# interactive window
+PYTHONPATH=src python scripts/simulate.py configs/sim/free_scene.toml --viewer --realtime
+```
+
+The same model may be used more than once. The name of a machine is its address: commands, feedback, camera names and the report use it.
+
+`--policy sample` (default) moves every joint and drive slowly to and fro. It does no work. For a task, send your own commands, for example from Python:
+
+```python
+from coaria.backends.genesis_site import Pile
+from coaria.backends.machine_scene import MachineEntry, MachineScene, MachineSceneConfig
+
+scene = MachineScene(MachineSceneConfig(
+    machines=(MachineEntry("loader_1", "cad_wl", (0.0, 0.0, 0.0)),       # x, y [m], yaw [rad]
+              MachineEntry("digger_1", "cad_backhoe", (2.0, 8.0, 0.0))),
+    piles=(Pile((8.0, 0.0), radius=2.0, height=1.1),)))
+scene.connect()
+obs = scene.reset()                              # {name: Observation}
+digger = scene.machines["digger_1"]
+for k in range(100):
+    st = obs["digger_1"].stamp
+    digger.send_command(digger.schema.command(   # inputs that are left out are 0
+        st, st.ns + 100_000_000, k, boom_joint=-0.2))
+    obs = scene.step(5)                          # 5 ticks of 10 ms
+print(digger.schema.named(obs["digger_1"].machine.values, outputs=True))
+```
+
+- Every machine takes joint-level commands: the speed of each work joint and of each track or wheel. `schema.inputs` lists the names and limits. This also holds for a wheel loader; it does not take the 4 `Action` values here.
+- The machines move in the kinematic motion model. They have no collision bodies and can drive through each other. The report lists the pairs that came closer than 0.15 m under `machine_contacts`; keeping them apart is the task of the policy.
+- All machines work on the same terrain. The bed of a dump truck moves, but it carries no load.
+- The run stops at the start with a message if a pile or a machine is not completely on the terrain, or if a machine stands on a pile or overlaps another machine.
+- Not available here: the dynamic motion model, rigid grains, particles, LiDAR, the ray tracer, Nyx and the ROS bridge.
+
+| Option | Default | Description |
+|---|---|---|
+| `--policy` | `sample` | `sample`, `idle` (every machine stands still) |
+| `--seconds` | 20 (30 with `--policy idle`) | Length of the run |
+| `--cameras` | None | `overview`, `top` (they stand still), `follow_<name>` (behind a machine), `ego_<name>` (fixed to its body, §5.1) |
+| `--viewer`, `--realtime` | None | Interactive window; not faster than the wall clock |
+| `--render` | `deferred` (`sync` with `--viewer`) | `sync`, `deferred` (§5.3) |
+| `--material`, `--cell`, `--field`, `--no-scenery`, `--res`, `--camera-hz`, `--renderer`, `--quality`, `--quality-set`, `--randomize-camera`, `--machine-file`, `--out`, `--tag` | | As above. `--cell` is 0.2 m; `--camera-hz` must divide 20. `--machine` and `--truck` are refused: the machines come from the file |
+
+RTF of 1 to 4 machines (`cad_wl`, `cad_backhoe`, `cad_dozer`, `cad_backhoe`) whose joints and drives all move, with three piles, 20 s, one run each (2026-12-26; computer: [rtf_matrix.md](rtf_matrix.md)):
+
+| Machines | Without camera | `overview`, 640x360, `fast`, `deferred` |
+|---|---|---|
+| 1 | 20.6 | 5.0 |
+| 2 | 10.3 | 3.1 |
+| 3 | 7.5 | 2.7 |
+| 4 | 5.0 | 2.1 |
+
+Output goes to `outputs/scene/` (to a folder below it with `--tag`): `scene_<camera>.mp4`, `frame_last_<camera>.png`, `config.toml`, `report.json` (by machine name: start and end pose, distance, load in the tool, feedback; also the volume balance and `machine_contacts`) and `log.csv`.
+
 ---
 
 ## 5. Cameras and rendering
@@ -609,7 +676,7 @@ Each camera adds rendering time. For real time, use no camera or one camera (640
 
 | `--render` | Behavior | Suitable use |
 |---|---|---|
-| `deferred` (default) | Renders within the `step()` call (the control step, every camera period) and reads the image back at the next camera period. No frames are dropped | Default (RTF first). `run_dig.py`, `run_truck_loading.py`, `run_site.py`, `run_fleet.py` |
+| `deferred` (default) | Renders within the `step()` call (the control step, every camera period) and reads the image back at the next camera period. No frames are dropped | Default (RTF first). `run_dig.py`, `run_truck_loading.py`, `run_site.py`, `run_fleet.py`, `run_scene.py` |
 | `sync` | Renders within the `step()` call and reads the image immediately | Viewer (default with `--viewer`), debugging |
 | `async` | Renders in a separate process (render worker). Waits for the previous frame at the next camera period, so no frames are dropped | Recording training data (lockstep) |
 | `async-drop` | Renders in a separate process. If the worker is busy, that camera period is skipped (newest first) | Running in real time |

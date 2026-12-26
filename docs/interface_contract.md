@@ -193,7 +193,7 @@ LiDAR (ROS 2, provisional): `/<m>/sensors/lidar/<name>`, `sensor_msgs/PointCloud
 
 A forward-facing camera fixed to the machine, fed to policies such as VLAs. It is treated the same as a camera retrofitted to a real machine.
 
-- Name: `SensorFrame.name = "camera_ego"`, `frame_id = "camera_ego_optical"` (REP-103 optical frame: z forward, x right, y down). The multi-machine demo (`genesis_fleet`) uses `ego_excavator`, `ego_loader`, `ego_truck_a`, `ego_truck_b`.
+- Name: `SensorFrame.name = "camera_ego"`, `frame_id = "camera_ego_optical"` (REP-103 optical frame: z forward, x right, y down). The multi-machine demo (`genesis_fleet`) uses `ego_excavator`, `ego_loader`, `ego_truck_a`, `ego_truck_b`. In a scene of named machines (`MachineScene`) the camera is called `ego_<name>`, and the `Observation` of that machine holds its image as `camera_ego`.
 - Mount: extrinsics fixed to the machine frame (`coaria.robots.camera_mounts.EGO_MOUNTS`, parent frame, xyz, rpy). It does not follow the work equipment. It yaws, pitches and rolls with its parent frame, and on the excavator (backhoe) it also turns with the swing.
   - Wheel loader: rear body (`base`, center of the rear axle). The cab is on the rear body, so this is the view of the operator seat or a retrofitted camera. When steering, the bucket moves sideways in the image.
   - Hydraulic excavator: upper swing body (`spec.extra["body_link"]`).

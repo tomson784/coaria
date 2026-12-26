@@ -103,6 +103,7 @@ from coaria.backends.parts.loader_kinematics import (
     _calm_pose,
     carry_grains,
 )
+from coaria.backends.parts.loader_kinematics import loader_joint_schema as joint_schema
 from coaria.backends.parts.pool_scene import (
     add_proxy_grain_pool,
     add_tool_proxy,
@@ -128,6 +129,7 @@ from coaria.backends.parts.wheel_support import (  # noqa: F401 - re-exported
     wheel_support_kernel_name,
     wheel_support_poses,
 )
+from coaria.core.command_slot import CommandSlot
 from coaria.core.contracts import (
     Action,
     Capabilities,
@@ -139,12 +141,8 @@ from coaria.core.contracts import (
 )
 from coaria.core.machine import (
     WHEEL_LOADER_SCHEMA,
-    CommandState,
     MachineCommand,
     MachineFeedback,
-    MachineSchema,
-    joint_rate_schema,
-    validate_command,
 )
 from coaria.core.naming import (
     GRAIN_POOL_FIELDS,
@@ -472,20 +470,6 @@ def model_config(cfg: GenesisWLConfig) -> GenesisWLConfig:
     kw = {k: v for k, v in package_wl_config(cfg.model).items()
           if getattr(cfg, k) == getattr(defaults, k)}
     return replace(cfg, **kw) if kw else cfg
-
-
-def joint_schema(spec: WheelLoaderSpec, cfg: GenesisWLConfig) -> MachineSchema:
-    """Joint-level command schema of a wheel-loader model (provisional):
-    `<model>_joints/0.1`, inputs in the order articulation, boom, bucket (URDF joint names,
-    COARIA signs: left / raise / curl positive) then the wheels (`spec.wheel_joints`, forward
-    roll positive). Limits: the config's steer / boom / bucket rates and max_speed /
-    wheel_radius for the wheels (provisional simulation values, not machine data)."""
-    w = cfg.max_speed / spec.wheel_radius
-    return joint_rate_schema(
-        f"{spec.name}_joints",
-        ((spec.steer_joint, cfg.steer_rate), (spec.boom_joint, cfg.boom_rate),
-         (spec.bucket_joint, cfg.bucket_rate)),
-        tuple((n, w) for n in spec.wheel_joints))
 
 
 def dynamic_layer(cfg: GenesisWLConfig) -> str:
@@ -926,7 +910,7 @@ class GenesisWheelLoaderBackend:
 
     def disconnect(self) -> None:
         self._action = None
-        self._cmd = None
+        self._commands.clear()
         self._connected = False
         if not self.kinematic:
             self.unit.clear_taps()  # measured again at the next reset
@@ -1053,10 +1037,7 @@ class GenesisWheelLoaderBackend:
             self.unit.configure(mode)
 
     def _reset_machine(self) -> None:
-        self._cmd: MachineCommand | None = None
-        self._cmd_sequence = -1
-        self._cmd_state = CommandState.NO_COMMAND
-        self._applied = self.schema.fallback_inputs()
+        self._commands = CommandSlot(self.schema)  # of the control mode's schema
         self.drive.reset()
         if not self.kinematic:
             self.unit.release_commands()
@@ -1084,9 +1065,7 @@ class GenesisWheelLoaderBackend:
         if self.control_mode == "action":
             raise RuntimeError("control_mode is 'action': use send_action or "
                                "set_control_mode('machine' | 'joint')")
-        validate_command(cmd, self.schema, self._stamp(), self._cmd_sequence)
-        self._cmd_sequence = cmd.sequence
-        self._cmd = cmd
+        self._commands.send(cmd, self._stamp())
 
     def send_action(self, action: Action) -> None:
         self._require()
@@ -1120,8 +1099,8 @@ class GenesisWheelLoaderBackend:
         """Quantities a real machine can report (no ground truth), of the control mode's schema."""
         u, S = self.unit, self.schema
         values = u.joint_values(S, q) if self.control_mode == "joint" else u.machine_values(S, q)
-        return MachineFeedback(self._stamp(), S.id, values, self._cmd_state,
-                               self._cmd_sequence, tuple(self._applied))
+        return MachineFeedback(self._stamp(), S.id, values, self._commands.state,
+                               self._commands.last_sequence, tuple(self._commands.applied))
 
     # ------------------------------------------------------------------ step
     def step(self, ticks: int = 1) -> Observation:
@@ -1286,25 +1265,13 @@ class GenesisWheelLoaderBackend:
 
     def _apply_machine(self, dt: float) -> None:
         """One control tick of the machine-level path."""
-        self._take_command()
-        self.targets_log = self.unit.apply_machine(self._applied, dt)
+        self._commands.take(self._stamp())
+        self.targets_log = self.unit.apply_machine(self._commands.applied, dt)
 
     def _apply_joint(self, dt: float) -> None:
         """One control tick of the joint-level path."""
-        self._take_command()
-        self.targets_log = self.unit.apply_joint(self._applied, dt)
-
-    def _take_command(self) -> None:
-        """Inputs of this tick (`_applied`): the valid command, else the schema's fallback
-        (simulation convention; joint mode: all 0, wheels stopped and work joints held)."""
-        cmd = self._cmd
-        if cmd is not None and cmd.valid_at(self._stamp()):
-            self._applied, self._cmd_state = cmd.values, CommandState.ACTIVE
-        else:
-            if cmd is not None:  # expired
-                self._cmd_state = CommandState.EXPIRED
-                self._cmd = None
-            self._applied = self.schema.fallback_inputs()
+        self._commands.take(self._stamp())
+        self.targets_log = self.unit.apply_joint(self._commands.applied, dt)
 
     def _bucket_pose(self) -> BucketPose:
         if self.kinematic:

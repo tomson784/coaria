@@ -53,6 +53,7 @@ jobs:
           python -m pytest -q -rs -p no:cacheprovider
           tests/test_can_codec.py
           tests/test_cli.py
+          tests/test_command_slot.py
           tests/test_contract.py
           tests/test_demo_checks.py
           tests/test_demo_manifest.py
@@ -78,6 +79,7 @@ jobs:
           tests/test_provenance.py
           tests/test_ros2_config.py
           tests/test_ros2_convert.py
+          tests/test_scene_protocol.py
           tests/test_sensor_suite.py
           tests/test_sim_config.py
           tests/test_target_tracking.py

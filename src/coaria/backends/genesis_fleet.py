@@ -84,6 +84,8 @@ from coaria.backends.parts.scene_draw import (
     draw_mesh,
     payload_mesh,
     payload_same,
+    place_mesh,
+    pose_entities,
     terrain_tile_meshes,
 )
 from coaria.backends.parts.tool import _ToolSlot, tool_pose
@@ -94,7 +96,7 @@ from coaria.backends.parts.truck_body import (
     TruckRoute,
     cad_truck_wheel_q,
 )
-from coaria.backends.parts.util import (  # noqa: F401 - _np, _quat_to_R re-exported
+from coaria.backends.parts.util import (  # noqa: F401 - _np, _quat_to_R, _R_to_quat re-exported
     _disable_marker_xray,
     _np,
     _quat_to_R,
@@ -1361,39 +1363,9 @@ class FleetSimulator:
         draw_mesh(self.scene, self.mirror, self._dbg, self._dbg_T, key, mesh, T)
 
     def _place(self, key: str, same, build, T: np.ndarray) -> None:
-        """Draw the debug mesh `key` at `T`, keeping the drawn mesh when `same(signature)` holds
-        for the signature it was built with: then only its pose is updated
-        (`scene.update_debug_objects`), without a new mesh upload and renderer node. `build()`
-        returns (mesh, signature); the mesh None removes it."""
-        held = self._dbg_sig.get(key)
-        if self.mirror is None and held is not None and key in self._dbg and same(held[0]):
-            if not np.array_equal(held[1], T):
-                self.scene.update_debug_objects([self._dbg[key]], [T])
-                self._dbg_T[key] = np.array(T, float, copy=True)
-                self._dbg_sig[key] = (held[0], np.array(T, copy=True))
-            return
-        mesh, sig = build()
-        self._replace(key, mesh, T)
-        if mesh is not None and self.mirror is None:
-            self._dbg_sig[key] = (sig, np.array(T, copy=True))
-
-    def _pose_entities(self, poses) -> None:
-        """Pose the drawn kinematic entities: (entity, dof values, local dof indices, T) each.
-        One solver call each for the dofs, the base positions and the base orientations of all
-        of them (instead of three calls per entity), per solver."""
-        by_solver: dict = {}
-        for ent, q, idx, T in poses:
-            by_solver.setdefault(id(ent._solver), (ent._solver, []))[1].append((ent, q, idx, T))
-        for solver, items in by_solver.values():
-            dofs = np.concatenate([ent._dof_start + np.asarray(idx, int)
-                                   for ent, _, idx, _ in items])
-            solver.set_dofs_position(np.concatenate([np.asarray(q, float)
-                                                     for _, q, _, _ in items]), dofs)
-            links = [ent.base_link_idx for ent, *_ in items]
-            solver.set_base_links_pos(np.stack([T[:3, 3] for *_, T in items]), links,
-                                      relative=True)
-            solver.set_base_links_quat(np.stack([_R_to_quat(T[:3, :3]) for *_, T in items]),
-                                       links, relative=True)
+        """Draw the debug mesh `key` at `T` or only move it (`scene_draw.place_mesh`)."""
+        place_mesh(self.scene, self.mirror, self._dbg, self._dbg_T, self._dbg_sig, key, same,
+                   build, T, self._replace)
 
     def _pose_cad_truck(self, tr, ent, T: np.ndarray) -> None:
         """CAD truck display from the simulated truck: chassis pose, wheel angles and the
@@ -1465,7 +1437,7 @@ class FleetSimulator:
                     # the same load moved with its truck: only re-posed
                     self._place(tr.name + "_load", lambda s, r=h.revision: s == r, build, T)
                 self._truck_drawn[tr.name] = (T.copy(), h.revision)
-        self._pose_entities(poses)
+        pose_entities(poses)
         if self.pool is not None:
             if self.quality.renderer != "nyx":
                 self.pool.show_active()
