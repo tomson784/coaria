@@ -76,6 +76,12 @@ def test_site_machines_refuse_what_nyx_does_not_draw(option, text):
                                  **option))
 
 
+def test_fleet_refuses_particles_with_nyx():
+    from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
+    with pytest.raises(ValueError, match="'nyx' is experimental.*granular"):
+        FleetSimulator(FleetConfig(cameras=("overview",), renderer="nyx", granular=object()))
+
+
 def test_solvers_are_drawn_as_one_and_hidden_entities_leave_the_picture():
     torch = pytest.importorskip("torch")
     from types import SimpleNamespace as NS

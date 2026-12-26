@@ -53,7 +53,7 @@ Several words are mixed up easily. It helps to see them as layers.
 
 | Layer | Question it answers | In COARIA |
 |---|---|---|
-| Rendering method (renderer) | How is the picture computed? | Rasterizer (Genesis default, OpenGL). Ray tracer (Genesis `RayTracer` = LuisaRender). Nyx (wheel loader and single site machines, experimental). Not used: BatchRenderer (Madrona) |
+| Rendering method (renderer) | How is the picture computed? | Rasterizer (Genesis default, OpenGL). Ray tracer (Genesis `RayTracer` = LuisaRender). Nyx (experimental). Not used: BatchRenderer (Madrona) |
 | GPU interface below the renderer | Which programming interface runs the work on the GPU? | OpenGL through EGL (rasterizer; on WSL2 through Mesa d3d12, §6.5). CUDA + OptiX (LuisaRender). Vulkan (Nyx, experimental) |
 | Quality settings | How much detail, light and camera imitation? | Two choices: the renderer (`--renderer rasterizer` or `raytracer`) and the look (`--quality fast`, `balanced` or `camera`), plus per-item overrides (`--quality-set`) |
 | Post-processing | What happens to the image after it is drawn? | Camera image post-processing (`CameraModel`): exposure, noise, lens distortion, JPEG and so on |
@@ -207,7 +207,7 @@ The render mode (`--render`) does not change the pixels. It changes when the ima
 
 ### 6.4 Nyx and Madrona
 
-- **Nyx** is "a GPU-accelerated path tracer built in-house for Genesis World" [27], attached to a camera as a sensor with its own renderer [28]. It is a Genesis plugin (`gs-nyx-plugin` / `gs-nyx`) and runs on Vulkan. In COARIA it is an experimental opt-in of the wheel loader and the single site machines (`--renderer nyx`) that needs native Linux and a separate venv ([architecture.md §8.5](architecture.md#85-nyx-experimental)). It cannot be used in the WSL2 and Docker environments (no Vulkan GPU device / no ray tracing extensions). Debug meshes are mirrored into it, as for LuisaRender.
+- **Nyx** is "a GPU-accelerated path tracer built in-house for Genesis World" [27], attached to a camera as a sensor with its own renderer [28]. It is a Genesis plugin (`gs-nyx-plugin` / `gs-nyx`) and runs on Vulkan. In COARIA it is an experimental opt-in (`--renderer nyx`) that needs native Linux and a separate venv ([architecture.md §8.5](architecture.md#85-nyx-experimental)). It cannot be used in the WSL2 and Docker environments (no Vulkan GPU device / no ray tracing extensions). Debug meshes are mirrored into it, as for LuisaRender.
 - **BatchRenderer** renders "many parallel environments together on the GPU, for large-scale data collection" [26]. It is based on Madrona, a many-world simulation engine [29], through the `gs_madrona` package. The package is installed, but COARIA does not use it and batch rendering is not verified.
 
 ### 6.5 Rendering without a display (EGL)
@@ -259,7 +259,7 @@ The render mode (`--render`) does not change the pixels. It changes when the ima
 | OptiX | NVIDIA's GPU ray tracing engine; also has a denoiser [13][14] |
 | Vulkan | Cross-platform graphics and compute interface with ray tracing extensions [17][18] |
 | LuisaRender | Rendering framework behind Genesis `RayTracer` [21][22] |
-| Nyx | Genesis path tracer plugin [27]; runs on Vulkan; an experimental opt-in of the wheel loader and the single site machines in COARIA |
+| Nyx | Genesis path tracer plugin [27]; runs on Vulkan; an experimental opt-in in COARIA |
 | Madrona, BatchRenderer | Batch renderer for many parallel environments [26], based on the Madrona simulation engine [29]; not used in COARIA |
 | Debug mesh | Genesis display-only mesh; COARIA draws terrain, payload and background this way |
 | Camera image post-processing (`CameraModel`) | Camera-like changes after rendering (§5) [31][32] |

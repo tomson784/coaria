@@ -417,7 +417,7 @@ Images are drawn by the Genesis 1.5.0 rendering system. COARIA passes display me
 
 ### 8.5 Nyx (experimental)
 
-Nyx is a Genesis plugin (`gs-nyx-plugin`), a Vulkan GPU path tracer. The wheel loader (`run_dig.py`) and the single site machines (`run_site.py`: `cad_backhoe`, `cad_backhoe20`, `cad_dozer`, `cad_truck`) offer it with `--renderer nyx` (quality `balanced`, the default, or `camera`). The rasterizer stays the default renderer.
+Nyx is a Genesis plugin (`gs-nyx-plugin`), a Vulkan GPU path tracer. The wheel loader (`run_dig.py`), the single site machines (`run_site.py`: `cad_backhoe`, `cad_backhoe20`, `cad_dozer`, `cad_truck`) and the fleet (`run_fleet.py`) offer it with `--renderer nyx` (quality `balanced`, the default, or `camera`). The rasterizer stays the default renderer.
 
 - **Environment**: native Linux and a GPU with the Vulkan ray tracing extensions. It cannot be used on WSL2 (the only visible device is llvmpipe, and Mesa dozen has no ray tracing extensions). The plugin needs numpy below 2.4 while COARIA pins 2.5.5, so it goes into a venv of its own.
 
@@ -430,9 +430,9 @@ Nyx is a Genesis plugin (`gs-nyx-plugin`), a Vulkan GPU path tracer. The wheel l
   ```
 
 - **Display meshes**: Nyx does not draw debug meshes. `NyxMirror` (`backends/nyx_mirror.py`, same `set` as `RayTraceMirror`) borrows one of the dynamic mesh slots that the plugin uses for fluid surfaces, shared by the terrain tiles, the loads and the scenery. Its number of triangles is fixed at build time; more raises `ValueError`.
-- **Machine**: Nyx addresses the parts of a URDF by link name only and draws a link with several visuals incompletely, so every visual is passed as an instance of its own. The physics scene is unchanged (14 s of `cad_wl` digging, and the four site machines with kinematic motion, dynamic motion and the rigid grain pool: every logged column except the wall times, and the final terrain, equal those with the rasterizer). Colours are converted from sRGB to linear values.
-- **Machines that are only drawn**: with `--motion dynamic` the display machine of a site machine is in the Kinematic solver, but the plugin reads the rigid solver only. `NyxMirror` shows it both as one. Rigid grains not in use are hidden below the floor.
-- **Refused** (`ValueError`): particles, the viewer, depth cameras and the fleet; for the wheel loader also kinematic motion, the rigid grain pool and `async` rendering; for the site machines also `split` rendering.
+- **Machine**: Nyx addresses the parts of a URDF by link name only and draws a link with several visuals incompletely, so every visual is passed as an instance of its own. The physics scene is unchanged (14 s of `cad_wl` digging, and the four site machines and the fleet with kinematic motion, dynamic motion and the rigid grain pool: every logged column except the wall times, and the final terrain, equal those with the rasterizer). Colours are converted from sRGB to linear values.
+- **Machines that are only drawn**: with `--motion dynamic` the display machine of a site machine, and always most machines of the fleet, are in the Kinematic solver, but the plugin reads the rigid solver only. `NyxMirror` shows both as one. Rigid grains not in use are hidden below the floor.
+- **Refused** (`ValueError`): particles, the viewer and depth cameras; for the wheel loader also kinematic motion, the rigid grain pool and `async` rendering; for the site machines also `split` rendering.
 - **Image time**: images are read at once even with `deferred`, so `frames` holds the image one camera tick newer than `deferred` with the rasterizer (its acquisition stamp is right).
 - **Version**: it depends on plugin internals, so only 0.1.12 is accepted. The sun intensity was set by eye and is provisional.
 
@@ -456,6 +456,13 @@ RTF of the site machines (same PC, `run_site.py`, one ego camera, 60 rigid grain
 | `cad_truck` | 1.97 | 2.80 | 1.64 | 2.04 |
 
 The 10 s of the truck are the approach only, before loading.
+
+RTF of the fleet (same PC, `run_fleet.py`, backhoe, wheel loader and two dump trucks, 60 rigid grains, 640x360, `balanced`, `deferred`, no ROS, the first 20 s, one run each). The physics alone takes most of the control period, so neither renderer reaches 1:
+
+| Cameras | kinematic, nyx | kinematic, rasterizer | dynamic, nyx | dynamic, rasterizer |
+|---|---|---|---|---|
+| 1 (ego_loader) | 0.83 | 0.91 | 0.63 | 0.71 |
+| 4 (ego_loader, ego_excavator, ego_truck_a, overview) | 0.54 | 0.74 | 0.46 | 0.59 |
 
 The render time alone is measured by `scripts/bench_render_methods.py` (static terrain) and `scripts/bench_nyx_mirror.py` (the whole mesh updated every frame).
 

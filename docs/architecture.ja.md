@@ -417,7 +417,7 @@ flowchart LR
 
 ### 8.5 Nyx（実験的）
 
-Nyx は Genesis のプラグイン（`gs-nyx-plugin`）で、Vulkan の GPU パストレーサです。ホイールローダー（`run_dig.py`）と 1 台の現場の機械（`run_site.py`: `cad_backhoe`・`cad_backhoe20`・`cad_dozer`・`cad_truck`）が `--renderer nyx`（品質は `balanced`（既定）か `camera`）で使えます。既定の描画はラスタライザのままです。
+Nyx は Genesis のプラグイン（`gs-nyx-plugin`）で、Vulkan の GPU パストレーサです。ホイールローダー（`run_dig.py`）、1 台の現場の機械（`run_site.py`: `cad_backhoe`・`cad_backhoe20`・`cad_dozer`・`cad_truck`）、複数台の現場（`run_fleet.py`）が `--renderer nyx`（品質は `balanced`（既定）か `camera`）で使えます。既定の描画はラスタライザのままです。
 
 - **環境**: 素の Linux と、レイトレーシングの Vulkan 拡張を持つ GPU が要ります。WSL2 では使えません（見えるデバイスが llvmpipe だけで、Mesa の dozen にはレイトレーシングの拡張がありません）。プラグインは numpy 2.4 未満を求め、COARIA の固定は 2.5.5 なので、別の venv に入れます。
 
@@ -430,9 +430,9 @@ Nyx は Genesis のプラグイン（`gs-nyx-plugin`）で、Vulkan の GPU パ�
   ```
 
 - **表示メッシュ**: Nyx は debug メッシュを描きません。`NyxMirror`（`backends/nyx_mirror.py`、`RayTraceMirror` と同じ `set`）が、プラグインが流体の表面に使う動的メッシュの枠を 1 つ借り、地形タイル・積荷・背景で分け合います。面の数の上限は構築時に決まり、超えると `ValueError` です。
-- **機体**: Nyx は URDF の部品をリンク名だけで区別し、1 リンクに visual が複数あると一部しか描きません。そこで visual を 1 つずつ別のインスタンスとして渡します。物理のシーンは変えません（`cad_wl` の掘削 14 s と、現場の 4 機種の運動学的・動力学的な型・剛体粒プールで、時間の計測を除く記録の全列と最後の地形がラスタライザと一致）。色は sRGB からリニア値に変換します。
-- **描画だけの機体**: 現場の機械の `--motion dynamic` は表示用の機体を Kinematic ソルバーに置きますが、プラグインは剛体ソルバーしか読みません。`NyxMirror` が 2 つを 1 つに見せます。使っていない剛体粒は床の下へ動かして隠します。
-- **使えない組み合わせ**（`ValueError`）: 粒子、ビューア、深度カメラ、複数台（fleet）。ホイールローダーでは運動学的な型・剛体粒プール・`async` の描画、現場の機械では `split` の描画も使えません。
+- **機体**: Nyx は URDF の部品をリンク名だけで区別し、1 リンクに visual が複数あると一部しか描きません。そこで visual を 1 つずつ別のインスタンスとして渡します。物理のシーンは変えません（`cad_wl` の掘削 14 s と、現場の 4 機種と複数台の運動学的・動力学的な型・剛体粒プールで、時間の計測を除く記録の全列と最後の地形がラスタライザと一致）。色は sRGB からリニア値に変換します。
+- **描画だけの機体**: 現場の機械の `--motion dynamic` と複数台は表示用の機体を Kinematic ソルバーに置きますが、プラグインは剛体ソルバーしか読みません。`NyxMirror` が 2 つを 1 つに見せます。使っていない剛体粒は床の下へ動かして隠します。
+- **使えない組み合わせ**（`ValueError`）: 粒子、ビューア、深度カメラ。ホイールローダーでは運動学的な型・剛体粒プール・`async` の描画、現場の機械では `split` の描画も使えません。
 - **画像の時刻**: `deferred` でも画像をその場で読むので、`frames` に入るのはラスタライザの `deferred` より 1 枚早い画像です（取得時刻の印は正しい）。
 - **版**: プラグインの内部に依存するので 0.1.12 だけを受け付けます。太陽の強さは見た目で決めた暫定値です。
 
@@ -456,6 +456,13 @@ Nyx は Genesis のプラグイン（`gs-nyx-plugin`）で、Vulkan の GPU パ�
 | `cad_truck` | 1.97 | 2.80 | 1.64 | 2.04 |
 
 ダンプの 10 s は積込の前の走行だけです。
+
+複数台の RTF（同じ PC、`run_fleet.py`、バックホウ・ホイールローダー・ダンプ 2 台、剛体粒 60、640x360、`balanced`、`deferred`、ROS なし、最初の 20 s、各 1 回）。物理だけで制御時間の大半を使うので、どちらの描画でも 1 に届きません:
+
+| カメラ | 運動学的 nyx | 運動学的 rasterizer | 動力学的 nyx | 動力学的 rasterizer |
+|---|---|---|---|---|
+| 1 台（ego_loader） | 0.83 | 0.91 | 0.63 | 0.71 |
+| 4 台（ego_loader, ego_excavator, ego_truck_a, overview） | 0.54 | 0.74 | 0.46 | 0.59 |
 
 描画だけの時間は `scripts/bench_render_methods.py`（静的な地形）と `scripts/bench_nyx_mirror.py`（全面を毎フレーム更新）で測れます。
 

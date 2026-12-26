@@ -619,7 +619,7 @@ PYTHONPATH=src python scripts/run_fleet.py --cameras overview,excavator,loader,f
 | `rasterizer` / `balanced` | 太陽（仰角42°、暖色）＋青みの環境光 | 詳細 | 等倍 | 露出・ホワイトバランス・周辺減光・弱いぼけ・ノイズ | 実物に近い見た目が要る学習データ |
 | `rasterizer` / `camera`（非推奨の別名 `photo`） | 同上 | 詳細 | 2倍（アンチエイリアス） | 上に加えて、深度からの空とかすみ、レンズ歪み、色収差、JPEG | 見た目重視、評価用データ |
 | `raytracer` / `camera`（非推奨の別名 `raytrace`） | 太陽と空を光源にする（レイトレーサー） | 詳細 | 等倍、画素ごとに `spp` 本 | `rasterizer` / `camera` と同じ（深度からの空とかすみは除く） | オフラインの画像（実時間よりずっと遅い、5.5節） |
-| `nyx` / `balanced`・`camera`（実験的、ホイールローダーと 1 台の現場の機械） | 太陽と空を光源にする（Nyx） | 詳細 | 等倍、画素ごとに 16・64 本 | 同じ品質のラスタライザと同じ（深度からの空とかすみは除く） | 実時間に近い写実的な画像。別の venv が要る（[architecture.ja.md §8.5](architecture.ja.md#85-nyx実験的)） |
+| `nyx` / `balanced`・`camera`（実験的） | 太陽と空を光源にする（Nyx） | 詳細 | 等倍、画素ごとに 16・64 本 | 同じ品質のラスタライザと同じ（深度からの空とかすみは除く） | 実時間に近い写実的な画像。別の venv が要る（[architecture.ja.md §8.5](architecture.ja.md#85-nyx実験的)） |
 
 「地形の詳細」は次のとおりです（表示のみ、物理・台帳は変えない）。
 
