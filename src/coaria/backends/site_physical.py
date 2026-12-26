@@ -1065,6 +1065,7 @@ class PhysicalSiteCrawler:
                                self.rdof)
         e.set_dofs_force_range(-self.tau_lim, self.tau_lim, self.jdof)
         self.plate_links = [b.base_link.idx for b in self.plates]
+        self.plate_on = np.zeros(2, bool)
         self.reset()
         # PD gains from the mass matrix at the start pose (P5: omega 20 rad/s, critical damping)
         M = _np(e.get_mass_mat())
@@ -1084,8 +1085,10 @@ class PhysicalSiteCrawler:
         q0 = np.array([sim.q[j] for j in self.driven])
         e.set_dofs_position(q0, self.jdof)
         self.q_target = q0.copy()
-        self.plate_top = np.zeros(2)
-        self.plate_on = np.zeros(2, bool)
+        if self.plate_on.any():  # it stood on a heap: no plate stays there
+            sim.scene.sim.rigid_solver.set_base_links_pos(
+                np.array([self._park(k) for k in range(2)]), self.plate_links)
+        self.supports_parked()
         self.yaw_fb.reset()
         self._reset_stats()
         self.loads = []
