@@ -104,5 +104,6 @@ Details are in [algorithms.md §12](algorithms.md#12-references).
 | Angle-of-repose relaxation (4-neighborhood) | [8]. Same kind: avalanching of [1], thermal erosion of [6] | Follows the thermal erosion method of [8] |
 | Passive earth pressure | [9] | Uses the formula as is. How it is applied to the bucket is COARIA's approximation |
 | Cutting resistance and fill resistance | — | COARIA's provisional formula. Neither the FEE ([13]) nor the aggregate rigid body of [1][2] |
+| Soil wedge in front of the tool (`--resistance wedge`) | [13] | Simplified, uncalibrated soil values. Logged only |
 | Capacity, tool modes, pushing, spillage, wheel support, cohesion between grains | — | COARIA's own approximations (values are provisional) |
 | Raw signal formats of the example machine I/O profile `wl_ecu_example` | [14][15] | The valve duty cycle and the accelerator pedal position follow [14] and [15]. The example corresponds to no particular machine; the other values are invented |

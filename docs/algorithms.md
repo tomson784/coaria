@@ -220,6 +220,8 @@ Figure: relaxation of a soil column of 1 m × 1 m and 1 m height. Top: y = 0 cro
 
 ### 1.9 Simple reaction force
 
+This section describes the default model `simple`. `--resistance wedge` replaces the cutting and passive terms with a soil wedge in front of the tool (weight, surcharge, cohesion, speed, edge penetration). It needs the kinematic motion model and its force is only logged. Soil values are uncalibrated.
+
 `_reaction` (provisional, not calibrated). Let $v$ be the velocity of the tool's cutting edge.
 
 Source: the passive earth pressure uses the Rankine equation [9] as is (treating the angle of repose as the internal friction angle and applying it to the height in front of the bucket is COARIA's approximation). The cutting and filling resistances are COARIA's provisional equations, not FEE [13]. COARIA also does not derive the reaction force from an aggregate body as [1][2] do.

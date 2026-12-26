@@ -320,7 +320,7 @@ PYTHONPATH=src python scripts/make_fleet_telemetry_video.py \
 ```
 
 - 記録: [`fleet_telemetry.py`](../src/coaria/backends/fleet_telemetry.py) の `FleetTelemetry`（`FleetSimulator.on_tick` で物理の tick ごとにバケットの力の最大を取り、制御周期ごとに 1 行）。列の単位と出どころは `telemetry_meta.json` に書かれます。`--telemetry` を付けないときは何も変わりません。
-- **バケットの反力は COARIA の T0 地形モデルが計算した値**です（`HeightfieldTerrain._reaction`。掘削の抵抗 cut、満杯のバケットを押し込むときの受働土圧 passive、積荷の重さ weight のベクトルの和。係数は仮のもので校正していません）。運動学的な型（既定）では、バックホウとホイールローダーに**この力は加わっていません**（動力学的な型では、動きを妨げる向きにだけ道具に加えます）。計測した値でも、機械の動力学の結果でもありません。
+- **バケットの反力は COARIA の T0 地形モデルが計算した値**です（`HeightfieldTerrain._reaction`。掘削の抵抗 cut、満杯のバケットを押し込むときの受働土圧 passive、積荷の重さ weight のベクトルの和。係数は仮のもので校正していません）。運動学的な型（既定）では、バックホウとホイールローダーに**この力は加わっていません**（動力学的な型では、動きを妨げる向きにだけ道具に加えます）。計測した値でも、機械の動力学の結果でもありません。`--resistance wedge` では、掘削の力は全部 `*_F_cut_kN` に入り、`*_F_passive_kN` は 0 です。内訳は `exc_R_*`・`wl_R_*` の列です。
   - 運動学的な型では、大きさは、指令どおりの運動学的な動きに対してモデルが出す値です。機械はこの力で減速しないので、山に押し込み続けると passive が大きくなります（下の実行でローダーは最大 498 kN）。掘起し力（breakout force）ではありません。
   - cut / passive / weight は向きの違うベクトルの大きさなので、足しても |F| になりません（例: 42 s で 314 + 175 + 67 kN に対して |F| 488 kN）。
 - 関節角の符号（cad_backhoe / cad_wl の URDF。`fleet_telemetry.JOINT_SIGN`）: バックホウ swing + = 左旋回（上から見て反時計回り）、boom + = 上げ、arm + = 押し出し（刃先が機械から離れる）、bucket + = 巻き込み（刃先が機械に近づく）。ホイールローダー artic + = 前フレームが左、lift + = 上げ、tilt + = 後傾（刃先が上がる）、− = ダンプ。

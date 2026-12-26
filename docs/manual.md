@@ -400,6 +400,7 @@ PYTHONPATH=src python scripts/run_dig.py --cameras side,front,chase,closeup --qu
 | `--substeps` | 2 | Physics substeps per tick |
 | `--log-contacts` | none | Records the number of rigid-body contacts (for measurement) |
 | `--motion` | `dynamic` | Motion model: `dynamic` (Genesis rigid bodies), `kinematic` (pose set directly from the same command; terrain reaction force is not fed back). Table in §4 |
+| `--resistance` | `simple` | Digging resistance model: `simple`, or `wedge` (soil wedge in front of the tool, uncalibrated soil values). `wedge` needs `--motion kinematic`: its force is only logged and does not act on the machine. `log.csv` then has the parts of the force (§9.6) |
 | `--cell` | scene default | Grid of the T0 height field (m). Default 0.1 m. A coarser grid means fewer cells to dig, collapse and draw, so it runs faster, and the terrain appearance and dig marks become coarser ("T0 grid size" in GALLERY.md). Tried: 0.1, 0.2 and 0.3 m |
 | `--no-plots` | none | Does not create plots |
 | `--out`, `--tag` | `outputs/dig`, none | Output goes to `<out>/<machine>_<material>[_<tag>]/` |
@@ -430,6 +431,7 @@ Differences from `run_dig.py`:
 | `--seconds` | 160 (30 with `--policy idle`) | Upper limit |
 | `--cameras` | none | Fixed `truck_side`, `bed`, `overview`, and `side,front,chase,closeup,cab,ego` |
 | `--motion` | `dynamic` | Same as `run_dig.py`. With `kinematic`, the dead-reckoning yaw-rate correction `yaw_rate_scale` is set to 1.0 (no slip, same as fleet) |
+| `--resistance` | `simple` | Same as `run_dig.py`. This script logs no digging force, so `wedge` only appears in `report.json` |
 | `--cell` | scene default | Grid of the T0 height field (m). Default 0.1 m. A coarser grid means fewer cells to dig, collapse and draw, so it runs faster, and the terrain appearance and dig marks become coarser ("T0 grid size" in GALLERY.md). Tried: 0.1, 0.2 and 0.3 m |
 | `--no-truck-walls` | none | Does not place the 4 bed walls as collision shapes (`truck_wall_colliders` in §9.2, [contacts.md](contacts.md)) |
 | `--out` | `outputs/truck` | |
@@ -479,6 +481,7 @@ The output goes to `outputs/site/<machine>[_<tag>]/`. It contains `site_grid.mp4
 | `--seconds` | 90 (180 with `--motion dynamic`, 30 with `--policy idle`) | |
 | `--cameras` | none | `side,front,chase,closeup,overview,cab,orbit,ego` |
 | `--motion` | `kinematic` | Motion model. `dynamic` for `cad_truck`, `cad_backhoe`, `cad_backhoe20`, `cad_dozer` (below the table in §4). Can be combined with `--granular mpm` and `--granular-config` (below the table in §4) |
+| `--resistance` | `simple` | Digging resistance model: `simple`, or `wedge` (soil wedge in front of the tool, uncalibrated soil values). `wedge` needs `--motion kinematic`: its force is only logged and does not act on the machine. `log.csv` then has the parts of the force (§9.6) |
 | `--grains`, `--grain-cohesion` | auto, 1.0 | Rigid grain pool. Auto = 60 when the material has a grain setting and `--granular` is `t0`, otherwise 0. `--grains 0` for the height field (T0) only |
 | `--cell` | scene default | Grid of the T0 height field (m). Default 0.1 m. A coarser grid means fewer cells to dig, collapse and draw, so it runs faster, and the terrain appearance and dig marks become coarser ("T0 grid size" in GALLERY.md). Tried: 0.1, 0.2 and 0.3 m |
 | `--device` | `cpu` | Genesis backend. The particles (`--granular mpm`) need `gpu` |
@@ -515,6 +518,7 @@ PYTHONPATH=src python scripts/run_fleet.py --cameras overview,excavator,loader,f
 | `--cycles` | 6 | Number of passes the excavator puts into dump truck A |
 | `--passes` | 2 | Number of passes the wheel loader puts into dump truck B |
 | `--motion` | `kinematic` | Motion model of the excavator and the wheel loader. Below the table in §4. Can be combined with `--granular-config` |
+| `--resistance` | `simple` | Digging resistance model of the excavator and the wheel loader: `simple`, or `wedge` (`--motion kinematic` only, force only logged). With `--telemetry`, `telemetry.csv` also has the parts of the force (`exc_R_*`, `wl_R_*`) |
 | `--cell` | scene default | Grid of the T0 height field (m). Default 0.2 m (`FleetConfig.cell`). A coarser grid means fewer cells to dig, collapse and draw, so it runs faster, and the terrain appearance and dig marks become coarser ("T0 grid size" in GALLERY.md). Tried: 0.1, 0.2 and 0.3 m |
 | `--material` | `crushed_stone` | Terrain material (§6) |
 | `--grains`, `--grain-cohesion` | auto, 1.0 | Same as `run_dig.py` (rigid grain pool) |
@@ -987,7 +991,7 @@ Run with `cad_wl`, this example prints `camera_chase rgb8 (180, 320, 3) 2.0`.
 |---|---|
 | Machine and material | `model="cad_wl"`, `material="soil"` |
 | Rates | `physics_hz=100`, `substeps=2`, `terrain_hz=20`, `camera_hz=20` |
-| Terrain | `terrain_origin=(-4,-10)`, `terrain_size=(24,20)`, `cell=0.1`, pile shape `pile_center`, `pile_radius`, `pile_height`, `pile_top_radius`, `pile_length` |
+| Terrain | `terrain_origin=(-4,-10)`, `terrain_size=(24,20)`, `cell=0.1`, pile shape `pile_center`, `pile_radius`, `pile_height`, `pile_top_radius`, `pile_length`, `resistance="simple"`\|`"wedge"` (digging resistance model; `"wedge"` needs `motion="kinematic"`, ValueError otherwise, at creation and at each reset) |
 | Grains | `grain_pool=None` (auto: 60 / 0), `grain_cohesion=1.0`, `hide_parked_grains=True`, `grain_spawn_rate=60`, `grain_cut_fraction=0.5`, `grain_settle_time=0.8`, `grain_bucket_max=12` |
 | Cameras | `cameras=()`, `camera_res=(640,360)`, `camera_fixed={}` |
 | Rendering | `render_mode="sync"\|"async"\|"deferred"`, `render_wait=True` (False for async-drop), `shadow=True`, `scenery=True` |
@@ -1055,6 +1059,7 @@ ta, tb = sim.trucks                            # DumpTruck: phase, load.volume, 
 | `quality`, `quality_set`, `randomize_camera`, `camera_model`, `camera_post_s` | Quality preset and image post-processing (`camera_post_s` is the cumulative post-processing time of synchronous rendering) |
 | `volume_rel_error` | Relative error of the volume balance |
 | `motion`, `terrain_reaction_fed_back` | Motion model (`dynamic` or `kinematic`) and whether the terrain reaction force was fed back to the machine. The kinematic genesis_wl also writes `proxy` (tracking error of the bucket proxy, pose jumps) |
+| `resistance` | Digging resistance model (`simple` or `wedge`) |
 | `phase_timeouts` | Phases of the work sequence that ended by timeout (time and phase). Empty means none fired |
 | `machine_contacts` | `run_fleet.py`, `run_truck_loading.py`: contact monitor between the machines' work tools and the dump trucks (report only, [contacts.md](contacts.md) §3). Per pair: `contact_ticks`, `max_depth_m` (depth to which points of the work tool collision shape entered the box of a dump truck part), `worst`, `box_overlap_ticks` (conservative box overlap; not contact). The dynamic variant of multi-machine has `physics` (number of ticks with contact forces that the physics engine produced on the excavator work tool collision shape, and the maximum force) |
 | `truck_wall_colliders` | `run_truck_loading.py`: whether the 4 walls of the bed were placed as fixed collision shapes (`GenesisWLConfig.truck_walls`; removed with `--no-truck-walls`). The kinematic loader does not hit the walls (the grains and the dynamic loader do) |
@@ -1138,6 +1143,8 @@ import csv
 rows = list(csv.DictReader(open("outputs/site/cad_backhoe/log.csv")))
 print(rows[100]["t"], rows[100]["phase"], rows[100]["q_boom"], rows[100]["payload_m3"])
 ```
+
+With `--resistance wedge`, `run_dig.py` and `run_site.py` add the parts of the digging force, all of the last physics tick: `R_wedge_kN` (soil wedge), `R_speed_kN` (accelerating the soil), `R_edge_kN` (penetration of the edge or teeth), `R_fill_kN` (soil sliding into the bucket), `R_breakout_kN` (soil sheared off by an edge moving up). The digging force is their sum times `R_low_speed` (factor near standstill). `R_vertical_kN` is the vertical part of the wedge and is not in the digging force. `R_depth_m`, `R_edge_depth_m`, `R_rake_deg` and `R_failure_deg` are the geometry used. The soil values are uncalibrated.
 
 ---
 

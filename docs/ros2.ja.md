@@ -104,7 +104,7 @@ RMW_IMPLEMENTATION=rmw_cyclonedds_cpp python3 -m coaria.adapters.ros2.bridge
 | `--tick-profile` | | 計測だけ（opt-in）: バックエンドのタイマーの 1 刻みあたりの時間を `bridge_status` に足し、止めるときに `tick_profile` の行を出す。realtime では刻みごとの締め切りからの遅れと内訳も（§16.7.2）。`--frontend cpp` では拒否 |
 | `--no-lockstep-prepare` | | lockstep: 応答の後に次の刻みの地形の分を先に回すのをやめる（既定は回す。Genesis だけ効く。§12.10） |
 | `--config` | | シミュレータの設定ファイル（§12.1） |
-| `--model`、`--motion`、`--material`、`--scenario`、`--truck`、`--device`、`--seed`、`--grains`、`--field`、`--no-scenery`、`--plant`、`--cell` | | Genesis だけ（§12、§15.1） |
+| `--model`、`--motion`、`--resistance`、`--material`、`--scenario`、`--truck`、`--device`、`--seed`、`--grains`、`--field`、`--no-scenery`、`--plant`、`--cell` | | Genesis だけ（§12、§15.1）。Mock は掘削の力を計算しないが、`wedge` を拒否する機械と運動モデルは Genesis のバックエンドと同じ |
 
 ## 3. トピックとサービス
 
@@ -412,6 +412,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_wl --scenar
 | `--device` | `cpu` | `cpu`。`gpu` も選べますが、このイメージに CUDA の torch はありません（未確認） |
 | `--seed` | 0 | Genesis の乱数の種 |
 | `--motion` | 機械ごとの既定 | 運動モデル: `kinematic` か `dynamic`。省くと、ホイールローダーは `dynamic`、cad_backhoe・cad_backhoe20・cad_dozer・cad_truck は `kinematic`（16.6節）。ホイールローダーは `dynamic` だけです。`--motion kinematic` は拒否します（運動学的な型のホイールローダーは 4 値の `Action` だけを受けます） |
+| `--resistance` | `simple` | 掘削抵抗のモデル: `simple`、`wedge`（運動学的な型だけ）。ここのホイールローダーは常に動力学的な型なので、`wedge` は拒否する。力の内訳は配信しない。`shm_host`（`--frontend cpp`）にも同じオプションがある |
 | `--field`、`--no-scenery` | `pit`、背景あり | 背景のフィールド（`pit`、`river`）。背景を描かない |
 | `--plant` | `field` | ホイールローダーだけ: `field`（フィールドのプラント）か `cad`（`assets/models` のコンベヤ） |
 | `--cell` | 0.1 | 地形の格子（m） |

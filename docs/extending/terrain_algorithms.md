@@ -185,6 +185,8 @@ Therefore there are two ways to connect.
 1. **Subclass `HeightfieldTerrain` and replace part of it** (the relaxation method, the cutting computation, and so on). This is the simplest. Check it with NumPy tests, then change the place where the backend creates the terrain.
 2. **Create a new class that satisfies `TerrainModel`.** Change the backend so that it creates that class.
 
+The digging resistance alone can be exchanged without a new terrain class: the configuration field `resistance` names a model of `coaria.terrain.resistance` and every backend passes it to `HeightfieldTerrain(..., resistance=...)`. A new model needs an entry in `RESISTANCE_MODELS` and its name in `coaria.core.naming.DIGGING_RESISTANCES`. `check_resistance` refuses models other than `simple` with the dynamic motion model.
+
 ### 5.2 Example: changing the relaxation method
 
 ```python
