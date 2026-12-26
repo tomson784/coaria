@@ -686,7 +686,9 @@ def check_method(ap: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     `check_renamed`."""
     try:
         with file_errors(args):
-            check_resistance(args.resistance, args.motion, "--resistance")
+            # scripts of other scenes than one site machine have no --machine
+            check_resistance(args.resistance, args.motion, "--resistance",
+                             getattr(args, "machine", None))
     except ValueError as e:
         ap.error(str(e))
 

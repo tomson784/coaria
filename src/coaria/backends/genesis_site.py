@@ -265,7 +265,8 @@ class SiteConfig:
     motion: str = "kinematic"  # motion model; was `dynamics`
     physical_params: object = None
     # digging resistance model of the terrain (coaria.terrain.resistance): "simple" | "wedge"
-    # (kinematic motion model only: its force is logged, it does not act on the machine)
+    # (kinematic motion model: its force is only logged; dynamic: cad_backhoe only, it acts on the
+    # machine)
     resistance: str = "simple"
     # LiDAR: mount names of coaria.robots.lidar_mounts (e.g. ("roof",)),
     # scan rate (divides physics_hz), pattern preset (coaria.rendering.lidar_model.PRESETS) and
@@ -381,7 +382,7 @@ class SiteSimulator:
         c = self.cfg
         # the configuration can have changed since the motion model was taken from it
         check_resistance(c.resistance, "dynamic" if self.physical else "kinematic",
-                         "SiteConfig.resistance")
+                         "SiteConfig.resistance", c.machine)
         t = HeightfieldTerrain(c.terrain_size[0], c.terrain_size[1], c.cell, c.terrain_origin,
                                self.material, resistance=c.resistance)
         for p in c.piles:
@@ -575,7 +576,7 @@ class SiteSimulator:
         if motion != c.motion:
             self.cfg = c = replace(c, motion=motion)
         self.physical = motion == "dynamic"
-        check_resistance(c.resistance, motion, "SiteConfig.resistance")
+        check_resistance(c.resistance, motion, "SiteConfig.resistance", c.machine)
         self._crawler = self.physical and is_physical_crawler(c.machine)
         if not self.physical:
             return

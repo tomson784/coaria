@@ -211,7 +211,8 @@ def crawler_tool(unit, policy, payload, grains) -> Tool:
                     "dq_ref": ph.rate_last.tolist(),
                     "payload": float(payload()), "grains": grains(),
                     "applied": float(ph.reaction_last),
-                    "clamp": bool(ph.reaction_last >= (1 - 1e-9) * clamp)})
+                    "clamp": (bool(ph.reaction_last >= (1 - 1e-9) * clamp)
+                              if unit.cfg.resistance == "simple" else ph.resist_clamped)})
 
 
 def loader_tool(unit, policy, last, limits, action, host) -> Tool:

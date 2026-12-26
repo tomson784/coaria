@@ -172,8 +172,8 @@ class BridgeConfig:
     # "kinematic" | "dynamic". The wheel loader takes "dynamic" only. Old names site_motion
     # (site machines only) and site_dynamics ("physical" = "dynamic")
     motion: str | None = None
-    # digging resistance model (Genesis): "simple" | "wedge" (kinematic motion model only, so not
-    # for the wheel loader; its force is not published)
+    # digging resistance model (Genesis): "simple" | "wedge" (in the dynamic motion model for
+    # cad_backhoe only, so not for the wheel loader; its force is not published)
     resistance: str = "simple"
     # cameras: opt-in; none by default (the no-sensor bridge is unchanged)
     cameras: tuple[str, ...] = ()  # e.g. ("ego",); Genesis: CAMERA_PRESETS; Mock: synthetic
@@ -279,7 +279,8 @@ class BridgeConfig:
         if self.motion is not None and self.backend == "genesis":
             resolve_motion(self.model, self.motion)  # the wheel loader: "dynamic" only
         # every backend: the Mock computes no force, but takes what the Genesis backend takes
-        check_resistance(self.resistance, self.motion or resolve_motion(self.model, None))
+        check_resistance(self.resistance, self.motion or resolve_motion(self.model, None),
+                         machine=self.model)
         if is_site_joint_model(self.model) and self.backend == "genesis" \
                 and not self.joint_converter:
             raise ValueError(f"model {self.model!r} (site machine) needs joint_converter "

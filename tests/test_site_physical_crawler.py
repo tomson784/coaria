@@ -304,11 +304,11 @@ def test_physical_crawler_takes_every_mpm_scheme(machine, profile, kw):
 
 
 # ---------------------------------------------------------------- Genesis (CPU)
-def _episode(machine, tmp_path, rocks, seconds):
+def _episode(machine, tmp_path, rocks, seconds, **kw):
     pytest.importorskip("trimesh")
     pytest.importorskip("genesis")
     cfg, policy = build_scenario(machine, motion="dynamic", grain_pool=rocks,
-                                 out_dir=str(tmp_path))
+                                 out_dir=str(tmp_path), **kw)
     sim = SiteSimulator(cfg)
     st = sim.state()
     xs, phases, payload = [], [], []
@@ -341,8 +341,10 @@ def _common_checks(sim, policy, xs):
     return ph
 
 
-def test_physical_backhoe_episode_digs_and_keeps_the_ledger(tmp_path):
-    sim, policy, xs = _episode("cad_backhoe", tmp_path, 20, 90)
+@pytest.mark.parametrize("resistance", ["simple", "wedge"])
+def test_physical_backhoe_episode_digs_and_keeps_the_ledger(tmp_path, resistance):
+    sim, policy, xs = _episode("cad_backhoe", tmp_path, 20, 90, resistance=resistance)
+    assert sim.terrain.resistance.name == resistance
     ph = _common_checks(sim, policy, xs)
     assert [p for p, _ in policy.log].count("dump") == 3
     assert ph["reaction_max_N"] > 0  # the tool reaction was fed back

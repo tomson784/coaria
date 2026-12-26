@@ -1,6 +1,7 @@
 """The option that chooses the digging resistance (`resistance`: "simple" | "wedge") in the
-simulators, run scripts, ROS bridge and machine packages: "wedge" changes logged forces only, and
-is refused with the dynamic motion model. No Genesis scene, no ROS."""
+simulators, run scripts, ROS bridge and machine packages: "wedge" changes logged forces only with the
+kinematic motion model, and is refused with the dynamic one except for a single cad_backhoe. No
+Genesis scene, no ROS."""
 import dataclasses
 import runpy
 import sys
@@ -34,6 +35,11 @@ def test_the_check():
     check_resistance("wedge", "kinematic")
     with pytest.raises(ValueError, match=f"^here: {REFUSED}"):
         check_resistance("wedge", "dynamic", "here")
+    check_resistance("wedge", "dynamic", "here", "cad_backhoe")
+    for machine in (*SITE[1:], "cad_wl", "cad_truck"):
+        check_resistance("wedge", "kinematic", "here", machine)
+        with pytest.raises(ValueError, match=f"^here: {REFUSED}.* a single cad_backhoe"):
+            check_resistance("wedge", "dynamic", "here", machine)
     for bad in ("Wedge", "", None):
         with pytest.raises(ValueError, match="unknown digging resistance .*simple, wedge"):
             check_resistance(bad, "kinematic")
@@ -59,13 +65,17 @@ def _site(tmp_path, machine="cad_backhoe", **kw):
     return SiteSimulator(cfg), policy
 
 
+def _site20(tmp_path, **kw):
+    return _site(tmp_path, "cad_backhoe20", **kw)
+
+
 def _fleet(tmp_path, **kw):
     from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
     return FleetSimulator(FleetConfig(grain_pool=0, scenery=False, out_dir=str(tmp_path), **kw))
 
 
 @pytest.mark.parametrize("make, machines", [
-    (_wl, ("cad_wl",)), (_site, ("cad_backhoe",)),
+    (_wl, ("cad_wl",)), (_site20, ("cad_backhoe20",)),
     (_fleet, ("cad_wl", "cad_backhoe", "cad_truck"))], ids=["wheel_loader", "site", "fleet"])
 def test_simulators_refuse_before_a_build(monkeypatch, tmp_path, make, machines):
     _needs(*machines)
@@ -80,7 +90,7 @@ def test_simulators_refuse_before_a_build(monkeypatch, tmp_path, make, machines)
 
 
 @pytest.mark.parametrize("make, machines", [
-    (_wl, ("cad_wl",)), (_site, ("cad_backhoe",)),
+    (_wl, ("cad_wl",)), (_site20, ("cad_backhoe20",)),
     (_fleet, ("cad_wl", "cad_backhoe", "cad_truck"))], ids=["wheel_loader", "site", "fleet"])
 def test_reset_refuses_a_changed_configuration(monkeypatch, tmp_path, make, machines):
     _needs(*machines)
@@ -97,6 +107,15 @@ def test_reset_refuses_a_changed_configuration(monkeypatch, tmp_path, make, mach
     with pytest.raises(ValueError, match=REFUSED):
         sim.reset()
     assert getattr(sim, "terrain", None) is terrain  # unchanged
+
+
+def test_a_single_dynamic_backhoe_takes_the_wedge(tmp_path):
+    _needs("cad_backhoe")
+    sim, _ = _site(tmp_path, motion="dynamic", resistance="wedge")
+    assert sim.physical and sim.terrain.resistance.name == "wedge"
+    sim.cfg.machine = "cad_dozer"
+    with pytest.raises(ValueError, match=REFUSED):
+        sim.reset()
 
 
 def _report(rep) -> dict:
@@ -288,8 +307,11 @@ def test_option_of_the_run_scripts(monkeypatch, tmp_path, capsys, script):
     assert cfg.resistance == "wedge" and settings["method"]["resistance"] == "wedge"
     cfg, settings = _script(monkeypatch, tmp_path, script)
     assert cfg.resistance == "simple" and "resistance" not in settings["method"]
-    err = _refused(monkeypatch, tmp_path, capsys, script, "--motion", "dynamic",
-                   "--resistance", "wedge")
+    dynamic = ("--motion", "dynamic", "--resistance", "wedge")
+    if script == S.SITE:
+        assert _script(monkeypatch, tmp_path, script, *dynamic)[0].resistance == "wedge"
+        dynamic += ("--machine", "cad_dozer")
+    err = _refused(monkeypatch, tmp_path, capsys, script, *dynamic)
     assert err.splitlines()[-1].startswith(f"{script}: error: --resistance: {REFUSED}")
     report = (ROOT / "scripts" / script).read_text(encoding="utf-8")
     assert '"resistance": cfg.resistance' in report
@@ -317,6 +339,10 @@ def test_key_of_the_configuration_file(monkeypatch, tmp_path, capsys, script):
     cfg, _ = _script(monkeypatch, tmp_path, script, *args, "--resistance", "simple")
     assert cfg.resistance == "simple"
     path = str(tmp_path / "a.toml")
+    if script == S.SITE:
+        args = file('motion = "dynamic"\nresistance = "wedge"')
+        assert _script(monkeypatch, tmp_path, script, *args)[0].resistance == "wedge"
+        machines["a"] = "cad_dozer"
     err = _refused(monkeypatch, tmp_path, capsys, script,
                    *file('motion = "dynamic"\nresistance = "wedge"'))
     assert err.startswith(f"{path} (with the typed arguments): --resistance: {REFUSED}")
@@ -335,21 +361,25 @@ def test_bridge_configuration():
     assert BridgeConfig(**SITE_BRIDGE, resistance="wedge").resistance == "wedge"  # kinematic
     got = config_from_mapping({**SITE_BRIDGE, "motion": "kinematic", "resistance": "wedge"})
     assert got.resistance == "wedge"
-    for kw in ({**SITE_BRIDGE, "motion": "dynamic"}, {"backend": "genesis", "model": "cad_wl"}):
+    assert BridgeConfig(**SITE_BRIDGE, motion="dynamic", resistance="wedge").motion == "dynamic"
+    for kw in ({**SITE_BRIDGE, "model": "cad_backhoe20", "motion": "dynamic"},
+               {"backend": "genesis", "model": "cad_wl"}):
         assert BridgeConfig(**kw, resistance="simple")
         with pytest.raises(ValueError, match=REFUSED):
             BridgeConfig(**kw, resistance="wedge")
     with pytest.raises(ValueError, match="unknown digging resistance"):
         BridgeConfig(resistance="hard")
     # the Mock takes the same pairs
-    assert BridgeConfig(model="cad_backhoe", resistance="wedge").backend == "mock"
-    for kw in ({}, {"motion": "dynamic"}, {"model": "cad_backhoe", "motion": "dynamic"}):
+    for motion in (None, "dynamic"):
+        c = BridgeConfig(model="cad_backhoe", motion=motion, resistance="wedge")
+        assert c.backend == "mock"
+    for kw in ({}, {"motion": "dynamic"}, {"model": "cad_dozer", "motion": "dynamic"}):
         with pytest.raises(ValueError, match=REFUSED):
             BridgeConfig(**kw, resistance="wedge")
 
 
 def test_bridge_backend(monkeypatch):
-    _needs("cad_backhoe", "cad_wl")
+    _needs("cad_backhoe", "cad_backhoe20", "cad_wl")
     from coaria.adapters.ros2 import backend as B
     monkeypatch.setattr(B, "importlib", SimpleNamespace(
         util=SimpleNamespace(find_spec=lambda name: object())))
@@ -357,11 +387,15 @@ def test_bridge_backend(monkeypatch):
     for resistance in DIGGING_RESISTANCES:
         be = B.make_backend("genesis", B.GENESIS_TICK_NS, resistance=resistance, **site)
         assert be.sim.cfg.resistance == be.sim.terrain.resistance.name == resistance
-    for kw in ({**site, "motion": "dynamic"}, {"model": "cad_wl"}):
+    be = B.make_backend("genesis", B.GENESIS_TICK_NS, resistance="wedge", motion="dynamic", **site)
+    assert be.sim.physical and be.sim.terrain.resistance.name == "wedge"
+    for kw in ({**site, "model": "cad_backhoe20", "motion": "dynamic"}, {"model": "cad_wl"}):
         with pytest.raises(ValueError, match=REFUSED):
             B.make_backend("genesis", B.GENESIS_TICK_NS, resistance="wedge", **kw)
-    B.make_backend("mock", B.GENESIS_TICK_NS, model="cad_backhoe", resistance="wedge")
-    for kw in ({}, {"model": "cad_backhoe", "motion": "dynamic"}):
+    for motion in (None, "dynamic"):
+        B.make_backend("mock", B.GENESIS_TICK_NS, model="cad_backhoe", motion=motion,
+                       resistance="wedge")
+    for kw in ({}, {"model": "cad_dozer", "motion": "dynamic"}):
         with pytest.raises(ValueError, match=REFUSED):
             B.make_backend("mock", B.GENESIS_TICK_NS, resistance="wedge", **kw)
 
@@ -374,7 +408,8 @@ def test_host_of_the_cpp_front_end(monkeypatch, capsys):
             "sample_skid_drive"]
     assert shm_host.main(argv) == shm_host.main([*argv, "--resistance", "wedge"]) == 0
     assert [c.resistance for c in got] == ["simple", "wedge"]
-    for more in ([*argv, "--motion", "dynamic"], ["--backend", "genesis"]):
+    other = [a.replace("cad_backhoe", "cad_dozer") for a in argv]
+    for more in ([*other, "--motion", "dynamic"], ["--backend", "genesis"]):
         assert shm_host.main([*more, "--resistance", "wedge"]) == 2
         err = capsys.readouterr().err
         assert REFUSED in err and err.count("\n") == 1

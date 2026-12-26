@@ -42,6 +42,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from coaria.backends.parts.tool_wrench import tool_wrench
 from coaria.backends.parts.truck_body import CAD_TRUCK_WHEELS, DumpTruck, TruckRoute
 from coaria.backends.parts.util import _np, _write_atomic
 from coaria.backends.parts.wheel_support import warm_up_wheel_support, wheel_support_poses
@@ -948,6 +949,9 @@ class PhysicalSiteCrawler:
         self.roller_sat_ticks = 0  # ticks with any roller at its torque limit
         self.reaction_max = 0.0
         self.reaction_last = 0.0
+        # of `parts.tool_wrench`
+        self.resist_last, self.resist_full, self.resist_clamped = 0.0, 0.0, False
+        self.v_edge_last = None  # edge velocity of the tick before, same use
         self.plate_ticks = 0
         self.plate_rise_ticks = 0  # ticks a plate top was rate-limited
         self.az_max = 0.0
@@ -1081,6 +1085,8 @@ class PhysicalSiteCrawler:
         m = self.p.tool_reaction_mass or self.mass
         a = min(dt / self.p.reaction_tau, 1.0) if self.p.reaction_tau > 0 else 1.0
         self.v_edge_f = self.v_edge_f + a * (np.asarray(pose.velocity, float) - self.v_edge_f)
+        if self.sim.cfg.resistance != "simple":
+            return self._wedge_reaction(rep, pose, edge, centroid, dt)
         f, torque, self.loads = tool_reaction(rep, edge, centroid, pose.origin, pose.velocity,
                                               m, dt, self.p.reaction_clamp_w * self.mass
                                               * GRAVITY, v_dir=self.v_edge_f)
@@ -1097,6 +1103,43 @@ class PhysicalSiteCrawler:
             self.sim.scene.sim.rigid_solver.apply_links_external_wrench(
                 force=f[None], torque=torque[None], links_idx=[self.tool_idx])
         return f
+
+    def _edge_mass(self, edge: np.ndarray, direction: np.ndarray) -> float:
+        """Mass (kg) that a force on the cutting edge along `direction` moves when the joints give
+        way: the work links through their joints and the whole machine, one after the other."""
+        n = float(np.linalg.norm(direction))
+        if n < 1e-6:
+            return self.mass
+        lever = holding_torques(self.sim.kin, self.driven, self.sim.q, self.sim.base_T(),
+                                self.props, [(self.tool_link, edge, direction / n)], gravity=0.0)
+        M = _np(self.entity.get_mass_mat())[np.ix_(self.jdof, self.jdof)].astype(float)
+        return 1.0 / (1.0 / self.mass + float(lever @ np.linalg.solve(M, lever)))
+
+    def _wedge_reaction(self, rep, pose, edge, centroid, dt: float) -> np.ndarray:
+        """`reaction` with a digging resistance other than "simple" (`parts.tool_wrench`): the
+        limits hold for the resistance, not for the payload weight."""
+        clamp, rise = (k * self.mass * GRAVITY for k in (self.p.reaction_clamp_w,
+                                                         self.p.reaction_rise_w))
+        v = np.asarray(pose.velocity, float)
+        last = v if self.v_edge_last is None else self.v_edge_last
+        self.v_edge_last = v
+        mass = self.p.tool_reaction_mass or self.mass
+        # reading the mass matrix is slow, and under a resistance below 1 N (the low-passed rest of
+        # the last contact) the mass does not matter
+        if not self.p.tool_reaction_mass and max(
+                self.resist_last, np.abs(rep.force_cut).max(), np.abs(rep.force_passive).max()) > 1:
+            mass = self._edge_mass(edge, self.v_edge_f)
+        w = tool_wrench(rep, edge, centroid, pose.origin, v, last, self.v_edge_f,
+                        self.resist_last, self.resist_full, mass, dt, clamp,
+                        self.resist_last + rise if rise > 0 else np.inf)
+        self.loads = w.loads
+        self.resist_last, self.resist_full, self.resist_clamped = w.resistance, w.full, w.clamped
+        self.reaction_last = n = float(np.linalg.norm(w.force))
+        self.reaction_max = max(self.reaction_max, n)
+        if n > 0:
+            self.sim.scene.sim.rigid_solver.apply_links_external_wrench(
+                force=w.force[None], torque=w.torque[None], links_idx=[self.tool_idx])
+        return w.force
 
     def command(self, v: float, w: float, w_meas: float, rates: np.ndarray, dt: float) -> None:
         """Roller speeds for (v, w) with the yaw-rate feedback, and the joint PD targets: rate

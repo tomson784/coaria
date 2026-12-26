@@ -292,8 +292,8 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
     deprecated old names (DeprecationWarning; more than one of them given: TypeError); as
     before, they apply to the site machines only: for the wheel loader their value is ignored
     (it stays "dynamic"; one UserWarning, `old_motion_ignored`).
-    `resistance` (Genesis): digging resistance model, "simple" (default) or "wedge" (kinematic
-    motion model only, ValueError otherwise).
+    `resistance` (Genesis): digging resistance model, "simple" (default) or "wedge" (in the
+    dynamic motion model for cad_backhoe only, ValueError otherwise).
     A site machine (`SITE_JOINT_MODELS`) is hosted as a
     `coaria.backends.site_joint.SiteJointBackend` (its site scenario: terrain, piles, material
     crushed stone; `scenario` does not apply, `material` only with `apply_material`): control
@@ -351,7 +351,7 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
     if name == "mock":
         # it computes no force, but takes what the Genesis backend takes
         check_resistance(resistance, LEGACY_MOTION.get(motion, motion) if motion
-                         else resolve_motion(model, None), "make_backend: resistance")
+                         else resolve_motion(model, None), "make_backend: resistance", model)
         if lidars and lidar_objects != "off":
             raise ValueError("lidar_objects: the Mock's synthetic flat-ground cloud has no "
                              "bodies to see (Genesis backend only)")
@@ -364,7 +364,7 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
     if name == "genesis":
         check_genesis_options(tick_ns, model, material, scenario, device, truck)
         motion = resolve_motion(model, motion, "make_backend: motion")
-        check_resistance(resistance, motion, "make_backend: resistance")
+        check_resistance(resistance, motion, "make_backend: resistance", model)
         if importlib.util.find_spec("genesis") is None:
             raise RuntimeError("Genesis is not installed in this environment "
                                "(use the coaria:ros2-genesis image, docs/ros2.md §12)")
