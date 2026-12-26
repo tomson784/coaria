@@ -119,7 +119,7 @@ KEYS: tuple[Key, ...] = (
     Key("method", "motion", "string", "--motion"),
     Key("method", "resistance", "string", "--resistance", DEMOS),
     Key("method", "cell", "number", "--cell", minimum=0),
-    Key("method", "grains", "integer", "--grains", DEMOS, minimum=0),
+    Key("method", "grains", "integer", "--grains", minimum=0),
     Key("method", "particles", "path", "--granular-config", (DIG, SITE, FLEET), bridge=REFUSED),
     Key("render", "cameras", "names", "--cameras"),
     Key("render", "resolution", "size", "--res", bridge="--camera-res"),

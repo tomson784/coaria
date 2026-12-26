@@ -277,7 +277,6 @@ PILE = '[[piles]]\nname = "p"\nx = 5\ny = 0\nradius = 2\nheight = 1'
     (free(models=("cad_x",)), ("machines[0].model 'cad_x': unknown machine (built in: cad_wl, "
                               "cad_backhoe, cad_backhoe20, cad_dozer, cad_truck; packages: none)")),
     (free(world='plant = "cad"'), "world.plant is not used in layout free"),
-    (free(rest="[method]\ngrains = 60"), "method.grains is not used in layout free"),
     (free(rest='[method]\nresistance = "wedge"'), "method.resistance is not used in layout free"),
     (free(rest='[method]\nparticles = "p.yaml"'), "method.particles is not used in layout free"),
     (free(rest='[run]\ndevice = "gpu"'), "run.device is not used in layout free"),

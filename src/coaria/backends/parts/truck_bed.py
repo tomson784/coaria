@@ -58,11 +58,13 @@ class HingedBed:
         """Tipping angle [rad], 0: the bed is down."""
         return -self.unit.q[self.unit.spec.joints["vessel"]]
 
-    def tick(self, dt: float, terrain: HeightfieldTerrain) -> None:
-        """The load of one tick: poured when tipped, then relaxed."""
+    def tick(self, dt: float, terrain: HeightfieldTerrain, grains: Callable | None = None) -> None:
+        """The load of one tick: poured when tipped (`grains`: as in `pour_tipped`), then
+        relaxed."""
         if self.load.volume <= 0.0:
             return
-        pour_tipped(self.load, self.T, self.unit.spec.extra["vessel_lip"], self.tip, dt, terrain)
+        pour_tipped(self.load, self.T, self.unit.spec.extra["vessel_lip"], self.tip, dt, terrain,
+                    grains)
         settle_bed(self, terrain, iterations=2, rate=0.3)
 
 
@@ -86,7 +88,7 @@ def spill_into_beds(beds: Iterable, out: float, geom: BucketGeometry, pose: Buck
     for bed in beds:
         Tinv = np.linalg.inv(bed.T)
         loc = pts @ Tinv[:3, :3].T + Tinv[:3, 3]
-        load, spec = bed.load, bed.spec
+        load = bed.load
         inside = np.array([load.inside(q, margin=BED_MARGIN) for q in loc]) \
             & (loc[:, 2] > load.floor)
         if inside.any():
@@ -94,8 +96,10 @@ def spill_into_beds(beds: Iterable, out: float, geom: BucketGeometry, pose: Buck
             idx = np.flatnonzero(inside)
             load.add_segment(loc[idx[0], :2], loc[idx[-1], :2], part)
             taken += part
-        near = (np.abs(loc[:, 0]) < spec.bed_x[1] + NEAR_BED[0]) \
-            & (np.abs(loc[:, 1]) < spec.bed_y[1] + NEAR_BED[1])
+        near = (loc[:, 0] > load.box_x[0] - NEAR_BED[0]) \
+            & (loc[:, 0] < load.box_x[1] + NEAR_BED[0]) \
+            & (loc[:, 1] > load.box_y[0] - NEAR_BED[1]) \
+            & (loc[:, 1] < load.box_y[1] + NEAR_BED[1])
         near_any |= bool(near.any())
         miss = near & ~inside
         if miss.any():

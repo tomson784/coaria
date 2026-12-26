@@ -826,7 +826,7 @@ def haul_inputs(k: int, scene) -> dict:
 
 
 def run_scene(ticks: int, motion: str, cameras: tuple = (), render: str = "sync",
-              episodes: int = 1, haul: bool = False) -> dict:
+              episodes: int = 1, haul: bool = False, grains: int = 0) -> dict:
     """Four machines on one terrain, one model twice (`machine_scene.MachineScene`), with
     joint-level commands. haul: an excavator loads a dump truck, which carries and tips it."""
     from coaria.backends.genesis_site import Pile
@@ -840,10 +840,10 @@ def run_scene(ticks: int, motion: str, cameras: tuple = (), render: str = "sync"
         piles=(Pile((6.5, -7.0), 2.0, 1.1, 0.5), Pile((7.0, 2.5), 2.0, 1.1, 0.5),
                Pile((5.0, 9.0), 1.5, 0.8, 0.3)),
         out_dir=str(GOLDEN / "_work" / "scene"), cameras=cameras, camera_res=CAMERA_RES,
-        render_mode=render)
+        render_mode=render, grain_pool=grains)
     if haul:
         cfg = haul_config(motion, out_dir=cfg.out_dir, cameras=cameras, camera_res=CAMERA_RES,
-                          render_mode=render)
+                          render_mode=render, grain_pool=grains)
     scene = MachineScene(cfg)
     scene.connect()
 
@@ -875,6 +875,8 @@ def run_scene(ticks: int, motion: str, cameras: tuple = (), render: str = "sync"
             rec["draw"] = drawn()
         out["ticks"].append(rec)
     out["final"] = {"machine_contacts": ser(scene.machine_contacts())}
+    if grains:
+        out["final"]["grains"] = ser(scene.grain_summary())
     if log and render != "sync":
         out["final"].update(flushed=scene.flush_render(), draw=drawn())
     return out
@@ -1072,6 +1074,12 @@ SCENARIOS = {
     "draw_scene_haul_dynamic": (run_scene, {"motion": "dynamic", "haul": True,
                                             "render": "deferred", "cameras": ("overview",)},
                                 480, True),
+    # rigid grains of every machine; the reset comes with grains in the air and in the tools
+    "scene_four_machines_grains_reset": (run_scene, {"motion": "dynamic", "grains": 60,
+                                                     "episodes": 2}, 100, True),
+    "draw_scene_haul_grains": (run_scene, {"motion": "kinematic", "haul": True, "grains": 40,
+                                           "render": "deferred", "cameras": ("overview",)},
+                               420, True),
 }
 
 

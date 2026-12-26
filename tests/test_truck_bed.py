@@ -334,6 +334,17 @@ def test_a_hinged_bed_takes_a_spill_like_a_level_one():
     assert bed.unit.vessel is bed.load and bed.load.volume == 0.0
 
 
+@pytest.mark.parametrize(("x", "y", "near"), [
+    (3.0, 0.0, True), (-4.0, 0.0, True), (-4.3, 0.0, False), (4.3, 0.0, False), (0.0, 2.9, True),
+    (0.0, -3.2, False)])
+def test_spill_beside_a_hinged_bed_is_near_on_every_side(x, y, near):
+    """The frame of the load starts at the hinge, not in the middle of the bed."""
+    offered = []
+    spill_into_beds([_hinged()], 0.3, BUCKET, _spill_pose(x, y), lambda v: None,
+                    lambda *a: offered.append(a) or 0.0)
+    assert bool(offered) != near
+
+
 def test_a_tipped_bed_pours_over_its_rear_edge():
     down, t = _hinged(0.3, 1.0), _terrain()
     down.tick(0.01, t)

@@ -25,10 +25,13 @@ What any tool spills over the bed of a dump truck joins its load (`parts.truck_b
 rides and tips with the bed, falls over a board it is heaped above, and pours over the rear edge
 of a tipped bed. A dynamic truck carries its mass. Tools pass through the load.
 
+`grain_pool` rigid grains, shared by all machines, tumble out of what the tools cut and spill and
+the beds pour, and go back into the terrain, a payload or a bed (`scene_grains`). 0: none.
+
 `ground_truth` and `total_volume` are for evaluation only and never part of an observation.
 
-Pictures are optional (`cameras`, `show_viewer`; `scene_view`). Without them and without a dynamic
-machine Genesis is not imported."""
+Pictures are optional (`cameras`, `show_viewer`; `scene_view`). Without them, without grains and
+without a dynamic machine Genesis is not imported."""
 from __future__ import annotations
 
 import math
@@ -42,6 +45,7 @@ from types import MappingProxyType
 import numpy as np
 
 from coaria.backends.genesis_site import Pile, SiteConfig
+from coaria.backends.parts.grain_pool import resolve_pool_size
 from coaria.backends.parts.loader_kinematics import (
     KinematicLoader,
     KinematicLoaderConfig,
@@ -98,6 +102,8 @@ class MachineSceneConfig:
     physics_hz: int = 100
     out_dir: str = "outputs"
     contacts: bool = True  # `machine_contacts`
+    grain_pool: int | None = 0  # rigid grains; None: 60 for a material with a GrainSpec, else 0
+    grain_cohesion: float = 1.0  # scale of the cohesion and damping of the material (0: dry)
     # pictures (`scene_view`): without cameras and viewer nothing is drawn, no Genesis
     cameras: tuple[str, ...] = ()  # overview | top | follow_<name> | ego_<name> | camera_fixed
     camera_fixed: Mapping[str, tuple] = field(default_factory=dict)  # name -> (pos, look-at)
@@ -266,8 +272,16 @@ class MachineScene:
             {m.name: m for m in self._members})
         self._dynamic = tuple(m for m in self._members if m.dynamic)
         self._beds = tuple(m.bed for m in self._members if m.bed is not None)
+        self.n_grains = resolve_pool_size(cfg.grain_pool, self.material, False)
+        self._grains = None
+        if self.n_grains:
+            from coaria.backends.scene_grains import SceneGrains
+            self._grains = SceneGrains(cfg, self.n_grains, self._members, self.material)
+            self.timing["grains"] = 0.0
+        self._pour = tuple(self._grains.pour(m) if self._grains else None
+                           for m in self._members if m.bed is not None)
         self._physics = None  # `scene_physics.ScenePhysics`, built by `connect`
-        if self._dynamic:
+        if self._dynamic or self.n_grains:
             self.timing["physics"] = 0.0
         self._monitor = _clash_monitor(self._members) if cfg.contacts else None
         self._view = None
@@ -276,17 +290,18 @@ class MachineScene:
             if cfg.scenery:
                 check_scenery(cfg.scenery_field, cfg.terrain_origin, cfg.terrain_size, cfg.seed)
             self.timing.update(vis=0.0, render=0.0)
-            self._view = SceneView(cfg, self._members, self.material, self.timing)
+            self._view = SceneView(cfg, self._members, self.material, self.timing,
+                                   self._grains)
         self._connected = False
         self._new_episode()
         check_start(self._members, self.terrain, cfg.piles)
 
     # ------------------------------------------------------------------ backend
     def connect(self) -> None:
-        if self._dynamic and self._physics is None:
+        if (self._dynamic or self.n_grains) and self._physics is None:
             from coaria.backends.scene_physics import ScenePhysics
             self._new_episode()  # the bodies are built where the machines start
-            self._physics = ScenePhysics(self.cfg, self._dynamic)
+            self._physics = ScenePhysics(self.cfg, self._dynamic, self._grains)
         self._connected = True
         self.reset()
 
@@ -350,7 +365,8 @@ class MachineScene:
 
     # ------------------------------------------------------------------ evaluation only
     def total_volume(self) -> float:
-        """Bulk volume [m3] of the terrain, of every tool and of every truck bed."""
+        """Bulk volume [m3] of the terrain, of every tool, of every truck bed and of the active
+        grains."""
         return self.terrain.total_volume() + sum(m.payload_volume for m in self._members)
 
     def ground_truth(self) -> dict[str, dict]:
@@ -359,6 +375,10 @@ class MachineScene:
         return {m.name: {"pose": (float(m.unit.x), float(m.unit.y), float(m.unit.yaw)),
                          "payload_volume": float(m.payload_volume)}
                 for m in self._members}
+
+    def grain_summary(self) -> dict | None:
+        """What the rigid grains did since the reset; None without grains."""
+        return self._grains.summary() if self._grains is not None else None
 
     def machine_contacts(self) -> dict:
         """Pairs of machines whose collision geometry came closer than `CONTACT_NEAR` since the
@@ -382,13 +402,15 @@ class MachineScene:
                                self.material)
         for p in c.piles:
             t.add_pile(p.center, p.radius, p.height, p.top_radius, p.length)
-        if self._beds:
+        if self._beds or self.n_grains:
             t.spill_sink = self._spill
         self.terrain = t
         for m in self._members:
             m.reset(t)
         if self._physics is not None:
             self._physics.restart()
+            if self._grains is not None:
+                self._grains.restart(t)
         if self._monitor is not None:
             self._monitor.reset()
         if self._view is not None:
@@ -401,24 +423,29 @@ class MachineScene:
         return np.logical_or.reduce(masks) if masks else None
 
     def _spill(self, out: float, geom, pose) -> float:
-        """The part of a tool's spill that falls into truck beds."""
-        return spill_into_beds(self._beds, out, geom, pose, lambda missed: None)
+        """The part of a tool's spill that falls into truck beds or as grains."""
+        return spill_into_beds(self._beds, out, geom, pose, lambda missed: None,
+                               None if self._grains is None else self._grains.spill)
 
     def _tick(self) -> None:
         """One physics tick: every command, every machine with its tool in the order of the
         configuration, the loads of the truck beds, one relaxation of the slopes, the step of the
-        simulated bodies, the clock."""
+        simulated bodies and grains, the clock."""
         t, now = self.terrain, self.clock.stamp()
         for m in self._members:
             m.apply_command()
         for m in self._members:
             t.other_blocked = self._tool_cells(m)
+            if self._grains is not None:
+                self._grains.source(m)
             m.tick(self.dt, now.ns, t)
         t.other_blocked = None
+        if self._grains is not None:
+            self._grains.source(None)
         if self._beds:
             t0 = time.perf_counter()
-            for bed in self._beds:
-                bed.tick(self.dt, t)
+            for bed, grains in zip(self._beds, self._pour, strict=True):
+                bed.tick(self.dt, t, grains)
             self.timing["terrain"] += time.perf_counter() - t0
         if self.clock.tick % (self.cfg.physics_hz // RELAX_HZ) == 0:
             t0 = time.perf_counter()
@@ -430,8 +457,15 @@ class MachineScene:
             for m in self._dynamic:
                 m.support(t)
             t0 = time.perf_counter()
+            if self._grains is not None:
+                self._grains.before_step()
+            t1 = time.perf_counter()
             self._physics.step()
-            self.timing["physics"] += time.perf_counter() - t0
+            t2 = time.perf_counter()
+            self.timing["physics"] += t2 - t1
+            if self._grains is not None:
+                self._grains.after_step()
+                self.timing["grains"] += t1 - t0 + time.perf_counter() - t2
         self.clock.tick += 1
         if self._monitor is not None \
                 and self.clock.tick % (self.cfg.physics_hz // CONTACT_HZ) == 0:

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -83,8 +84,9 @@ class SceneView:
     """Draws `members` (`machine_scene.SceneMachine`) on a terrain. `frames` / `stamps`: the
     latest image of every camera and its acquisition time [ns]."""
 
-    def __init__(self, cfg, members, material, timing: dict[str, float]) -> None:
+    def __init__(self, cfg, members, material, timing: dict[str, float], grains=None) -> None:
         check_view(cfg, members)
+        self.grains = grains  # `scene_grains.SceneGrains`
         self.cfg, self.members, self.material, self.timing = cfg, members, material, timing
         self.quality = quality_of(cfg)
         self.every = cfg.physics_hz // cfg.camera_hz  # ticks between two pictures
@@ -202,6 +204,12 @@ class SceneView:
             ent = scene.add_entity(gs.morphs.URDF(file=str(urdf), fixed=True),
                                    material=gs.materials.Kinematic())
             self._robots.append((m, ent))
+        self._drawn_grains = None
+        if self.grains is not None:  # the same grains again, only posed
+            from coaria.backends.parts.grain_pool import GrainPool
+            g = self.grains
+            self._drawn_grains = GrainPool(SimpleNamespace(
+                cfg=g.cfg, material=g.material, scene=scene, _tick=0), g.n)
         self.cams = {n: scene.add_camera(res=render_res(self.quality, c.camera_res),
                                          pos=(0, -15, 5), lookat=(0, 0, 1),
                                          fov=self.camera_fov(n), far=600,
@@ -209,6 +217,8 @@ class SceneView:
         self.pipe = CameraPipeline(self.quality, c.cameras, c.seed, res=c.camera_res)
         scene.build()
         self.scene = scene
+        if self._drawn_grains is not None:
+            self._drawn_grains.post_build()
         self._dofs = [([j.name for j in ent.joints if j.n_dofs],
                        [j.dofs_idx_local[0] for j in ent.joints if j.n_dofs])
                       for _, ent in self._robots]
@@ -248,6 +258,13 @@ class SceneView:
         pose_entities([(ent, [q.get(n, 0.0) for n in names], idx, m.unit.base_T())
                        for (m, ent), (names, idx) in zip(self._robots, self._dofs, strict=True)
                        for q in (m.unit.display_q(),)])
+        if self._drawn_grains is not None:
+            pos, quat, active = self.grains.poses()
+            solver, links = self.scene.sim.rigid_solver, self._drawn_grains.links
+            solver.set_base_links_pos(pos, links)
+            solver.set_base_links_quat(quat, links)
+            self._drawn_grains.active = active
+            self._drawn_grains.show_active()
         if t.revision != self._drawn_rev:
             for key, mesh in terrain_tile_meshes(
                     t, self._tiles, self.material.color, noise=self._noise, noise_amp=0.05,
