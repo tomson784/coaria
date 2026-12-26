@@ -46,6 +46,7 @@ args = ap.parse_args()
 import genesis as gs
 import trimesh
 
+from coaria.robots.nyx_urdf import srgb_to_linear, write_nyx_urdf
 from coaria.robots.wheel_loader import MODELS
 
 out = Path(args.out)
@@ -103,18 +104,26 @@ else:
     sc = gs.Scene(show_viewer=False, sim_options=gs.options.SimOptions(dt=PHYS_DT))
     rw, rh = w, h
 
+def srgb(*c):
+    """Surface colour: Nyx takes linear values, the other renderers the sRGB values."""
+    return tuple(srgb_to_linear(x) for x in c) if args.method == "nyx" else c
+
+
 sc.add_entity(gs.morphs.Plane())
 sc.add_entity(gs.morphs.Mesh(file=str(terrain_obj), fixed=True, collision=False),
-              surface=gs.surfaces.Rough(color=(0.55, 0.45, 0.33)))
+              surface=gs.surfaces.Rough(color=srgb(0.55, 0.45, 0.33)))
 spec = MODELS["cad_wl"]
-robot = sc.add_entity(gs.morphs.URDF(file=str(spec.urdf_path(out / "urdf")),
+urdf = spec.urdf_path(out / "urdf")
+if args.method == "nyx":
+    urdf = write_nyx_urdf(urdf, linear_colors=True)  # one visual per link, linear colours
+robot = sc.add_entity(gs.morphs.URDF(file=str(urdf),
                                      pos=(0, 0, spec.spawn_height),
                                      merge_fixed_links=False))  # Nyx needs unmerged links
 rng = np.random.default_rng(0)
 for k in range(12):
     sc.add_entity(gs.morphs.Box(pos=(4 + rng.uniform(-2, 2), rng.uniform(-3, 3), 1.5 + 0.4 * k),
                                 size=tuple(rng.uniform(0.3, 0.8, 3))),
-                  surface=gs.surfaces.Rough(color=(0.45, 0.43, 0.40)))
+                  surface=gs.surfaces.Rough(color=srgb(0.45, 0.43, 0.40)))
 
 cams = []
 for k, (pos, look) in enumerate(cam_poses):
@@ -127,7 +136,7 @@ for k, (pos, look) in enumerate(cam_poses):
             res=(rw, rh), pos=pos, lookat=look, fov=50.0, spp=args.spp,
             denoise=bool(args.denoise), render_mode=mode, far=1000.0,
             lights=[{"type": "directional", "dir": tuple(float(x) for x in SUN_DIR),
-                     "color": tuple(q.sun.color), "intensity": 3.0}],
+                     "color": tuple(q.sun.color), "intensity": 10.0}],
             env_maps=(sky,))))
     else:
         cams.append(sc.add_camera(res=(rw, rh), pos=pos, lookat=look, fov=50,
@@ -148,7 +157,9 @@ def render_all():
     imgs = []
     for i, c in enumerate(cams):
         if args.method == "nyx":
-            imgs.append(c.read().rgb[0].cpu().numpy())  # renders on read when stale
+            rgb = c.read().rgb  # renders on read when stale
+            # no batch dimension when the scene is built without n_envs
+            imgs.append((rgb[0] if rgb.ndim == 4 else rgb).cpu().numpy())
         else:
             imgs.append(pipe.render(f"c{i}", c, force_render=True))
     total = 1e3 * (time.perf_counter() - t1)

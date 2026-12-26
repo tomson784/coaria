@@ -419,7 +419,9 @@ flowchart LR
 
 - Nyx は Genesis のプラグイン（`gs-nyx-plugin`）で、Vulkan の GPU パストレーサです。
 - WSL2 では使えません。Vulkan で見えるデバイスが llvmpipe だけで、Mesa の dozen（Vulkan over D3D12）にはレイトレーシングの拡張がありません。
-- COARIA の debug メッシュを Nyx に渡す経路もありません。
+- COARIA の debug メッシュは Nyx にそのままでは渡りません。試作の `backends/nyx_mirror.py`（`NyxMirror`、`RayTraceMirror` と同じ `set`）は、プラグインが流体の表面に使う動的メッシュの枠を借りて、頂点と面を毎フレーム差し替えます。プラグインの内部に依存するので 0.1.12 に固定です。バックエンドには組み込んでいません。`scripts/bench_nyx_mirror.py`（RTX 2080 Ti、640x480、16 spp、1 台、全面を毎フレーム更新、中央値）: 32,768 面で CPU の変換 3.2 ms + 描画 7.0 ms、131,072 面で 12.6 + 9.0 ms、524,288 面で 53.3 + 18.5 ms。
+- 素の Linux（Ubuntu 24.04、RTX 2080 Ti、ドライバ 580.196.07）では動きました（2026-12-26、`gs-nyx-plugin` 0.1.12、別の venv、`scripts/bench_render_methods.py`、FastPathTracer、CPU の配列までの描画時間の中央値）: 640x480・16 spp で 1 台 5.8 ms、4 台 19.5 ms、1280x720・64 spp で 1 台 14.8 ms。静的な地形と `cad_wl` だけのシーンで、動的な地形、センサー、ROS は含みません。
+- Nyx は URDF の部品をリンク名だけで区別するので、1 リンクに visual が複数あると一部しか描きません（`cad_wl` の運転室が消える）。`robots/nyx_urdf.py` の `write_nyx_urdf` が、2 つ目以降の visual を固定の子リンクに分けた URDF を書きます。`merge_fixed_links=False` で読み込みます。色は sRGB からリニア値に変換して渡します（`linear_colors=True`）。
 
 ### 8.6 その他
 

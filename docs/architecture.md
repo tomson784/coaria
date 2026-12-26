@@ -419,7 +419,9 @@ Images are drawn by the Genesis 1.5.0 rendering system. COARIA passes display me
 
 - Nyx is a Genesis plugin (`gs-nyx-plugin`), a Vulkan GPU path tracer.
 - It cannot be used on WSL2. The only device visible to Vulkan is llvmpipe, and Mesa dozen (Vulkan over D3D12) has no ray tracing extensions.
-- There is also no path to pass COARIA's debug meshes to Nyx.
+- Nyx does not draw COARIA's debug meshes as they are. The prototype `backends/nyx_mirror.py` (`NyxMirror`, same `set` as `RayTraceMirror`) borrows the dynamic mesh slots that the plugin uses for fluid surfaces and replaces vertices and faces every frame. It depends on plugin internals, so it is fixed to 0.1.12. It is not wired into the backends. `scripts/bench_nyx_mirror.py` (RTX 2080 Ti, 640x480, 16 spp, one camera, the whole mesh updated every frame, medians): 3.2 ms CPU conversion + 7.0 ms render for 32,768 faces, 12.6 + 9.0 ms for 131,072, 53.3 + 18.5 ms for 524,288.
+- On native Linux (Ubuntu 24.04, RTX 2080 Ti, driver 580.196.07) it runs (2026-12-26, `gs-nyx-plugin` 0.1.12, separate venv, `scripts/bench_render_methods.py`, FastPathTracer, median render time up to a CPU array): 5.8 ms for one camera and 19.5 ms for four at 640x480, 16 spp; 14.8 ms for one camera at 1280x720, 64 spp. The scene has only a static terrain and `cad_wl`; dynamic terrain, sensors and ROS are not included.
+- Nyx addresses the parts of a URDF by link name only, so a link with several visuals is drawn incompletely (the cab of `cad_wl` disappears). `write_nyx_urdf` in `robots/nyx_urdf.py` writes a URDF that moves every further visual to a fixed child link; load it with `merge_fixed_links=False`. Colours are converted from sRGB to linear values (`linear_colors=True`).
 
 ### 8.6 Other
 
