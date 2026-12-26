@@ -193,7 +193,7 @@ LiDAR（ROS 2、暫定）: `/<m>/sensors/lidar/<name>`、`sensor_msgs/PointCloud
 
 VLA などのポリシーに入れる、機械に固定した前向きのカメラ。実機に後付けするカメラと同じ扱いにする。
 
-- 名前: `SensorFrame.name = "camera_ego"`、`frame_id = "camera_ego_optical"`（REP-103 の光学フレーム: z 前、x 右、y 下）。複数台デモ（`genesis_fleet`）は `ego_excavator`、`ego_loader`、`ego_truck_a`、`ego_truck_b`。
+- 名前: `SensorFrame.name = "camera_ego"`、`frame_id = "camera_ego_optical"`（REP-103 の光学フレーム: z 前、x 右、y 下）。複数台デモ（`genesis_fleet`）は `ego_excavator`、`ego_loader`、`ego_truck_a`、`ego_truck_b`。名前を付けた機械の場面（`MachineScene`）ではカメラ名が `ego_<名前>` で、その機械の `Observation` に `camera_ego` として画像が入る。
 - 取付: 機械のフレームに固定した外部パラメータ（`coaria.robots.camera_mounts.EGO_MOUNTS`、親フレーム・xyz・rpy）。作業機を追わない。親フレームと一緒にヨー・ピッチ・ロールし、バックホウ（油圧ショベル）では旋回にも付いて回る。
   - ホイールローダー: 後車体（`base`、後軸の中心）。キャブは後車体にあるので、運転席・後付けカメラの視点になる。操舵するとバケットが画像の中で横に動く。
   - 油圧ショベル: 上部旋回体（`spec.extra["body_link"]`）。

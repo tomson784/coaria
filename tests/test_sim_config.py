@@ -121,7 +121,9 @@ def test_manual_lists_every_key_with_its_option(name):
     for k in S.KEYS:
         assert k.option in options["demo" if k.section == "demo" else k.name], k.label
     keys = {k.name for k in S.KEYS if k.section != "demo"}
-    assert set(options) == keys | {"format", "args", "layout", "name", "model", "demo"}
+    assert set(options) == keys | {
+        "format", "args", "layout", "name", "model", "demo", "terrain_origin", "terrain_size", "pose",
+        "motion", "x", "y", "radius", "height", "top_radius", "length"}
 
 
 def test_materials_are_the_terrain_materials():
