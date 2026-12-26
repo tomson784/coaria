@@ -220,7 +220,7 @@ Figure: relaxation of a soil column of 1 m × 1 m and 1 m height. Top: y = 0 cro
 
 ### 1.9 Simple reaction force
 
-This section describes the default model `simple`. `--resistance wedge` replaces the cutting and passive terms with a soil wedge in front of the tool (weight, surcharge, cohesion, speed, edge penetration). In the kinematic motion model the force is only logged. In the dynamic motion model it is available only for a single `cad_backhoe` or `cad_dozer`, where it acts on the machine. Soil values are uncalibrated.
+This section describes the default model `simple`. `--resistance wedge` replaces the cutting and passive terms with a soil wedge in front of the tool (weight, surcharge, cohesion, speed, edge penetration). In the kinematic motion model the force is only logged. In the dynamic motion model it is available only for a single `cad_backhoe`, `cad_backhoe20` or `cad_dozer`, where it acts on the machine. Soil values are uncalibrated.
 
 `_reaction` (provisional, not calibrated). Let $v$ be the velocity of the tool's cutting edge.
 
@@ -449,7 +449,7 @@ Location: `src/coaria/backends/site_physical.py`. Used with `run_site.py --motio
 - Crawlers (`cad_backhoe` / `cad_backhoe20` / `cad_dozer`): a rigid body is built from the CAD URDF, keeping only the driven joints. The masses of display-only links are merged into the links that carry them. Cylinder rollers are lined up on the left and right (default 5, 7 for `cad_backhoe20`) and driven with velocity control and torque limits.
 - Swing (turning): a PI on the yaw-rate error is added to the speed difference between the left and right rollers (because slip prevents turning as commanded).
 - Work joints: a holding torque determined by gravity and the tool reaction force is added to a position PD, and the result is cut by provisional torque limits. The limits of `cad_backhoe20` are provisional values matched to the current URDF masses (`BH20_TORQUE`).
-- `cad_backhoe20`: 7 rollers per side of radius 0.2 m, track width 0.6 m, drawbar 2.5. Torque limits `BH20_TORQUE`: swing 200, boom 320, arm 260, bucket 130 kN·m. Rate-command slew `BH20_RATE_ACCEL`: swing 1.0, boom 1.0, arm 1.5, bucket 3.0 rad/s²; it also applies to joint-level commands. Without the slew, steps in the rate command saturate the stiff PD and lift one track. The values were tuned by repeating the default dig until the machine stayed stable; they were not measured.
+- `cad_backhoe20`: 7 rollers per side of radius 0.2 m, track width 0.6 m, drawbar 2.5. Torque limits `BH20_TORQUE`: swing 200, boom 320, arm 260, bucket 130 kN·m. With `--resistance wedge` the arm is 390 and the bucket 195 kN·m (`BH20_TORQUE_RESISTANCE`, provisional), because the soil turns the bucket back at the lower limits. Rate-command slew `BH20_RATE_ACCEL`: swing 1.0, boom 1.0, arm 1.5, bucket 3.0 rad/s²; it also applies to joint-level commands. Without the slew, steps in the rate command saturate the stiff PD and lift one track. The values were tuned by repeating the default dig until the machine stayed stable; they were not measured.
 - Dump truck (`cad_truck`): the fleet's rigid dump truck (§5) with a bed that rotates on a hinge. The bed is moved by a PD with provisional torque limits.
 - T0 tool reaction force: applied to the tool link only as a force that opposes motion, and cut at 1.25 times the machine weight. It never pushes the machine away.
 - The CAD model is a display-only object placed to follow the pose of the physical rigid body.
