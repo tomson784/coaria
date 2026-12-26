@@ -173,7 +173,7 @@ class BridgeConfig:
     # (site machines only) and site_dynamics ("physical" = "dynamic")
     motion: str | None = None
     # digging resistance model (Genesis): "simple" | "wedge" (in the dynamic motion model for
-    # cad_backhoe only, so not for the wheel loader; its force is not published)
+    # cad_backhoe and cad_dozer only, so not for the wheel loader; its force is not published)
     resistance: str = "simple"
     # cameras: opt-in; none by default (the no-sensor bridge is unchanged)
     cameras: tuple[str, ...] = ()  # e.g. ("ego",); Genesis: CAMERA_PRESETS; Mock: synthetic

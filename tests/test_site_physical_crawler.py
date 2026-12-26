@@ -10,6 +10,7 @@ the limits.
 """
 
 import re
+from dataclasses import replace
 
 import pytest
 
@@ -369,14 +370,41 @@ def test_physical_backhoe20_episode_stays_level_and_carries_its_loads(tmp_path):
     assert len(carried) == 3 and min(carried) > 0.7, carried
 
 
-def test_physical_dozer_episode_pushes_and_keeps_the_ledger(tmp_path):
-    sim, policy, xs = _episode("cad_dozer", tmp_path, 20, 180)
+@pytest.mark.parametrize("resistance", ["simple", "wedge"])
+def test_physical_dozer_episode_pushes_and_keeps_the_ledger(tmp_path, resistance):
+    sim, policy, xs = _episode("cad_dozer", tmp_path, 20, 180, resistance=resistance)
+    assert sim.terrain.resistance.name == resistance
     ph = _common_checks(sim, policy, xs)
     assert [p for p, _ in policy.log].count("push") == 2
     assert xs[:, 0].max() > 14.0  # reached the end of the second pass
     assert ph["reaction_max_N"] > 0.5 * ph["reaction_clamp_N"]  # pushed against the berm
     push = np.array([p == "push" for p in sim.phases_logged])
     assert abs(xs[push, 1]).max() < 0.5  # kept the lane while pushing
+
+
+def test_slipping_dozer_tracks_stay_on_the_ground(tmp_path):
+    """A push above the grip of the tracks: they slip, and the machine stays down (with the
+    contacts of the "wedge" resistance)."""
+    pytest.importorskip("genesis")
+    cfg, _ = build_scenario("cad_dozer", motion="dynamic", grain_pool=0,
+                            resistance="wedge", out_dir=str(tmp_path))
+    sim = SiteSimulator(replace(cfg, piles=()))
+    sim.step(1)  # builds the scene
+    ph, solver = sim.unit.phys, sim.scene.sim.rigid_solver
+    grip, weight = 0.8 * ph.mass * 9.81, ph.mass * 9.81
+    push, ph.reaction = 0.0, lambda *a: solver.apply_links_external_wrench(
+        force=np.array([[-push, 0.0, 0.0]]), torque=np.zeros((1, 3)), links_idx=[ph.tool_idx])
+    sim.send(SiteDriveCommand(1.0, 0.0, {}))
+    lifted, speed = 0, []
+    for k in range(400):
+        push = 0.0 if k < 200 else 1.15 * grip
+        st = sim.step(1)
+        if k >= 220:
+            f = np.asarray(ph.entity.get_links_net_contact_force().cpu())[ph.roller_links, 2].sum()
+            lifted += f < 0.5 * weight
+            speed.append(st.v)
+    assert lifted == 0
+    assert speed[-1] < speed[0] - 0.5  # it does slip back
 
 
 @pytest.mark.parametrize("machine", ["cad_backhoe", "cad_dozer"])

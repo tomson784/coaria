@@ -265,8 +265,8 @@ class SiteConfig:
     motion: str = "kinematic"  # motion model; was `dynamics`
     physical_params: object = None
     # digging resistance model of the terrain (coaria.terrain.resistance): "simple" | "wedge"
-    # (kinematic motion model: its force is only logged; dynamic: cad_backhoe only, it acts on the
-    # machine)
+    # (kinematic motion model: its force is only logged; dynamic: cad_backhoe and cad_dozer
+    # only, it acts on the machine)
     resistance: str = "simple"
     # LiDAR: mount names of coaria.robots.lidar_mounts (e.g. ("roof",)),
     # scan rate (divides physics_hz), pattern preset (coaria.rendering.lidar_model.PRESETS) and

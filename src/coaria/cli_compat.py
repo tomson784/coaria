@@ -208,7 +208,7 @@ def add_resistance_option(parser_or_group) -> argparse.Action:
         "--resistance", default="simple", choices=list(DIGGING_RESISTANCES),
         help="digging resistance model of the terrain: simple (default) or wedge (a soil wedge "
              "in front of the tool; kinematic motion model: its force is only logged; dynamic: a single "
-             "cad_backhoe only, it acts on the machine)")
+             "cad_backhoe or cad_dozer only, it acts on the machine)")
 
 
 def _resolve_render(parser: argparse.ArgumentParser, ns: argparse.Namespace,
