@@ -42,6 +42,8 @@ from coaria.backends.parts.util import _np
 from coaria.backends.parts.wheel_support import warm_up_wheel_support
 from coaria.backends.site_physical import GRAVITY, REACTION_CLAMP_W, tool_reaction
 from coaria.core.contracts import Action, Observation, RobotState, Stamp
+from coaria.robots.dump_truck import pose_matrix
+from coaria.robots.site_commands import SiteJointCommand
 from coaria.robots.wheel_loader import MODELS
 from coaria.terrain.heightfield import BucketPose, HeightfieldTerrain
 
@@ -65,13 +67,14 @@ class PhysicalLoaderParams:
 
 class PhysicalLoader(LoaderBody):
     """The fleet's wheel loader as genesis_wl's physical machine. The command and the state are
-    those of `parts.loader_kinematics.KinematicLoader` (`action`, `observe`, `base_T`, `link_T`,
-    `slot`, `q`, `v`, `edge`, `last`), but a tick is split around the shared scene step: `tick`
+    those of `parts.loader_kinematics.KinematicLoader` (`action` or `send`, `observe`, `base_T`,
+    `link_T`, `slot`, `q`, `x`, `y`, `yaw`, `v`, `edge`, `last`), but a tick is split around the shared scene step: `tick`
     (action -> targets, terrain interaction at the bucket pose of the last step, bucket
     reaction) and `support` (wheel support boxes) before it, `sync` (read the simulated state)
     after it. A `parts.unit.SyncedUnit`.
 
-    The base and bucket poses are those of the last `sync`; other links are read live."""
+    The base and bucket poses are those of the last `sync`; other links are read live. Before
+    `post_build` the machine stands at its start pose with the joints at 0."""
 
     def __init__(self, cfg: KinematicLoaderConfig, material, out_dir: Path,
                  params: PhysicalLoaderParams | None = None) -> None:
@@ -84,8 +87,8 @@ class PhysicalLoader(LoaderBody):
 
     # -- build
     def add_entities(self, scene, gs, hollow_bucket: bool, particles: bool = False,
-                     couple: bool = False) -> None:
-        """particles: the scene has an MPM patch. couple: this loader's tool uses
+                     couple: bool = False, visible: bool = True) -> None:
+        """visible: False when another scene draws the machine. particles: the scene has an MPM patch. couple: this loader's tool uses
         it, so the machine couples with the particles itself (genesis_wl's physical dig: the
         hollow bucket, wheels and body, `coup_friction` 0.5; no proxy); else it does not couple
         (`needs_coup=False`). The support boxes never couple (genesis_wl)."""
@@ -98,6 +101,7 @@ class PhysicalLoader(LoaderBody):
                    else gs.materials.Rigid(needs_coup=False)}
             smat = {"material": gs.materials.Rigid(needs_coup=False)}
         self.entity = scene.add_entity(gs.morphs.URDF(file=str(self._urdf_sim),
+                                                      visualization=visible,
                                                       pos=(x, y, s.spawn_height),
                                                       euler=(0.0, 0.0, math.degrees(yaw))),
                                        **mat)
@@ -129,6 +133,7 @@ class PhysicalLoader(LoaderBody):
         standstill. `terrain` is not used."""
         super().reset(terrain)
         self.action: Action | None = None
+        self.joint_cmd: SiteJointCommand | None = None
         self.targets_log = np.zeros(4)
         self.q = {j.name: 0.0 for j in self.kin.joints.values() if j.type != "fixed"}
         self.v = 0.0
@@ -136,15 +141,19 @@ class PhysicalLoader(LoaderBody):
         self._prev_edge = None
         self.v_edge_f = np.zeros(3)
         self.last = None
-        self._T = None
-        self._T_bucket = None
+        self._T = pose_matrix(*self.cfg.start)
+        self._T[2, 3] = self.spec.spawn_height
+        self._T_bucket = self.kin.link_transform(self.spec.bucket_link, self.q, self._T)
         self._reset_stats()
         if self.d is not None:  # built
-            e = self.entity
-            e.set_qpos(self._qpos0)
-            e.zero_all_dofs_velocity()
-            self.sync()
-            self._reset_stats()
+            self.restart()
+
+    def restart(self) -> None:
+        """Put the body to the start pose at standstill and read it."""
+        self.entity.set_qpos(self._qpos0)
+        self.entity.zero_all_dofs_velocity()
+        self.sync()
+        self._reset_stats()
 
     def _reset_stats(self) -> None:
         self.ticks = 0
@@ -161,6 +170,42 @@ class PhysicalLoader(LoaderBody):
         return Observation(stamp, RobotState(self.v, self.q[s.steer_joint], self.q[s.boom_joint],
                                              self.q[s.bucket_joint]))
 
+    @property
+    def x(self) -> float:
+        return float(self._T[0, 3])
+
+    @property
+    def y(self) -> float:
+        return float(self._T[1, 3])
+
+    @property
+    def yaw(self) -> float:
+        return math.atan2(self._T[1, 0], self._T[0, 0])
+
+    def joint_velocity(self) -> dict[str, float]:
+        """Velocities [rad/s] of the simulated work joints now; empty without a body."""
+        if self.d is None:
+            return {}
+        s, d, dq = self.spec, self.d, _np(self.entity.get_dofs_velocity())
+        return {j: float(dq[i]) for j, i in ((s.steer_joint, d.steer_dof),
+                                             (s.boom_joint, d.boom_dof),
+                                             (s.bucket_joint, d.bucket_dof))}
+
+    def drive_velocity(self) -> list[float]:
+        """Spin [rad/s] of the simulated wheels now, in the order of the spec."""
+        if self.d is None:
+            return [0.0] * len(self.spec.wheel_joints)
+        dq = _np(self.entity.get_dofs_velocity())
+        return [float(dq[i]) for i in self.d.wheel_dofs]
+
+    def display_q(self) -> dict[str, float]:
+        """Values of every simulated joint (wheels, suspension and linkage too), read now."""
+        if self.d is None:
+            return dict(self.q)
+        q = _np(self.entity.get_dofs_position())
+        return {j.name: float(q[j.dofs_idx_local[0]]) for j in self.entity.joints
+                if j.n_dofs == 1}
+
     def base_T(self) -> np.ndarray:
         """4x4 world pose of the base link at the last `sync`."""
         return self._T.copy()
@@ -170,17 +215,38 @@ class PhysicalLoader(LoaderBody):
         now (`LoaderBody.link_T`)."""
         if link == self.spec.bucket_link:
             return self._T_bucket.copy()
+        if self.entity is None:
+            return self.kin.link_transform(link, self.q, self._T)
         return super().link_T(link)
 
     # -- every tick
+    def send(self, cmd: SiteJointCommand) -> None:
+        """Joint-level command (the inputs of `loader_joint_schema`): it replaces the Action and
+        holds until the next one."""
+        self.joint_cmd = cmd
+
+    def _joint_inputs(self) -> np.ndarray:
+        """Rates of the articulation, boom, bucket and wheels [rad/s] within their limits."""
+        c, s, r = self.cfg, self.spec, self.joint_cmd.rates
+        w = c.max_speed / s.wheel_radius
+        lim = [(s.steer_joint, c.steer_rate), (s.boom_joint, c.boom_rate),
+               (s.bucket_joint, c.bucket_rate), *((n, w) for n in s.wheel_joints)]
+        return np.array([float(np.clip(r.get(n, 0.0), -m, m)) for n, m in lim])
+
+    def _effort_limit(self) -> np.ndarray:
+        return self.tau_lim
+
     def tick(self, dt: float, t_ns: int, terrain: HeightfieldTerrain) -> None:
-        """Before the scene step: the Action valid at `t_ns` (else stop / hold) -> wheel and
-        joint targets; the bucket (pose of the last step) meets the terrain with this tool's
+        """Before the scene step: the joint command, else the Action valid at `t_ns` (else stop /
+        hold) -> wheel and joint targets; the bucket (pose of the last step) meets the terrain with this tool's
         slot swapped in; its reaction goes to the bucket link (resisting only)."""
-        a = self.action
-        if a is not None and not (a.stamp.ns <= t_ns < a.valid_until_ns):
-            a = None
-        self.targets_log = self.apply_action(a, dt)
+        if self.joint_cmd is not None:
+            self.targets_log = self.apply_joint(self._joint_inputs(), dt)
+        else:
+            a = self.action
+            if a is not None and not (a.stamp.ns <= t_ns < a.valid_until_ns):
+                a = None
+            self.targets_log = self.apply_action(a, dt)
         g = self.tool_geometry
         T = self._T_bucket
         pose, edge = tool_pose(g, T[:3, 3], T[:3, :3], self._prev_edge, dt)
