@@ -48,6 +48,7 @@ top_radius = 0.5
 [method]
 motion = "dynamic"                  # dynamic | kinematic; [[machines]] motion = ... for one machine
 cell   = 0.2                        # m
+# grains = 60                       # rigid grains shared by all machines; omitted = 0
 
 [render]
 cameras = ["overview"]              # overview | top | follow_<name> | ego_<name>
