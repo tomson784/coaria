@@ -22,7 +22,7 @@ def _needs(machine):
 
 def _site(machine, **kw):
     _needs(machine)
-    return SiteSimulator(build_scenario(machine, grain_pool=0, **kw)[0])
+    return SiteSimulator(build_scenario(machine, grain_pool=0, **{"motion": "kinematic", **kw})[0])
 
 
 def _edge(T, g):

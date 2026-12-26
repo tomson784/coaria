@@ -530,10 +530,9 @@ def test_viewer_backend_options():
 
 # ------------------------------------------- machines as peers: --motion for every machine
 def test_resolve_motion_per_machine_default_and_wheel_loader_refusal():
-    """`motion` None = the machine's default (site kinematic, the wheel loader dynamic, as
-    before); the wheel loader takes dynamic only."""
+    """`motion` None = the machine's default (dynamic); the wheel loader takes dynamic only."""
     from coaria.adapters.ros2.backend import WL_KINEMATIC_REFUSED, resolve_motion
-    assert resolve_motion("cad_backhoe", None) == "kinematic"
+    assert resolve_motion("cad_backhoe", None) == "dynamic"
     assert resolve_motion("cad_dozer", "dynamic") == "dynamic"
     assert resolve_motion("cad_truck", "kinematic") == "kinematic"
     assert resolve_motion("cad_backhoe", "physical") == "dynamic"  # old value
@@ -589,10 +588,10 @@ def test_bridge_config_motion_for_every_machine():
         BridgeConfig(site_motion="dynamic", site_dynamics="physical")
     with pytest.raises(ValueError, match="both 'site_motion' and 'site_dynamics' given"):
         config_from_mapping({"site_motion": "dynamic", "site_dynamics": "physical"})
-    # the old read aliases keep the old default "kinematic" (never None)
+    # the old read aliases give the default "dynamic" (never None)
     for name in ("site_motion", "site_dynamics"):
         with pytest.warns(DeprecationWarning, match=f"'{name}' is deprecated, use 'motion'"):
-            assert getattr(BridgeConfig(), name) == "kinematic"
+            assert getattr(BridgeConfig(), name) == "dynamic"
         with pytest.warns(DeprecationWarning):
             assert getattr(BridgeConfig(motion="dynamic"), name) == "dynamic"
 
@@ -614,7 +613,7 @@ def test_make_backend_motion_reaches_the_site_machine(monkeypatch):
         make_backend("genesis", 10_000_000, site_motion="dynamic", **kw)
     with pytest.warns(DeprecationWarning, match="'site_dynamics' is deprecated"):
         make_backend("genesis", 10_000_000, site_dynamics="physical", **kw)
-    assert seen == ["kinematic", "dynamic", "kinematic", "dynamic", "dynamic"]
+    assert seen == ["dynamic", "dynamic", "kinematic", "dynamic", "dynamic"]
     # the wheel loader: kinematic refused before anything is built
     with pytest.raises(ValueError, match="4-value Action only"):
         make_backend("genesis", 10_000_000, model="cad_wl", motion="kinematic")

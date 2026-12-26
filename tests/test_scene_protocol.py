@@ -25,8 +25,9 @@ def _models(tmp_path):
     if not all(CAD_MODELS[m].available() for m in ("cad_wl", "cad_backhoe")):
         pytest.skip("assets/models not present")
     return MachineScene(MachineSceneConfig(machines=(
-        MachineEntry("a", "cad_wl"), MachineEntry("b", "cad_backhoe", (0.0, 8.0, 0.0)),
-        MachineEntry("c", "cad_wl", (0.0, -8.0, 0.0))), out_dir=str(tmp_path)))
+        MachineEntry("a", "cad_wl", motion="kinematic"),
+        MachineEntry("b", "cad_backhoe", (0.0, 8.0, 0.0), motion="kinematic"),
+        MachineEntry("c", "cad_wl", (0.0, -8.0, 0.0), motion="kinematic")), out_dir=str(tmp_path)))
 
 
 @pytest.fixture(params=[_mock, _models], ids=["mock", "models"])

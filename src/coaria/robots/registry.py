@@ -81,5 +81,18 @@ def list_machines(kind: str | tuple | list | None = None, *,
     return tuple(out)
 
 
+def default_motion(name: str) -> str:
+    """Motion model of a machine when none is given: "dynamic"; "kinematic" for a machine package
+    without what its simulated body needs ([dynamic] of an excavator, a dozer or a custom
+    machine)."""
+    if name not in BUILTIN_MACHINES:
+        from coaria.machines.package import CRAWLER_KINDS, find
+        pkg = find(name)
+        if pkg is not None and pkg.kind in CRAWLER_KINDS and pkg.dynamic is None:
+            return "kinematic"
+    return "dynamic"
+
+
 __all__ = ["BUILTIN_MACHINES", "DOZER", "DUMP_TRUCK", "EXCAVATOR", "KINDS", "SITE_KINDS",
-           "WHEEL_LOADER", "builtin_kind", "is_site_kind", "list_machines", "machine_kind"]
+           "WHEEL_LOADER", "builtin_kind", "default_motion", "is_site_kind", "list_machines",
+           "machine_kind"]

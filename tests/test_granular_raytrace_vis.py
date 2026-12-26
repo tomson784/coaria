@@ -85,12 +85,14 @@ def cad_site():
 def test_site_particles_under_the_ray_tracer(cad_site, machine):
     from coaria.backends.genesis_site import SiteSimulator
     from coaria.backends.site_scenarios import build_scenario
-    cfg, _ = build_scenario(machine, granular="mpm", device="gpu", renderer="raytracer")
+    cfg, _ = build_scenario(machine, granular="mpm", device="gpu", renderer="raytracer",
+                            motion="kinematic")
     with pytest.warns(UserWarning, match="'particle' -> 'levelset'"):
         sim = SiteSimulator(cfg)  # used to raise "not available with the ray-traced preset"
     o = sim._granular_opts()
     assert (o.vis, o.vis_requested, o.renderer) == ("levelset", "particle", "raytracer")
-    cfg, _ = build_scenario(machine, granular="mpm", device="gpu", render_quality="camera")
+    cfg, _ = build_scenario(machine, granular="mpm", device="gpu", render_quality="camera",
+                            motion="kinematic")
     assert SiteSimulator(cfg)._granular_opts().vis == "particle"  # rasterizer: spheres
 
 
@@ -105,7 +107,8 @@ def test_fleet_particles_under_the_ray_tracer():
         prof = GranularProfile.from_dict({"solver": "mpm", "psize": 0.05,
                                           "machines": {"loader": {"tool": "cut"}}})
         r, q = ("raytracer", "camera") if q == "raytracer" else ("rasterizer", q)
-        cfg = FleetConfig(granular=prof, device="gpu", renderer=r, render_quality=q)
+        cfg = FleetConfig(granular=prof, device="gpu", renderer=r, render_quality=q,
+                          motion="kinematic")
         sim = FleetSimulator.__new__(FleetSimulator)
         sim.cfg, sim.quality, sim.dt = cfg, quality_of(cfg), 1.0 / cfg.physics_hz
         sim.trucks = [SimpleNamespace(name="truck_a"), SimpleNamespace(name="truck_b")]

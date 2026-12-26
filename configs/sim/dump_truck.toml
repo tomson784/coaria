@@ -12,7 +12,7 @@ name  = "truck"
 model = "cad_truck"
 
 [method]
-motion = "kinematic"         # dynamic | kinematic
+motion = "dynamic"           # dynamic | kinematic
 cell   = 0.1                 # m, terrain grid
 # grains = 60                # rigid grains; 0 = heightfield only; omitted = automatic
 

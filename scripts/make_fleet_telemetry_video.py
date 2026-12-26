@@ -1,7 +1,7 @@
 """Telemetry video of a run_fleet.py output: one camera with a HUD, a table of the current values
 and four strip charts (joint angles, bucket forces of the T0 terrain model, payloads, real time).
 
-  PYTHONPATH=src .venv/bin/python scripts/run_fleet.py --models cad \\
+  PYTHONPATH=src .venv/bin/python scripts/run_fleet.py --models cad --motion kinematic \\
       --cameras overview,excavator,loader,follow_b --res 1280x720 --stream-video --telemetry \\
       --out outputs/videos/cad_models --tag fleet_telemetry
   PYTHONPATH=src .venv/bin/python scripts/make_fleet_telemetry_video.py \\

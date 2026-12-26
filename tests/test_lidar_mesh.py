@@ -396,7 +396,7 @@ def test_site_mesh_mode_sees_the_cylinders_kinematic(tmp_path, mesh_kernel):
     from coaria.robots.lidar_mounts import LIDAR_MOUNTS
     cfg, _ = build_scenario("cad_backhoe20", grain_pool=0, out_dir=str(tmp_path),
                             lidars=("roof",), lidar_wait=True, lidar_objects="all",
-                            lidar_pattern="generic32")
+                            lidar_pattern="generic32", motion="kinematic")
     cfg = replace(cfg, terrain_origin=(-15.0, -15.0), terrain_size=(30.0, 30.0))
     be = SiteJointBackend(SiteSimulator(cfg))
     be.enable_lidar_drain(4)
@@ -455,7 +455,7 @@ def test_site_mesh_poses_match_the_display_mesh(machine, tmp_path):
     from coaria.backends.site_scenarios import build_scenario
     from coaria.robots.cad_models import cad_model, merged_mesh
     cfg, _ = build_scenario(machine, grain_pool=0, out_dir=str(tmp_path), lidars=("roof",),
-                            lidar_objects="all")
+                            lidar_objects="all", motion="kinematic")
     sim = SiteSimulator(cfg)
     rng = np.random.default_rng(7)
     for j in sim.spec.joints.values():  # the driven joints, inside their limits

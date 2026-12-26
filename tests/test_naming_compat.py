@@ -391,7 +391,7 @@ def test_s4_site_and_fleet_config_fields(modname, cls):
     pytest.importorskip("trimesh")
     import importlib
     C = getattr(importlib.import_module(modname), cls)
-    assert C().motion == "kinematic"
+    assert C().motion == "dynamic"
     with pytest.warns(DeprecationWarning):
         assert C(dynamics="physical").motion == "dynamic"
     with pytest.raises(TypeError, match="both"):
@@ -478,7 +478,7 @@ def test_s4_bench_site_motion_args(capsys):
     import bench_site_signals as bs
     p = argparse.ArgumentParser()
     bs.add_site_motion_args(p)
-    for argv, want, warn in (([], "kinematic", ""), (["--motion", "dynamic"], "dynamic", ""),
+    for argv, want, warn in (([], "dynamic", ""), (["--motion", "dynamic"], "dynamic", ""),
                              (["--motion", "kinematic"], "kinematic", ""),
                              (["--site-motion", "dynamic"], "dynamic", "--site-motion"),
                              (["--site-dynamics", "physical"], "dynamic", "--site-dynamics")):
@@ -496,12 +496,11 @@ def test_s4_bench_site_motion_args(capsys):
     help_text = p.format_help()
     assert "--motion" in help_text
     assert "--site-dynamics" not in help_text and "--site-motion" not in help_text
-    # with a model: the wheel loader takes dynamic only (none given: unchanged "kinematic"
-    # site default, which its runs do not use)
+    # with a model: the wheel loader takes dynamic only (none given: the default)
     pm = argparse.ArgumentParser()
     pm.add_argument("--model", default="cad_wl")
     bs.add_site_motion_args(pm)
-    for argv, want in (([], "kinematic"), (["--motion", "dynamic"], "dynamic")):
+    for argv, want in (([], "dynamic"), (["--motion", "dynamic"], "dynamic")):
         a = pm.parse_args(argv)
         bs.resolve_site_motion(pm, a)
         assert a.site_motion == want
@@ -513,7 +512,7 @@ def test_s4_bench_site_motion_args(capsys):
                  ["--site-dynamics", "physical"]):
         a = pm.parse_args(argv)
         bs.resolve_site_motion(pm, a)
-        assert a.motion is None and a.site_motion == "kinematic", argv
+        assert a.motion is None and a.site_motion == "dynamic", argv
         err = capsys.readouterr().err
         assert f"warning: {argv[0]} is deprecated, use --motion" in err
         assert err.count(f"note: {argv[0]} is ignored for the wheel loader (cad_wl)") == 1

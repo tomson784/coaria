@@ -9,9 +9,9 @@ from coaria.backends.genesis_site import Pile
 from coaria.backends.machine_scene import MachineEntry, MachineScene, MachineSceneConfig
 from coaria.robots.cad_models import CAD_MODELS
 
-MACHINES = (MachineEntry("a", "cad_wl", (0.0, 0.0, 0.0)),
-            MachineEntry("b", "cad_backhoe", (2.4, 7.0, 0.0)),
-            MachineEntry("c", "cad_backhoe", (-4.0, 7.0, 0.0)))
+MACHINES = (MachineEntry("a", "cad_wl", (0.0, 0.0, 0.0), motion="kinematic"),
+            MachineEntry("b", "cad_backhoe", (2.4, 7.0, 0.0), motion="kinematic"),
+            MachineEntry("c", "cad_backhoe", (-4.0, 7.0, 0.0), motion="kinematic"))
 CAMERAS = ("overview", "follow_c", "ego_a", "ego_b", "gate")
 STEPS = 9
 

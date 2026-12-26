@@ -6,6 +6,8 @@ and the ROS-free config."""
 from __future__ import annotations
 
 import importlib.util
+import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -124,3 +126,20 @@ def test_machine_packages_follow_the_built_ins(monkeypatch):
     from coaria.adapters.ros2.backend import is_site_joint_model
     for n in allm:
         assert is_site_joint_model(n) == R.is_site_kind(n)
+
+
+@pytest.mark.skipif(not HAS_NUMPY, reason="package name checks import cad_models (NumPy)")
+def test_default_motion_is_dynamic_where_the_machine_has_a_body(monkeypatch, tmp_path):
+    assert {R.default_motion(n) for n in R.BUILTIN_MACHINES} == {"dynamic"}
+    monkeypatch.setenv(P.ENV_VAR, str(SAMPLES))
+    assert {R.default_motion(n) for n in P.packages()} == {"dynamic"}
+    for name in ("sample_excavator", "sample_mucking_loader"):  # the same without [dynamic]
+        d = tmp_path / name
+        shutil.copytree(SAMPLES / name, d)
+        m = d / P.MANIFEST
+        text = m.read_text()
+        head, _, rest = text.partition("\n[dynamic]")
+        m.write_text(head + "\n[" + re.split(r"\n\[(?!dynamic)", rest, maxsplit=1)[1])
+    monkeypatch.setenv(P.ENV_VAR, str(tmp_path))
+    assert {n: R.default_motion(n) for n in P.packages()} == {
+        "sample_excavator": "kinematic", "sample_mucking_loader": "kinematic"}

@@ -80,7 +80,7 @@ def test_site_deferred_frames_are_the_sync_frames_one_render_late():
 
     def run(mode, n=12):
         cfg, pol = build_scenario("cad_backhoe", cameras=("side", "ego"), camera_res=(160, 96),
-                                  render_mode=mode, scenery=False)
+                                  render_mode=mode, scenery=False, motion="kinematic")
         sim = SiteSimulator(cfg)
         sim._build()  # renders once (acquisition 0)
         st, seq = sim.state(), []
@@ -107,6 +107,7 @@ def test_site_deferred_with_viewer_raises():
     pytest.importorskip("genesis")
     from coaria.backends.genesis_site import SiteSimulator
     from coaria.backends.site_scenarios import build_scenario
-    cfg, _ = build_scenario("cad_backhoe", render_mode="deferred", show_viewer=True)
+    cfg, _ = build_scenario("cad_backhoe", render_mode="deferred", show_viewer=True,
+                            motion="kinematic")
     with pytest.raises(ValueError, match="deferred"):
         SiteSimulator(cfg)

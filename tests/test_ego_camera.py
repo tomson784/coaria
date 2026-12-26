@@ -167,7 +167,8 @@ def _site(machine, **kw):
     pytest.importorskip("trimesh")
     from coaria.backends.genesis_site import SiteConfig, SiteSimulator
     try:
-        return SiteSimulator(SiteConfig(machine=machine, cameras=("ego", "cab"), **kw))
+        return SiteSimulator(SiteConfig(machine=machine, cameras=("ego", "cab"),
+                                        **{"motion": "kinematic", **kw}))
     except (FileNotFoundError, KeyError, OSError) as e:  # assets missing (assets/models)
         pytest.skip(f"{machine} assets missing: {e}")
 
@@ -218,7 +219,8 @@ def test_site_rejects_ego_for_bad_parent():
     bad = CameraMount("no_such_link", (0, 0, 2), (0, 0, 0), 60)
     try:
         with pytest.raises(ValueError, match="not a link"):
-            SiteSimulator(SiteConfig(machine="cad_dozer", cameras=("ego",), ego_mount=bad))
+            SiteSimulator(SiteConfig(machine="cad_dozer", cameras=("ego",), ego_mount=bad,
+                                     motion="kinematic"))
     except (FileNotFoundError, OSError) as e:
         pytest.skip(f"assets missing: {e}")
 
@@ -228,7 +230,7 @@ def test_fleet_ego_cameras_ride_on_their_machines():
     pytest.importorskip("genesis")
     from coaria.backends.genesis_fleet import EGO_CAMERAS, FleetConfig, FleetSimulator
     sim = object.__new__(FleetSimulator)  # no scene: only the camera bookkeeping
-    sim.cfg = FleetConfig(cameras=("ego_loader", "ego_truck_b", "overview"))
+    sim.cfg = FleetConfig(cameras=("ego_loader", "ego_truck_b", "overview"), motion="kinematic")
     sim._ego = sim._ego_mounts()
     assert set(sim._ego) == {"ego_loader", "ego_truck_b"}
     assert set(EGO_CAMERAS) <= set(sim.camera_names())

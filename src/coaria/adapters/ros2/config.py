@@ -168,7 +168,7 @@ class BridgeConfig:
     # The command topic then carries the converter's schema. "" = machine-level (default)
     joint_converter: str = ""
     # motion model of the hosted machine (Genesis; backend.resolve_motion): None = the machine's
-    # default (site machines "kinematic", as the site demos; the wheel loader "dynamic") |
+    # default ("dynamic"; "kinematic" for a machine package without a dynamic model) |
     # "kinematic" | "dynamic". The wheel loader takes "dynamic" only. Old names site_motion
     # (site machines only) and site_dynamics ("physical" = "dynamic")
     motion: str | None = None
@@ -405,12 +405,12 @@ class BridgeConfig:
 
 
 def _old_motion_alias(old: str) -> property:
-    """Read alias `old` of `motion` that keeps the old default: "kinematic" when no motion is
+    """Read alias `old` of `motion`; "dynamic", the default, when no motion is
     given (the old field `site_motion` / `site_dynamics` was never None)."""
     def fget(self: BridgeConfig) -> str:
         warn_renamed(old, "motion", "BridgeConfig", stacklevel=2)
-        return self.motion if self.motion is not None else "kinematic"
-    return property(fget, doc="Deprecated alias of 'motion' (None reads as 'kinematic').")
+        return self.motion if self.motion is not None else "dynamic"
+    return property(fget, doc="Deprecated alias of 'motion' (None reads as 'dynamic').")
 
 
 # replaces the plain forwards of renamed_fields (BridgeConfig is frozen: read only)

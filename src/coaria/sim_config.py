@@ -878,7 +878,9 @@ def _settings(ap: argparse.ArgumentParser, args: argparse.Namespace) -> dict[str
     """The content of `config.toml`: what the file and the typed arguments set, and always the
     layout, the machines, the material and the motion model."""
     script, sim, given = ap._coaria_set
-    given = {**given, "material": args.material, "motion": args.motion}
+    given = {**given, "material": args.material}
+    if args.motion is not None:  # else every machine of layout free has its own
+        given["motion"] = args.motion
     renderer, quality = RENDER_QUALITY_LEGACY.get(given.get("quality"), (None, None))
     if quality:  # an old name; it may also stand for a renderer
         given |= {"quality": quality} | ({"renderer": renderer} if renderer else {})

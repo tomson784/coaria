@@ -27,7 +27,7 @@ pytestmark = pytest.mark.skipif(not CAD_MODELS["cad_dozer"].available(),
 
 def test_dozer_windrow_push_and_release(tmp_path):
     cfg, pol = build_scenario("cad_dozer", granular="mpm", device="gpu", scenery=False,
-                              out_dir=str(tmp_path))
+                              out_dir=str(tmp_path), motion="kinematic")
     sim = SiteSimulator(cfg)
     sim._build()
     t, pt = sim.terrain, sim.patch

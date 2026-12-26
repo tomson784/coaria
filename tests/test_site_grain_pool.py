@@ -24,7 +24,7 @@ PARTICLE_MACHINES = [m for m in SITE_POOL_MACHINES if m in SITE_GRANULAR_SCENES]
 
 
 def _sim(machine, **kw):
-    cfg, policy = build_scenario(machine, **kw)
+    cfg, policy = build_scenario(machine, **{"motion": "kinematic", **kw})
     return SiteSimulator(cfg), policy
 
 

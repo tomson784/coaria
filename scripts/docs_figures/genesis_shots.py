@@ -325,7 +325,7 @@ def run_site(shot: str, machine: str, cams: tuple[str, ...], res: tuple[int, int
     from coaria.backends.genesis_site import SiteSimulator
     from coaria.backends.site_scenarios import build_scenario
     cfg, policy = build_scenario(machine, cameras=cams, camera_res=res, render_quality="fast",
-                                 **kw)
+                                 **{"motion": "kinematic", **kw})
     cfg.camera_fixed.update(extra_cameras or {})
     sim = SiteSimulator(cfg)
     ticks = cfg.physics_hz // CONTROL_HZ
@@ -384,7 +384,7 @@ def shot_fleet(compose_only: bool) -> None:
         from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
         cfg = FleetConfig(cameras=("overview",), camera_res=(1280, 720),
                           out_dir=str(SCRATCH / s), excavator="cad_backhoe", loader="cad_wl",
-                          truck="cad_truck", plant="cad")
+                          truck="cad_truck", plant="cad", motion="kinematic")
         sim = FleetSimulator(cfg)
         sim._render()
         fr = Frames(s, 10)

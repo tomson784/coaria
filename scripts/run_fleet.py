@@ -94,11 +94,12 @@ ap.add_argument("--out", default="outputs/fleet")
 ap.add_argument("--tag", default="")
 ap.add_argument("--cell", type=float, default=None,
                 help="T0 heightfield cell (m); default: the scene's (0.1, fleet 0.2). Coarser: fewer cells to dig / relax / draw, the terrain is drawn coarser")
-add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION, default="kinematic",
+add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION, default="dynamic",
                    choices=["dynamic", "kinematic"],
-                   help="motion model: kinematic excavator and loader (default); "
-                        "dynamic = roller-crawler backhoe and genesis_wl's dynamic wheel "
-                        "loader in the same scene (CAD models only; also with --granular-config). "
+                   help="motion model of the excavator and the loader: dynamic (default) = "
+                        "roller-crawler backhoe and genesis_wl's dynamic wheel "
+                        "loader in the same scene (CAD models only; also with --granular-config); "
+                        "kinematic = the poses follow the commands exactly. "
                         "Formerly --dynamics physical|kinematic")
 add_resistance_option(ap)
 add_config_options(ap)

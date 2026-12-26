@@ -95,6 +95,7 @@ from coaria.rendering.ego_camera import ego_pose
 from coaria.rendering.shading import fractal_noise
 from coaria.robots.camera_mounts import EGO_CAMERA, ego_mount
 from coaria.robots.kinematics import axis_angle
+from coaria.robots.registry import default_motion
 from coaria.robots.site_commands import SiteDriveCommand, SiteJointCommand, SiteState
 from coaria.robots.site_machines import SiteMachineSpec, site_machine
 from coaria.terrain.heightfield import (
@@ -261,10 +262,10 @@ class SiteConfig:
     grain_cut_fraction: float = 0.5  # at most this share of a cut / spill / pour becomes grains
     grain_settle_time: float = 0.8
     grain_bucket_max: int = 12  # rigid grains in the backhoe bucket
-    # "kinematic" (default) | "dynamic" (Genesis rigid body; cad_truck,
-    # cad_backhoe, cad_dozer, `site_physical`). physical_params: site_physical.PhysicalTruckParams
+    # "dynamic" (Genesis rigid body, `site_physical`) | "kinematic" (the pose follows the
+    # commands); None: `robots.registry.default_motion` of the machine. physical_params: site_physical.PhysicalTruckParams
     # (truck) / CrawlerParams (backhoe, dozer) or None (defaults)
-    motion: str = "kinematic"  # motion model; was `dynamics`
+    motion: str | None = None  # motion model, never None once made; was `dynamics`
     physical_params: object = None
     # digging resistance model of the terrain (coaria.terrain.resistance): "simple" | "wedge"
     # (kinematic motion model: its force is only logged; dynamic: cad_backhoe,
@@ -285,6 +286,10 @@ class SiteConfig:
     # visual triangle meshes the renderer draws, posed with the display linkage, cylinders and
     # rods included; and the vessel load of cad_truck)
     lidar_objects: str = "off"
+
+    def __post_init__(self) -> None:
+        if self.motion is None:
+            self.motion = default_motion(self.machine)
 
 
 # ---------------------------------------------------------------------------- simulator

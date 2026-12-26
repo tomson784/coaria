@@ -417,7 +417,8 @@ def test_free_scene_reaches_the_simulator_as_written(monkeypatch, tmp_path):
     from coaria.backends.genesis_site import Pile
     from coaria.backends.machine_scene import MachineEntry
     cfg = _run(monkeypatch, tmp_path, S.SCENE, "--config", str(FREE))["cfg"]
-    for part in (MachineEntry("digger_2", "cad_backhoe", (11.0, 2.5, 3.141592653589793)),
+    for part in (MachineEntry("digger_2", "cad_backhoe", (11.0, 2.5, 3.141592653589793),
+                              "dynamic"),
                  Pile((6.5, -7.0), 2.0, 1.1, 0.5), "terrain_size=(40.0, 30.0)",
                  "cameras=('overview',)", "render_mode='deferred'"):
         assert (part if isinstance(part, str) else repr(part)) in cfg
@@ -439,7 +440,7 @@ def test_free_scene_run_and_repeat(tmp_path):
                     for row in csv.DictReader(f)]
         return json.loads((out / "report.json").read_text()), rows
 
-    typed = ("--cameras", "", "--seconds", "8", "--material", "soil")
+    typed = ("--cameras", "", "--seconds", "8", "--material", "soil", "--motion", "kinematic")
     report, log = run(str(FREE), *typed)
     names = ["loader_1", "digger_1", "digger_2", "dozer_1"]
     assert list(report["machines"]) == names and len(log) == 160
@@ -453,6 +454,19 @@ def test_free_scene_run_and_repeat(tmp_path):
     idle, still = run(str(FREE), *typed, "--policy", "idle")
     assert {m["travel_m"] for m in idle["machines"].values()} == {0.0}
     assert all(row["loader_1_x"] == still[0]["loader_1_x"] for row in still)
+
+
+def test_free_scene_moves_simulated_machines_by_default(tmp_path):
+    pytest.importorskip("genesis")
+    r = subprocess.run([sys.executable, str(ROOT / "scripts" / "simulate.py"), str(FREE),
+                        "--out", str(tmp_path), "--cameras", "", "--seconds", "3"],
+                       capture_output=True, text=True, check=False, cwd=ROOT, timeout=300)
+    assert r.returncode == 0, r.stderr[-3000:]
+    report = json.loads((tmp_path / "report.json").read_text())
+    assert report["motion"] == "dynamic" and report["timing_s"]["physics"] > 0
+    assert {m["motion"] for m in report["machines"].values()} == {"dynamic"}
+    assert all(m["travel_m"] > 0.1 for m in report["machines"].values())
+    assert report["volume_error_max_m3"] < 1e-9
 
 
 def test_granular_region_that_is_no_number(monkeypatch, tmp_path, capsys):

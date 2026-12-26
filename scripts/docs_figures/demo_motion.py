@@ -210,7 +210,8 @@ def _site(machine):
         SM._CACHE.update(SM._cad_specs())
     from coaria.backends.genesis_site import SiteSimulator
     from coaria.backends.site_scenarios import build_scenario
-    cfg, pol = build_scenario(machine, cameras=(), out_dir=str(SCRATCH / machine))
+    cfg, pol = build_scenario(machine, cameras=(), out_dir=str(SCRATCH / machine),
+                              motion="kinematic")
     sim = SiteSimulator(cfg)
     assert "genesis" not in sys.modules
     return cfg, pol, sim

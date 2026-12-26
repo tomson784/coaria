@@ -122,8 +122,11 @@ def scene_of(machine: str, m: dict | None = None) -> str:
     return m["machines"][machine]["script"]
 
 
+DEFAULT_MOTION = "dynamic"  # what the demo scripts use without --motion
+
+
 def scene_motion(scene: str, m: dict | None = None) -> str:
-    """The scene's default motion model ([scripts.<scene>].motion)."""
+    """The motion model of the scene's plain cells ([scripts.<scene>].motion)."""
     m = m or load()
     return m["scripts"][scene].get("motion", "dynamic")
 
@@ -242,10 +245,10 @@ def _cell(m: dict, scene: str, machine: str, method: str, quality: str, ego: boo
         argv += v.get("args", [])
         match.update(v.get("match", {}))
     if motion == scene_motion(scene, m):
-        motion = ""  # the default: the plain cell, no argument
+        motion = ""  # the plain cell
     suffix = ""
+    argv += m["motion"][motion or scene_motion(scene, m)]["args"]  # always named
     if motion:
-        argv += m["motion"][motion]["args"]
         suffix = m["motion"][motion].get("id_suffix", motion)  # ids keep "physical"
     margs = _method_args(m, machine, method, scene)
     argv += [a.format(**mvars) for a in margs] + m["qualities"][quality]
@@ -395,6 +398,15 @@ def is_dry(r: dict) -> bool:
     return isinstance(g, (int, float)) and g == 0
 
 
+def _without_motion(argv: list[str]) -> list[str]:
+    """`argv` without --motion: older runs do not name the scene's own motion model, and
+    `run_matches` compares it by the report."""
+    if "--motion" not in argv:
+        return argv
+    i = argv.index("--motion")
+    return argv[:i] + argv[i + 2:]
+
+
 def recorded_argv(r: dict) -> list[str] | None:
     """The arguments of a run (no script path, no --out / --tag), when report.json has them."""
     p = r.get("provenance") if isinstance(r.get("provenance"), dict) else {}
@@ -472,7 +484,8 @@ def status(root: Path, classify, provenance, contains, only: list[Cell] | None =
                     if affects(ms, c) and not contains(prov, ms["date"])]
         a = recorded_argv(r)
         tbl = script_renamed_flags(c.argv[0]) if c.argv else None
-        if a is not None and canonical_argv(a, tbl) != canonical_argv(list(c.argv[1:]), tbl):
+        if a is not None and _without_motion(canonical_argv(a, tbl)) \
+                != _without_motion(canonical_argv(list(c.argv[1:]), tbl)):
             reasons.append("引数が変わった")
         out.append(Status(c, run, "stale" if reasons else "ok", reasons, prov["time"], commit,
                           r.get("wall_s"), r))

@@ -73,13 +73,14 @@ def test_site_machines_refuse_what_nyx_does_not_draw(option, text):
     from coaria.backends.genesis_site import SiteConfig, SiteSimulator
     with pytest.raises(ValueError, match=f"'nyx' is experimental.*{text}"):
         SiteSimulator(SiteConfig(machine="cad_backhoe", cameras=("chase",), renderer="nyx",
-                                 **option))
+                                 **{"motion": "kinematic", **option}))
 
 
 def test_fleet_refuses_particles_with_nyx():
     from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
     with pytest.raises(ValueError, match="'nyx' is experimental.*granular"):
-        FleetSimulator(FleetConfig(cameras=("overview",), renderer="nyx", granular=object()))
+        FleetSimulator(FleetConfig(cameras=("overview",), renderer="nyx", granular=object(),
+                                   motion="kinematic"))
 
 
 def test_solvers_are_drawn_as_one_and_hidden_entities_leave_the_picture():

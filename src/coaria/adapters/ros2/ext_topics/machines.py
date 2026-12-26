@@ -193,6 +193,7 @@ class ExcavatorAdapter:
                           terrain_origin=(-6.0, -8.0), terrain_size=(22.0, 18.0), piles=piles,
                           start=(0.0, 0.0, 0.0), init_joints=dict(EXCAVATOR_INIT),
                           physics_hz=1_000_000_000 // TICK_NS, cameras=(), scenery=False,
+                          motion="kinematic",
                           show_viewer=False, seed=c.seed)
         self.sim = SiteSimulator(scfg)  # headless: no Genesis scene is built
         self.spec = self.sim.spec

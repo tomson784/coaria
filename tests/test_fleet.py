@@ -17,7 +17,8 @@ pytestmark = pytest.mark.skipif(
 
 def test_fleet_loads_both_trucks_and_conserves_volume(tmp_path):
     from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
-    sim = FleetSimulator(FleetConfig(excavator_cycles=3, out_dir=str(tmp_path), **CAD))
+    sim = FleetSimulator(FleetConfig(excavator_cycles=3, out_dir=str(tmp_path),
+                                     **{"motion": "kinematic", **CAD}))
     v0 = sim.total_volume()
     settle, settled = sim._settle_load, set()
 

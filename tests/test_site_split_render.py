@@ -41,7 +41,7 @@ def _cmd(be, values, seq, ttl_ns=10**9):
 
 def _backend(tmp_path, machine="cad_backhoe", **kw):
     kw = {"grain_pool": 0, "out_dir": str(tmp_path), **kw}
-    cfg, _ = build_scenario(machine, **kw)
+    cfg, _ = build_scenario(machine, **{"motion": "kinematic", **kw})
     return SiteJointBackend(SiteSimulator(cfg))
 
 
@@ -182,7 +182,8 @@ def test_split_config_checks(tmp_path):
         _backend(tmp_path, cameras=("ego",), render_mode="later")
     with pytest.raises(ValueError, match="offscreen"):
         SiteSimulator(SiteConfig(machine="cad_backhoe", cameras=("ego",), render_mode="split",
-                                 show_viewer=True, grain_pool=0, out_dir=str(tmp_path)))
+                                 show_viewer=True, grain_pool=0, out_dir=str(tmp_path),
+                                 motion="kinematic"))
     kw = {"backend": "genesis", "joint_converter": "sample_skid_drive"}
     c = BridgeConfig(model="cad_backhoe", cameras=("ego",), render_mode="split", **kw)
     assert c.render_mode == "split"  # realtime: forced split (also what async picks in realtime)

@@ -195,7 +195,7 @@ def test_kinematic_model_rejects_torque_joints(sample_path):
     from coaria.backends.site_joint import SiteJointBackend
     from coaria.backends.site_scenarios import build_scenario
     from coaria.robots.site_commands import SiteJointCommand
-    cfg, _ = build_scenario(NAME, device="cpu")
+    cfg, _ = build_scenario(NAME, device="cpu", motion="kinematic")
     sim = SiteSimulator(cfg)
     with pytest.raises(ValueError, match=r"take torque commands.*--motion dynamic"):
         SiteJointBackend(sim)
@@ -209,7 +209,7 @@ def _kin_backend(monkeypatch, tmp_path):
     from coaria.backends.genesis_site import SiteSimulator
     from coaria.backends.site_joint import SiteJointBackend
     from coaria.backends.site_scenarios import build_scenario
-    cfg, _ = build_scenario(NAME, device="cpu")
+    cfg, _ = build_scenario(NAME, device="cpu", motion="kinematic")
     be = SiteJointBackend(SiteSimulator(cfg))
     be.connect()
     return be
@@ -288,7 +288,7 @@ def _crawler(monkeypatch, tmp_path=None):
     from coaria.backends.genesis_site import SiteSimulator
     from coaria.backends.site_physical import PhysicalSiteCrawler
     from coaria.backends.site_scenarios import build_scenario
-    cfg, _ = build_scenario(NAME, device="cpu")
+    cfg, _ = build_scenario(NAME, device="cpu", motion="kinematic")
     sim = SiteSimulator(cfg)  # kinematic simulator: the crawler only reads spec / kin / q
     ph = PhysicalSiteCrawler(sim)
     ph.entity = _Entity()
@@ -356,7 +356,7 @@ def test_built_in_crawlers_keep_velocity_mode_and_their_report(monkeypatch):
         assert sch.id == f"{m}_joints/0.1"
         assert {c.unit for c in sch.inputs} == {"rad/s"}
         assert joint_drives(m) is None
-        cfg, _ = build_scenario(m, device="cpu")
+        cfg, _ = build_scenario(m, device="cpu", motion="kinematic")
         sim = SiteSimulator(cfg)
         ph = PhysicalSiteCrawler(sim)
         assert set(ph.modes) == {"velocity"} and ph._drive_summary() == {}

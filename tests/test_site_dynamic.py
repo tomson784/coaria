@@ -14,7 +14,7 @@ import pytest
 np = pytest.importorskip("numpy")
 pytest.importorskip("trimesh")
 
-from coaria.backends.genesis_site import SiteSimulator
+from coaria.backends.genesis_site import SiteConfig, SiteSimulator
 from coaria.backends.site_physical import (
     BED_TORQUE_LIMIT,
     PHYSICAL_SITE_MACHINES,
@@ -78,14 +78,15 @@ def test_physical_truck_takes_the_mpm_dump():
         assert sim.physical and sim.particles and not sim._built
         assert cfg.granular_scene == "dump"
         assert sim._granular_opts().rigid_collision
-    kin, _ = build_scenario("cad_truck", granular="mpm", device="gpu")
+    kin, _ = build_scenario("cad_truck", granular="mpm", device="gpu", motion="kinematic")
     assert not SiteSimulator(kin)._granular_opts().rigid_collision  # unchanged (proxies MJCF)
 
 
-def test_motion_value_is_checked_and_the_default_stays_kinematic():
+def test_motion_value_is_checked_and_the_default_is_dynamic():
     cfg, _ = build_scenario("cad_truck")
     sim = SiteSimulator(cfg)
-    assert cfg.motion == "kinematic" and not sim.physical and not sim._built
+    assert cfg.motion == "dynamic" and sim.physical and not sim._built
+    assert SiteConfig(machine="cad_dozer").motion == "dynamic"
     with pytest.raises(ValueError, match="motion"):
         build_scenario("cad_truck", motion="rigid")
     assert PHYSICAL_SITE_MACHINES == ("cad_truck", "cad_backhoe", "cad_backhoe20", "cad_dozer")

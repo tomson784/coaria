@@ -46,7 +46,7 @@ height     = 1.1
 top_radius = 0.5
 
 [method]
-motion = "kinematic"                # the only motion model of this layout
+motion = "dynamic"                  # dynamic | kinematic; [[machines]] motion = ... for one machine
 cell   = 0.2                        # m
 
 [render]

@@ -338,7 +338,8 @@ def test_a_dozer_package_builds_and_pushes(monkeypatch, tmp_path):
     g = spec.tool.geometry
     assert (spec.kind, g.mode, g.side_spill_cost) == ("dozer", "push", 10.0)
     assert g.width == pytest.approx(3.0, abs=1e-6)
-    cfg, policy = build_scenario("box_dozer", grain_pool=0, out_dir=str(tmp_path))
+    cfg, policy = build_scenario("box_dozer", grain_pool=0, out_dir=str(tmp_path),
+                                 motion="kinematic")
     sim = SiteSimulator(cfg)
     st = sim.state()
     x0 = st.x

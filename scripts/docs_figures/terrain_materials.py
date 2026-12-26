@@ -509,7 +509,7 @@ def _conveyor_run():
     sys.path.insert(0, str(Path(__file__).parent))
     from coaria.backends.genesis_site import SiteSimulator
     from coaria.backends.site_scenarios import build_scenario
-    cfg, pol = build_scenario("cad_truck")
+    cfg, pol = build_scenario("cad_truck", motion="kinematic")
     sim = SiteSimulator(cfg)  # no cameras: step() never builds a Genesis scene
     st = sim.state()
     rec = {k: [] for k in ("t", "fed", "vessel", "spilled", "x", "tip", "conv")}

@@ -114,12 +114,14 @@ def _needs(*machines):
 
 def _site(machine, **kw):
     _needs(machine)
-    return genesis_site.SiteSimulator(build_scenario(machine, grain_pool=0, **kw)[0])
+    return genesis_site.SiteSimulator(build_scenario(machine, grain_pool=0,
+                                                     **{"motion": "kinematic", **kw})[0])
 
 
 def _fleet(physical=False, **kw):
     sim = object.__new__(genesis_fleet.FleetSimulator)
-    sim.cfg = genesis_fleet.FleetConfig(excavator="cad_backhoe", loader="cad_wl")
+    sim.cfg = genesis_fleet.FleetConfig(excavator="cad_backhoe", loader="cad_wl",
+                                        motion="kinematic")
     sim.physical, sim.proxies, sim.pool = physical, {}, None
     sim.dt = DT
     sim.__dict__.update(kw)

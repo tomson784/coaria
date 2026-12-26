@@ -122,6 +122,9 @@ def _pinned(script: str, o: dict, ncam: int) -> dict:
         o["--grains"] = "0"  # previous site: no pool
     if script.endswith("run_fleet.py"):
         o["--cell"] = "0.1"  # previous fleet default
+    # the script defaults of then, now given
+    o.setdefault("--motion", "kinematic" if "run_site" in script or "run_fleet" in script
+                 else "dynamic")
     return o
 
 

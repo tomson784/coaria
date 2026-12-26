@@ -51,7 +51,13 @@ from coaria.backends.site_unit import make_site_unit
 from coaria.core.contracts import ClockDomain, Observation, RobotState, SensorFrame, Stamp
 from coaria.core.naming import normalize_motion, render_fields
 from coaria.core.scene import MachineLink, SimClock, check_ticks
-from coaria.robots.registry import DUMP_TRUCK, WHEEL_LOADER, list_machines, machine_kind
+from coaria.robots.registry import (
+    DUMP_TRUCK,
+    WHEEL_LOADER,
+    default_motion,
+    list_machines,
+    machine_kind,
+)
 from coaria.robots.site_commands import SiteJointCommand
 from coaria.robots.site_machines import site_machine
 from coaria.terrain.heightfield import MATERIALS, HeightfieldTerrain
@@ -71,7 +77,7 @@ class MachineEntry:
     name: str
     model: str
     pose: tuple[float, float, float] = (0.0, 0.0, 0.0)
-    motion: str = "kinematic"
+    motion: str | None = None  # "dynamic" | "kinematic"; None: `registry.default_motion`
     joints: Mapping[str, float] | None = None  # role -> start value; None: the model's own
 
 
@@ -117,7 +123,8 @@ class SceneMachine(MachineLink):
         self.kind = kind
         self._timing = timing
         self.slot: _ToolSlot
-        self.motion = normalize_motion(entry.motion, "MachineEntry.motion")
+        self.motion = normalize_motion(entry.motion or default_motion(entry.model),
+                                       "MachineEntry.motion")
         self.dynamic = self.motion == "dynamic"
         out = Path(cfg.out_dir) / entry.name
         if kind == WHEEL_LOADER:
