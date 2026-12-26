@@ -265,8 +265,8 @@ class SiteConfig:
     motion: str = "kinematic"  # motion model; was `dynamics`
     physical_params: object = None
     # digging resistance model of the terrain (coaria.terrain.resistance): "simple" | "wedge"
-    # (kinematic motion model: its force is only logged; dynamic: cad_backhoe and cad_dozer
-    # only, it acts on the machine)
+    # (kinematic motion model: its force is only logged; dynamic: cad_backhoe,
+    # cad_backhoe20 and cad_dozer only, it acts on the machine)
     resistance: str = "simple"
     # LiDAR: mount names of coaria.robots.lidar_mounts (e.g. ("roof",)),
     # scan rate (divides physics_hz), pattern preset (coaria.rendering.lidar_model.PRESETS) and
@@ -383,6 +383,12 @@ class SiteSimulator:
         # the configuration can have changed since the motion model was taken from it
         check_resistance(c.resistance, "dynamic" if self.physical else "kinematic",
                          "SiteConfig.resistance", c.machine)
+        if self.physical and self._built and c.resistance != self._built_resistance:
+            from coaria.backends.site_physical import built_for_resistance
+            if built_for_resistance(c.machine):
+                raise ValueError(f"SiteConfig.resistance: the scene of {c.machine} was built for "
+                                 f"{self._built_resistance!r}; {c.resistance!r} needs a new "
+                                 "simulator")
         t = HeightfieldTerrain(c.terrain_size[0], c.terrain_size[1], c.cell, c.terrain_origin,
                                self.material, resistance=c.resistance)
         for p in c.piles:
@@ -850,7 +856,7 @@ class SiteSimulator:
         if self.spec.tool is not None and (c.cameras or c.show_viewer):
             from coaria.rendering.payload_heap import warm_up as warm_up_payload_heap
             warm_up_payload_heap()  # payload heap kernels: at setup, not at the first draw
-        self._built = True
+        self._built, self._built_resistance = True, c.resistance
         if self.particles:
             self._granular_reset()  # e.g. the small pile becomes particles
             self.v0 = self.total_volume()

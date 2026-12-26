@@ -83,6 +83,11 @@ REACTION_CLAMP_W = 1.25
 # 410 / 210 kN m) is the 9.7 deg coarse_rock case above. Before the mass fix: 150 / 320 /
 # 160 / 80.
 BH20_TORQUE = {"swing": 2.0e5, "boom": 3.2e5, "arm": 2.6e5, "bucket": 1.3e5}
+# The same with a digging resistance other than "simple" (provisional, not machine data): arm and
+# bucket 1.5 x. That resistance holds the bucket back while it digs. At the limits above the soil
+# turned the bucket back against its command, and at times the force dropped out with it; a dig
+# in coarse_rock asked for up to about 305 / 160 kN m. "simple" keeps the limits above
+BH20_TORQUE_RESISTANCE = {**BH20_TORQUE, "arm": 3.9e5, "bucket": 1.95e5}
 # Rate-command slew (rad/s^2, provisional, CrawlerParams.rate_accel). Without it the rate
 # command steps at phase changes, the stiff PD (omega 20 rad/s) puts out the torque limit,
 # and on the return swing (front sideways, boom lowering) the boom's +-320 kN m reaction
@@ -400,8 +405,15 @@ class CrawlerParams:
     reaction_rise_w: float = 0.0
 
 
-def crawler_params(machine: str) -> CrawlerParams:
-    """Default parameters of the physical crawlers."""
+def built_for_resistance(machine: str) -> bool:
+    """Whether the scene of the dynamic `machine` differs between the "simple" digging resistance
+    and the others (contacts or torque limits), so that a built one cannot change over."""
+    return machine in ELLIPTIC_FRICTION or machine == "cad_backhoe20"
+
+
+def crawler_params(machine: str, resistance: str = "simple") -> CrawlerParams:
+    """Default parameters of the physical crawlers. `resistance`: the digging resistance model of
+    the scene (cad_backhoe20 has other torque limits when it is not "simple")."""
     if machine == "cad_backhoe":
         # swing: P5 (42 kN m, fixed base). boom / arm / bucket: 1.5 x the largest torque of the
         # site dig with unlimited actuators (20 Hz samples, from 0.5 s after each phase change;
@@ -417,11 +429,13 @@ def crawler_params(machine: str) -> CrawlerParams:
         # the export's mass, lifted its rear). drawbar 2.5: with 1.0 the rigid chassis rested on a few rollers at a time, their
         # torque limits gave way and the dig dragged the machine 0.9 m toward the pile (the T0
         # reaction was 50-70 kN, 0.25-0.35 W); with 2.5 it moved at most 0.26 m. Roller mass
-        # 100 kg (1.4 t of the 7 t base). Joint torque limits: BH20_TORQUE (see there).
+        # 100 kg (1.4 t of the 7 t base). Joint torque limits: BH20_TORQUE,
+        # BH20_TORQUE_RESISTANCE (see there).
         # Re-checked with the fixed mass (2026-12-16, coarse_rock dig): 5 x 0.3 m pitched
         # 8-17 deg; drawbar 1.0 pitch 13.7 deg / slide 2.6 m, 1.5 roll 6.2 deg / 1.6 m, 2.0
         # stable but 0.7-0.8 m, 2.5 pitch 0.5 deg / 0.43 m. Kept.
-        return CrawlerParams(0.20, 100.0, 0.60, (2.6, 1.6, 0.5), dict(BH20_TORQUE), n_rollers=7,
+        torque = BH20_TORQUE if resistance == "simple" else BH20_TORQUE_RESISTANCE
+        return CrawlerParams(0.20, 100.0, 0.60, (2.6, 1.6, 0.5), dict(torque), n_rollers=7,
                              drawbar=2.5, rate_accel=dict(BH20_RATE_ACCEL))
     if machine == "cad_dozer":
         # 1.5 x the push with unlimited actuators (lift 176 kN m, tilt 13.5 kN m), rounded.
@@ -919,7 +933,7 @@ class PhysicalSiteCrawler:
     def __init__(self, sim, params: CrawlerParams | None = None) -> None:
         self.sim = sim
         spec = sim.spec
-        self.p = params or crawler_params(spec.name)
+        self.p = params or crawler_params(spec.name, sim.cfg.resistance)
         self.roles = list(spec.joints)
         self.driven = [spec.joints[r] for r in self.roles]
         self.group_of, self.props = lump_groups(sim.kin, parse_inertials(spec.urdf_text()),

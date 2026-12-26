@@ -352,22 +352,32 @@ def test_physical_backhoe_episode_digs_and_keeps_the_ledger(tmp_path, resistance
     assert np.hypot(xs[:, 0], xs[:, 1]).max() < 0.3  # stands where it was put
 
 
-def test_physical_backhoe20_episode_stays_level_and_carries_its_loads(tmp_path):
+@pytest.mark.parametrize("resistance", ["simple", "wedge"])
+def test_physical_backhoe20_episode_stays_level_and_carries_its_loads(tmp_path, resistance):
     """The 20 t backhoe with its provisional torque limits and rate slew. Bounds
     with margin from the runs of 2026-12-15 (export mass, old limits: roll / pitch 0.05 /
     0.08 deg, az_max about 22 m/s^2 at the settle of t = 0, 0.98-1.08 m3 carried with 60
     grains), still met after the mass fix and the torque review of 2026-12-16 (default dig:
     roll / pitch 0.06 / 0.02 deg, az 22 m/s^2, 1.06 m3); before the rate slew the return swing
-    lifted a track (roll 4.6 deg, az 85 m/s^2)."""
-    sim, policy, xs = _episode("cad_backhoe20", tmp_path, 20, 90)
+    lifted a track (roll 4.6 deg, az 85 m/s^2). The wedge resistance has higher arm and bucket
+    limits and meets the same bounds."""
+    sim, policy, xs = _episode("cad_backhoe20", tmp_path, 20, 90, resistance=resistance)
+    assert sim.terrain.resistance.name == resistance
     ph = _common_checks(sim, policy, xs)
     assert [p for p, _ in policy.log].count("dump") == 3
+    lim = ph["joint_torque_limit_Nm"]
+    assert (lim["arm"], lim["bucket"]) == ((2.6e5, 1.3e5) if resistance == "simple"
+                                           else (3.9e5, 1.95e5))
     assert np.hypot(xs[:, 0], xs[:, 1]).max() < 0.3
     assert abs(xs[:, 5]).max() < np.radians(1.5) and abs(xs[:, 6]).max() < np.radians(1.5)
     assert ph["az_max_m_s2"] < 40.0, ph["az_max_at"]
     carried = [v for v, a, b in zip(sim.payload_logged, sim.phases_logged,
                                     sim.phases_logged[1:]) if a == "swing_dump" and b == "dump"]
     assert len(carried) == 3 and min(carried) > 0.7, carried
+    sim.reset()  # the built scene serves its own resistance only
+    sim.cfg.resistance = {"simple": "wedge", "wedge": "simple"}[resistance]
+    with pytest.raises(ValueError, match=f"was built for '{resistance}'"):
+        sim.reset()
 
 
 @pytest.mark.parametrize("resistance", ["simple", "wedge"])
