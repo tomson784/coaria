@@ -54,7 +54,8 @@ LEGACY_MOTION: dict[str, str] = {"physical": "dynamic"}
 DIGGING_RESISTANCES: tuple[str, ...] = ("simple", "wedge")
 # Machines on which the force of a model other than "simple" acts in the dynamic motion model, in a
 # scene with one machine
-DYNAMIC_RESISTANCE_MACHINES: tuple[str, ...] = ("cad_backhoe", "cad_backhoe20", "cad_dozer")
+DYNAMIC_RESISTANCE_MACHINES: tuple[str, ...] = ("cad_wl", "cad_backhoe", "cad_backhoe20",
+                                                "cad_dozer")
 
 # Contract values renamed in revision 0.4.0 (used from S1/S2 on).
 STATE_SOURCES_LEGACY: dict[str, str] = {"privileged": "ideal"}

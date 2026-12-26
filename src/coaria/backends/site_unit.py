@@ -417,7 +417,7 @@ class CrawlerUnit(DynamicSiteUnit):
         t1 = time.perf_counter()
         self.interact(pose, terrain, dt)
         # before the command: the holding torque of the joints counts the load of this tick
-        ph.reaction(self.last, pose, self.edge, dt)
+        ph.reaction(self.last, pose, self.edge, dt, terrain.last_resistance)
         if custom:
             from coaria.backends.site_joint import drive_layout
             ph.command_drive(drive_layout(self.cfg.machine), c.rates, values, c.hold, self.w,

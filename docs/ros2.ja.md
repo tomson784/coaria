@@ -412,7 +412,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_wl --scenar
 | `--device` | `cpu` | `cpu`。`gpu` も選べますが、このイメージに CUDA の torch はありません（未確認） |
 | `--seed` | 0 | Genesis の乱数の種 |
 | `--motion` | 機械ごとの既定 | 運動モデル: `kinematic` か `dynamic`。省くと、ホイールローダーは `dynamic`、cad_backhoe・cad_backhoe20・cad_dozer・cad_truck は `kinematic`（16.6節）。ホイールローダーは `dynamic` だけです。`--motion kinematic` は拒否します（運動学的な型のホイールローダーは 4 値の `Action` だけを受けます） |
-| `--resistance` | `simple` | 掘削抵抗のモデル: `simple`、`wedge`。`wedge` の力は、運動学的な型では記録するだけ。動力学的な型では `cad_backhoe`、`cad_backhoe20`、`cad_dozer` のどれか 1 台の場面だけで使え、力を機械に加える。ここのホイールローダーは常に動力学的な型なので、`wedge` は拒否する。力の内訳は配信しない。`shm_host`（`--frontend cpp`）にも同じオプションがある |
+| `--resistance` | `simple` | 掘削抵抗のモデル: `simple`、`wedge`。`wedge` の力は、運動学的な型では記録するだけ。動力学的な型では `cad_wl`、`cad_backhoe`、`cad_backhoe20`、`cad_dozer` のどれか 1 台の場面だけで使え、力を機械に加える。ここのホイールローダーは常に動力学的な型なので、力が機械に加わる。力の内訳は配信しない。`shm_host`（`--frontend cpp`）にも同じオプションがある |
 | `--field`、`--no-scenery` | `pit`、背景あり | 背景のフィールド（`pit`、`river`）。背景を描かない |
 | `--plant` | `field` | ホイールローダーだけ: `field`（フィールドのプラント）か `cad`（`assets/models` のコンベヤ） |
 | `--cell` | 0.1 | 地形の格子（m） |

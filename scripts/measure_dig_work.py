@@ -265,13 +265,16 @@ def open_scene(case: str, common: dict):
 
         def host(rep):
             n, clamp = math.hypot(*map(float, rep.force)), be.cfg.max_terrain_force
+            applied, held = min(n, clamp), n > clamp
+            if be.cfg.resistance != "simple" and not be.kinematic:  # the weight is not limited
+                applied, held = float(be.unit.reaction_last), be.unit.resist_clamped
             f = lambda dofs: dg._np(be.robot.get_dofs_control_force(dofs)).astype(float)
             tau = f(be.unit.d.arm_dofs)
             return {"tau": tau.tolist(), "torque_read": math.isfinite(tau.sum()),
                     "at_limit": (abs(tau) >= 0.999 * ACTION_ARM_FORCE).tolist(),
                     "drive_limit": bool((abs(f(be.unit.d.wheel_dofs)) >= 0.999 * wheel).any()),
-                    "payload": float(be.gt.payload_volume), "applied": min(n, clamp),
-                    "grains": float(be.gt.rocks_in_bucket_volume), "clamp": n > clamp,
+                    "payload": float(be.gt.payload_volume), "applied": applied,
+                    "grains": float(be.gt.rocks_in_bucket_volume), "clamp": held,
                     "v_ref": float(be.targets_log[0])}
         wheel = be.cfg.tractive_force / 4 * be.spec.wheel_radius  # N m
         tool = loader_tool(be.unit, pol, lambda: be.gt.last, [ACTION_ARM_FORCE] * 3,

@@ -293,8 +293,8 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
     before, they apply to the site machines only: for the wheel loader their value is ignored
     (it stays "dynamic"; one UserWarning, `old_motion_ignored`).
     `resistance` (Genesis): digging resistance model, "simple" (default) or "wedge" (in the
-    dynamic motion model for cad_backhoe, cad_backhoe20 and cad_dozer only, ValueError
-    otherwise).
+    dynamic motion model for cad_wl, cad_backhoe, cad_backhoe20 and cad_dozer only,
+    ValueError otherwise).
     A site machine (`SITE_JOINT_MODELS`) is hosted as a
     `coaria.backends.site_joint.SiteJointBackend` (its site scenario: terrain, piles, material
     crushed stone; `scenario` does not apply, `material` only with `apply_material`): control

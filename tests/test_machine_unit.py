@@ -675,8 +675,8 @@ def test_dynamic_crawler_tick_order(monkeypatch, tmp_path):
     sim.step(1)
     assert [n for n, _ in log] == tick
     calls = dict(log)
-    rep, _pose, edge, dt = calls["reaction"]
-    assert rep is u.last and edge is u.edge and dt == u.dt
+    rep, _pose, edge, dt, parts = calls["reaction"]
+    assert rep is u.last and edge is u.edge and dt == u.dt and parts is t.last_resistance
     assert calls["command"][0] == u.v_ref == pytest.approx(0.8 * u.dt)
     assert calls["read"] == (0.0,) and u.t == u.dt  # the host advances the clock after it
     assert not sim.conveyor_on  # there is no bed to feed
