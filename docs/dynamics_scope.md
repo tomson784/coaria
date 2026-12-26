@@ -258,7 +258,7 @@ Neither motion model predicts the behavior of a real machine. The differences ar
 
 ### 3.8 Command loss, people and obstacles
 
-- When no command (`Action`) arrives or it expires, the Mock stops the wheels and holds the work equipment (`genesis_wl.py`).
+- When no command (`Action`) arrives or it expires, the Mock sets the travel speed to 0 and holds the joint angles (`mock.py`). The wheel loader of `genesis_wl.py` also stops the wheels and holds the work equipment.
 - People, obstacles, ROPS (rollover protective structure) and rollover margin are not handled.
 
 ### 3.9 Calibration

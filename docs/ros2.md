@@ -1700,7 +1700,7 @@ scripts/ros2_simple_teleop.sh up --viewer cad_backhoe             # software Ope
 scripts/ros2_simple_teleop.sh up --viewer --wsl-gpu cad_backhoe   # WSL2: GPU OpenGL (Mesa D3D12)
 ```
 
-- The bridge option `--viewer` (`BridgeConfig.viewer`, off by default) opens the Genesis interactive viewer window of the hosted machine: cad_wl and the site machines (cad_backhoe, cad_backhoe20, cad_dozer, cad_truck, machine packages). Then drive it with `ros2 topic pub` from `shell` as usual. Closing the window stops the bridge (then `down`).
+- The bridge option `--viewer` (`BridgeConfig.viewer`, off by default) opens the Genesis interactive viewer window of the hosted machine: cad_wl and the other machines (cad_backhoe, cad_backhoe20, cad_dozer, cad_truck, machine packages). Then drive it with `ros2 topic pub` from `shell` as usual. Closing the window stops the bridge (then `down`).
 - The viewer draws on the physics thread (as `scripts/run_site.py --viewer`), so the RTF may drop. Genesis' own real-time pacing of the viewer is off in the bridge (the bridge paces the physics itself).
 - Refused: with the Mock backend, with `--cameras` (the camera render modes of the bridge render offscreen), with `--frontend cpp`. lockstep is accepted but not verified.
 - `up --viewer` refuses to start when `DISPLAY` is not set on the host. It connects the display to the bridge container only; the network stays `none` and the ROS domain SIM 42:
