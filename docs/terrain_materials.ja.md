@@ -50,7 +50,7 @@
 | **表示だけ** | 地表と積載の岩、コンベヤ上と落下流の岩、背景の山、採石場の壁（fleet では壁・床の高さの場が別に衝突用の地面になる、下記） | なし（見た目だけ） | 使わない（debug mesh） | 関与しない | `backends/wl_visuals.py`、`backends/genesis_site.py:_draw_conveyor_flow`、`backends/scene_assets.py` |
 | 荷台の積荷 | 荷台の座標系の小さな T0 高さ場 | 積込み・緩和・排出 | 使わない（fleet ではトラックの質量に反映） | 地面とは別の台帳 | `terrain/vessel.py:VesselLoad` |
 
-**剛体粒プールは、`Material.grain`（`GrainSpec`）を持つ全材料（soil・crushed_stone・coarse_rock）で既定です**（`GenesisWLConfig.grain_pool=None` → 60、`grain_pool=0` / `--grains 0` で T0 だけ。粒子モード `--granular mpm|pbd` のときは自動で 0）。プールを持つときは、粒が入れるようにバケットを中空（板）にします。**地表と積載の表示用の石は別で、`display_stone_diameter` を持つ材料（coarse_rock）だけ**です（`wl_visuals.py:WLVisuals.rocky`）。剛体粒を作るのはホイールローダーの Genesis バックエンド（`genesis_wl`）と、複数台の `genesis_fleet.py`（`FleetConfig.grain_pool`、`run_fleet.py --grains`。2 つの道具で 1 つのプールを共有）です。`genesis_site.py` のバックホウ（油圧ショベル）・ドーザ・ダンプトラックもプールを持ちます。`run_site.py --grains` の既定は自動（60）で、ライブラリの既定の `SiteConfig.grain_pool` は 0 です（§4）。
+**剛体粒プールは、`Material.grain`（`GrainSpec`）を持つ全材料（soil・crushed_stone・coarse_rock）で既定です**（`GenesisWLConfig.grain_pool=None` → 60、`grain_pool=0` / `--grains 0` で T0 だけ。粒子モード `--granular mpm|pbd` のときは自動で 0）。プールを持つときは、粒が入れるようにバケットを中空（板）にします。**地表と積載の表示用の石は別で、`display_stone_diameter` を持つ材料（coarse_rock）だけ**です（`wl_visuals.py:WLVisuals.rocky`）。剛体粒を作るのはホイールローダーの Genesis バックエンド（`genesis_wl`）と、複数台の `genesis_fleet.py`（`FleetConfig.grain_pool`、`run_fleet.py --grains`。2 つの道具で 1 つのプールを共有）です。`genesis_site.py` のバックホウ（油圧ショベル）・ドーザ・ダンプトラックもプールを持ちます。`run_site.py --grains` の既定は自動（60）で、ライブラリの既定の `SiteConfig.grain_pool` は 0 です（§4）。`MachineScene`（`run_scene.py`）は、指定したときだけプールを持ちます。`--grains` と `MachineSceneConfig.grain_pool` の既定は 0 です（§4）。
 
 ベルトコンベヤの上を流れる大きめの粒は、材料とは無関係な**表示だけ**の岩です。台帳上は「0.25 m³/s のスカラーの流量」を落下点に足しているだけです（§5）。
 
@@ -302,6 +302,13 @@ soil・crushed_stone は剛体の密度を嵩密度 / (1 − porosity) にする
 - cad_backhoe・cad_backhoe20・cad_dozer・cad_truck だけ。`run_site.py --grains` の既定は自動（60）、`--grains 0` で T0 だけ、`--granular mpm` では自動で 0。`SiteConfig.grain_pool` のライブラリの既定は 0（外部トピックブリッジなどでヘッドレスに使うため）。
 - プールのときだけ、シーンを重力あり・substeps 2 で作って毎 tick step します（既定は CPU）。粒は地面の Plane と道具の代理（バックホウのバケット、ドーザの排土板。fleet と同じ MeshSet の代理）と当たり、T0 の山とは当たりません。
 - 出どころ: バックホウは切削とこぼれ・放土（fleet と同じ）、ドーザは排土板が削った量の一部を排土板の前に（`_blade_sink`）、ダンプは荷台を傾けて後端から流し出す量の一部をリップの後ろに（`_pour_grains`）。どれも量の最大 0.5（`grain_cut_fraction`）を粒にし、残りは高さ場のまま。ドーザとダンプの粒は積載にならず、地面・山に戻るだけです。
+
+**名前を付けた機械の場面（`machine_scene.py`、`run_scene.py`）**
+- `scene_grains.py:SceneGrains`。既定は 0 個です（`--grains`、`MachineSceneConfig.grain_pool`。`None` なら 60）。
+- 1 つのプールをすべての機械で共有します。発生の端数とバケットの中の上限は、機械ごとです。出どころは上と同じです。バケットは切削・こぼれ・放土、ブレードは切削、傾けた荷台は放土から出します（`parts/grain_sources.py`）。種類 `custom` の機械からは出ません。
+- 持ち主のバケットの中で落ち着いた粒はその積載へ、どれかの荷台の上で止まった粒はその荷台の荷へ、ほかは高さ場へ戻ります。
+- 粒が当たるのは、地面の Plane、動力学的な型の機械の車体、道具です。道具は、油圧ショベルのバケット、ドーザの排土板、運動学的な型のホイールローダーのバケットでは代理を使います。動力学的な型のホイールローダーでは、中空のバケット自身が当たります。運動学的な型の機械の車体と荷台、山とは当たりません。
+- 運動学的な型の機械の道具は、粒を地面の下へ押し抜くことがあります。その粒は `lost_fell` に数え、体積は高さ場に戻します。
 
 ![剛体粒プールの大きさ](images/terrain_materials/rock_pool_sizes.png)
 

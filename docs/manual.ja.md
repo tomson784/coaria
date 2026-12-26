@@ -223,7 +223,7 @@ $C run --rm coaria-nyx python scripts/run_fleet.py --renderer nyx --cameras over
 | 複数台の連携（バックホウ＋ホイールローダー＋ダンプ2台） | `scripts/run_fleet.py` | ダンプ2台が到着し、バックホウとホイールローダーがそれぞれ積み込み、ダンプが出ていく（4.4節） | ![](images/demo_motion/fleet_cad_overview.jpg) |
 | 好きな機械を好きな場所に | `scripts/simulate.py configs/sim/free_scene.toml` | どの機械も、自分の名前あての指令を受ける。付属のサンプルは関節を往復させるだけ（4.5節） | – |
 
-どのスクリプトも、材料は `--material` で選びます（既定は `run_dig.py` が `soil`、ほかは `crushed_stone`。6.2節）。剛体粒プールは既定で使います（6.3節）。`run_scene.py` に粒はありません。
+どのスクリプトも、材料は `--material` で選びます（既定は `run_dig.py` が `soil`、ほかは `crushed_stone`。6.2節）。剛体粒プールは既定で使います（6.3節）。`run_scene.py` だけは、`--grains` を付けたときだけ粒を使います。
 
 機種ごとにできること（スクリプトのオプション、`adapters/ros2/backend.py`、`configs/demos/manifest.toml`、[ros2.ja.md](ros2.ja.md) 12章・16章から。MPM は実験で `--device gpu` が要る。[granular_entities.ja.md](granular_entities.ja.md)）:
 
@@ -324,7 +324,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 | `[method]` | `motion` | `dynamic`（動力学的な型）、`kinematic`（運動学的な型） | `--motion` |
 | | `resistance` | 掘削抵抗のモデル: `simple`、`wedge`。`wedge` の力は、運動学的な型では記録するだけ。動力学的な型では `cad_wl`、`cad_backhoe`、`cad_backhoe20`、`cad_dozer` のどれか 1 台の場面だけで使え、力を機械に加える。`free` では使えない | `--resistance` |
 | | `cell` | 地形の格子（m） | `--cell` |
-| | `grains` | 剛体粒の数。0 は高さ場だけ。書かなければ自動。`free` では使えない | `--grains` |
+| | `grains` | 剛体粒の数。0 は高さ場だけ。書かなければ自動（`free` では粒なし） | `--grains` |
 | | `particles` | 粒子のプロファイルのパス（実験、6.4節）。`truck_loading` と `free` では使えない | `--granular-config` |
 | `[render]` | `cameras`、`resolution` | カメラ名のリスト、`[幅, 高さ]`（px） | `--cameras`、`--res` |
 | | `camera_hz` | 描画の周期（Hz）。`fleet` では使えない | `--camera-hz` |
@@ -615,14 +615,17 @@ print(digger.schema.named(obs["digger_1"].machine.values, outputs=True))
 - カメラやビューアを付けても、機械の動きは変わりません。
 - すべての機械が同じ地形で作業します。
 - どの機械の道具からこぼれた土も、ダンプトラックの荷台の上なら荷台に載ります。荷は荷台と一緒に動き、一緒に傾きます。荷台が約 20 度より傾くと後ろの縁から流れ出し、あおりより高く盛れた分は横の地面に落ちます。動力学的な型のトラックには、荷の質量がかかります。道具は荷台の荷をすり抜けます。`ground_truth()` とレポートでは、荷台の土量がトラックの積荷として出ます。
+- `--grains N` か、ファイルの `grains` で、すべての機械が共有する剛体粒を足せます（6.3節）。粒は、バケットとブレードが削った分、バケットがこぼした分、傾けた荷台が流した分から出ます。止まると、地形、バケット、荷台のどれかに戻ります。既定は 0 個です。作業中の 4 台では、60 個で RTF が 1.3 から 0.95 に下がりました（動力学的な型、カメラなし、10 s、2 回の平均、2026-12-27）。
+- 運動学的な型の機械で粒が当たるのは、バケットとブレードだけです。車体と荷台はすり抜けます。種類 `custom` の機械からは粒が出ません。
 - 山か機械の一部が地形の外にある、機械が山の上に立っている、機械どうしが重なっている、のどれかなら、理由を表示して、始める前に止まります。
-- ここでは使えないもの: `--resistance wedge`、剛体粒、粒子、LiDAR、レイトレーサー、Nyx、ROS のブリッジ。
+- ここでは使えないもの: `--resistance wedge`、粒子、LiDAR、レイトレーサー、Nyx、ROS のブリッジ。
 
 | オプション | 既定 | 説明 |
 |---|---|---|
 | `--policy` | `sample` | `sample`、`idle`（どの機械も動かない） |
 | `--motion` | `dynamic` | ファイルに `motion` を書いていない機械の運動モデル: `dynamic`、`kinematic` |
 | `--seconds` | 20（`--policy idle` では 30） | 実行の長さ |
+| `--grains` | 0 | すべての機械が共有する剛体粒の数（6.3節） |
 | `--cameras` | なし | `overview`・`top`（固定）、`follow_<名前>`（機械の後ろから）、`ego_<名前>`（機械に固定、5.1節） |
 | `--viewer`, `--realtime` | なし | 対話ウィンドウ。実時間より速く進めない |
 | `--render` | `deferred`（`--viewer` では `sync`） | `sync`・`deferred`（5.3節） |
@@ -929,6 +932,7 @@ python scripts/make_gif.py outputs/fleet/fleet_overview.mp4 out.gif \
 - soil の土塊どうしは、粘着・粘性減衰の力で小さな塊を保ちます（見た目で決めた値、`--grain-cohesion 0` で切る）。
 - 待機中の粒は描画しません（`--show-parked-grains` で描く）。
 - `run_site.py`、`run_fleet.py` も既定でプールを使います（`--grains`、既定は上と同じ 60。`run_fleet.py` では 2 つの道具で 1 つのプールを共有）。`SiteSimulator` を直接使うときは、`SiteConfig.grain_pool` の既定が 0（プールなし）です。
+- `run_scene.py` は、既定では粒を使いません。`--grains N` を付けると、すべての機械で 1 つのプールを共有します（4.5節）。レポートの `grains` に粒の数の集計が出ます。
 - 非推奨の別名（0.4.x の間、使うと警告が出る）: `--rocks` / `--show-parked-rocks`、設定の `rock_*`。report のキーは `grain_pool_size` / `grain_stats` です。
 
 ### 6.4 土の扱い方の選び方

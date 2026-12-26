@@ -2,7 +2,7 @@
 Genesis scene that holds the ground and the body of every machine in the dynamic motion model.
 
 It draws nothing: `scene_view` has a scene of its own, so cameras do not change the motion. Without
-a dynamic machine the scene host makes no `ScenePhysics`.
+a dynamic machine and rigid grains (`scene_grains`) the scene host makes no `ScenePhysics`.
 
 The machines meet each other: bodies, wheels and tracks as rigid bodies, the work links of a crawler
 with everything but the ground (`site_physical.set_tool_masks`). The piles do not collide; plates
@@ -16,14 +16,15 @@ from coaria.robots.registry import WHEEL_LOADER
 
 SUBSTEPS = 2
 # rigid collision pairs: the default of Genesis for one or two machines
-PAIRS_MIN, PAIRS_PER_MACHINE = 300, 150
+PAIRS_MIN, PAIRS_PER_MACHINE, PAIRS_PER_GRAIN = 300, 150, 12
 
 
 class ScenePhysics:
     """The bodies of `members` (dynamic `machine_scene.SceneMachine`s). Every unit gets its `tick`
-    and its `support` before `step`, which ends with the `sync` of each."""
+    and its `support` before `step`, which ends with the `sync` of each. `grains`: the
+    `scene_grains.SceneGrains` of the scene."""
 
-    def __init__(self, cfg, members) -> None:
+    def __init__(self, cfg, members, grains=None) -> None:
         import genesis as gs
 
         from coaria.backends.site_physical import add_tool_affinity
@@ -34,18 +35,23 @@ class ScenePhysics:
             sim_options=gs.options.SimOptions(dt=1.0 / cfg.physics_hz, substeps=SUBSTEPS),
             rigid_options=gs.options.RigidOptions(
                 enable_self_collision=False,
-                max_collision_pairs=max(PAIRS_MIN, PAIRS_PER_MACHINE * len(self.members))),
+                max_collision_pairs=max(PAIRS_MIN, PAIRS_PER_MACHINE * len(self.members))
+                + (PAIRS_PER_GRAIN * grains.n if grains is not None else 0)),
             show_viewer=False)
         self.scene.add_entity(gs.morphs.Plane(visualization=False))
         for m in self.members:
             u = m.unit
             if m.kind == WHEEL_LOADER:
-                u.add_entities(self.scene, gs, hollow_bucket=False, visible=False)
+                u.add_entities(self.scene, gs, hollow_bucket=grains is not None, visible=False)
                 add_tool_affinity(u.entity)
             else:
                 u.add_entities(self.scene, gs, Path(cfg.out_dir) / m.name)
                 add_tool_affinity(u.phys.entity)
+        if grains is not None:
+            grains.add_entities(self.scene)
         self.scene.build()
+        if grains is not None:
+            grains.post_build()
         for m in self.members:
             m.unit.post_build()
 

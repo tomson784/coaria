@@ -223,7 +223,7 @@ What you can do (one command per machine type; the options are in §4.1 to §4.5
 | Multi-machine (excavator + wheel loader + 2 dump trucks) | `scripts/run_fleet.py` | 2 dump trucks arrive, the excavator and the wheel loader each load one, and the dump trucks leave (§4.4) | ![](images/demo_motion/fleet_cad_overview.jpg) |
 | Any machines at any place | `scripts/simulate.py configs/sim/free_scene.toml` | Every machine takes commands under its own name; the sample only moves the joints to and fro (§4.5) | – |
 
-All scripts select the material with `--material` (default `soil` for `run_dig.py` and `crushed_stone` for the others; §6.2) and use the rigid grain pool by default (§6.3); `run_scene.py` has no grains.
+All scripts select the material with `--material` (default `soil` for `run_dig.py` and `crushed_stone` for the others; §6.2) and use the rigid grain pool by default (§6.3). The exception is `run_scene.py`: it has no grains unless you set `--grains`.
 
 What each machine supports (from the scripts' options, `adapters/ros2/backend.py`, `configs/demos/manifest.toml` and [ros2.md](ros2.md) §12 and §16; MPM is experimental and needs `--device gpu`, [granular_entities.md](granular_entities.md)):
 
@@ -324,7 +324,7 @@ Keys of the file:
 | `[method]` | `motion` | `dynamic`, `kinematic` | `--motion` |
 | | `resistance` | Digging resistance model of the terrain: `simple`, `wedge`. In the kinematic motion model the force of `wedge` is only logged. In the dynamic motion model `wedge` is available only for a single `cad_wl`, `cad_backhoe`, `cad_backhoe20` or `cad_dozer`, where it acts on the machine. Not in `free` | `--resistance` |
 | | `cell` | Terrain grid (m) | `--cell` |
-| | `grains` | Number of rigid grains. 0 = heightfield only. Omitted = automatic. Not in `free` | `--grains` |
+| | `grains` | Number of rigid grains. 0 = heightfield only. Omitted = automatic (none in `free`) | `--grains` |
 | | `particles` | Path of a particle profile (experimental, §6.4). Not in `truck_loading` and `free` | `--granular-config` |
 | `[render]` | `cameras`, `resolution` | List of camera names, `[width, height]` (px) | `--cameras`, `--res` |
 | | `camera_hz` | Rendering rate (Hz). Not in `fleet` | `--camera-hz` |
@@ -615,14 +615,17 @@ print(digger.schema.named(obs["digger_1"].machine.values, outputs=True))
 - Cameras and the viewer do not change the motion.
 - All machines work on the same terrain.
 - A dump truck carries what any tool spills over its bed. The load rides and tips with the bed. It pours over the rear edge once the bed is tipped more than about 20 degrees, and what is heaped above a side board falls beside the truck. A dynamic truck carries the mass of the load. Tools pass through the load. `ground_truth()` and the report give the volume of the bed as the payload of the truck.
+- `--grains N`, or `grains` in the file, adds rigid grains that all machines share (§6.3). They come out of what the buckets and blades cut, what the buckets spill and what a tipped bed pours, and go back into the terrain, a bucket or a truck bed when they come to rest. The default is 0: with 60 grains, four working machines ran at RTF 0.95 instead of 1.3 (dynamic, no camera, 10 s, mean of two runs, 2026-12-27).
+- The bodies and beds of kinematic machines do not stop the grains, only their buckets and blades do. A machine of kind `custom` gives no grains.
 - The run stops at the start with a message if a pile or a machine is not completely on the terrain, or if a machine stands on a pile or overlaps another machine.
-- Not available here: `--resistance wedge`, rigid grains, particles, LiDAR, the ray tracer, Nyx and the ROS bridge.
+- Not available here: `--resistance wedge`, particles, LiDAR, the ray tracer, Nyx and the ROS bridge.
 
 | Option | Default | Description |
 |---|---|---|
 | `--policy` | `sample` | `sample`, `idle` (every machine stands still) |
 | `--motion` | `dynamic` | Motion model of the machines that set no `motion` in the file: `dynamic`, `kinematic` |
 | `--seconds` | 20 (30 with `--policy idle`) | Length of the run |
+| `--grains` | 0 | Number of rigid grains that all machines share (§6.3) |
 | `--cameras` | None | `overview`, `top` (they stand still), `follow_<name>` (behind a machine), `ego_<name>` (fixed to its body, §5.1) |
 | `--viewer`, `--realtime` | None | Interactive window; not faster than the wall clock |
 | `--render` | `deferred` (`sync` with `--viewer`) | `sync`, `deferred` (§5.3) |
@@ -929,6 +932,7 @@ With the wheel loader (`run_dig.py`, `run_truck_loading.py`), part of the cut an
 - Soil clods keep small lumps together through cohesion and viscous damping forces (values chosen by appearance; `--grain-cohesion 0` turns them off).
 - Parked grains are not rendered (`--show-parked-grains` renders them).
 - `run_site.py` and `run_fleet.py` also use the pool by default (`--grains`, default 60 as above; in `run_fleet.py` the two tools share one pool). When you use `SiteSimulator` directly, `SiteConfig.grain_pool` defaults to 0 (no pool).
+- `run_scene.py` uses no grains by default. With `--grains N` all machines share one pool (§4.5). Its report has the counts under `grains`.
 - Deprecated aliases (during 0.4.x, with a deprecation warning): `--rocks` / `--show-parked-rocks` and the `rock_*` config fields. The report keys are `grain_pool_size` / `grain_stats`.
 
 ### 6.4 Choosing how soil is simulated

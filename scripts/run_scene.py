@@ -65,6 +65,9 @@ ap.add_argument("--motion", default=None, choices=["dynamic", "kinematic"],
                      "package without a dynamic model)")
 ap.add_argument("--material", default="crushed_stone",
                 help="terrain material (coaria.terrain.heightfield.MATERIALS)")
+ap.add_argument("--grains", type=int, default=0,
+                help="number of rigid grains that all machines share (0, default: height field "
+                     "only)")
 ap.add_argument("--cell", type=float, default=0.2, help="T0 heightfield cell (m)")
 ap.add_argument("--out", default="outputs/scene")
 ap.add_argument("--tag", default="")
@@ -94,7 +97,7 @@ cfg = MachineSceneConfig(
     piles=tuple(Pile((p["x"], p["y"]), p["radius"], p["height"], p.get("top_radius", 0.0),
                      p.get("length", 0.0))
                 for p in args.piles),
-    material=args.material, cell=args.cell, **area, out_dir=str(out),
+    material=args.material, cell=args.cell, grain_pool=args.grains, **area, out_dir=str(out),
     cameras=cams, camera_res=res, camera_hz=args.camera_hz,
     render_mode=args.render, renderer=args.renderer, render_quality=args.quality,
     render_overrides=args.quality_set, render_randomize=args.randomize_camera,
@@ -167,7 +170,7 @@ report = {
                      "command_state": obs[n].machine.command_state.value,
                      "feedback": m.schema.named(obs[n].machine.values, outputs=True)}
                  for n, m in scene.machines.items()},
-    "machine_contacts": scene.machine_contacts(),
+    "machine_contacts": scene.machine_contacts(), "grains": scene.grain_summary(),
     "cameras": list(cams), "camera_res": cfg.camera_res, "camera_hz": cfg.camera_hz,
     "render": args.render, "renderer": args.renderer, "quality": args.quality,
     "field": args.field, "scenery": cfg.scenery,

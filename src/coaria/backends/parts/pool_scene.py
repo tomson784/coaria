@@ -13,13 +13,26 @@ import numpy as np
 
 from coaria.backends.genesis_tool_proxy import PROXY_MASK, ToolProxy
 from coaria.backends.parts.grain_pool import GrainPool
-from coaria.terrain.heightfield import HeightfieldTerrain
+from coaria.robots.registry import DOZER
+from coaria.terrain.heightfield import BucketGeometry, HeightfieldTerrain
 from coaria.terrain.tool_plates import ToolPlates
 
 WARMUP_GRAINS = 8  # grains dropped on the ground during the warm-up (at most)
 WARMUP_STEPS = 40
 PROXY_ERR_LOGGED = 0.05  # m, tracking errors above this are listed in the log ...
 PROXY_JUMPS_MAX = 20  # ... the first ones only
+
+
+def proxy_plates(kind: str, geom: BucketGeometry) -> ToolPlates:
+    """Plates of the proxy of a bucket, or of the blade of a dozer (tool link frame)."""
+    from coaria.terrain import tool_plates as TP
+    if kind != DOZER:
+        return TP.bucket_plates(geom)
+    if geom.blade_face_xz:  # moldboard plates on the drawn face, end plates within it
+        return TP.blade_face_plates(geom.blade_face_xz, geom.width, 0.05)
+    # no mesh face (trimesh missing): 2 chords bowed back by 6 cm, 30 cm end plates
+    return TP.blade_plates(geom.edge_xz, geom.lip_xz, geom.width, 0.05, n_chord=2, sagitta=0.06,
+                           end_depth=0.3)
 
 
 def add_tool_proxy(scene, plates: ToolPlates, name: str, out_dir: Path) -> ToolProxy:

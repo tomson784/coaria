@@ -44,6 +44,7 @@ import numpy as np
 
 from coaria.backends import gl_context
 from coaria.backends.parts.grain_pool import pool_spheres, resolve_pool_size
+from coaria.backends.parts.grain_sources import blade_grains, pour_grains
 from coaria.backends.parts.loader_kinematics import POOL_JUMP_SPEED, _calm_pose, carry_grains
 from coaria.backends.parts.pool_scene import (
     add_proxy_grain_pool,
@@ -51,6 +52,7 @@ from coaria.backends.parts.pool_scene import (
     attach_pool,
     check_proxies,
     drive_proxies,
+    proxy_plates,
     warm_up_pool,
 )
 from coaria.backends.parts.scene_draw import (
@@ -1300,20 +1302,9 @@ class SiteSimulator:
         """name -> (ToolPlates, link) of the tool proxies of this machine (tool link frames)."""
         from coaria.terrain import tool_plates as TP
         s = self.spec
-        if s.kind == "excavator":
-            return {"bucket_proxy": (TP.bucket_plates(s.tool.geometry), s.tool.link)}
-        if s.kind == "dozer":
-            g = s.tool.geometry
-            if g.blade_face_xz:
-                # moldboard plates on the drawn face, end plates within it (2026-12-19: the
-                # 2 chords bowed back by 6 cm lay up to 0.13 m in front of the drawn face and
-                # the 30 cm end plates up to 0.47 m)
-                return {"blade_proxy": (TP.blade_face_plates(g.blade_face_xz, g.width, 0.05),
-                                        s.tool.link)}
-            # no mesh face (trimesh missing): 2 chords bowed back by 6 cm, 30 cm end plates
-            return {"blade_proxy": (TP.blade_plates(g.edge_xz, g.lip_xz, g.width, 0.05,
-                                                    n_chord=2, sagitta=0.06, end_depth=0.3),
-                                    s.tool.link)}
+        if s.kind != "dump_truck":
+            name = "blade_proxy" if s.kind == "dozer" else "bucket_proxy"
+            return {name: (proxy_plates(s.kind, s.tool.geometry), s.tool.link)}
         box = s.extra["vessel_box"]
         bed = TP.bed_plates(box, tailgate=False)
         gate = TP.ToolPlates((self._gate_plate(box),))
@@ -1734,73 +1725,17 @@ class SiteSimulator:
     def _pool_spill(self, out: float, geom, pose: BucketPose) -> float:
         return self.pool.spill_sink(out, geom, self._calm(pose))
 
-    def _pool_rate(self, cap: int) -> int:
-        """Grains due this tick at cfg.grain_spawn_rate (the pool's remainder), at most cap."""
-        p = self.pool
-        p._rate_acc += self.cfg.grain_spawn_rate / self.cfg.physics_hz
-        n = int(p._rate_acc)
-        p._rate_acc -= n
-        return min(n, cap)
-
     def _blade_sink(self, dv: float, geom, pose: BucketPose) -> float:
-        """Dozer cut sink: part of what the blade cuts (<= grain_cut_fraction) becomes grains in
-        front of the moldboard, on its upper part (30-90 % of edge -> top), 0.1 m + radius ahead
-        of the face (blade +x, the front of `blade_plates`), lifted above the T0 surface there,
-        with the blade's velocity plus 0.6 m/s forward. The rest is pushed ahead by the T0
-        terrain as before (no double counting)."""
-        n = self._pool_rate(2)
-        if n <= 0:
-            return 0.0
-        pose = self._calm(pose)
-        rng = np.random.default_rng(self._tick + 13)
-        e, lip = np.asarray(geom.edge_xz, float), np.asarray(geom.lip_xz, float)
-        R, o = pose.rotation, pose.origin
-        t = self.terrain
-        pool = self.pool
-        fwd = R @ np.array([1.0, 0.0, 0.0])
-        fwd_h = np.array([fwd[0], fwd[1], 0.0]) / max(float(np.hypot(fwd[0], fwd[1])), 1e-9)
-
-        def positions(idx):
-            m = len(idx)
-            r = pool.radius[idx]
-            a = rng.uniform(0.3, 0.9, m)
-            pxz = e + a[:, None] * (lip - e)
-            pb = np.column_stack([pxz[:, 0] + 0.1 + r,
-                                  rng.uniform(-1, 1, m) * (geom.width / 2 - 0.3), pxz[:, 1]])
-            pw = pb @ R.T + o
-            h = t.heights_at(pw[:, 0], pw[:, 1])
-            pw[:, 2] = np.maximum(pw[:, 2], h + r + 0.02)
-            return pw, pose.velocity[None] + 0.6 * fwd_h[None]
-        return pool._spawn(dv * self.cfg.grain_cut_fraction, n, positions)
+        """Dozer cut sink (`grain_sources.blade_grains`)."""
+        return blade_grains(self.pool, dv, geom, self._calm(pose))
 
     def _pour_grains(self, out: float, Rv: np.ndarray, lip: np.ndarray) -> float:
-        """Truck tipping: part of the pour (<= grain_cut_fraction) leaves the rear lip as grains,
-        0.15 m + radius behind it, across the bed width, above the T0 surface, with the lip's
-        velocity plus 0.8 m/s backwards (bed -x, horizontal)."""
+        """Truck tipping (`grain_sources.pour_grains`)."""
         v_lip = np.zeros(3) if self._lip_prev is None else (lip - self._lip_prev) / self.dt
         self._lip_prev = lip.copy()
         if float(np.linalg.norm(v_lip)) > self._jump_speed:
             v_lip = np.zeros(3)
-        n = self._pool_rate(4)
-        if n <= 0 or out <= 0:
-            return 0.0
-        rng = np.random.default_rng(self._tick + 17)
-        (_, _), (y0, y1), _ = self.spec.extra["vessel_box"]
-        back = Rv @ np.array([-1.0, 0.0, 0.0])
-        back_h = np.array([back[0], back[1], 0.0]) / max(float(np.hypot(back[0], back[1])),
-                                                         1e-9)
-        side = Rv @ np.array([0.0, 1.0, 0.0])
-        t, pool = self.terrain, self.pool
-
-        def positions(idx):
-            m = len(idx)
-            r = pool.radius[idx]
-            y = rng.uniform(y0 + 0.25, y1 - 0.25, m)
-            pw = lip[None] + (0.15 + r)[:, None] * back_h[None] + y[:, None] * side[None]
-            h = t.heights_at(pw[:, 0], pw[:, 1])
-            pw[:, 2] = np.maximum(pw[:, 2], h + r + 0.02)
-            return pw, v_lip[None] + 0.8 * back_h[None]
-        return pool._spawn(out * self.cfg.grain_cut_fraction, n, positions)
+        return pour_grains(self.pool, out, Rv, lip, v_lip, self.spec.extra["vessel_box"][1])
 
     def _carry_grains(self, name: str, T_a: np.ndarray, T_b: np.ndarray) -> None:
         """A tool pose jump (faster than POOL_JUMP_SPEED, e.g. the base plane fit stepping onto
