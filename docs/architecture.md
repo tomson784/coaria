@@ -417,7 +417,7 @@ Images are drawn by the Genesis 1.5.0 rendering system. COARIA passes display me
 
 ### 8.5 Nyx (experimental)
 
-Nyx is a Genesis plugin (`gs-nyx-plugin`), a Vulkan GPU path tracer. The wheel loader (`run_dig.py`), the single site machines (`run_site.py`: `cad_backhoe`, `cad_backhoe20`, `cad_dozer`, `cad_truck`) and the fleet (`run_fleet.py`) offer it with `--renderer nyx` (quality `balanced`, the default, or `camera`). The rasterizer stays the default renderer.
+Nyx is a Genesis plugin (`gs-nyx-plugin`), a Vulkan GPU path tracer. The wheel loader (`run_dig.py`, `run_truck_loading.py`), the single site machines (`run_site.py`: `cad_backhoe`, `cad_backhoe20`, `cad_dozer`, `cad_truck`) and the fleet (`run_fleet.py`) offer it with `--renderer nyx` (quality `balanced`, the default, or `camera`). The rasterizer stays the default renderer.
 
 - **Environment**: native Linux and a GPU with the Vulkan ray tracing extensions. It cannot be used on WSL2 (the only visible device is llvmpipe, and Mesa dozen has no ray tracing extensions). The plugin needs numpy below 2.4 while COARIA pins 2.5.5, so it goes into a venv of its own. There is also a Docker image ([manual.md §2.6](manual.md#26-nyx-in-docker-experimental)).
 
@@ -434,7 +434,11 @@ Nyx is a Genesis plugin (`gs-nyx-plugin`), a Vulkan GPU path tracer. The wheel l
 - **Machines that are only drawn**: with `--motion dynamic` the display machine of a site machine, and always most machines of the fleet, are in the Kinematic solver, but the plugin reads the rigid solver only. `NyxMirror` shows both as one. Rigid grains not in use are hidden below the floor.
 - **Refused** (`ValueError`): particles, the viewer and depth cameras; for the wheel loader also kinematic motion, the rigid grain pool and `async` rendering; for the site machines also `split` rendering.
 - **Image time**: images are read at once even with `deferred`, so `frames` holds the image one camera tick newer than `deferred` with the rasterizer (its acquisition stamp is right).
-- **Version**: it depends on plugin internals, so only 0.1.12 is accepted. The sun intensity was set by eye and is provisional.
+- **Version and license**: it depends on plugin internals, so only 0.1.12 is accepted. No license statement was found in the PyPI packages of `gs-nyx` and `gs-nyx-plugin` 0.1.12. COARIA does not contain them; users install them. Do not distribute the Docker image with Nyx in it.
+- **Look**: the sun intensity was set by eye and is provisional. A thin dashed black line can appear at the foot of a pile (presumably a shadow, because the drawn terrain lies 2 cm above the floor; not fixed).
+- **Cache**: the plugin writes `__nyx_cache__/` into the working directory (134 MB here, in `.gitignore`). It is made again when deleted.
+- **Environment variables**: in a shell that has sourced ROS 2, use `env -u LD_LIBRARY_PATH PYTHONNOUSERSITE=1` (and only `src` in `PYTHONPATH`), so that the ROS Python packages and libraries do not mix with the venv.
+- **Not checked**: the ROS 2 bridge, other GPUs and drivers, `--device gpu`.
 
 Measured (2026-12-26, Ubuntu 24.04, RTX 2080 Ti, driver 580.196.07, physics on the CPU, `cad_wl` digging soil, 640x360, `balanced`, `deferred`, one control step = 50 ms, no ROS, 13 s after the first second):
 

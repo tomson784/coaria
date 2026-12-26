@@ -398,8 +398,8 @@ PYTHONPATH=src python scripts/run_dig.py --cameras side,front,chase,closeup --qu
 | `--res` | `640x360` | Camera resolution (size of the output images) |
 | `--camera-hz` | 20 | Rendering rate |
 | `--render` | `deferred` (`sync` with `--viewer`) | `deferred` (deferred readback: render within the `step()` call, the control step, read back at the next camera period), `sync` (render and read within the `step()` call), `async` (separate process, waits for the previous frame), `async-drop` (separate process, skips when busy). §5.3 |
-| `--renderer` | `rasterizer` | Rendering method: `rasterizer` (real time, §5.4) / `raytracer` (ray tracer, offline, §5.5) |
-| `--quality` | `fast` (rasterizer), `camera` (raytracer) | Look: `fast` / `balanced` / `camera` (§5.4). The ray tracer offers only `camera` |
+| `--renderer` | `rasterizer` | Rendering method: `rasterizer` (real time, §5.4) / `raytracer` (ray tracer, offline, §5.5) / `nyx` (experimental, [architecture.md §8.5](architecture.md#85-nyx-experimental)) |
+| `--quality` | `fast` (rasterizer), `camera` (raytracer), `balanced` (nyx) | Look: `fast` / `balanced` / `camera` (§5.4). The ray tracer offers only `camera`, nyx `balanced` and `camera` |
 | `--quality-set` | none | Individual overrides of the render settings (example `supersample=1,sky_haze=0`) |
 | `--randomize-camera` | none | Draws the image post-processing parameters from ranges per camera (reproducible with the seed). Changes only the look of the image, not the camera pose or field of view |
 | `--no-shadow` | none | Turns off shadow rendering (for any preset) |
@@ -625,7 +625,7 @@ Measured values per number of cameras and resolution are in [rtf_matrix.md](rtf_
 
 ### 5.4 Render settings: renderer and quality
 
-Two options set the rendering. `--renderer` is the rendering method: `rasterizer` (default, Genesis rasterizer, real time) or `raytracer` (§5.5, offline). `--quality` is the look and trades a closer-to-real appearance (camera-like post-processing) against real-time performance: `fast`, `balanced` or `camera`. Only the ray tracer computes physically based light transport; the rasterizer is not photorealistic with any quality. Physics, terrain, sensor timing and the contract do not change; only the pixels and the rendering time change.
+Two options set the rendering. `--renderer` is the rendering method: `rasterizer` (default, Genesis rasterizer, real time), `raytracer` (§5.5, offline) or `nyx` (experimental). `--quality` is the look and trades a closer-to-real appearance (camera-like post-processing) against real-time performance: `fast`, `balanced` or `camera`. Only the ray tracer and nyx compute physically based light transport; the rasterizer is not photorealistic with any quality. Physics, terrain, sensor timing and the contract do not change; only the pixels and the rendering time change.
 
 The ray tracer offers only `camera`: `--renderer raytracer` with `--quality fast` or `balanced` is an error, and without `--quality` it uses `camera`. Configs and the bridge use the same pair (`renderer`, `render_quality`). Deprecated aliases (during contract 0.4.x, with a deprecation message): the single-word presets. `--quality photo` is `--quality camera`, `--quality raytrace` is `--renderer raytracer --quality camera` (the settings are unchanged).
 
@@ -1213,6 +1213,7 @@ Skipped items are those skipped when Genesis, a GPU, ROS 2 (rclpy), OptiX, local
 | `test_extension_points.py` | Terrain extension points (`terrain/protocol.py`) |
 | `test_numba_*.py` | Match between the numba kernels and the NumPy implementations (bit for bit for terrain), fallback to NumPy without numba or with `COARIA_*_KERNEL=numpy` |
 | `test_raytracer.py` | Meshes copied to the ray tracer (color, position, update, hiding). Skipped without OptiX. On WSL2 run it with `COARIA_OPTIX_DIR` |
+| `test_nyx_mirror.py`, `test_nyx_urdf.py` | Mesh conversion, triangle budget, the two solvers as one and the refused options of `--renderer nyx` (runs without Nyx; the images are not tested automatically) |
 
 ---
 

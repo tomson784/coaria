@@ -70,12 +70,13 @@
 | 物理 | Genesis の剛体。CAD の全機種に動力学的な型と運動学的な型（[dynamics_scope.ja.md](docs/dynamics_scope.ja.md)）。既定は、ホイールローダーの掘削とトラック積込みが動力学的、`run_site.py`（cad_backhoe・cad_backhoe20・cad_dozer・cad_truck）と複数台デモが運動学的 | 動力学的な型は実行ごとにビット単位では再現しない |
 | T0 地形と剛体粒プール | 高さ場＋体積の台帳。掘削・トラック積込み・site・複数台のデモでは剛体粒プールが既定（`--grains 0` で切る） | 土の内部応力は扱わない。材料の値は校正していない |
 | 複数台の連携 | 1 枚の地形を複数の機械で共有し、配車の合図で協調する（`run_fleet.py`） | 配置はデモ用で、現場のデータではない |
-| カメラ | 多視点、非同期の描画と読み戻しの遅延（描画結果を 1 カメラ周期遅れで読み戻す。deferred shading ではない）、描画の設定 `--renderer` (`rasterizer` / `raytracer`) × `--quality` (`fast` / `balanced` / `camera`)、カメラの見た目のばらつき、`ego` 視点。ROS 2 のブリッジで深度画像（opt-in） | カメラが多いと描画が費用の大半になる |
+| カメラ | 多視点、非同期の描画と読み戻しの遅延（描画結果を 1 カメラ周期遅れで読み戻す。deferred shading ではない）、描画の設定 `--renderer` (`rasterizer` / `raytracer` / 実験的な `nyx`) × `--quality` (`fast` / `balanced` / `camera`)、カメラの見た目のばらつき、`ego` 視点。ROS 2 のブリッジで深度画像（opt-in） | カメラが多いと描画が費用の大半になる |
 | LiDAR | 高さ場へのレイキャスト、ほかの物体（opt-in。機械・トラックは描画と同じ三角形メッシュ、`[sim]` の numba を使う）、PointCloud2 の `ring` / `time`（opt-in）、2 台目の LiDAR の取付 `rear` | 点の並びと時刻の約束は暫定 |
 | IMU・GNSS・エンコーダー | 機械の入出力のセンサーセット: GNSS（2 アンテナの方位と速度）、IMU、関節のエンコーダー、車輪・履帯の速度。`cad_wl`・cad_backhoe・cad_backhoe20・cad_dozer・cad_truck | 取付・雑音・周期・遅れは例で、実機のデータではない |
 | ROS 2 の SIM ブリッジ | realtime / lockstep、Mock か Genesis、カメラ、関節の状態、リセット、トラック積込みのサンプル。実験的な C++ の前段と共有メモリ。`/wl` のトピック名への付け替え（opt-in） | Docker（ROS 2 Jazzy）の中で動く。Bridge による低下の目標（10% 以下）を満たすかは機種・前段・センサーで変わる。[ros2.ja.md](docs/ros2.ja.md) を参照 |
 | 機械パッケージ | ソースツリーの外のディレクトリから、自分の油圧ショベル・ブルドーザー・ホイールローダー・ダンプトラックを入れる。URDF と `coaria_machine.toml`（関節、道具の接触、カメラ、LiDAR、動力学的な型の値、変換、センサーセット）。`COARIA_MACHINE_PATH`、`--machine-file`、Docker のマウント。確認ツール `python -m coaria.machines.check`（[チュートリアル](docs/extending/tutorial_own_machine.ja.md)） | 種類は `excavator`、`dozer`、`wheel_loader`、`dump_truck`。独自の機構の機械は `custom`（`format = 2`、[§13](docs/extending/machine_package_format.ja.md#13-種類-custom-独自の機構の機械format-2)）。複数台の場面には出せない。積み込みのデモの配置は組み込みの大きさに合わせてある |
 | レイトレーサ | `--renderer raytracer`（見た目は `camera`、オフライン用） | 実時間より遅い。LuisaRender のビルドが必要 |
+| Nyx（実験的） | `--renderer nyx`: 実時間に近い速さのパストレース。ホイールローダー、現場の機械、複数台（[architecture.ja.md §8.5](docs/architecture.ja.md#85-nyx実験的)） | 素の Linux とレイトレーシング対応の GPU、別の venv か Docker のイメージが必要。ラスタライザより遅い。粒子と深度画像は使えない |
 | 計測 | RTF、ステップ時間の分位点、超過の割合、処理の内訳を `report.json` に記録 | 1 台の環境でだけ計測（[必要なもの](#必要なものと確認済みの環境)） |
 | 未実装 | LeRobot / VLA のアダプタ、Replay | |
 
@@ -87,7 +88,7 @@
 
 | 項目 | 確認済み | 備考 |
 |---|---|---|
-| OS | Ubuntu 22.04.5 on WSL2 | ネイティブの Linux は未確認 |
+| OS | Ubuntu 22.04.5 on WSL2 | ネイティブの Linux は Nyx 用の環境（Ubuntu 24.04、numpy 2.3.5）でだけ確認 |
 | GPU | NVIDIA RTX 4060 Ti 8 GB | 描画に使う。物理は既定で CPU。Core と Mock には不要 |
 | Python | シミュレーターは 3.12（uv の venv） | Core・Mock・契約のテストは 3.11 以上、標準ライブラリだけ |
 | シミュレーター | genesis-world 1.5.0、torch 2.11.0（cu128） | `sim` の extra で固定 |

@@ -70,8 +70,8 @@ def face_soup(mesh, T: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray
 
 class TriangleArena:
     """Ranges of a fixed triangle buffer, one per key. A mesh that outgrows its range moves to a
-    larger one; when no free range is long enough, all are packed again. The changes since the last `take` are kept as ranges to clear (applied first) and
-    meshes to write."""
+    larger one; when no free range is long enough, all are packed again. The changes since the
+    last `take` are kept as ranges to clear (applied first) and meshes to write."""
 
     def __init__(self, triangles: int) -> None:
         self.triangles = int(triangles)

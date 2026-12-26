@@ -125,8 +125,8 @@ def normalize_render(renderer: str | None, quality: str | None, where: str = "re
     """Canonical (renderer, quality) for the given values.
 
     None means unset: the renderer defaults to "rasterizer", the quality to the renderer's
-    first look (rasterizer: "fast", raytracer: "camera", nyx: "balanced"). The old qualities "photo" / "raytrace"
-    map with a DeprecationWarning ("raytrace" also sets renderer="raytracer"; ValueError when
+    first look (rasterizer: "fast", raytracer: "camera", nyx: "balanced"). The old
+    qualities "photo" / "raytrace" map with a DeprecationWarning ("raytrace" also sets renderer="raytracer"; ValueError when
     another renderer is given with it). A quality the renderer does not offer (`RENDERER_QUALITIES`)
     raises ValueError, as do unknown values."""
     if quality in RENDER_QUALITY_LEGACY:
