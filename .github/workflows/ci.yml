@@ -53,6 +53,7 @@ jobs:
           python -m pytest -q -rs -p no:cacheprovider
           tests/test_can_codec.py
           tests/test_cli.py
+          tests/test_command_slot.py
           tests/test_contract.py
           tests/test_demo_checks.py
           tests/test_demo_manifest.py
