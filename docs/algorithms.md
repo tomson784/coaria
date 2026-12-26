@@ -220,7 +220,7 @@ Figure: relaxation of a soil column of 1 m × 1 m and 1 m height. Top: y = 0 cro
 
 ### 1.9 Simple reaction force
 
-This section describes the default model `simple`. `--resistance wedge` replaces the cutting and passive terms with a soil wedge in front of the tool (weight, surcharge, cohesion, speed, edge penetration). In the kinematic motion model the force is only logged. In the dynamic motion model it is available only for a single `cad_backhoe`, where it acts on the machine. Soil values are uncalibrated.
+This section describes the default model `simple`. `--resistance wedge` replaces the cutting and passive terms with a soil wedge in front of the tool (weight, surcharge, cohesion, speed, edge penetration). In the kinematic motion model the force is only logged. In the dynamic motion model it is available only for a single `cad_backhoe` or `cad_dozer`, where it acts on the machine. Soil values are uncalibrated.
 
 `_reaction` (provisional, not calibrated). Let $v$ be the velocity of the tool's cutting edge.
 

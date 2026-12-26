@@ -298,7 +298,7 @@ Keys of the file:
 | | `model` | Required. Built-in model or machine package | `--machine`, `--truck` |
 | | `demo` | `{ cycles = 3 }` for an excavator, `{ passes = 2 }` for a wheel loader that loads a truck | `--cycles`, `--passes` |
 | `[method]` | `motion` | `dynamic`, `kinematic` | `--motion` |
-| | `resistance` | Digging resistance model of the terrain: `simple`, `wedge`. In the kinematic motion model the force of `wedge` is only logged. In the dynamic motion model `wedge` is available only for a single `cad_backhoe`, where it acts on the machine | `--resistance` |
+| | `resistance` | Digging resistance model of the terrain: `simple`, `wedge`. In the kinematic motion model the force of `wedge` is only logged. In the dynamic motion model `wedge` is available only for a single `cad_backhoe` or `cad_dozer`, where it acts on the machine | `--resistance` |
 | | `cell` | Terrain grid (m) | `--cell` |
 | | `grains` | Number of rigid grains. 0 = heightfield only. Omitted = automatic | `--grains` |
 | | `particles` | Path of a particle profile (experimental, §6.4). Not in `truck_loading` | `--granular-config` |
@@ -400,7 +400,7 @@ PYTHONPATH=src python scripts/run_dig.py --cameras side,front,chase,closeup --qu
 | `--substeps` | 2 | Physics substeps per tick |
 | `--log-contacts` | none | Records the number of rigid-body contacts (for measurement) |
 | `--motion` | `dynamic` | Motion model: `dynamic` (Genesis rigid bodies), `kinematic` (pose set directly from the same command; terrain reaction force is not fed back). Table in §4 |
-| `--resistance` | `simple` | Digging resistance model: `simple`, or `wedge` (soil wedge in front of the tool, uncalibrated soil values). In the kinematic motion model the force of `wedge` is only logged. In the dynamic motion model `wedge` is available only for a single `cad_backhoe`, where it acts on the machine. `log.csv` then has the parts of the force (§9.6) |
+| `--resistance` | `simple` | Digging resistance model: `simple`, or `wedge` (soil wedge in front of the tool, uncalibrated soil values). In the kinematic motion model the force of `wedge` is only logged. In the dynamic motion model `wedge` is available only for a single `cad_backhoe` or `cad_dozer`, where it acts on the machine. `log.csv` then has the parts of the force (§9.6) |
 | `--cell` | scene default | Grid of the T0 height field (m). Default 0.1 m. A coarser grid means fewer cells to dig, collapse and draw, so it runs faster, and the terrain appearance and dig marks become coarser ("T0 grid size" in GALLERY.md). Tried: 0.1, 0.2 and 0.3 m |
 | `--no-plots` | none | Does not create plots |
 | `--out`, `--tag` | `outputs/dig`, none | Output goes to `<out>/<machine>_<material>[_<tag>]/` |
@@ -481,7 +481,7 @@ The output goes to `outputs/site/<machine>[_<tag>]/`. It contains `site_grid.mp4
 | `--seconds` | 90 (180 with `--motion dynamic`, 30 with `--policy idle`) | |
 | `--cameras` | none | `side,front,chase,closeup,overview,cab,orbit,ego` |
 | `--motion` | `kinematic` | Motion model. `dynamic` for `cad_truck`, `cad_backhoe`, `cad_backhoe20`, `cad_dozer` (below the table in §4). Can be combined with `--granular mpm` and `--granular-config` (below the table in §4) |
-| `--resistance` | `simple` | Digging resistance model: `simple`, or `wedge` (soil wedge in front of the tool, uncalibrated soil values). In the kinematic motion model the force of `wedge` is only logged. In the dynamic motion model `wedge` is available only for a single `cad_backhoe`, where it acts on the machine. `log.csv` then has the parts of the force (§9.6) |
+| `--resistance` | `simple` | Digging resistance model: `simple`, or `wedge` (soil wedge in front of the tool, uncalibrated soil values). In the kinematic motion model the force of `wedge` is only logged. In the dynamic motion model `wedge` is available only for a single `cad_backhoe` or `cad_dozer`, where it acts on the machine. `log.csv` then has the parts of the force (§9.6) |
 | `--grains`, `--grain-cohesion` | auto, 1.0 | Rigid grain pool. Auto = 60 when the material has a grain setting and `--granular` is `t0`, otherwise 0. `--grains 0` for the height field (T0) only |
 | `--cell` | scene default | Grid of the T0 height field (m). Default 0.1 m. A coarser grid means fewer cells to dig, collapse and draw, so it runs faster, and the terrain appearance and dig marks become coarser ("T0 grid size" in GALLERY.md). Tried: 0.1, 0.2 and 0.3 m |
 | `--device` | `cpu` | Genesis backend. The particles (`--granular mpm`) need `gpu` |
@@ -991,7 +991,7 @@ Run with `cad_wl`, this example prints `camera_chase rgb8 (180, 320, 3) 2.0`.
 |---|---|
 | Machine and material | `model="cad_wl"`, `material="soil"` |
 | Rates | `physics_hz=100`, `substeps=2`, `terrain_hz=20`, `camera_hz=20` |
-| Terrain | `terrain_origin=(-4,-10)`, `terrain_size=(24,20)`, `cell=0.1`, pile shape `pile_center`, `pile_radius`, `pile_height`, `pile_top_radius`, `pile_length`, `resistance="simple"`\|`"wedge"` (digging resistance model; `"wedge"` with `motion="dynamic"` is available only for a single `cad_backhoe`, ValueError otherwise, at creation and at each reset) |
+| Terrain | `terrain_origin=(-4,-10)`, `terrain_size=(24,20)`, `cell=0.1`, pile shape `pile_center`, `pile_radius`, `pile_height`, `pile_top_radius`, `pile_length`, `resistance="simple"`\|`"wedge"` (digging resistance model; `"wedge"` with `motion="dynamic"` is available only for a single `cad_backhoe` or `cad_dozer`, ValueError otherwise, at creation and at each reset) |
 | Grains | `grain_pool=None` (auto: 60 / 0), `grain_cohesion=1.0`, `hide_parked_grains=True`, `grain_spawn_rate=60`, `grain_cut_fraction=0.5`, `grain_settle_time=0.8`, `grain_bucket_max=12` |
 | Cameras | `cameras=()`, `camera_res=(640,360)`, `camera_fixed={}` |
 | Rendering | `render_mode="sync"\|"async"\|"deferred"`, `render_wait=True` (False for async-drop), `shadow=True`, `scenery=True` |
