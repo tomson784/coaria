@@ -251,7 +251,7 @@ def test_filling_turns_the_plate_and_its_friction():
 
 
 # ---------------------------------------------------------------- the single terms
-def test_edge_term_counts_the_teeth_and_no_berm():
+def test_edge_term_counts_the_teeth_and_no_berm_of_a_blade():
     m = MATERIALS["soil"]
     nq, nc = bearing_factors(np.radians(m.strength.friction_deg))
 
@@ -268,6 +268,10 @@ def test_edge_term_counts_the_teeth_and_no_berm():
     berm = edge(blade, 0.5, 0.6, 0.2, 0.2)
     assert berm[1:] == pytest.approx((0.5, 0.2))
     assert berm[0] == pytest.approx(expected(blade.width, 0.2))
+    bucket = OWN["bucket"]  # in a pile that ends ahead: the soil above the edge counts
+    pile = edge(bucket, 0.5, 0.6, 0.2, 0.0)
+    assert pile[1:] == pytest.approx((0.5, 0.5))
+    assert pile[0] == pytest.approx(expected(tool_shape(bucket).edge_width, 0.5))
     for d in (0.05, 0.3):
         assert edge(blade, d, d, 0.4)[0] == pytest.approx(expected(blade.width, d))
     teeth = dataclasses.replace(OWN["bucket"], tooth_plates_xz=(

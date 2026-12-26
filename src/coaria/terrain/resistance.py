@@ -91,7 +91,7 @@ class ResistanceParts:
     low_speed: float = 0.0  # 0..1, factor of the force near standstill
     vertical: float = 0.0  # N, up; of the wedge and the adhesion on the plate, not in `cut`
     depth: float = 0.0  # m, surface above the edge
-    edge_depth: float = 0.0  # m, the same without a berm in front of the tool
+    edge_depth: float = 0.0  # m, the same for the edge term: without a berm ahead of a blade
     rake: float = 0.0  # rad, working plate to the horizontal
     failure_angle: float = 0.0  # rad, failure plane to the horizontal (mean of the slices)
 
@@ -110,7 +110,7 @@ PART_COLUMNS: dict[str, tuple[str, str]] = {
     "R_low_speed": ("-", "factor near standstill: digging force = sum of the parts x this"),
     "R_vertical_kN": ("kN", "vertical part of the wedge (+ up), not in the digging force"),
     "R_depth_m": ("m", "surface above the edge"),
-    "R_edge_depth_m": ("m", "the same without a berm in front of the tool"),
+    "R_edge_depth_m": ("m", "the same for the edge term: without a berm ahead of a blade"),
     "R_rake_deg": ("deg", "working plate to the horizontal"),
     "R_failure_deg": ("deg", "failure plane to the horizontal"),
 }
@@ -404,8 +404,9 @@ class WedgeResistance:
         out.depth = d = float(h[:, 0].mean())
         if d <= DEPTH_MIN:
             return out
-        # a berm in front of the tool is the wedge's, not the edge's
-        out.edge_depth = d_e = float(h.min(1).mean())
+        # the berm a blade pushes is the wedge's, not the edge's. A bucket goes into the pile
+        # itself: the ground behind the pile says nothing about its edge
+        out.edge_depth = d_e = float(h.min(1).mean()) if tool.push else d
         phi, delta = np.radians(soil.friction_deg), np.radians(soil.tool_friction_deg)
         gamma = material.density * GRAVITY
         c, ca, fill, plate_area = soil.cohesion, soil.adhesion, 0.0, np.inf
