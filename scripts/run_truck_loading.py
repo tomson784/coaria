@@ -28,6 +28,7 @@ from coaria.backends.truck_scenario import make_policy, truck_loading_config
 from coaria.cli_compat import (
     add_renamed_option,
     add_render_options,
+    add_resistance_option,
     camera_resolution,
     check_renamed,
 )
@@ -36,7 +37,13 @@ from coaria.machines.package import add_machine_file_option, apply_machine_files
 from coaria.provenance import run_provenance
 from coaria.robots.dump_truck import TRUCKS
 from coaria.robots.wheel_loader import MODELS
-from coaria.sim_config import add_config_options, file_errors, parse_with_config, save_config
+from coaria.sim_config import (
+    add_config_options,
+    check_method,
+    file_errors,
+    parse_with_config,
+    save_config,
+)
 from coaria.terrain.protocol import ledger_errors
 
 ap = argparse.ArgumentParser()
@@ -96,9 +103,11 @@ add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION, default="dynamic
                    help="motion model: dynamic = Genesis rigid-body wheel loader "
                         "(default); kinematic = pose set directly from the same commands, terrain "
                         "reaction not fed back (formerly --dynamics physical|kinematic)")
+add_resistance_option(ap)
 add_config_options(ap)
 args = parse_with_config(ap, "run_truck_loading.py")
 check_renamed(ap, args)
+check_method(ap, args)
 apply_machine_files(ap, args)
 if args.machine not in MODELS:
     ap.error(f"--machine {args.machine!r}: not a wheel loader (built in: {sorted(MODELS)}; or a "
@@ -124,6 +133,7 @@ cfg, params = truck_loading_config(
     grain_pool=args.grains, grain_cohesion=args.grain_cohesion, camera_hz=args.camera_hz,
     render_mode=(args.render if args.render in ("sync", "deferred") else "async"),
     render_wait=args.render != "async-drop", motion=args.motion,
+    resistance=args.resistance,
     **({"cell": args.cell} if args.cell else {}))
 if args.no_truck_walls:
     cfg = dataclasses.replace(cfg, truck_walls=False)
@@ -218,6 +228,7 @@ step_wall = np.array([r[cols.index("wall_step_s")] for r in rows])
 report = {
     "scene": "truck_loading",  # demo scene (scripts/demo_manifest.py scene_of_report)
     "cell": cfg.cell,  # T0 heightfield cell (m)
+    "resistance": cfg.resistance,  # digging resistance model
     "renderer": args.renderer, "quality": args.quality, "quality_set": args.quality_set,
     "field": args.field,
     "plant": args.plant,

@@ -341,7 +341,11 @@ def _tool(t: _T | None, kind: str) -> dict:
            "mouth_lip_xz": t.vec("mouth_lip_xz", 2),
            "teeth": t.bool("teeth", False),
            "side_pour": t.bool("side_pour", False),
-           "work_links": t.strs("work_links")}
+           "work_links": t.strs("work_links"),
+           # for the wedge digging resistance; None = its default / derived from the outline
+           "edge_thickness": t.num("edge_thickness", None, hi=0.5, positive=True),
+           "rake_deg": t.num("rake_deg", None, lo=-180.0, hi=180.0),
+           "edge_width": t.num("edge_width", None, positive=True)}
     if t.has("extra_xz"):
         out["extra_xz"] = _points(t.raw("extra_xz"), t.where("extra_xz"))
     if mode == "push" and (out["mouth_lip_xz"] is not None or out["teeth"]):

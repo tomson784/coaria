@@ -32,6 +32,7 @@ from coaria.core.naming import (
     BRIDGE_RENDER_MODE_LEGACY,
     LEGACY_MOTION,
     MOTION_MODELS,
+    check_resistance,
     warn_renamed,
 )
 from coaria.private_models import check_private_model, is_private, private_models_allowed
@@ -262,7 +263,7 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
                  depth_cameras: tuple[str, ...] = (),
                  grain_pool: int | None = None,
                  control_mode: str = "machine",
-                 motion: str | None = None,
+                 motion: str | None = None, resistance: str = "simple",
                  lidars: tuple[str, ...] = (), lidar_hz: int = 10,
                  lidar_pattern: str = "generic16",
                  lidar_wait: bool = True, truck: str = "",
@@ -291,6 +292,8 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
     deprecated old names (DeprecationWarning; more than one of them given: TypeError); as
     before, they apply to the site machines only: for the wheel loader their value is ignored
     (it stays "dynamic"; one UserWarning, `old_motion_ignored`).
+    `resistance` (Genesis): digging resistance model, "simple" (default) or "wedge" (kinematic
+    motion model only, ValueError otherwise).
     A site machine (`SITE_JOINT_MODELS`) is hosted as a
     `coaria.backends.site_joint.SiteJointBackend` (its site scenario: terrain, piles, material
     crushed stone; `scenario` does not apply, `material` only with `apply_material`): control
@@ -346,6 +349,9 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
                          "render modes of the bridge render offscreen)")
     vkw = {"show_viewer": True, "viewer_realtime_factor": None} if show_viewer else {}
     if name == "mock":
+        # it computes no force, but takes what the Genesis backend takes
+        check_resistance(resistance, LEGACY_MOTION.get(motion, motion) if motion
+                         else resolve_motion(model, None), "make_backend: resistance")
         if lidars and lidar_objects != "off":
             raise ValueError("lidar_objects: the Mock's synthetic flat-ground cloud has no "
                              "bodies to see (Genesis backend only)")
@@ -358,6 +364,7 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
     if name == "genesis":
         check_genesis_options(tick_ns, model, material, scenario, device, truck)
         motion = resolve_motion(model, motion, "make_backend: motion")
+        check_resistance(resistance, motion, "make_backend: resistance")
         if importlib.util.find_spec("genesis") is None:
             raise RuntimeError("Genesis is not installed in this environment "
                                "(use the coaria:ros2-genesis image, docs/ros2.md §12)")
@@ -366,6 +373,8 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
         if lidars and lidar_objects != "off":  # the keys only when asked for (opt-in)
             lkw["lidar_objects"] = lidar_objects
         scene: dict[str, Any] = {} if scenery else {"scenery": False}
+        if resistance != "simple":
+            scene["resistance"] = resistance
         scene |= {k: v for k, v in (("scenery_field", scenery_field), ("plant", plant),
                                     ("cell", cell)) if v is not None}
         if is_site_joint_model(model):
@@ -450,7 +459,7 @@ def _site_backend(model: str, control_mode: str, motion: str, device: str, seed:
     """`sensors`: SiteConfig camera / LiDAR fields (cameras, camera_res, camera_hz,
     render_quality, renderer, render_mode, lidars, lidar_hz, lidar_pattern, lidar_wait, lidar_fields,
     lidar_objects; show_viewer, viewer_realtime_factor) and scene fields (material, cell,
-    scenery, scenery_field),
+    scenery, scenery_field, resistance),
     only those
     asked for."""
     if control_mode != "joint":

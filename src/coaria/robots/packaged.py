@@ -11,6 +11,8 @@ Built once per package (cached by manifest path and modification time).
 """
 from __future__ import annotations
 
+import math
+
 from coaria.machines.package import MachinePackage, find
 
 _CACHE: dict[tuple, object] = {}
@@ -92,6 +94,7 @@ def _check_names(pkg: MachinePackage, text: str) -> None:
                              f"(links: {sorted(links)})")
 
 
+RAKE_TOL = 45.0  # deg: rake_deg at most this far from the plate angle of the tool outline
 EDGE_TOL = 0.02  # m: edge_xz / lip_xz at most this far from the tool outline
 
 
@@ -116,6 +119,8 @@ def _check_on_outline(pkg: MachinePackage, geo) -> None:
 def _tool_geometry(pkg: MachinePackage, m):
     """BucketGeometry of the [tool] from the tool link's prepared visual mesh (as the
     built-in machines: `site_machines.tool_from_mesh`), edge and lip checked on the outline."""
+    from dataclasses import replace
+
     from coaria.robots.cad_models import mesh_dir
     from coaria.robots.site_machines import tool_from_mesh
     t = pkg.tool
@@ -133,7 +138,19 @@ def _tool_geometry(pkg: MachinePackage, m):
     except ValueError as e:
         raise ValueError(f"{pkg.manifest}: [tool]: {e}") from None
     _check_on_outline(pkg, geo)
-    return geo
+    edge_width, full = t.get("edge_width"), geo.width + 2 * t["width_margin"]
+    if edge_width is not None and edge_width > full + 1e-6:
+        raise ValueError(f"{pkg.manifest}: tool.edge_width {edge_width:g} is wider than the tool "
+                         f"({full:.3f} m)")
+    if t.get("rake_deg") is not None:
+        from coaria.terrain.resistance import tool_shape
+        drawn = math.degrees(tool_shape(geo).floor_angle)
+        if abs((t["rake_deg"] - drawn + 180.0) % 360.0 - 180.0) > RAKE_TOL:
+            raise ValueError(f"{pkg.manifest}: tool.rake_deg {t['rake_deg']:g} is more than "
+                             f"{RAKE_TOL:g} deg from the plate of the tool outline ({drawn:.1f} "
+                             "deg to the horizontal, + = rising away from the edge)")
+    return replace(geo, edge_thickness=t.get("edge_thickness"), rake_deg=t.get("rake_deg"),
+                   edge_width=edge_width)
 
 
 def _site_spec(pkg: MachinePackage):

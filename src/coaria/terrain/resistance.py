@@ -100,6 +100,30 @@ class ResistanceParts:
         return self.wedge + self.speed + self.edge + self.fill + self.breakout
 
 
+# log columns of ResistanceParts -> (unit, meaning). Forces: of the last physics tick
+PART_COLUMNS: dict[str, tuple[str, str]] = {
+    "R_wedge_kN": ("kN", "soil wedge in front of the tool"),
+    "R_speed_kN": ("kN", "accelerating the soil"),
+    "R_edge_kN": ("kN", "penetration of the cutting edge or the teeth"),
+    "R_fill_kN": ("kN", "soil sliding into a part-filled bucket"),
+    "R_breakout_kN": ("kN", "soil sheared off by an edge moving up"),
+    "R_low_speed": ("-", "factor near standstill: digging force = sum of the parts x this"),
+    "R_vertical_kN": ("kN", "vertical part of the wedge (+ up), not in the digging force"),
+    "R_depth_m": ("m", "surface above the edge"),
+    "R_edge_depth_m": ("m", "the same without a berm in front of the tool"),
+    "R_rake_deg": ("deg", "working plate to the horizontal"),
+    "R_failure_deg": ("deg", "failure plane to the horizontal"),
+}
+
+
+def part_values(p: ResistanceParts | None) -> list[float]:
+    """The values of PART_COLUMNS, all 0 without a tool interaction (None)."""
+    p = p or ResistanceParts()
+    return [p.wedge / 1e3, p.speed / 1e3, p.edge / 1e3, p.fill / 1e3, p.breakout / 1e3,
+            p.low_speed, p.vertical / 1e3, p.depth, p.edge_depth, float(np.degrees(p.rake)),
+            float(np.degrees(p.failure_angle))]
+
+
 @runtime_checkable
 class DiggingResistance(Protocol):
     """A digging resistance model. It keeps nothing between calls: what one tool needs from tick
@@ -200,10 +224,16 @@ def tool_shape(geom: BucketGeometry) -> ToolShape:
             turn = abs(float(np.arctan2(q[0] * opening[1] - q[1] * opening[0], q @ opening)))
             if turn > best:
                 best, floor = turn, q
-    teeth = sum(y1 - y0 for _, y0, y1 in geom.tooth_plates_xz)
-    return ToolShape(float(geom.width), forward, float(np.hypot(*(lip - edge))), rake(floor),
-                     rake(opening), geom.struck_capacity / geom.width,
-                     float(teeth) if teeth > 0 else float(geom.width), push)
+    floor_angle, opening_angle = rake(floor), rake(opening)
+    if geom.rake_deg is not None:
+        floor_angle = float(np.radians(geom.rake_deg))
+        if push:  # one face
+            opening_angle = floor_angle
+    edge_width = geom.edge_width
+    if edge_width is None:
+        edge_width = sum(y1 - y0 for _, y0, y1 in geom.tooth_plates_xz) or geom.width
+    return ToolShape(float(geom.width), forward, float(np.hypot(*(lip - edge))), floor_angle,
+                     opening_angle, geom.struck_capacity / geom.width, float(edge_width), push)
 
 
 @dataclass(slots=True)
@@ -308,7 +338,7 @@ class WedgeResistance:
     from the floor to the plane edge - lip as it fills, and so does its friction from steel to
     soil. Rakes below 15 deg count as 15 deg: a flat floor plate has no angle effect."""
 
-    edge_thickness: float = EDGE_THICKNESS  # m
+    edge_thickness: float = EDGE_THICKNESS  # m, of a tool without its own
     side_faces: bool = False  # soil also shears at the two sides of the wedge
 
     name = "wedge"
@@ -403,7 +433,8 @@ class WedgeResistance:
         out.failure_angle = float(b.mean())
         nq, nc = bearing_factors(phi)
         q_e = gamma * min(d_e, EDGE_DEPTH_MAX) * nq + c * nc * min(d_e / 0.1, 1.0)
-        out.edge = soil.edge_factor * self.edge_thickness * tool.edge_width * q_e
+        thickness = self.edge_thickness if geom.edge_thickness is None else geom.edge_thickness
+        out.edge = soil.edge_factor * thickness * tool.edge_width * q_e
         d = float(d0.mean())
         over_plate = min(max(0.5 * d * d / np.tan(rake), 0.0), plate_area)
         if not tool.push:  # the payload behind the soil that is already in the wedge
@@ -464,6 +495,6 @@ def resistance_model(model: str | DiggingResistance) -> DiggingResistance:
     return model
 
 
-__all__ = ["EDGE_THICKNESS", "RESISTANCE_MODELS", "DiggingResistance", "ResistanceParts",
+__all__ = ["EDGE_THICKNESS", "PART_COLUMNS", "RESISTANCE_MODELS", "DiggingResistance", "ResistanceParts",
            "SimpleResistance", "SoilAhead", "SoilStrength", "ToolShape", "WedgeResistance",
-           "WedgeState", "resistance_model", "soil_strength", "tool_shape"]
+           "WedgeState", "part_values", "resistance_model", "soil_strength", "tool_shape"]

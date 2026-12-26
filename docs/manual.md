@@ -298,6 +298,7 @@ Keys of the file:
 | | `model` | Required. Built-in model or machine package | `--machine`, `--truck` |
 | | `demo` | `{ cycles = 3 }` for an excavator, `{ passes = 2 }` for a wheel loader that loads a truck | `--cycles`, `--passes` |
 | `[method]` | `motion` | `dynamic`, `kinematic` | `--motion` |
+| | `resistance` | Digging resistance model of the terrain: `simple`, `wedge`. `wedge` needs `motion = "kinematic"`; its force is only logged | `--resistance` |
 | | `cell` | Terrain grid (m) | `--cell` |
 | | `grains` | Number of rigid grains. 0 = heightfield only. Omitted = automatic | `--grains` |
 | | `particles` | Path of a particle profile (experimental, §6.4). Not in `truck_loading` | `--granular-config` |

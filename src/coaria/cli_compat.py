@@ -31,6 +31,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from coaria.core.naming import (
+    DIGGING_RESISTANCES,
     RENDER_QUALITIES,
     RENDER_QUALITY_LEGACY,
     RENDERER_QUALITIES,
@@ -44,6 +45,7 @@ __all__ = [
     "SCRIPT_RENAMED_FLAGS",
     "add_renamed_option",
     "add_render_options",
+    "add_resistance_option",
     "camera_resolution",
     "canonical_argv",
     "check_renamed",
@@ -198,6 +200,14 @@ def add_render_options(parser_or_group, quality_flag: str = "--quality",
         help=QUALITY_HELP if quality_help is None else quality_help)
     act_q._coaria_render = (act_r, quality_flag)
     return act_r, act_q
+
+
+def add_resistance_option(parser_or_group) -> argparse.Action:
+    """`--resistance` (`coaria.core.naming.check_resistance` has the motion models it takes)."""
+    return parser_or_group.add_argument(
+        "--resistance", default="simple", choices=list(DIGGING_RESISTANCES),
+        help="digging resistance model of the terrain: simple (default) or wedge (a soil wedge "
+             "in front of the tool; kinematic motion model only, its force is only logged)")
 
 
 def _resolve_render(parser: argparse.ArgumentParser, ns: argparse.Namespace,

@@ -193,6 +193,11 @@ class BucketGeometry:
     # roll, and the spill lands along the lower side plate. False (every built-in tool): roll is taken as
     # small, as before (bit-identical).
     side_pour: bool = False
+    # for the "wedge" digging resistance only (a machine package's [tool] keys of the same names);
+    # None = its default thickness, the angle and the width it derives from the outline
+    edge_thickness: float | None = None  # m, cutting edge or teeth
+    rake_deg: float | None = None  # floor plate (blade: its face) to the horizontal, zero rotation
+    edge_width: float | None = None  # m, whole edge, or all teeth together
 
     @property
     def struck_capacity(self) -> float:

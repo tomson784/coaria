@@ -25,6 +25,7 @@ from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfi
 from coaria.cli_compat import (
     add_renamed_option,
     add_render_options,
+    add_resistance_option,
     camera_resolution,
     check_renamed,
 )
@@ -33,8 +34,15 @@ from coaria.machines.package import add_machine_file_option, apply_machine_files
 from coaria.policies.wheel_loader_dig import DigParams, WheelLoaderDigPolicy
 from coaria.provenance import run_provenance
 from coaria.robots.wheel_loader import MODELS
-from coaria.sim_config import add_config_options, file_errors, parse_with_config, save_config
+from coaria.sim_config import (
+    add_config_options,
+    check_method,
+    file_errors,
+    parse_with_config,
+    save_config,
+)
 from coaria.terrain.protocol import ledger_errors
+from coaria.terrain.resistance import PART_COLUMNS, part_values
 
 # Per model (WheelLoaderSpec.dig_boom / edge_x0, from scripts/calibrate_dig_boom.py): lowest boom
 # angle at which the front wheels carry load and the bucket clears the ground, and the resulting
@@ -129,9 +137,11 @@ add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION, default="dynamic
                    help="motion model: dynamic = Genesis rigid-body machine (default); "
                         "kinematic = pose set directly from the same commands, terrain reaction "
                         "not fed back (formerly --dynamics physical|kinematic)")
+add_resistance_option(ap)
 add_config_options(ap)
 args = parse_with_config(ap, "run_dig.py")
 check_renamed(ap, args)
+check_method(ap, args)
 apply_machine_files(ap, args)
 if args.machine not in MODELS:
     ap.error(f"--machine {args.machine!r}: not a wheel loader (built in: {sorted(MODELS)}; or a "
@@ -166,6 +176,7 @@ cfg = GenesisWLConfig(model=args.machine, material=args.material, cameras=cams,
                       granular_grid_density=args.granular_grid_density,
                       granular_vis=args.granular_vis, granular_scheme=args.granular_scheme,
                       granular_spawn=args.granular_spawn, motion=args.motion,
+                      resistance=args.resistance,
                       **({"cell": args.cell} if args.cell else {}))
 if args.granular_config:
     from coaria.backends.genesis_wl import apply_granular_profile
@@ -216,6 +227,9 @@ cols = ["t", "phase", "x", "y", "yaw", "v", "v_cmd", "v_target", "steer", "steer
         "wall_step_s", "physics_s", "terrain_s", "support_s", "grains_s", "vis_s", "render_s",
         "granular_s", "patch_state", "particles_active", "particles_in_bucket_kg",
         "particle_m3", "ledger_rel_err"]
+parts = cfg.resistance != "simple"  # what the digging force is made of
+if parts:
+    cols += PART_COLUMNS
 rows = []
 max_payload = 0.0
 max_ledger_err = 0.0
@@ -257,7 +271,8 @@ for k in range(n_steps):
                  gt.last.cut_volume, gt.active_rocks, gt.contacts, float(np.max(gt.wheel_support_h)),
                  wall_step, tm["physics"], tm["terrain"], tm["support"], tm["grains"], tm["vis"],
                  tm["render"], tm["granular"], gt.patch_state, gt.particles_active,
-                 gt.particles_in_bucket_volume * rho, gt.particle_volume, ledger_err])
+                 gt.particles_in_bucket_volume * rho, gt.particle_volume, ledger_err]
+                + (part_values(be.terrain.last_resistance) if parts else []))
     for sf in obs.sensors:
         frames[sf.name.removeprefix("camera_")].append(sf.payload)
     late = (time.perf_counter() - start) - (k + 1) / control_hz  # >0: behind wall clock
@@ -280,6 +295,7 @@ report = {
     "cameras": list(cams),
     "policy": args.policy,
     "cell": cfg.cell,  # T0 heightfield cell (m)
+    "resistance": cfg.resistance,  # digging resistance model
     "camera_res": [w, h], "camera_hz": args.camera_hz, "render": args.render,
     "renderer": args.renderer, "quality": args.quality, "quality_set": args.quality_set,
     "field": args.field,

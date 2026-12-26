@@ -149,6 +149,7 @@ from coaria.core.naming import (
     GRAIN_POOL_FIELDS,
     LEGACY_MOTION,
     MOTION_MODELS,
+    check_resistance,
     module_aliases,
     normalize_motion,
     renamed_fields,
@@ -279,6 +280,9 @@ class GenesisWLConfig:
     # Kinematic:
     # control_mode "action" only, no particle patch, no wheel support boxes (no wheel contact).
     motion: str = "dynamic"  # was dynamics="physical"
+    # digging resistance model of the terrain (coaria.terrain.resistance): "simple" | "wedge"
+    # (kinematic motion model only: its force is logged, it does not act on the machine)
+    resistance: str = "simple"
     out_dir: str = "outputs"
     seed: int = 0
     # EXPERIMENTAL entity versions (docs/granular_entities.md). Opt-in; T0 stays the
@@ -524,6 +528,7 @@ class GenesisWheelLoaderBackend:
         if motion != self.cfg.motion:
             self.cfg = replace(self.cfg, motion=motion)
         self.kinematic = motion == "kinematic"
+        check_resistance(self.cfg.resistance, motion, "GenesisWLConfig.resistance")
         if self.kinematic:
             if self.cfg.control_mode != "action":
                 raise ValueError("motion='kinematic' takes the 4-value Action only "
@@ -686,7 +691,7 @@ class GenesisWheelLoaderBackend:
         spec = GranularPatchSpec(c.granular, tuple(c.granular_region), 0.0, c.granular_z_hi,
                                  c.granular_psize, c.particle_budget)
         t = HeightfieldTerrain(c.terrain_size[0], c.terrain_size[1], c.cell, c.terrain_origin,
-                               self.material)
+                               self.material, resistance=c.resistance)
         t.add_pile(c.pile_center, c.pile_radius, c.pile_height, c.pile_top_radius, c.pile_length)
         spec.validate(t)
         need = spec.required(t) if c.granular_scheme == "region" else 0
@@ -920,6 +925,9 @@ class GenesisWheelLoaderBackend:
     def reset(self, *, seed: int = 0) -> Observation:
         self._require()
         c = self.cfg
+        # the configuration can have changed since the motion model was taken from it
+        check_resistance(c.resistance, "kinematic" if self.kinematic else "dynamic",
+                         "GenesisWLConfig.resistance")
         self.scene.reset()
         self._epoch += 1
         self._tick = 0
@@ -930,7 +938,7 @@ class GenesisWheelLoaderBackend:
         if self.clash is not None:
             self.clash.reset()
         t = HeightfieldTerrain(c.terrain_size[0], c.terrain_size[1], c.cell, c.terrain_origin,
-                               self.material)
+                               self.material, resistance=c.resistance)
         t.add_pile(c.pile_center, c.pile_radius, c.pile_height, c.pile_top_radius, c.pile_length)
         if self.grains is not None:
             g = self.grains

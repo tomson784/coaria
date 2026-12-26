@@ -298,6 +298,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 | | `model` | 必須。組み込みのモデルか機械パッケージ | `--machine`、`--truck` |
 | | `demo` | バックホウは `{ cycles = 3 }`、トラックに積むホイールローダーは `{ passes = 2 }` | `--cycles`、`--passes` |
 | `[method]` | `motion` | `dynamic`（動力学的な型）、`kinematic`（運動学的な型） | `--motion` |
+| | `resistance` | 掘削抵抗のモデル: `simple`、`wedge`。`wedge` は `motion = "kinematic"` だけで使え、力は記録するだけ | `--resistance` |
 | | `cell` | 地形の格子（m） | `--cell` |
 | | `grains` | 剛体粒の数。0 は高さ場だけ。書かなければ自動 | `--grains` |
 | | `particles` | 粒子のプロファイルのパス（実験、6.4節）。`truck_loading` では使えない | `--granular-config` |

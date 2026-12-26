@@ -82,6 +82,7 @@ from coaria.backends.site_unit import SiteGroundTruth, make_site_unit
 from coaria.core.naming import (
     GRAIN_POOL_FIELDS,
     LEGACY_MOTION,
+    check_resistance,
     module_aliases,
     normalize_motion,
     renamed_fields,
@@ -263,6 +264,9 @@ class SiteConfig:
     # (truck) / CrawlerParams (backhoe, dozer) or None (defaults)
     motion: str = "kinematic"  # motion model; was `dynamics`
     physical_params: object = None
+    # digging resistance model of the terrain (coaria.terrain.resistance): "simple" | "wedge"
+    # (kinematic motion model only: its force is logged, it does not act on the machine)
+    resistance: str = "simple"
     # LiDAR: mount names of coaria.robots.lidar_mounts (e.g. ("roof",)),
     # scan rate (divides physics_hz), pattern preset (coaria.rendering.lidar_model.PRESETS) and
     # lidar_wait (True = lockstep: scanned inline on the physics thread, none lost; False =
@@ -375,8 +379,11 @@ class SiteSimulator:
     # ------------------------------------------------------------------ state
     def reset(self) -> SiteState:
         c = self.cfg
+        # the configuration can have changed since the motion model was taken from it
+        check_resistance(c.resistance, "dynamic" if self.physical else "kinematic",
+                         "SiteConfig.resistance")
         t = HeightfieldTerrain(c.terrain_size[0], c.terrain_size[1], c.cell, c.terrain_origin,
-                               self.material)
+                               self.material, resistance=c.resistance)
         for p in c.piles:
             t.add_pile(p.center, p.radius, p.height, p.top_radius, p.length)
         self.terrain = t
@@ -568,6 +575,7 @@ class SiteSimulator:
         if motion != c.motion:
             self.cfg = c = replace(c, motion=motion)
         self.physical = motion == "dynamic"
+        check_resistance(c.resistance, motion, "SiteConfig.resistance")
         self._crawler = self.physical and is_physical_crawler(c.machine)
         if not self.physical:
             return

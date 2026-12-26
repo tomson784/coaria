@@ -117,6 +117,7 @@ from coaria.core.contracts import ClockDomain, Stamp
 from coaria.core.naming import (
     GRAIN_POOL_FIELDS,
     LEGACY_MOTION,
+    check_resistance,
     normalize_motion,
     renamed_fields,
     render_fields,
@@ -254,6 +255,9 @@ class FleetConfig:
     # site_physical.CrawlerParams, "loader": fleet_physical.PhysicalLoaderParams} (None: defaults)
     motion: str = "kinematic"  # motion model; was `dynamics`
     physical_params: dict = field(default_factory=dict)
+    # digging resistance model of the terrain (coaria.terrain.resistance): "simple" | "wedge"
+    # (kinematic motion model only: its force is logged, it does not act on the machines)
+    resistance: str = "simple"
     # "demo" (default): the loading demo (dig cycles, passes, trucks drive in and out); "idle":
     # every machine stands still (coaria.policies.idle: excavator and loader travel 0, joints
     # held; both trucks start parked at their loading spots and stay; `finished()` stays False)
@@ -377,7 +381,7 @@ class FleetSimulator:
                                   terrain_size=cfg.terrain_size, cell=cfg.cell,
                                   piles=(grp["pile"],), init_joints=dict(grp["init"]),
                                   physics_hz=cfg.physics_hz, out_dir=str(self.out / "exc"),
-                                  motion=cfg.motion,
+                                  motion=cfg.motion, resistance=cfg.resistance,
                                   physical_params=cfg.physical_params.get("excavator"))
         exc_spec = site_machine(cfg.excavator)
         self.exc = make_site_unit(self.exc_cfg, exc_spec, exc_spec.kinematics(), self.material,
@@ -466,6 +470,7 @@ class FleetSimulator:
         if motion != c.motion:
             self.cfg = c = replace(c, motion=motion)
         self.physical = motion == "dynamic"
+        check_resistance(c.resistance, motion, "FleetConfig.resistance")
         if not self.physical:
             return
         if c.excavator not in PHYSICAL_CRAWLERS:
@@ -476,8 +481,11 @@ class FleetSimulator:
     # ------------------------------------------------------------------ state
     def reset(self) -> None:
         c = self.cfg
+        # the configuration can have changed since the motion model was taken from it
+        check_resistance(c.resistance, "dynamic" if self.physical else "kinematic",
+                         "FleetConfig.resistance")
         t = HeightfieldTerrain(c.terrain_size[0], c.terrain_size[1], c.cell, c.terrain_origin,
-                               self.material)
+                               self.material, resistance=c.resistance)
         self.stats.clear()  # side_spill / rim_overflow of a previous episode
         if hasattr(self, "clash"):
             self.clash.reset()
@@ -1525,7 +1533,7 @@ def default_granular_region(cfg: FleetConfig, machine: str) -> tuple[float, floa
 def _fleet_terrain(cfg: FleetConfig) -> HeightfieldTerrain:
     """The terrain of `FleetSimulator.reset` (both piles), for sizing (no Genesis)."""
     t = HeightfieldTerrain(cfg.terrain_size[0], cfg.terrain_size[1], cfg.cell, cfg.terrain_origin,
-                           MATERIALS[cfg.material])
+                           MATERIALS[cfg.material], resistance=cfg.resistance)
     for p in (EXC_PILE, LOADER_PILE):
         t.add_pile(p.center, p.radius, p.height, p.top_radius, p.length)
     return t
