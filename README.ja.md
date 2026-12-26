@@ -76,7 +76,7 @@
 | ROS 2 の SIM ブリッジ | realtime / lockstep、Mock か Genesis、カメラ、関節の状態、リセット、トラック積込みのサンプル。実験的な C++ の前段と共有メモリ。`/wl` のトピック名への付け替え（opt-in） | Docker（ROS 2 Jazzy）の中で動く。Bridge による低下の目標（10% 以下）を満たすかは機種・前段・センサーで変わる。[ros2.ja.md](docs/ros2.ja.md) を参照 |
 | 機械パッケージ | ソースツリーの外のディレクトリから、自分の油圧ショベル・ブルドーザー・ホイールローダー・ダンプトラックを入れる。URDF と `coaria_machine.toml`（関節、道具の接触、カメラ、LiDAR、動力学的な型の値、変換、センサーセット）。`COARIA_MACHINE_PATH`、`--machine-file`、Docker のマウント。確認ツール `python -m coaria.machines.check`（[チュートリアル](docs/extending/tutorial_own_machine.ja.md)） | 種類は `excavator`、`dozer`、`wheel_loader`、`dump_truck`。独自の機構の機械は `custom`（`format = 2`、[§13](docs/extending/machine_package_format.ja.md#13-種類-custom-独自の機構の機械format-2)）。複数台の場面には出せない。積み込みのデモの配置は組み込みの大きさに合わせてある |
 | レイトレーサ | `--renderer raytracer`（見た目は `camera`、オフライン用） | 実時間より遅い。LuisaRender のビルドが必要 |
-| Nyx（実験的） | `--renderer nyx`: 実時間に近い速さのパストレース。ホイールローダー、現場の機械、複数台（[architecture.ja.md §8.5](docs/architecture.ja.md#85-nyx実験的)） | 素の Linux とレイトレーシング対応の GPU、別の venv か Docker のイメージが必要。ラスタライザより遅い。粒子と深度画像は使えない |
+| Nyx（実験的） | `--renderer nyx`: 実時間に近い速さのパストレース。ホイールローダー、バックホウ、ブルドーザー、ダンプトラック、複数台の場面（[architecture.ja.md §8.5](docs/architecture.ja.md#85-nyx実験的)） | 素の Linux とレイトレーシング対応の GPU、別の venv か Docker のイメージが必要。ラスタライザより遅い。粒子と深度画像は使えない |
 | 計測 | RTF、ステップ時間の分位点、超過の割合、処理の内訳を `report.json` に記録 | 1 台の環境でだけ計測（[必要なもの](#必要なものと確認済みの環境)） |
 | 未実装 | LeRobot / VLA のアダプタ、Replay | |
 

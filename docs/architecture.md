@@ -417,7 +417,7 @@ Images are drawn by the Genesis 1.5.0 rendering system. COARIA passes display me
 
 ### 8.5 Nyx (experimental)
 
-Nyx is a Genesis plugin (`gs-nyx-plugin`), a Vulkan GPU path tracer. The wheel loader (`run_dig.py`, `run_truck_loading.py`), the single site machines (`run_site.py`: `cad_backhoe`, `cad_backhoe20`, `cad_dozer`, `cad_truck`) and the fleet (`run_fleet.py`) offer it with `--renderer nyx` (quality `balanced`, the default, or `camera`). The rasterizer stays the default renderer.
+Nyx is a Genesis plugin (`gs-nyx-plugin`), a Vulkan GPU path tracer. The wheel loader (`run_dig.py`, `run_truck_loading.py`), the scenes with one backhoe, bulldozer or dump truck (`run_site.py`: `cad_backhoe`, `cad_backhoe20`, `cad_dozer`, `cad_truck`) and the fleet (`run_fleet.py`) offer it with `--renderer nyx` (quality `balanced`, the default, or `camera`). The rasterizer stays the default renderer.
 
 - **Environment**: native Linux and a GPU with the Vulkan ray tracing extensions. It cannot be used on WSL2 (the only visible device is llvmpipe, and Mesa dozen has no ray tracing extensions). The plugin needs numpy below 2.4 while COARIA pins 2.5.5, so it goes into a venv of its own. There is also a Docker image ([manual.md §2.6](manual.md#26-nyx-in-docker-experimental)).
 
@@ -430,9 +430,9 @@ Nyx is a Genesis plugin (`gs-nyx-plugin`), a Vulkan GPU path tracer. The wheel l
   ```
 
 - **Display meshes**: Nyx does not draw debug meshes. `NyxMirror` (`backends/nyx_mirror.py`, same `set` as `RayTraceMirror`) borrows one of the dynamic mesh slots that the plugin uses for fluid surfaces, shared by the terrain tiles, the loads and the scenery. Its number of triangles is fixed at build time; more raises `ValueError`.
-- **Machine**: Nyx addresses the parts of a URDF by link name only and draws a link with several visuals incompletely, so every visual is passed as an instance of its own. The physics scene is unchanged (14 s of `cad_wl` digging, and the four site machines and the fleet with kinematic motion, dynamic motion and the rigid grain pool: every logged column except the wall times, and the final terrain, equal those with the rasterizer). Colours are converted from sRGB to linear values.
-- **Machines that are only drawn**: with `--motion dynamic` the display machine of a site machine, and always most machines of the fleet, are in the Kinematic solver, but the plugin reads the rigid solver only. `NyxMirror` shows both as one. Rigid grains not in use are hidden below the floor.
-- **Refused** (`ValueError`): particles, the viewer and depth cameras; for the wheel loader also kinematic motion, the rigid grain pool and `async` rendering; for the site machines also `split` rendering.
+- **Machine**: Nyx addresses the parts of a URDF by link name only and draws a link with several visuals incompletely, so every visual is passed as an instance of its own. The physics scene is unchanged (14 s of `cad_wl` digging, and the four machines of `run_site.py` and the fleet with kinematic motion, dynamic motion and the rigid grain pool: every logged column except the wall times, and the final terrain, equal those with the rasterizer). Colours are converted from sRGB to linear values.
+- **Machines that are only drawn**: with `--motion dynamic` the display machine of `run_site.py`, and always most machines of the fleet, are in the Kinematic solver, but the plugin reads the rigid solver only. `NyxMirror` shows both as one. Rigid grains not in use are hidden below the floor.
+- **Refused** (`ValueError`): particles, the viewer and depth cameras; for the wheel loader also kinematic motion, the rigid grain pool and `async` rendering; for `run_site.py` also `split` rendering.
 - **Image time**: images are read at once even with `deferred`, so `frames` holds the image one camera tick newer than `deferred` with the rasterizer (its acquisition stamp is right).
 - **Version and license**: it depends on plugin internals, so only 0.1.12 is accepted. No license statement was found in the PyPI packages of `gs-nyx` and `gs-nyx-plugin` 0.1.12. COARIA does not contain them; users install them. Do not distribute the Docker image with Nyx in it.
 - **Look**: the sun intensity was set by eye and is provisional. A thin dashed black line can appear at the foot of a pile (presumably a shadow, because the drawn terrain lies 2 cm above the floor; not fixed).
@@ -450,7 +450,7 @@ Measured (2026-12-26, Ubuntu 24.04, RTX 2080 Ti, driver 580.196.07, physics on t
 | rasterizer | ego | none | 1.16 | 43.2 ms | 8.4 ms | 27 % |
 | rasterizer | ego | roof | 1.14 | 43.5 ms | 8.9 ms | 29 % |
 
-RTF of the site machines (same PC, `run_site.py`, one ego camera, 60 rigid grains, crushed_stone, 640x360, `balanced`, `deferred`, no ROS or LiDAR, the first 10 s, one run each):
+RTF of the backhoes, the bulldozer and the dump truck (same PC, `run_site.py`, one ego camera, 60 rigid grains, crushed_stone, 640x360, `balanced`, `deferred`, no ROS or LiDAR, the first 10 s, one run each):
 
 | Machine | kinematic, nyx | kinematic, rasterizer | dynamic, nyx | dynamic, rasterizer |
 |---|---|---|---|---|
