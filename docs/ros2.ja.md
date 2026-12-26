@@ -33,6 +33,7 @@ ROS 2 Jazzy（Docker）、rclpy 7.1.13。計測は WSL2 の上で行いました
 - [17. LiDAR と、cad_backhoe・cad_dozer・cad_truck のセンサー](#17-lidar-とcad_backhoecad_dozercad_truck-のセンサー)
 - [18. 深度画像](#18-深度画像)
 - [19. 標準のメッセージで動かすサンプル](#19-標準のメッセージで動かすサンプル)
+- [20. 1 つのブリッジに複数の機械を載せる（場面のブリッジ）](#20-1-つのブリッジに複数の機械を載せる場面のブリッジ)
 <!-- toc:end -->
 
 ---
@@ -63,6 +64,7 @@ scripts/ros2_simple_teleop.sh down              # 止める
 - 中で動くのは、`MockMachineBackend`（物理エンジンなし、M2 の駆動モデル）か、Genesis のホイールローダー（`--backend genesis`、§12）か、Genesis の関節レベルの指令で動く建機（cad_backhoe・cad_backhoe20・cad_dozer・cad_truck。§16.6）です。機種の一覧はコードの `backend.py` の `GENESIS_MODELS` と `SITE_JOINT_MODELS` です。
   - Genesis は、ROS 2 と Genesis の両方が入ったイメージ `coaria:ros2-genesis` で動かします。
   - 機械パッケージ（`COARIA_MACHINE_PATH` か `--machine-file`）も `--model` に指定できます（[extending/tutorial_own_machine.ja.md](extending/tutorial_own_machine.ja.md)）。
+- このブリッジに載るのは 1 台です。1 つの地形で何台も動かすときは、場面のブリッジ（§20）を使います。
 - ROS 2 側のルールベースの制御（M4）は §7 にあります。目標値の追従制御は `coaria.control`（ROS なし）にあり、ROS のノードはそれを使います。
 - Core（`coaria.core` など）は ROS に依存しません。ROS の部分は `src/coaria/adapters/ros2/` だけです。モジュールの一覧は [src/coaria/adapters/README.ja.md](../src/coaria/adapters/README.ja.md)にあります。
 - ROS 2 の部分は Docker の中で動かします。ROS 2 のない Python の環境では、ROS を使うテストは飛ばされます。
@@ -357,6 +359,8 @@ scripts/ros2_docker.sh bench --seconds 30 --rate 100 --tick-ns 1000000  --out do
 | `tests/test_ros2_tracking.py` | コンテナ（ホストでは飛ばす） | M4: lockstep の掘削サイクルが直接経路と同じ指令になること、realtime の planner → tracker で掘削サイクルが終わること、目標が途切れたときの保持、目標の sequence の拒否、非 SIM domain の拒否 |
 | `tests/test_ros2_genesis.py` | `coaria:ros2-genesis`（ほかでは飛ばす） | Genesis の cad_wl を載せたブリッジ（§12） |
 | `tests/test_ros2_cpp_frontend.py` | コンテナ（ホストでは飛ばす） | 実験的な C++ の前段と共有メモリ（§13） |
+| `tests/test_ros2_scene_config.py` | ホストとコンテナ | 場面のブリッジのコマンドラインと設定（§20） |
+| `tests/test_ros2_scene_bridge.py` | コンテナ（ホストでは飛ばす） | 場面のブリッジ（§20）: 機械ごとのトピック、場面を直接進めたときと同じ結果になること、何台かの指令を待つこと、拒否、リセット、故障 |
 | `tests/test_ros2_convert.py` | ホストとコンテナ | ROS なしの指令の変換（`sequence` の範囲）、共有メモリの枠の NUL の印（§13） |
 | `tests/test_target_tracking.py` | ホストとコンテナ | 追従制御（Mock）: 車速・前後進の切り替え・停止、屈曲角、ブーム / バケットの角速度、期限切れの保持、掘削と raise_lower のサイクル、Core に依存を足さないこと。Genesis の cad_wl の試験は Genesis があるときだけ（コンテナでは飛ばす） |
 
@@ -1735,3 +1739,60 @@ scripts/ros2_simple_teleop.sh up --viewer --wsl-gpu cad_backhoe   # WSL2: GPU �
 - 動かしながらカメラの画像を見ること（ブリッジに `--cameras` は渡せますが、`--viewer` とは一緒に使えません）。
 - ふつうの Linux の X11、lockstep、LiDAR つき、機械パッケージでの `--viewer`。
 - ジョイスティックなどの入力機器（`joy` → `Twist` は利用者のノードです）。
+
+## 20. 1 つのブリッジに複数の機械を載せる（場面のブリッジ）
+
+1 つのブリッジに、場面をまるごと載せます。1 つの地形と 1 つの時計の上で何台でも動き、トピックは機械の名前ごとに分かれます。機械は `layout = "free"` の設定ファイルから読みます（[manual.ja.md](manual.ja.md) 4.5節）。
+
+### 20.1 動かし方
+
+```bash
+scripts/ros2_docker.sh build-genesis    # サービス SceneStep と SceneReset の入ったイメージが要る
+scripts/ros2_docker.sh shell-genesis
+# コンテナの中で
+python3 -m coaria.adapters.ros2.scene_bridge --config configs/sim/free_scene.toml
+python3 -m coaria.adapters.ros2.scene_bridge --config configs/sim/free_scene.toml --mode ros2_lockstep
+```
+
+- `--motion`、`--material`、`--grains`、`--cell`、`--machine-file` は、ファイルの値より優先します。既定は動力学的な型です。
+- `--backend mock` では、機械の名前はそのままで、物理は計算しません。どの機械も関節 2 つと駆動 2 つになります。
+- 画像は出しません。ファイルの `world.field`、`world.scenery`、`[render]`、`[run]`、`args` は、1 行表示して読み飛ばします。
+- `--rtf`、`--no-clock`、`--no-joint-states`、`--status-period` は、1 台用のブリッジと同じです。
+- 機械の名前に `sim` は使えません。`__` を含む名前と、`_` で終わる名前も使えません。
+
+### 20.2 トピックとサービス
+
+| 名前 | 型 | 向き | 内容 |
+|---|---|---|---|
+| `/<名前>/command` | `coaria_msgs/msg/MachineCommand` | 受信 | 関節ごとの指令。スキーマは `<model>_joints/0.1`（§16.3）。ホイールローダーも同じ |
+| `/<名前>/feedback` | `coaria_msgs/msg/MachineFeedback` | 送信 | 関節と車輪・履帯のエンコーダの値、指令の状態、この機械の指令の数 |
+| `/<名前>/joint_states` | `sensor_msgs/msg/JointState` | 送信 | 作業機の関節 |
+| `/clock` | `rosgraph_msgs/msg/Clock` | 送信 | 全機械に共通の模擬時刻 |
+| `/sim/step` | `coaria_msgs/srv/SceneStep` | サービス | lockstep だけ。全機械を進める |
+| `/sim/reset` | `coaria_msgs/srv/SceneReset` | サービス | 両方のモード。場面全体をリセットする |
+| `/sim/bridge_status` | `diagnostic_msgs/msg/DiagnosticStatus` | 送信 | ブリッジの状態、RTF、overrun の数 |
+
+QoS は §3 と同じです。時刻・epoch・期限の規則（§5）は、機械ごとに当てはめます。指令の拒否や期限切れは、その機械だけに効きます。
+
+### 20.3 モード
+
+- realtime: 機械ごとに、いちばん新しい指令を使います。物理は ROS を待ちません。
+- lockstep: `/sim/step` に `ticks` を渡します。1 台に 1 つずつ、指令も一緒に渡せます（`machines[i]` と `commands[i]`）。答えには全機械のフィードバックが入ります。`wait_machines` と `wait_sequences` を渡すと、何台かのトピックの指令が届くのを待ってから進みます。渡した指令が拒否されたときと、待ち時間が切れたときは、場面は進みません。
+- `/sim/reset` は、地形、山、全機械を初めの状態に戻します。時刻は 0 に戻り、epoch は 1 増えます。
+- シミュレーションのエラーは場面全体を止めます。`bridge_status` が ERROR になり、プロセスは 1 で終わります。
+
+### 20.4 RTF
+
+`free_scene.toml`（4 台）で、全機械に 20 Hz で `SceneSample` の指令を送ったときの値です。粒なし、10 s、3 回の平均です（2026-12-27、イメージ `coaria:ros2-genesis`、CPU。RTF は、指令を送る側のループで測りました）。
+
+| 運動モデル | ROS なし | lockstep | 差 |
+|---|---|---|---|
+| 動力学的な型 | 1.66 | 1.61 | -3% |
+| 運動学的な型 | 6.4 | 6.4 | 実行ごとのばらつき（5.8〜7.2）の中 |
+
+終わりの関節の値は、ROS があってもなくても同じでした。realtime の RTF は、どちらの型でも 1.00 でした。動力学的な型（3 回）では、約 1090 tick のうち 5〜7 回が間に合わず、いちばん長い tick は約 0.2 s でした。運動学的な型（1 回）では、遅れはありませんでした。
+
+### 20.5 使えないもの
+
+- カメラ、LiDAR、機械の入出力のプロファイルのセンサー、`--joint-converter`、ビューア、`--frontend cpp`。これらは 1 台用のブリッジにあります。
+- `fleet` の配置。

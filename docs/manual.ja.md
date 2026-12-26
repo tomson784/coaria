@@ -332,7 +332,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 | `[run]` | `policy`、`seconds` | `demo` か `idle`（`free` では `sample` か `idle`）、長さ（s） | `--policy`、`--seconds` |
 | | `device` | `cpu`、`gpu`。`truck_loading` と `free` では使えない | `--device` |
 
-- ROS のブリッジも `--config` で同じファイルを読みます（[ros2.ja.md](ros2.ja.md) §12.1）。`layout` が `fleet` と `free` のファイルは使えません。
+- ROS のブリッジも `--config` で同じファイルを読みます（[ros2.ja.md](ros2.ja.md) §12.1）。`layout` が `free` のファイルは、場面のブリッジ（[ros2.ja.md](ros2.ja.md) §20）で使います。`fleet` は使えません。
 - 出力先・カメラ名・ほかのオプションは、起動するスクリプトと同じです（4.1〜4.5節）。`cameras` を書かなければ動画は出ません。
 - ファイルの中のパスは、そのファイルからの相対パスです。打った引数のパスは、今いるフォルダからの相対パスです。
 - `args` には、専用のキーがないオプションを書きます。`--out` と `--tag` は引数でだけ指定できます。
@@ -618,7 +618,7 @@ print(digger.schema.named(obs["digger_1"].machine.values, outputs=True))
 - `--grains N` か、ファイルの `grains` で、すべての機械が共有する剛体粒を足せます（6.3節）。粒は、バケットとブレードが削った分、バケットがこぼした分、傾けた荷台が流した分から出ます。止まると、地形、バケット、荷台のどれかに戻ります。既定は 0 個です。作業中の 4 台では、60 個で RTF が 1.3 から 0.95 に下がりました（動力学的な型、カメラなし、10 s、2 回の平均、2026-12-27）。
 - 運動学的な型の機械で粒が当たるのは、バケットとブレードだけです。車体と荷台はすり抜けます。種類 `custom` の機械からは粒が出ません。
 - 山か機械の一部が地形の外にある、機械が山の上に立っている、機械どうしが重なっている、のどれかなら、理由を表示して、始める前に止まります。
-- ここでは使えないもの: `--resistance wedge`、粒子、LiDAR、レイトレーサー、Nyx、ROS のブリッジ。
+- ここでは使えないもの: `--resistance wedge`、粒子、LiDAR、レイトレーサー、Nyx。ROS 2 では場面のブリッジ（[ros2.ja.md](ros2.ja.md) §20）を使います。
 
 | オプション | 既定 | 説明 |
 |---|---|---|

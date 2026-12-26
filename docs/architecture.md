@@ -89,7 +89,7 @@ flowchart LR
 | `coaria.backends` | Mock and Genesis Backends, rendering setup, render worker | NumPy, trimesh. Genesis, numba and the particle patch's torch are lazily imported |
 | `coaria.backends.parts` | Parts shared by the Genesis Backends: `util` (small helpers), `unit` (protocols of a machine unit, §4), `tool` (one tool's interaction with the T0 terrain), `grain_pool` (rigid grain pool), `pool_scene` (grain pool and tool proxies in a scene), `grain_sources` (grains from a blade and from a tipped bed), `scene_draw` (display meshes), `wheel_support` (wheel support boxes), `loader_dynamics` / `loader_kinematics` (dynamic / kinematic wheel loader), `truck_body` (dump truck rigid body), `truck_bed` (material into and out of a truck bed) | NumPy, trimesh. Genesis and numba are lazily imported |
 | `coaria.control` | Setpoint tracking (`TargetTracker`: the 4 `Action` values → `wheel_loader/0.1` inputs), short rule sequences (`RaiseLowerPolicy`), implement sequences (`FrontSequencer` / `make_sequencer`), path following (`PurePursuit` / `PathFollowerParams`). §11.3 | Standard library only |
-| `coaria.adapters` | Connections to the outside. ROS 2 SIM bridge and nodes (`adapters/ros2`, §11.2). LeRobot not started | ROS-free: `config`, `buffers`, `backend`, `convert`, `camera_encode` / `camera_out`, `topic_map`, `tick_profile`, `shm` / `shm_host`. rclpy and `coaria_msgs`: `mapping` and the nodes (`bridge`, `tracker`, `planner`, `machine_io/`, `samples/`, `ext_topics/`) |
+| `coaria.adapters` | Connections to the outside. ROS 2 SIM bridge and nodes (`adapters/ros2`, §11.2). LeRobot not started | ROS-free: `config`, `scene_config`, `buffers`, `backend`, `convert`, `camera_encode` / `camera_out`, `topic_map`, `tick_profile`, `shm` / `shm_host`. rclpy and `coaria_msgs`: `mapping` and the nodes (`bridge`, `scene_bridge`, `tracker`, `planner`, `machine_io/`, `samples/`, `ext_topics/`) |
 | `scripts/` | Entry points for running, measurement, calibration and video making | Various |
 
 ### 2.2 Dependency direction
@@ -581,12 +581,14 @@ flowchart TD
 | `shm.py`, `shm_host.py` | Shared memory with the C++ front-end (`--frontend cpp`, `ros2/coaria_bridge_cpp`, experimental) and the physics host | No |
 | `mapping.py` | Conversion between core types and `coaria_msgs` | Yes |
 | `bridge.py` | `SimBridge` node. `python3 -m coaria.adapters.ros2.bridge` | Yes |
+| `scene_config.py` | Settings and command line of the scene bridge, `make_scene`: builds the `SceneBackend` that it hosts (`MachineScene` or `MockScene`) | No |
+| `scene_bridge.py` | `SceneBridge` node: a scene with several machines, topics by machine name. `python3 -m coaria.adapters.ros2.scene_bridge` | Yes |
 | `tracker.py` | `TrackerNode` (setpoints → commands). `python3 -m coaria.adapters.ros2.tracker` | Yes |
 | `planner.py` | `PlannerNode` (feedback → rules → setpoints) | Yes |
 | `machine_io/`, `machine_io_demo.py`, `machine_io_eval.py` | Algorithm-side nodes of machine I/O, demo and evaluation | Yes |
 | `samples/`, `ext_topics/` | Standard-message sample (`simple_teleop`), bridge to an external topic set (optional extension) | Yes (not for the `ext_topics` conversions) |
 
-- The messages are in `ros2/coaria_msgs` (`MachineCommand.msg`, `MachineFeedback.msg`, `Step.srv`, `Reset.srv`) and `ros2/coaria_io_msgs` (`MachineIoInfo`, `SensorSync`, `SensorFrameInfo`). They carry `schema_id` and arrays of names and values. Time is the integers `stamp_ns`, `clock_domain` and `epoch`.
+- The messages are in `ros2/coaria_msgs` (`MachineCommand.msg`, `MachineFeedback.msg`, `Step.srv`, `Reset.srv`, `SceneStep.srv`, `SceneReset.srv`) and `ros2/coaria_io_msgs` (`MachineIoInfo`, `SensorSync`, `SensorFrameInfo`). They carry `schema_id` and arrays of names and values. Time is the integers `stamp_ns`, `clock_domain` and `epoch`.
 - Topics (`/<machine>/`): `command`, `feedback`, `joint_states`, `bridge_status` (bridge state), `target` (tracker), `/clock`. Services: `reset`, and `step` in lockstep. With a sensor suite, cameras or LiDAR, also `sensors/...` (GNSS, IMU, joints, wheel speed, `camera/<cam>/image_raw` and `camera_info`, `lidar/<name>`), `machine_io/info`, `machine_io/status`, `machine_io/sensor_sync` (`sensors/sync` without a profile) and `/tf_static`. Ground truth is not published (except the opt-in evaluation topic, which needs both `--publish-eval-gt` and `COARIA_EVAL_GT=1`).
 - Joint-level commands are received with `--joint-converter` (`coaria.joint_io`). Rendering: `--render-mode auto|sync|deferred|split` (default `auto`; `async` is a deprecated alias of `auto`). `auto` is the render worker for the wheel loader, and for the machines of `genesis_site` `split` in realtime and `deferred` in lockstep.
 - Threads:

@@ -332,7 +332,7 @@ Keys of the file:
 | `[run]` | `policy`, `seconds` | `demo` or `idle` (`free`: `sample` or `idle`), episode length (s) | `--policy`, `--seconds` |
 | | `device` | `cpu`, `gpu`. Not in `truck_loading` and `free` | `--device` |
 
-- The ROS bridge takes the same files with `--config` ([ros2.md](ros2.md) §12.1), except those with the layout `fleet` or `free`.
+- The ROS bridge takes the same files with `--config` ([ros2.md](ros2.md) §12.1). Files with the layout `free` go to the scene bridge ([ros2.md](ros2.md) §20). The layout `fleet` cannot be used.
 - Output folder, camera names and all other options are those of the started script (§4.1 to 4.5). Without `cameras` no video is written.
 - Paths in a file are relative to that file. Paths in typed arguments are relative to the current folder.
 - `args` takes options that have no key of their own. `--out` and `--tag` are typed arguments only.
@@ -618,7 +618,7 @@ print(digger.schema.named(obs["digger_1"].machine.values, outputs=True))
 - `--grains N`, or `grains` in the file, adds rigid grains that all machines share (§6.3). They come out of what the buckets and blades cut, what the buckets spill and what a tipped bed pours, and go back into the terrain, a bucket or a truck bed when they come to rest. The default is 0: with 60 grains, four working machines ran at RTF 0.95 instead of 1.3 (dynamic, no camera, 10 s, mean of two runs, 2026-12-27).
 - The bodies and beds of kinematic machines do not stop the grains, only their buckets and blades do. A machine of kind `custom` gives no grains.
 - The run stops at the start with a message if a pile or a machine is not completely on the terrain, or if a machine stands on a pile or overlaps another machine.
-- Not available here: `--resistance wedge`, particles, LiDAR, the ray tracer, Nyx and the ROS bridge.
+- Not available here: `--resistance wedge`, particles, LiDAR, the ray tracer, and Nyx. For ROS 2 use the scene bridge ([ros2.md](ros2.md) §20).
 
 | Option | Default | Description |
 |---|---|---|

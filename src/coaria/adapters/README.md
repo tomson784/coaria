@@ -19,12 +19,16 @@ Adapters connect COARIA to third-party frameworks. Core (`coaria.core`, `machine
   `GENESIS_MODELS` and `SITE_JOINT_MODELS` in `backend.py`. Cameras, depth images and LiDAR
   are opt-in. Modes `ros2_realtime` and `ros2_lockstep`. Publishes `bridge_status` (diagnostics); backend failures
   are logged and reported, never silent. No ground truth on any topic.
+- `scene_bridge.py`, `scene_config.py` (ROS-free): SIM bridge of a scene with several machines,
+  `python3 -m coaria.adapters.ros2.scene_bridge --config FILE`. Topics by machine name, `/sim/step`
+  and `/sim/reset` for the whole scene (docs/ros2.md §20).
 - `tracker.py`: `TrackerNode`, `python3 -m coaria.adapters.ros2.tracker`. Target (`/<machine>/target`,
   schema `wheel_loader_target/0.1`) -> `coaria.control.TargetTracker` -> `/<machine>/command`.
   Realtime (topic or in-process policy) or lockstep (drives the bridge `step` service).
 - `planner.py`: `PlannerNode`. Runs `dig` or `raise_lower` on an Observation built from feedback
   and publishes targets.
-- Messages: `ros2/coaria_msgs` (MachineCommand, MachineFeedback, Step.srv, Reset.srv) and
+- Messages: `ros2/coaria_msgs` (MachineCommand, MachineFeedback, Step.srv, Reset.srv,
+  SceneStep.srv, SceneReset.srv) and
   `ros2/coaria_io_msgs` (MachineIoInfo, for the machine I/O profiles).
 - Runs in Docker: `scripts/ros2_docker.sh {build,test,bench,shell}`
   (ROS 2 Jazzy, `docker/Dockerfile.ros2`, no network, SIM domain 42), and

@@ -9,9 +9,10 @@
 - `config.py`、`buffers.py`、`backend.py`: ROS を使いません（SIM domain の確認、最新優先のスロットと lockstep の FIFO、`coaria.core.interfaces.CommandSimBackend` を作る `make_backend`）。ROS なしでホストでテストします。
 - `mapping.py`: `coaria.core.machine` <-> `coaria_msgs`（ビルドしたメッセージが要ります）。
 - `bridge.py`: SIM ブリッジのノード。`python3 -m coaria.adapters.ros2.bridge`。`MockMachineBackend` か Genesis（`--backend genesis`。ビューアーなし、既定は CPU（`--device gpu` も可）、10 ms の tick だけ）を動かします。Genesis のモデル: 公開のホイールローダー cad_wl（機械レベルの指令）、または cad_backhoe / cad_backhoe20 / cad_dozer / cad_truck（関節レベルの指令）。`backend.py` の `GENESIS_MODELS` と `SITE_JOINT_MODELS` を参照してください。カメラ、深度画像、LiDAR は opt-in です。モードは `ros2_realtime` と `ros2_lockstep` です。`bridge_status`（診断）を publish します。バックエンドの失敗はログに書いて報告し、黙って捨てません。どのトピックにも真値（Ground Truth）を出しません。
+- `scene_bridge.py`、`scene_config.py`（ROS を使わない）: 複数の機械の場面を載せる SIM ブリッジ。`python3 -m coaria.adapters.ros2.scene_bridge --config FILE`。トピックは機械の名前ごと。場面全体は `/sim/step` と `/sim/reset`（docs/ros2.ja.md §20）。
 - `tracker.py`: `TrackerNode`。`python3 -m coaria.adapters.ros2.tracker`。目標（`/<machine>/target`、スキーマ `wheel_loader_target/0.1`）-> `coaria.control.TargetTracker` -> `/<machine>/command`。Realtime（トピックか、同じプロセスの上位の制御）か lockstep（ブリッジの `step` サービスを動かす）。
 - `planner.py`: `PlannerNode`。フィードバックから作った Observation で `dig` か `raise_lower` を動かし、目標を publish します。
-- メッセージ: `ros2/coaria_msgs`（MachineCommand、MachineFeedback、Step.srv、Reset.srv）と `ros2/coaria_io_msgs`（MachineIoInfo。機械の入出力のプロファイル用）。
+- メッセージ: `ros2/coaria_msgs`（MachineCommand、MachineFeedback、Step.srv、Reset.srv、SceneStep.srv、SceneReset.srv）と `ros2/coaria_io_msgs`（MachineIoInfo。機械の入出力のプロファイル用）。
 - Docker の中で動きます: `scripts/ros2_docker.sh {build,test,bench,shell}`（ROS 2 Jazzy、`docker/Dockerfile.ros2`、ネットワークなし、SIM domain 42）と、`scripts/ros2_docker.sh {build,test,bench,shell}-genesis`（ROS 2 + Genesis、`docker/Dockerfile.ros2-genesis`、docs/ros2.ja.md §12）。
 - ブリッジとノードは SIM 以外の ROS domain を拒否します。
 - `scripts/ros2_docker.sh test` を引数なしで実行すると、設定とブリッジのテストだけを流します。M4 には `tests/test_ros2_tracking.py tests/test_target_tracking.py` を明示して渡してください。

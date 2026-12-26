@@ -33,6 +33,7 @@ The place of the bridge in the whole system is in [architecture.md](architecture
 - [17. LiDAR and the sensors of cad_backhoe, cad_dozer, cad_truck](#17-lidar-and-the-sensors-of-cad_backhoe-cad_dozer-cad_truck)
 - [18. Depth images](#18-depth-images)
 - [19. Standard-message teleop sample](#19-standard-message-teleop-sample)
+- [20. Several machines on one bridge (scene bridge)](#20-several-machines-on-one-bridge-scene-bridge)
 <!-- toc:end -->
 
 ---
@@ -63,6 +64,7 @@ scripts/ros2_simple_teleop.sh down              # stop
 - Inside it runs `MockMachineBackend` (no physics engine, the M2 drive model), the Genesis wheel loader (`--backend genesis`, §12), or a Genesis machine driven by joint-level commands (cad_backhoe, cad_backhoe20, cad_dozer, cad_truck; §16.6). The list of machine types is `GENESIS_MODELS` and `SITE_JOINT_MODELS` in `backend.py` in the code.
   - Genesis runs in the image `coaria:ros2-genesis`, which contains both ROS 2 and Genesis.
   - A machine package (on `COARIA_MACHINE_PATH` or given with `--machine-file`) can also be passed to `--model` ([extending/tutorial_own_machine.md](extending/tutorial_own_machine.md)).
+- This bridge hosts one machine. For several machines on one terrain, use the scene bridge (§20).
 - The rule-based control on the ROS 2 side (M4) is in §7. The setpoint tracking control is in `coaria.control` (no ROS), and the ROS nodes use it.
 - The core (`coaria.core` and others) does not depend on ROS. The ROS part is only `src/coaria/adapters/ros2/`. The list of modules is in [src/coaria/adapters/README.md](../src/coaria/adapters/README.md).
 - The ROS 2 parts run inside Docker. In a Python environment without ROS 2, tests that use ROS are skipped.
@@ -357,6 +359,8 @@ The bridge does not start (exit code 2) unless all of the following hold.
 | `tests/test_ros2_tracking.py` | Container (skipped on the host) | M4: lockstep dig cycle gives the same commands as the direct path, the dig cycle finishes with planner → tracker in realtime, hold when the target stops, rejection of target sequences, rejection of non-SIM domains |
 | `tests/test_ros2_genesis.py` | `coaria:ros2-genesis` (skipped elsewhere) | Bridge with the Genesis cad_wl (§12) |
 | `tests/test_ros2_cpp_frontend.py` | Container (skipped on the host) | Experimental C++ frontend and shared memory (§13) |
+| `tests/test_ros2_scene_config.py` | Host and container | Command line and settings of the scene bridge (§20) |
+| `tests/test_ros2_scene_bridge.py` | Container (skipped on the host) | Scene bridge (§20): topics per machine, the same result as the scene stepped directly, waiting for several machines, refusals, reset, failures |
 | `tests/test_ros2_convert.py` | Host and container | Command conversion without ROS (range of `sequence`), NUL marker of the shared memory slot (§13) |
 | `tests/test_target_tracking.py` | Host and container | Tracking control (Mock): vehicle speed, forward/reverse switching and stopping, articulation angle, boom / bucket angular velocity, hold on expiry, dig and raise_lower cycles, no new dependencies added to the core. The Genesis cad_wl test runs only when Genesis is present (skipped in the container) |
 
@@ -1735,3 +1739,60 @@ Checked (WSL2, image `coaria:ros2-genesis`, CPU physics, Fast DDS; single runs):
 - Viewing camera images while teleoperating (`--cameras` can be passed to the bridge; not together with `--viewer`).
 - `--viewer` on native Linux X11, in lockstep, with LiDAR, and with machine packages.
 - Joysticks and other input devices (`joy` → `Twist` is the user's node).
+
+## 20. Several machines on one bridge (scene bridge)
+
+One bridge hosts a whole scene: any number of machines on one terrain with one clock, each with topics under its own name. The machines come from a configuration file with `layout = "free"` ([manual.md](manual.md) §4.5).
+
+### 20.1 How to run
+
+```bash
+scripts/ros2_docker.sh build-genesis    # the image needs the services SceneStep and SceneReset
+scripts/ros2_docker.sh shell-genesis
+# inside the container
+python3 -m coaria.adapters.ros2.scene_bridge --config configs/sim/free_scene.toml
+python3 -m coaria.adapters.ros2.scene_bridge --config configs/sim/free_scene.toml --mode ros2_lockstep
+```
+
+- `--motion`, `--material`, `--grains`, `--cell` and `--machine-file` override the file. The dynamic motion model is the default.
+- `--backend mock` keeps the names of the machines but has no physics: two joints and two drives each.
+- The bridge has no pictures. `world.field`, `world.scenery`, `[render]`, `[run]` and `args` of the file are skipped with one line.
+- `--rtf`, `--no-clock`, `--no-joint-states` and `--status-period` are as in the bridge of one machine.
+- A machine cannot be called `sim`, and its name cannot contain `__` or end with `_`.
+
+### 20.2 Topics and services
+
+| Name | Type | Direction | Content |
+|---|---|---|---|
+| `/<name>/command` | `coaria_msgs/msg/MachineCommand` | Subscribe | Joint-level inputs, schema `<model>_joints/0.1` (§16.3), also for a wheel loader |
+| `/<name>/feedback` | `coaria_msgs/msg/MachineFeedback` | Publish | Joint and wheel / track encoder values, command state and command counters of this machine |
+| `/<name>/joint_states` | `sensor_msgs/msg/JointState` | Publish | The work joints |
+| `/clock` | `rosgraph_msgs/msg/Clock` | Publish | The one simulation time of all machines |
+| `/sim/step` | `coaria_msgs/srv/SceneStep` | Service | lockstep only. Steps all machines |
+| `/sim/reset` | `coaria_msgs/srv/SceneReset` | Service | Both modes. Resets the whole scene |
+| `/sim/bridge_status` | `diagnostic_msgs/msg/DiagnosticStatus` | Publish | State of the bridge, RTF, overruns |
+
+The QoS is that of §3. The rules for time, epoch and expiry (§5) hold for every machine separately: a command that is refused or expires concerns its own machine only.
+
+### 20.3 Modes
+
+- realtime: the latest command of every machine wins. The physics does not wait for ROS.
+- lockstep: `/sim/step` takes `ticks` and, if wanted, one command per machine (`machines[i]`, `commands[i]`). The answer has the feedback of every machine. With `wait_machines` and `wait_sequences` it first waits for the topic commands of several machines. If a command of the request is refused, or the wait times out, the scene does not step.
+- `/sim/reset` puts the terrain, the piles and every machine back to the start. The time goes back to 0 and the epoch increases by one.
+- An error of the simulation stops the whole scene: `bridge_status` turns ERROR and the process ends with 1.
+
+### 20.4 RTF
+
+`free_scene.toml` (four machines), `SceneSample` commands to all of them at 20 Hz, no grains, 10 s, mean of three runs (2026-12-27, image `coaria:ros2-genesis`, CPU; the RTF is that of the client loop):
+
+| Motion model | Without ROS | lockstep | Difference |
+|---|---|---|---|
+| dynamic | 1.66 | 1.61 | -3% |
+| kinematic | 6.4 | 6.4 | within the scatter of the runs (5.8 to 7.2) |
+
+The joint values at the end were the same with and without ROS. In realtime the RTF was 1.00 in both motion models (dynamic: three runs, 5 to 7 overruns in about 1090 ticks, longest tick about 0.2 s; kinematic: one run without overruns).
+
+### 20.5 Not available
+
+- Cameras, LiDAR, the sensors of machine I/O profiles, `--joint-converter`, the viewer and `--frontend cpp`. They are in the bridge of one machine.
+- The layout `fleet`.

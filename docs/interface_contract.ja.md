@@ -212,7 +212,7 @@ VLA などのポリシーに入れる、機械に固定した前向きのカメ�
 
 ## リセット（ROS 2、暫定）
 
-`/<m>/reset`（`coaria_msgs/srv/Reset`: `int64 seed` → `bool success`、`string message`、`uint32 epoch`、`MachineFeedback feedback`）。tick の境目で Backend をリセットし、模擬時刻を 0、epoch を +1 にする。待っている指令（realtime の枠、lockstep の FIFO）と古い epoch の画像は捨てて数える。リセットの後は、古い epoch の指令は拒否される（上の「時刻・期限」）。lockstep の指令のトピックは今の epoch に結び付け、ほかの epoch の指令は届いたときに拒否し、その sequence は `step` の `wait_sequence` を満たさない（sequence は新しい epoch で 0 からやり直せる）。`/clock` は 0 に戻る。SimulationBackend の reset であり、実機には要求しない。
+`/<m>/reset`（`coaria_msgs/srv/Reset`: `int64 seed` → `bool success`、`string message`、`uint32 epoch`、`MachineFeedback feedback`）。tick の境目で Backend をリセットし、模擬時刻を 0、epoch を +1 にする。待っている指令（realtime の枠、lockstep の FIFO）と古い epoch の画像は捨てて数える。リセットの後は、古い epoch の指令は拒否される（上の「時刻・期限」）。lockstep の指令のトピックは今の epoch に結び付け、ほかの epoch の指令は届いたときに拒否し、その sequence は `step` の `wait_sequence` を満たさない（sequence は新しい epoch で 0 からやり直せる）。`/clock` は 0 に戻る。SimulationBackend の reset であり、実機には要求しない。複数の機械の場面を載せるブリッジでは、全機械に 1 つのリセット `/sim/reset`（`coaria_msgs/srv/SceneReset`）で、規則は同じ（[ros2.ja.md](ros2.ja.md) §20）。
 
 以下は画像・点群などの大きなデータについての方針（未実装）。CPU/GPUの不必要な変換はしない。現コードはdescriptorのみで、バッファ所有権、lease、CUDA event、時刻同期は未実装。実装前に整合性と再利用条件を確定する。
 
