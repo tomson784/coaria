@@ -301,6 +301,10 @@ class PhysicalSiteTruck:
         e.set_links_inertia(inertia[None], [tr._payload_link])
         tr._payload_mass = m
 
+    def payload_changed(self) -> None:
+        """Set the mass at the next `update_payload`, however small the change."""
+        self.truck._payload_mass = None
+
     def supports_parked(self) -> None:
         self._support_on = False
 

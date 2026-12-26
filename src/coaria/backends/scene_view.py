@@ -1,5 +1,5 @@
 """Pictures of a scene with several named machines (`machine_scene.MachineScene`): the Genesis
-scene that draws the machines, the terrain and the material in the tools, its cameras and its
+scene that draws the machines, the terrain and the material in the tools and truck beds, its cameras and its
 interactive viewer.
 
 Drawing only: the Genesis scene is never stepped, every machine is posed from its unit. Built at
@@ -18,6 +18,7 @@ import numpy as np
 
 from coaria.backends import gl_context
 from coaria.backends.parts.scene_draw import (
+    bed_load_mesh,
     draw_mesh,
     payload_mesh,
     payload_same,
@@ -241,7 +242,8 @@ class SceneView:
         draw_mesh(self.scene, None, self._drawn, self._drawn_T, key, mesh, T)
 
     def _pose_scene(self, terrain) -> None:
-        """Machines, changed terrain tiles and tool contents into the Genesis scene."""
+        """Machines, changed terrain tiles, tool contents and bed loads into the Genesis
+        scene."""
         t = terrain
         pose_entities([(ent, [q.get(n, 0.0) for n in names], idx, m.unit.base_T())
                        for (m, ent), (names, idx) in zip(self._robots, self._dofs, strict=True)
@@ -254,6 +256,9 @@ class SceneView:
                 self._replace(key, mesh)
             self._drawn_rev = t.revision
         for m in self.members:
+            if m.bed is not None:
+                self._pose_bed(f"load_{m.name}", m.bed)
+                continue
             key, v, geom = f"load_{m.name}", m.slot.payload_volume, m.unit.tool_geometry
             if geom is None or v <= 0.005:
                 self._replace(key, None)
@@ -266,3 +271,15 @@ class SceneView:
                                     self.material.color, side_gap=0.05, shrink=0.95), (v, up)
             place_mesh(self.scene, None, self._drawn, self._drawn_T, self._drawn_sig, key,
                        lambda s, v=v, up=up: payload_same(s, v, up), build, T, self._replace)
+
+    def _pose_bed(self, key: str, bed) -> None:
+        """The load of a truck bed: a new mesh only when its surface changed."""
+        load = bed.load
+        if load.volume <= 0.005:
+            self._replace(key, None)
+            return
+        sig = (load, load.hf.revision)  # a new episode has a new load
+        place_mesh(self.scene, None, self._drawn, self._drawn_T, self._drawn_sig, key,
+                   lambda s: s == sig,
+                   lambda: (bed_load_mesh(load, self.material.color, shade=(0.85, 0.15),
+                                          full_depth=1.5), sig), bed.T, self._replace)

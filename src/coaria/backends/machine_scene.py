@@ -19,8 +19,13 @@ Every machine has its own motion model (`MachineEntry.motion`). "dynamic": a sim
 limited drive forces, which gets the reaction of the soil and collides with the other dynamic
 machines (`scene_physics`). "kinematic": the machine follows its commands within its speed limits,
 on the terrain, and has no collision body: others pass through it. `machine_contacts` reports where
-machines came close. The bed of a dump truck moves, but it carries no load. `ground_truth` and
-`total_volume` are for evaluation only and never part of an observation.
+machines came close.
+
+What any tool spills over the bed of a dump truck joins its load (`parts.truck_bed`). The load
+rides and tips with the bed, falls over a board it is heaped above, and pours over the rear edge
+of a tipped bed. A dynamic truck carries its mass. Tools pass through the load.
+
+`ground_truth` and `total_volume` are for evaluation only and never part of an observation.
 
 Pictures are optional (`cameras`, `show_viewer`; `scene_view`). Without them and without a dynamic
 machine Genesis is not imported."""
@@ -44,6 +49,7 @@ from coaria.backends.parts.loader_kinematics import (
 )
 from coaria.backends.parts.scene_start import check_scenery, check_start
 from coaria.backends.parts.tool import _ToolSlot
+from coaria.backends.parts.truck_bed import HingedBed, spill_into_beds
 from coaria.backends.site_joint import drive_layout, joint_feedback, site_joint_schema
 from coaria.backends.site_physical import is_physical_site_machine
 from coaria.backends.site_scenarios import start_joints
@@ -61,7 +67,6 @@ from coaria.robots.registry import (
 from coaria.robots.site_commands import SiteJointCommand
 from coaria.robots.site_machines import site_machine
 from coaria.terrain.heightfield import MATERIALS, HeightfieldTerrain
-from coaria.terrain.vessel import VesselLoad
 
 RELAX_HZ = 20  # whole-grid slope relaxation
 CONTACT_HZ = 10  # `machine_contacts`
@@ -123,6 +128,7 @@ class SceneMachine(MachineLink):
         self.kind = kind
         self._timing = timing
         self.slot: _ToolSlot
+        self.bed: HingedBed | None = None  # of a dump truck
         self.motion = normalize_motion(entry.motion or default_motion(entry.model),
                                        "MachineEntry.motion")
         self.dynamic = self.motion == "dynamic"
@@ -165,8 +171,8 @@ class SceneMachine(MachineLink):
                             motion=self.motion)
             self.unit = make_site_unit(sc, spec, kin, material, timing)
             self.unit.check_joint_modes()
-            if self.dynamic and spec.kind == DUMP_TRUCK:
-                self.unit.vessel = VesselLoad(spec.extra["vessel_box"], material)  # stays empty
+            if spec.kind == DUMP_TRUCK:
+                self.bed = HingedBed(self.unit, material)
             schema = site_joint_schema(entry.model)
             self._layout = drive_layout(entry.model)
             self.work_joints = tuple(spec.joints.values())
@@ -177,6 +183,10 @@ class SceneMachine(MachineLink):
     def reset(self, terrain: HeightfieldTerrain) -> None:
         self.commands.reset()
         self.slot = _ToolSlot()
+        if self.bed is not None:
+            self.bed.clear()
+            if self.dynamic and self.unit.phys is not None:
+                self.unit.phys.payload_changed()
         self.unit.reset(terrain)
         if self.kind == WHEEL_LOADER:
             self.unit.slot = self.slot
@@ -211,6 +221,11 @@ class SceneMachine(MachineLink):
         t0 = time.perf_counter()
         self.unit.support(terrain)
         self._timing["terrain"] += time.perf_counter() - t0
+
+    @property
+    def payload_volume(self) -> float:
+        """Bulk volume [m3] in the tool, or in the bed of a dump truck. For evaluation only."""
+        return self.slot.payload_volume if self.bed is None else self.bed.load.volume
 
     # ------------------------------------------------------------------ measurements
     def observe(self, sensors: tuple[SensorFrame, ...] = ()) -> Observation:
@@ -250,6 +265,7 @@ class MachineScene:
         self.machines: Mapping[str, SceneMachine] = MappingProxyType(
             {m.name: m for m in self._members})
         self._dynamic = tuple(m for m in self._members if m.dynamic)
+        self._beds = tuple(m.bed for m in self._members if m.bed is not None)
         self._physics = None  # `scene_physics.ScenePhysics`, built by `connect`
         if self._dynamic:
             self.timing["physics"] = 0.0
@@ -334,13 +350,14 @@ class MachineScene:
 
     # ------------------------------------------------------------------ evaluation only
     def total_volume(self) -> float:
-        """Bulk volume [m3] of the terrain and of every tool."""
-        return self.terrain.total_volume() + sum(m.slot.payload_volume for m in self._members)
+        """Bulk volume [m3] of the terrain, of every tool and of every truck bed."""
+        return self.terrain.total_volume() + sum(m.payload_volume for m in self._members)
 
     def ground_truth(self) -> dict[str, dict]:
-        """By machine: base pose (x, y, yaw) and bulk volume in the tool [m3]."""
+        """By machine: base pose (x, y, yaw) and bulk volume in the tool or truck bed
+        [m3]."""
         return {m.name: {"pose": (float(m.unit.x), float(m.unit.y), float(m.unit.yaw)),
-                         "payload_volume": float(m.slot.payload_volume)}
+                         "payload_volume": float(m.payload_volume)}
                 for m in self._members}
 
     def machine_contacts(self) -> dict:
@@ -365,6 +382,8 @@ class MachineScene:
                                self.material)
         for p in c.piles:
             t.add_pile(p.center, p.radius, p.height, p.top_radius, p.length)
+        if self._beds:
+            t.spill_sink = self._spill
         self.terrain = t
         for m in self._members:
             m.reset(t)
@@ -381,10 +400,14 @@ class MachineScene:
                  if m is not but and m.slot.shove_blocked is not None]
         return np.logical_or.reduce(masks) if masks else None
 
+    def _spill(self, out: float, geom, pose) -> float:
+        """The part of a tool's spill that falls into truck beds."""
+        return spill_into_beds(self._beds, out, geom, pose, lambda missed: None)
+
     def _tick(self) -> None:
         """One physics tick: every command, every machine with its tool in the order of the
-        configuration, one relaxation of the slopes, the step of the simulated bodies, the
-        clock."""
+        configuration, the loads of the truck beds, one relaxation of the slopes, the step of the
+        simulated bodies, the clock."""
         t, now = self.terrain, self.clock.stamp()
         for m in self._members:
             m.apply_command()
@@ -392,6 +415,11 @@ class MachineScene:
             t.other_blocked = self._tool_cells(m)
             m.tick(self.dt, now.ns, t)
         t.other_blocked = None
+        if self._beds:
+            t0 = time.perf_counter()
+            for bed in self._beds:
+                bed.tick(self.dt, t)
+            self.timing["terrain"] += time.perf_counter() - t0
         if self.clock.tick % (self.cfg.physics_hz // RELAX_HZ) == 0:
             t0 = time.perf_counter()
             t.other_blocked = self._tool_cells()  # the slots are out

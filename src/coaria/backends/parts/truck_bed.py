@@ -1,9 +1,10 @@
 """Material that reaches the load of a dump-truck bed, or leaves it over a wall, the same rules
-for every scene: a tool's spill (`spill_into_beds`), a grain (`grain_into_bed`) and the
-relaxation of the load (`settle_bed`). No Genesis import.
+for every scene: a tool's spill (`spill_into_beds`), a grain (`grain_into_bed`), the relaxation
+of the load (`settle_bed`) and the pour of a tipped bed (`pour_tipped`). No Genesis import.
 
-A bed is anything with `T` (truck frame in the world, 4 x 4), `load` (`VesselLoad`) and `spec`
-(`DumpTruckSpec`): a `DumpTruck`, or a `Bed` made for the call. What a scene counts, which grain
+A bed is anything with `T` (frame of the load in the world, 4 x 4), `load` (`VesselLoad`) and
+`spec` (`DumpTruckSpec`): a `DumpTruck`, a `Bed` made for the call (both in the truck frame, a
+bed that does not tip), or the `HingedBed` of a truck that tips. What a scene counts, which grain
 hook it offers and how fast its loads relax are arguments."""
 from __future__ import annotations
 
@@ -13,8 +14,8 @@ from typing import NamedTuple
 import numpy as np
 
 from coaria.backends.parts.tool import tool_edge
-from coaria.robots.dump_truck import DumpTruckSpec
-from coaria.terrain.heightfield import BucketGeometry, BucketPose, HeightfieldTerrain
+from coaria.robots.dump_truck import DumpTruckSpec, truck_spec
+from coaria.terrain.heightfield import BucketGeometry, BucketPose, HeightfieldTerrain, Material
 from coaria.terrain.vessel import RIM_SPILL_RADIUS, VesselLoad
 
 SPILL_SAMPLES = 16  # fall lines across the cutting edge
@@ -22,6 +23,8 @@ SPILL_EDGE_INSET = 0.15  # m, outermost end of the spill line inside each bucket
 BED_MARGIN = 0.05  # m, a fall line this close to a wall misses the bed
 NEAR_BED = (1.5, 1.0)  # m along / across: a miss this close to a bed is a side spill
 GRAIN_BELOW_FLOOR = 0.05  # m, a grain this far under the floor still lies on it
+POUR_TIP = 0.35  # rad, a bed tipped further than this pours over its rear edge
+POUR_RATE = 1.8  # m3/s per rad beyond POUR_TIP
 
 
 class Bed(NamedTuple):
@@ -29,6 +32,38 @@ class Bed(NamedTuple):
     T: np.ndarray
     load: VesselLoad
     spec: DumpTruckSpec
+
+
+class HingedBed:
+    """Tipping bed of a dump truck (`unit`: a `site_unit.SiteUnit` of that kind) with its load in
+    the frame of the bed link, so the load tips with it."""
+
+    def __init__(self, unit, material: Material) -> None:
+        self.unit, self.material = unit, material
+        self.spec = truck_spec(unit.spec.name)
+        self.clear()
+
+    def clear(self) -> None:
+        """An empty bed; the unit carries the mass of this load from now on."""
+        self.load = self.unit.vessel = VesselLoad(
+            self.unit.spec.extra["vessel_box"], self.material,
+            wall_heights=self.spec.wall_heights)
+
+    @property
+    def T(self) -> np.ndarray:
+        return self.unit.link_T(self.unit.spec.extra["vessel_link"])
+
+    @property
+    def tip(self) -> float:
+        """Tipping angle [rad], 0: the bed is down."""
+        return -self.unit.q[self.unit.spec.joints["vessel"]]
+
+    def tick(self, dt: float, terrain: HeightfieldTerrain) -> None:
+        """The load of one tick: poured when tipped, then relaxed."""
+        if self.load.volume <= 0.0:
+            return
+        pour_tipped(self.load, self.T, self.unit.spec.extra["vessel_lip"], self.tip, dt, terrain)
+        settle_bed(self, terrain, iterations=2, rate=0.3)
 
 
 def spill_into_beds(beds: Iterable, out: float, geom: BucketGeometry, pose: BucketPose,
@@ -97,3 +132,19 @@ def settle_bed(bed, terrain: HeightfieldTerrain, *, iterations: int, rate: float
     for (x, y), v in zip(w, vols):
         terrain.deposit_cone(float(x), float(y), float(v), radius=RIM_SPILL_RADIUS)
     return float(vols.sum())
+
+
+def pour_tipped(load: VesselLoad, T: np.ndarray, lip, tip: float, dt: float,
+                terrain: HeightfieldTerrain,
+                grains: Callable[[float, np.ndarray], float] | None = None) -> None:
+    """What a bed tipped by `tip` rad pours in `dt` over its rear edge onto the terrain. `T`: frame
+    of the load, `lip`: the edge in it. `grains(volume, edge in the world)`: the part that leaves
+    as grains instead."""
+    if tip <= POUR_TIP or load.volume <= 1e-6:
+        return
+    out = load.remove(POUR_RATE * (tip - POUR_TIP) * dt)
+    p = T[:3, 3] + T[:3, :3] @ np.asarray(lip)
+    if grains is not None:
+        out -= min(max(grains(out, p), 0.0), out)
+    terrain.deposit(float(p[0]), float(p[1]), out, radius=0.5)
+    terrain.relax_local(p, half=3.0, max_iter=6)

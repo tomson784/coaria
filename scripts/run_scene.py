@@ -163,7 +163,7 @@ report = {
     "cell": cfg.cell, "terrain_origin": cfg.terrain_origin, "terrain_size": cfg.terrain_size,
     "machines": {n: {"model": m.model, "motion": m.motion, "pose_start": start_pose[n],
                      "pose_end": last[n], "travel_m": travel[n], "payload_max_m3": load_max[n],
-                     "payload_end_m3": m.slot.payload_volume,
+                     "payload_end_m3": m.payload_volume,
                      "command_state": obs[n].machine.command_state.value,
                      "feedback": m.schema.named(obs[n].machine.values, outputs=True)}
                  for n, m in scene.machines.items()},

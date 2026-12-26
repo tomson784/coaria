@@ -12,6 +12,8 @@ import pytest
 np = pytest.importorskip("numpy")
 pytest.importorskip("trimesh")
 
+from scene_haul import check_haul, haul_config, run_haul
+
 from coaria.backends.genesis_site import Pile, SiteSimulator
 from coaria.backends.machine_scene import MachineEntry, MachineScene, MachineSceneConfig
 from coaria.backends.parts.loader_kinematics import KinematicLoader, KinematicLoaderConfig
@@ -399,3 +401,35 @@ def test_refused_pictures(kw, match, tmp_path):
     with pytest.raises(ValueError, match=match):
         _scene(tmp_path, (MachineEntry("m", "cad_backhoe", motion="kinematic"),), piles=(),
                camera_fixed={"gate": ((0.0, -20.0, 5.0), (0.0, 0.0, 1.0))}, **kw)
+
+
+# ------------------------------------------------------------------ the bed of a dump truck
+def test_an_excavator_fills_a_truck_that_carries_and_tips(tmp_path):
+    scene = MachineScene(haul_config("kinematic", out_dir=str(tmp_path)))
+    scene.connect()
+    v0 = scene.total_volume()
+    log = run_haul(scene)
+    check_haul(log, v0, scene.terrain.xs)
+    part = run_haul(scene, 380)  # a reset, then one with a load in the bed
+    assert scene.ground_truth()["truck"]["payload_volume"] > 0.1
+    again = run_haul(scene, 380)
+    for a, b, c in zip(log, part, again, strict=False):
+        assert a[0]["truck"].values == b[0]["truck"].values == c[0]["truck"].values
+        assert a[1] == b[1] == c[1]
+        assert np.array_equal(a[2], b[2]) and np.array_equal(a[2], c[2])
+
+
+def test_every_truck_has_a_bed_of_its_own(tmp_path):
+    ms = [MachineEntry(n, "cad_truck", (0.0, y, 0.0), motion="kinematic")
+          for n, y in (("a", 0.0), ("b", 6.0))]
+    scene = _scene(tmp_path, ms, piles=())
+    scene.connect()
+    v0 = scene.total_volume()
+    scene.machines["b"].bed.load.add(np.array([2.3, 0.9]), 5.0)  # heaped against a side board
+    for _ in range(20):
+        scene.step(TICKS)
+    gt = scene.ground_truth()
+    assert gt["a"]["payload_volume"] == 0.0 and 1.5 < gt["b"]["payload_volume"] < 4.9
+    assert scene.total_volume() == pytest.approx(v0 + 5.0, abs=1e-9)
+    h = scene.terrain.height.sum(axis=0)
+    assert 7.4 < h @ scene.terrain.ys / h.sum() < 8.2  # over that board, onto the ground beside it

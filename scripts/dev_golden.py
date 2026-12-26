@@ -787,10 +787,48 @@ def _scene_inputs(k: int, machine) -> dict | None:
             for c in machine.schema.inputs for f in (frac.get(c.name, 0.0),)}
 
 
+def haul_config(motion: str, **kw):
+    """`MachineSceneConfig` of an excavator and a dump truck for `haul_inputs`."""
+    from coaria.backends.genesis_site import Pile
+    from coaria.backends.machine_scene import MachineEntry, MachineSceneConfig
+    return MachineSceneConfig(
+        machines=(MachineEntry("digger", "cad_backhoe20", (0.0, 0.0, 0.0), motion),
+                  MachineEntry("truck", "cad_truck", (0.0, 5.0, 0.0), motion)),
+        piles=(Pile((5.6, 0.0), 2.4, 1.5, 0.6),), **kw)
+
+
+def haul_inputs(k: int, scene) -> dict:
+    """Inputs by machine of control step k: the excavator digs, swings and fills the bed (until
+    14 s), the truck drives ahead (16 s), tips (21 s) and lowers its bed."""
+    s = k / CONTROL_HZ
+    digger, truck = scene.machines["digger"], scene.machines["truck"]
+    out = {n: dict.fromkeys((c.name for c in m.schema.inputs), 0.0)
+           for n, m in scene.machines.items()}
+    lim = {c.name: c.hi for m in (digger, truck) for c in m.schema.inputs}
+    if s < 14.0:
+        joints, q = digger.unit.spec.joints, digger.unit.q
+        level = q[joints["boom"]] + q[joints["arm"]] + 1.25  # the bucket keeps its load
+        goal = ({"boom": -0.42, "arm": -0.2, "bucket": 0.4} if s < 2.5
+                else {"boom": -0.3, "arm": -0.6, "bucket": level} if s < 4.0
+                else {"boom": 0.45, "arm": -0.15, "bucket": level} if s < 7.5
+                else {"boom": 0.45, "arm": -0.15 if s < 9.5 else 0.25, "bucket": level,
+                      "swing": math.pi / 2} if s < 11.0
+                else {"boom": 0.45, "arm": 0.25, "bucket": -0.4, "swing": math.pi / 2})
+        for role, v in goal.items():
+            j = joints[role]
+            out["digger"][j] = min(max(3.0 * (v - q[j]), -lim[j]), lim[j])
+    elif s < 16.0:
+        out["truck"].update({d: 0.4 * lim[d] for d in truck.drives})
+    else:
+        (bed,) = truck.work_joints
+        out["truck"][bed] = (-1.0 if s < 21.0 else 1.0) * lim[bed]
+    return out
+
+
 def run_scene(ticks: int, motion: str, cameras: tuple = (), render: str = "sync",
-              episodes: int = 1) -> dict:
+              episodes: int = 1, haul: bool = False) -> dict:
     """Four machines on one terrain, one model twice (`machine_scene.MachineScene`), with
-    joint-level commands."""
+    joint-level commands. haul: an excavator loads a dump truck, which carries and tips it."""
     from coaria.backends.genesis_site import Pile
     from coaria.backends.machine_scene import MachineEntry, MachineScene, MachineSceneConfig
     log = DrawLog(trace=True) if cameras else None
@@ -803,6 +841,9 @@ def run_scene(ticks: int, motion: str, cameras: tuple = (), render: str = "sync"
                Pile((5.0, 9.0), 1.5, 0.8, 0.3)),
         out_dir=str(GOLDEN / "_work" / "scene"), cameras=cameras, camera_res=CAMERA_RES,
         render_mode=render)
+    if haul:
+        cfg = haul_config(motion, out_dir=cfg.out_dir, cameras=cameras, camera_res=CAMERA_RES,
+                          render_mode=render)
     scene = MachineScene(cfg)
     scene.connect()
 
@@ -822,8 +863,9 @@ def run_scene(ticks: int, motion: str, cameras: tuple = (), render: str = "sync"
         if ep > 0 and k == 0:
             obs = scene.reset()
             out.setdefault("resets", []).append(state(obs))
+        hauled = haul_inputs(k, scene) if haul else {}
         for n, m in scene.machines.items():
-            inputs = _scene_inputs(k, m)
+            inputs = hauled[n] if haul else _scene_inputs(k, m)
             if inputs is not None:
                 st = obs[n].stamp
                 m.send_command(m.schema.command(st, st.ns + 100_000_000, k, **inputs))
@@ -1024,6 +1066,12 @@ SCENARIOS = {
     "draw_scene_four_machines_dynamic": (
         run_scene, {"motion": "dynamic", "render": "deferred",
                     "cameras": ("overview", "ego_digger_2")}, 100, True),
+    # an excavator fills a truck, which tips; the reset comes with a part of the load in the bed
+    "scene_haul_reset": (run_scene, {"motion": "kinematic", "haul": True, "episodes": 2}, 390,
+                         False),
+    "draw_scene_haul_dynamic": (run_scene, {"motion": "dynamic", "haul": True,
+                                            "render": "deferred", "cameras": ("overview",)},
+                                480, True),
 }
 
 
