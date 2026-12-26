@@ -12,7 +12,7 @@ local work log, outside the repository.
 
 ## [Unreleased]
 
-- Experimental renderer `--renderer nyx` for the wheel loader (Nyx path tracing, native Linux, separate venv).
+- Experimental renderer `--renderer nyx` for the wheel loader and the single site machines (`run_site.py`) (Nyx path tracing, native Linux, separate venv).
 
 ## [0.1.0] - unreleased
 

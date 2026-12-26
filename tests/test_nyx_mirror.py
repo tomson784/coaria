@@ -66,10 +66,48 @@ def test_wheel_loader_refuses_what_nyx_does_not_draw(option, text):
         GenesisWheelLoaderBackend(GenesisWLConfig(cameras=("ego",), renderer="nyx", **option))
 
 
+@pytest.mark.parametrize(("option", "text"), [
+    ({"granular": "mpm", "device": "gpu"}, "mpm"), ({"render_mode": "split"}, "split"),
+    ({"show_viewer": True}, "show_viewer")])
+def test_site_machines_refuse_what_nyx_does_not_draw(option, text):
+    from coaria.backends.genesis_site import SiteConfig, SiteSimulator
+    with pytest.raises(ValueError, match=f"'nyx' is experimental.*{text}"):
+        SiteSimulator(SiteConfig(machine="cad_backhoe", cameras=("chase",), renderer="nyx",
+                                 **option))
+
+
+def test_solvers_are_drawn_as_one_and_hidden_entities_leave_the_picture():
+    torch = pytest.importorskip("torch")
+    from types import SimpleNamespace as NS
+
+    from coaria.backends.nyx_mirror import HIDDEN_Z, _Solvers
+
+    def solver(n, start):
+        pos = start + torch.arange(3.0 * n).reshape(1, n, 3)
+        ctx = NS(get_shapes=lambda: (NS(pos=pos, quat=torch.full((1, n, 4), start)),),
+                 dynamic_textures=NS(get=lambda vmesh: [start]))
+        return NS(n_vgeoms=n, vgeoms=[NS(entity=object()) for _ in range(n)], render_context=ctx)
+
+    rigid, drawn, mirror = solver(3, 0.0), solver(2, 100.0), NS(hidden=frozenset())
+    both = _Solvers(NS(rigid_solver=rigid, kinematic_solver=drawn), mirror)
+    assert both.n_vgeoms == 5 and both.vgeoms == [*rigid.vgeoms, *drawn.vgeoms]
+    assert both.render_context.dynamic_textures.get(None) == [0.0, 100.0]
+    shapes = both.render_context.get_shapes()[0]
+    assert shapes.pos[0, :, 0].tolist() == [0.0, 3.0, 6.0, 100.0, 103.0]
+    assert shapes.quat[0, :, 0].tolist() == [0.0] * 3 + [100.0] * 2
+    for hide in ([1], [0, 4], []):  # also shown again; the solver's own poses stay
+        mirror.hidden = frozenset(id(both.vgeoms[i].entity) for i in hide)
+        z = both.get_shapes()[0].pos[0, :, 2]
+        assert (z == HIDDEN_Z).nonzero().flatten().tolist() == hide
+    # an empty solver has no shapes to ask for
+    alone = _Solvers(NS(rigid_solver=rigid, kinematic_solver=solver(0, 0.0)), mirror)
+    assert alone.get_shapes()[0].pos.shape == (1, 3, 3)
+
+
 def test_other_backends_refuse_nyx():
     from coaria.backends.render_setup import scene_kwargs
     from coaria.rendering.quality import render_quality
     q = render_quality(renderer="nyx")
     assert q.name == "balanced"
-    with pytest.raises(ValueError, match="wheel loader only"):
+    with pytest.raises(ValueError, match="not offered by this backend"):
         scene_kwargs(q)

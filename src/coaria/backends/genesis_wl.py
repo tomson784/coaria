@@ -703,20 +703,12 @@ class GenesisWheelLoaderBackend:
                                                        cooldown_s=2.0))
 
     def _refuse_nyx(self) -> None:
-        """renderer 'nyx' (experimental): the variants it is not wired for raise."""
-        from coaria.backends.render_setup import quality_of
+        from coaria.backends.render_setup import quality_of, refuse_with_nyx
         c = self.cfg
-        if quality_of(c).renderer != "nyx":
-            return
-        bad = [name for name, on in (
-            ("motion='kinematic'", self.kinematic), ("grain_pool", c.grain_pool),
-            (f"granular={c.granular!r}", c.granular != "t0"),
-            ("render_mode='async'", c.render_mode == "async"),
-            ("show_viewer", c.show_viewer)) if on]
-        if bad:
-            raise ValueError(f"renderer 'nyx' is experimental and not offered with "
-                             f"{', '.join(bad)} (docs/architecture.md section 8.5); use the "
-                             "rasterizer")
+        refuse_with_nyx(quality_of(c), {
+            "motion='kinematic'": self.kinematic, "grain_pool": bool(c.grain_pool),
+            f"granular={c.granular!r}": c.granular != "t0",
+            "render_mode='async'": c.render_mode == "async", "show_viewer": c.show_viewer})
 
     # ------------------------------------------------------------------ build
     @property

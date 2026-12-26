@@ -417,7 +417,7 @@ Images are drawn by the Genesis 1.5.0 rendering system. COARIA passes display me
 
 ### 8.5 Nyx (experimental)
 
-Nyx is a Genesis plugin (`gs-nyx-plugin`), a Vulkan GPU path tracer. Only the wheel loader offers it, with `--renderer nyx` (quality `balanced`, the default, or `camera`). The rasterizer stays the default renderer.
+Nyx is a Genesis plugin (`gs-nyx-plugin`), a Vulkan GPU path tracer. The wheel loader (`run_dig.py`) and the single site machines (`run_site.py`: `cad_backhoe`, `cad_backhoe20`, `cad_dozer`, `cad_truck`) offer it with `--renderer nyx` (quality `balanced`, the default, or `camera`). The rasterizer stays the default renderer.
 
 - **Environment**: native Linux and a GPU with the Vulkan ray tracing extensions. It cannot be used on WSL2 (the only visible device is llvmpipe, and Mesa dozen has no ray tracing extensions). The plugin needs numpy below 2.4 while COARIA pins 2.5.5, so it goes into a venv of its own.
 
@@ -430,8 +430,10 @@ Nyx is a Genesis plugin (`gs-nyx-plugin`), a Vulkan GPU path tracer. Only the wh
   ```
 
 - **Display meshes**: Nyx does not draw debug meshes. `NyxMirror` (`backends/nyx_mirror.py`, same `set` as `RayTraceMirror`) borrows one of the dynamic mesh slots that the plugin uses for fluid surfaces, shared by the terrain tiles, the loads and the scenery. Its number of triangles is fixed at build time; more raises `ValueError`.
-- **Machine**: Nyx addresses the parts of a URDF by link name only and draws a link with several visuals incompletely, so every visual is passed as an instance of its own. The physics scene is unchanged (14 s of `cad_wl` digging: every logged column and the final terrain equal those with the rasterizer). Colours are converted from sRGB to linear values.
-- **Refused** (`ValueError`): kinematic motion, the rigid grain pool, particles, `async` rendering, the viewer, depth cameras, the other machines and the fleet.
+- **Machine**: Nyx addresses the parts of a URDF by link name only and draws a link with several visuals incompletely, so every visual is passed as an instance of its own. The physics scene is unchanged (14 s of `cad_wl` digging, and the four site machines with kinematic motion, dynamic motion and the rigid grain pool: every logged column except the wall times, and the final terrain, equal those with the rasterizer). Colours are converted from sRGB to linear values.
+- **Machines that are only drawn**: with `--motion dynamic` the display machine of a site machine is in the Kinematic solver, but the plugin reads the rigid solver only. `NyxMirror` shows it both as one. Rigid grains not in use are hidden below the floor.
+- **Refused** (`ValueError`): particles, the viewer, depth cameras and the fleet; for the wheel loader also kinematic motion, the rigid grain pool and `async` rendering; for the site machines also `split` rendering.
+- **Image time**: images are read at once even with `deferred`, so `frames` holds the image one camera tick newer than `deferred` with the rasterizer (its acquisition stamp is right).
 - **Version**: it depends on plugin internals, so only 0.1.12 is accepted. The sun intensity was set by eye and is provisional.
 
 Measured (2026-12-26, Ubuntu 24.04, RTX 2080 Ti, driver 580.196.07, physics on the CPU, `cad_wl` digging soil, 640x360, `balanced`, `deferred`, one control step = 50 ms, no ROS, 13 s after the first second):
@@ -443,6 +445,17 @@ Measured (2026-12-26, Ubuntu 24.04, RTX 2080 Ti, driver 580.196.07, physics on t
 | nyx (16 spp) | ego, chase | none | 0.89 | 55.7 ms | 24.0 ms | 72 % |
 | rasterizer | ego | none | 1.16 | 43.2 ms | 8.4 ms | 27 % |
 | rasterizer | ego | roof | 1.14 | 43.5 ms | 8.9 ms | 29 % |
+
+RTF of the site machines (same PC, `run_site.py`, one ego camera, 60 rigid grains, crushed_stone, 640x360, `balanced`, `deferred`, no ROS or LiDAR, the first 10 s, one run each):
+
+| Machine | kinematic, nyx | kinematic, rasterizer | dynamic, nyx | dynamic, rasterizer |
+|---|---|---|---|---|
+| `cad_backhoe` | 1.38 | 1.56 | 1.09 | 1.20 |
+| `cad_backhoe20` | 1.25 | 1.34 | 0.99 | 1.08 |
+| `cad_dozer` | 1.27 | 1.44 | 1.12 | 1.22 |
+| `cad_truck` | 1.97 | 2.80 | 1.64 | 2.04 |
+
+The 10 s of the truck are the approach only, before loading.
 
 The render time alone is measured by `scripts/bench_render_methods.py` (static terrain) and `scripts/bench_nyx_mirror.py` (the whole mesh updated every frame).
 

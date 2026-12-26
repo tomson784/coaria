@@ -57,7 +57,7 @@ COARIA が使うシミュレータの Genesis は、カメラ画像を作る部�
 
 | 層 | 答える問い | COARIA では |
 |---|---|---|
-| 描画方式（レンダラー） | 絵をどう計算するか | ラスタライザ（Genesis の既定、OpenGL）。レイトレーサ（Genesis の `RayTracer` = LuisaRender）。Nyx（ホイールローダーだけ、実験的）。使っていないもの: BatchRenderer（Madrona） |
+| 描画方式（レンダラー） | 絵をどう計算するか | ラスタライザ（Genesis の既定、OpenGL）。レイトレーサ（Genesis の `RayTracer` = LuisaRender）。Nyx（ホイールローダーと 1 台の現場の機械、実験的）。使っていないもの: BatchRenderer（Madrona） |
 | レンダラーの下の GPU の仕組み | どのプログラミングの仕組みで GPU に仕事をさせるか | EGL 経由の OpenGL（ラスタライザ。WSL2 では Mesa の d3d12 を通る、6.5 節）。CUDA と OptiX（LuisaRender）。Vulkan（Nyx、実験的） |
 | 品質の設定 | 細かさ、光、カメラらしさをどこまで入れるか | レンダラー（`--renderer rasterizer` か `raytracer`）と見た目（`--quality fast`、`balanced`、`camera`）の 2 つの選択と、項目ごとの上書き（`--quality-set`） |
 | 後処理 | 描いた後の画像に何をするか | カメラ画像の後処理（`CameraModel`）: 露出、ノイズ、レンズ歪み、JPEG など |
@@ -215,7 +215,7 @@ ROS は `sensor_msgs/CameraInfo` でカメラを表します。3x3 の行列 K�
 
 ### 6.4 Nyx と Madrona
 
-- **Nyx** は "a GPU-accelerated path tracer built in-house for Genesis World"（Genesis World のために自前で作った、GPU で速いパストレーサ）で [27]、自分のレンダラーを持つセンサーとしてカメラに付けます [28]。Genesis のプラグイン（`gs-nyx-plugin`／`gs-nyx`）で、Vulkan で動きます。COARIA ではホイールローダーの実験の opt-in（`--renderer nyx`）で、素の Linux と別の venv が要ります（[architecture.ja.md の 8.5 節](architecture.ja.md#85-nyx実験的)）。WSL2・Docker の環境では使えません（Vulkan の GPU デバイス／RT 拡張がない）。デバッグメッシュは、LuisaRender と同じように写して描きます。
+- **Nyx** は "a GPU-accelerated path tracer built in-house for Genesis World"（Genesis World のために自前で作った、GPU で速いパストレーサ）で [27]、自分のレンダラーを持つセンサーとしてカメラに付けます [28]。Genesis のプラグイン（`gs-nyx-plugin`／`gs-nyx`）で、Vulkan で動きます。COARIA ではホイールローダーと 1 台の現場の機械の実験の opt-in（`--renderer nyx`）で、素の Linux と別の venv が要ります（[architecture.ja.md の 8.5 節](architecture.ja.md#85-nyx実験的)）。WSL2・Docker の環境では使えません（Vulkan の GPU デバイス／RT 拡張がない）。デバッグメッシュは、LuisaRender と同じように写して描きます。
 - **BatchRenderer** は "many parallel environments together on the GPU, for large-scale data collection"（大規模なデータ収集のために、並列の多くの環境を GPU でまとめて）描きます [26]。もとになっているのは、多数の世界のシミュレーションの基盤 Madrona [29] で、`gs_madrona` パッケージを通して使います。パッケージは入っていますが、COARIA は使っておらず、一括描画は確かめていません。
 
 ### 6.5 画面なしの描画（EGL）
@@ -267,7 +267,7 @@ ROS は `sensor_msgs/CameraInfo` でカメラを表します。3x3 の行列 K�
 | OptiX | NVIDIA の GPU のレイトレーシングのエンジン。ノイズ除去も持つ [13][14] |
 | Vulkan | OS をまたぐグラフィックスと計算の仕組み。レイトレーシングの拡張がある [17][18] |
 | LuisaRender | Genesis の `RayTracer` の中にある描画の枠組み [21][22] |
-| Nyx | Genesis のパストレーサのプラグイン [27]。Vulkan で動く。COARIA ではホイールローダーの実験の opt-in |
+| Nyx | Genesis のパストレーサのプラグイン [27]。Vulkan で動く。COARIA ではホイールローダーと 1 台の現場の機械の実験の opt-in |
 | Madrona、BatchRenderer | 並列の多くの環境のための一括描画 [26]。もとはシミュレーションの基盤 Madrona [29]。COARIA では使っていない |
 | デバッグメッシュ（debug mesh） | Genesis の表示だけのメッシュ。COARIA は地形、積荷、背景をこれで描く |
 | カメラ画像の後処理（`CameraModel`） | 描画の後に加えるカメラらしい変化（5 章） [31][32] |

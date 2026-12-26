@@ -103,8 +103,8 @@ def script_renamed_flags(script: str | None,
 
 RENDERER_HELP = ("rendering method (coaria.rendering.quality): rasterizer (default; "
                  "real time) | raytracer (LuisaRender path tracing, offline; quality camera only) "
-                 "| nyx (EXPERIMENTAL Nyx path tracing; wheel loader only, quality balanced | "
-                 "camera; docs/architecture.md section 8.5)")
+                 "| nyx (EXPERIMENTAL Nyx path tracing; wheel loader and single site "
+                 "machines, quality balanced | camera; docs/architecture.md section 8.5)")
 QUALITY_HELP = ("look vs render time (coaria.rendering.quality): fast | balanced | camera "
                 "(camera-like post-processing: supersampling, sky and haze, lens distortion, "
                 "JPEG); default: fast with the rasterizer, camera with the raytracer, "

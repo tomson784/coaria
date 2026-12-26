@@ -202,7 +202,7 @@ def scene_renderer(q: RenderQuality, nyx: bool = False):
     Called before every gs.Scene of the backends: first destroys the GL contexts of the scenes
     dropped since (`gl_release`; the WSL2 GL stack corrupts the heap at its 10th live one)."""
     if q.renderer == "nyx" and not nyx:
-        raise ValueError("renderer 'nyx' is offered for the wheel loader only "
+        raise ValueError("renderer 'nyx' is not offered by this backend "
                          "(docs/architecture.md section 8.5); use the rasterizer")
     from coaria.backends import gl_release
     gl_release.install()
@@ -235,6 +235,14 @@ def scene_renderer(q: RenderQuality, nyx: bool = False):
     env = gs.surfaces.Emission(color=tuple(c * q.sky_intensity for c in q.sky_rgb))
     return gs.renderers.RayTracer(lights=lights, env_surface=env, env_radius=1500.0,
                                   tracing_depth=8)
+
+
+def refuse_with_nyx(q: RenderQuality, options: dict[str, bool]) -> None:
+    """renderer 'nyx' (experimental): the options in use (name: on) it is not wired for raise."""
+    bad = [name for name, on in options.items() if on]
+    if q.renderer == "nyx" and bad:
+        raise ValueError(f"renderer 'nyx' is experimental and not offered with {', '.join(bad)} "
+                         "(docs/architecture.md section 8.5); use the rasterizer")
 
 
 def scene_kwargs(q: RenderQuality, nyx: bool = False) -> dict:

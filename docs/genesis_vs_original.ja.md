@@ -85,7 +85,7 @@ flowchart TB
 
 - Genesis に任せているのは **剛体の物理（動力学的な型の機械の車体・車輪・履帯のローラー・作業機、剛体の粒、ダンプトラック）** と **描画（ラスタライザ・レイトレーサ・カメラ）** です。どの機械にも運動学的な型と動力学的な型があります（`--motion kinematic|dynamic`。`genesis_wl`、`genesis_site` と `site_physical`、`genesis_fleet` と `fleet_physical`）。運動学的な型の機械は、Genesis では描くだけです。
 - **土砂（T0 地形）、体積の台帳、駆動モデル、センサーのモデル、契約、ROS 2** はすべて COARIA のオリジナルで、Genesis を import しません。
-- Genesis の粒子・連続体のうち、MPM（ホイールローダーは PBD も）を実験の opt-in で使えます。SPH・FEM は Genesis の機能で、COARIA では使いません。Genesis のセンサー（IMU・Raycaster/LiDAR など）は使っていません。Nyx はホイールローダーの実験の opt-in です（§5）。
+- Genesis の粒子・連続体のうち、MPM（ホイールローダーは PBD も）を実験の opt-in で使えます。SPH・FEM は Genesis の機能で、COARIA では使いません。Genesis のセンサー（IMU・Raycaster/LiDAR など）は使っていません。Nyx はホイールローダーと 1 台の現場の機械の実験の opt-in です（§5）。
 
 ## 2. Genesis をそのまま使う部分
 
@@ -231,7 +231,7 @@ Genesis の公開されているクラス・メソッドを、引数を選んで
 | 粒子・連続体（MPM / SPH / PBD / FEM の entity） | ある（`genesis/engine/entities/` に `mpm_entity.py`、`sph_entity.py`、`pbd_entity.py`、`fem_entity.py`） | 既定では使わない。T0 の高さ場を台帳にし、全山の MPM を既定にしない。MPM（ホイールローダーは PBD も）を実験の opt-in で使える（`--granular mpm / pbd`。局所の範囲だけ。[granular_entities.ja.md](granular_entities.ja.md)）。SPH・FEM は Genesis の機能で、COARIA では使わない | [algorithms.ja.md §1](algorithms.ja.md#1-t0-高さ場の地形)、[granular_entities.ja.md §4](granular_entities.ja.md#4-計測)、`src/coaria/terrain/README.ja.md` |
 | 実行中に形の変わる衝突用の高さ場 | `gs.morphs.Terrain` はあるが、実行中に変える API は確かめていない | 土山は衝突体にせず、車輪支持の箱で代える。`gs.morphs.Terrain` は静的な壁（`add_quarry_collision`）にだけ使う | [terrain_materials.ja.md §3](terrain_materials.ja.md#3-genesis-との結合何が衝突物か)、[algorithms.ja.md §3](algorithms.ja.md#3-車輪の支持) |
 | Genesis のセンサー（`scene.add_sensor` と `IMU`、`Raycaster`（`Lidar` という別名）、`DepthCamera`、`ContactForce`、`JointTorque` など） | ある（`genesis/options/sensors/`、`Scene.add_sensor` をソースで確認） | 評価していません（未確認）。COARIA のセンサーは backend に依らない契約（取得時刻、周期、遅れ、epoch ごとの種、論理リンクへの取付）で、Mock・Genesis・実機で同じ形にするため、backend の `sensor_taps` から COARIA のモデルで作る。ソースでは、`Raycaster` は剛体の衝突形状と `use_visual_raycasting` のメッシュにだけ当たり、毎 step 撃ち、`min_range` を使わない。T0 の地形（debug メッシュ）には当たらない。COARIA の LiDAR は、地形は高さ場へのレイキャスト、物体は表示メッシュへのレイキャスト（`lidar_mesh`） | [machine_io.ja.md](machine_io.ja.md)、[architecture.ja.md §12](architecture.ja.md#12-未確認制約) |
-| Nyx（`gs-nyx-plugin`、Vulkan のパストレーサ） | Genesis 本体ではなくプラグイン | ホイールローダーの実験の opt-in（`--renderer nyx`、素の Linux、別の venv。[architecture.ja.md §8.5](architecture.ja.md#85-nyx実験的)）。WSL2・Docker の環境では使えない（Vulkan の GPU デバイス／RT 拡張がない） | [rendering_basics.ja.md §6.4](rendering_basics.ja.md#64-nyx-と-madrona) |
+| Nyx（`gs-nyx-plugin`、Vulkan のパストレーサ） | Genesis 本体ではなくプラグイン | ホイールローダーと 1 台の現場の機械の実験の opt-in（`--renderer nyx`、素の Linux、別の venv。[architecture.ja.md §8.5](architecture.ja.md#85-nyx実験的)）。WSL2・Docker の環境では使えない（Vulkan の GPU デバイス／RT 拡張がない） | [rendering_basics.ja.md §6.4](rendering_basics.ja.md#64-nyx-と-madrona) |
 | 複数環境の並列（`n_envs` のバッチ） | ある | 使っていない（1 シーン 1 環境（n_envs=1）。並列はプロセスを分ける。`scripts/bench_render_parallel.sh`） | [realtime_performance.ja.md](realtime_performance.ja.md) |
 | Genesis の記録（recorders）、動画の録画 | ある（`genesis/recorders/`） | 使っていない。画像は COARIA の `Observation` の `SensorFrame` で出し、動画はスクリプト（`scripts/make_gif.py` など）で作る | — |
 

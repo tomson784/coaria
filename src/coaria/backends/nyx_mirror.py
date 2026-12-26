@@ -16,6 +16,10 @@ addresses its parts by link name, so of a link with several visuals only one is 
 visual geometry becomes an instance of its own; the physics scene is not touched. COARIA's
 colours are sRGB values, Nyx takes linear ones: they are converted.
 
+Machines that Genesis only draws (material Kinematic, the display machine of `--motion dynamic`)
+belong to another solver, which the plugin does not read; `_Solvers` shows it both as one.
+`hide` takes rigid entities out of the picture (parked grains).
+
 Colours of the display meshes use the palette texture of `RayTraceMirror`, one colour per face
 (flat shading). Plugin internals used: `NyxSceneExporter`, `NyxPyRenderer` (`_sph_recon_*`,
 `_update_recon_slot`, `_deformable_*_backend`) and helper modules, so the version is checked.
@@ -33,6 +37,7 @@ from coaria.backends.raytrace_mirror import ROUGHNESS, palette_image, palette_uv
 from coaria.robots.nyx_urdf import srgb_to_linear
 
 PLUGIN_VERSION = "0.1.12"
+HIDDEN_Z = -500.0  # m; hidden entities are drawn there, below every floor
 SUN_SCALE = 10.0 / 3.0  # Nyx intensity per unit of the presets' sun (set by eye, provisional)
 
 
@@ -154,6 +159,40 @@ class _Slot:
         self.morph = SimpleNamespace(visualization=True)
 
 
+class _Solvers:
+    """The rigid and the kinematic solver as one, for the plugin's renderer: their visual
+    geometries in a row. `hidden`: entities moved out of sight (all their geometries)."""
+
+    def __init__(self, scene, mirror) -> None:
+        self._solvers = [s for s in (scene.rigid_solver, scene.kinematic_solver) if s.n_vgeoms]
+        self._mirror = mirror
+        self._hidden_for, self._hidden = frozenset(), None  # entity ids, their positions in `vgeoms`
+        self.vgeoms = [g for s in self._solvers for g in s.vgeoms]
+        self.n_vgeoms = len(self.vgeoms)
+        self.render_context = self
+
+    @property
+    def dynamic_textures(self):
+        return self
+
+    def get(self, vmesh):  # of `dynamic_textures`
+        return [t for s in self._solvers for t in s.render_context.dynamic_textures.get(vmesh)]
+
+    def get_shapes(self):
+        import torch
+        shapes = [s.render_context.get_shapes()[0] for s in self._solvers]
+        pos = torch.cat([s.pos for s in shapes], dim=1)
+        hidden = self._mirror.hidden
+        if hidden != self._hidden_for:
+            self._hidden = torch.tensor([i for i, g in enumerate(self.vgeoms)
+                                         if id(g.entity) in hidden],
+                                        dtype=torch.long, device=pos.device)
+            self._hidden_for = hidden
+        if hidden:
+            pos[:, self._hidden, 2] = HIDDEN_Z
+        return (SimpleNamespace(pos=pos, quat=torch.cat([s.quat for s in shapes], dim=1)),)
+
+
 class NyxMirror:
     def __init__(self, triangles: int, cache_dir: Path | str,
                  roughness: float = ROUGHNESS) -> None:
@@ -169,6 +208,7 @@ class NyxMirror:
         self._slot = _Slot(self.arena, gs.surfaces.Rough(
             roughness=roughness, double_sided=True,
             diffuse_texture=gs.textures.ImageTexture(image_path=str(palette), encoding="srgb")))
+        self.hidden: frozenset[int] = frozenset()  # ids of the entities not to draw (`hide`)
         self.updates = 0
 
     def set(self, key: str, mesh, T: np.ndarray | None = None) -> None:
@@ -179,6 +219,10 @@ class NyxMirror:
         self.arena.set(key, *face_soup(mesh, T))
         self.updates += 1
 
+    def hide(self, entities) -> None:
+        """Do not draw these entities of the scene; the others are shown again."""
+        self.hidden = frozenset(id(e) for e in entities)
+
     @contextmanager
     def building(self):
         """Adapt the plugin while the scene is built."""
@@ -188,7 +232,7 @@ class NyxMirror:
         from gs_nyx_plugin import nyx_material_utils as material_utils
         from gs_nyx_plugin import nyx_recon_utils as recon_utils
         from gs_nyx_plugin import nyx_scene_utils as scene_utils
-        slot = self._slot
+        mirror, slot = self, self._slot
         budget = _slot_first(recon_utils.budget, lambda _solver, e: (
             3 * e.arena.triangles, e.arena.triangles), 1)
         build_override = material_utils.build_override
@@ -198,6 +242,11 @@ class NyxMirror:
 
         def is_urdf(entity) -> bool:
             return isinstance(entity.morph, gs.morphs.URDF)
+
+        is_rigid = entity_utils.is_rigid
+
+        def is_posed(entity) -> bool:  # rigid, or only drawn
+            return is_rigid(entity) or isinstance(entity, gs.engine.entities.KinematicEntity)
 
         def urdf_node(vgeom) -> str:
             return f"{vgeom.link.name}_{vgeom.link.vgeoms.index(vgeom)}"
@@ -213,6 +262,7 @@ class NyxMirror:
 
             def __init__(self, scene):
                 self._scene = scene
+                self.rigid_solver = scene.rigid_solver  # of the entity being exported
 
             def __getattr__(self, name):
                 return getattr(self._scene, name)
@@ -226,6 +276,7 @@ class NyxMirror:
                 super().__init__(SceneView(scene), *a, **k)
 
             def _build_vgeom_instances(self, entity, instance_idx):
+                self._scene.rigid_solver = entity.solver
                 end = super()._build_vgeom_instances(entity, instance_idx)
                 if is_urdf(entity):
                     for i, vgeom in enumerate(entity.vgeoms):
@@ -235,6 +286,10 @@ class NyxMirror:
                 return end
 
         class Renderer(sensor.NyxPyRenderer):
+            def __init__(self, *a, **k):
+                super().__init__(*a, **k)
+                self._rigid_solver = _Solvers(self._scene, mirror)
+
             @property
             def _sph_recon_entity_list(self):
                 return [*super()._sph_recon_entity_list, slot]
@@ -272,6 +327,7 @@ class NyxMirror:
             (recon_utils, "budget"): budget,
             (entity_utils, "is_exportable"):
                 _slot_first(entity_utils.is_exportable, lambda e: True, 0),
+            (entity_utils, "is_rigid"): is_posed,
             (entity_utils, "is_sph_recon"):
                 _slot_first(entity_utils.is_sph_recon, lambda e: True, 0),
             (entity_utils, "should_export_at_geom_level"):
