@@ -25,7 +25,8 @@ newer ones also the order of the drawing calls and the transforms of moved meshe
 scenarios of the other render modes (deferred, split, async) also record the frame stamps and
 the frames read back by the last flush.
 The site_*_joint scenarios drive the site machines with joint-level commands (SiteJointBackend),
-including a gap in which the command expires.
+including a gap in which the command expires; scene_four_machines_reset and draw_scene_four_machines
+drive the machines of a MachineScene the same way.
 The *_reset scenarios run their steps, reset while a load is in the tool / vessel (or the blade
 pushes) and run them again: --ticks counts per episode, "resets" holds the last record before
 and the first after each reset. Other scenarios record more than the older ones: sensor taps
@@ -769,6 +770,74 @@ def run_fleet(ticks: int, motion: str, cameras: tuple = (), render: str = "sync"
     return out
 
 
+# ---------------------------------------------------------------------------- free scene
+def _scene_inputs(k: int, machine) -> dict | None:
+    """Inputs of one machine: tool down (an excavator curls its bucket, the others drive), tool
+    up, back off; none in a gap in which the last command expires."""
+    if 60 <= k < 66:
+        return None
+    phase = 0 if k < 60 else 1 if k < 110 else 2
+    joints = getattr(machine.unit.spec, "joints", {})
+    if "arm" in joints:
+        frac = {joints["boom"]: (-0.5, 0.5, 0.0)[phase], joints["bucket"]: (0.4, 0.4, -0.5)[phase]}
+    else:
+        frac = {**dict.fromkeys(machine.work_joints, (-0.5, 0.5, 0.0)[phase]),
+                **dict.fromkeys(machine.drives, (0.35, 0.0, -0.4)[phase])}
+    return {c.name: f * (c.hi if f > 0 else -c.lo)
+            for c in machine.schema.inputs for f in (frac.get(c.name, 0.0),)}
+
+
+def run_scene(ticks: int, motion: str, cameras: tuple = (), render: str = "sync",
+              episodes: int = 1) -> dict:
+    """Four machines on one terrain, one model twice (`machine_scene.MachineScene`), with
+    joint-level commands."""
+    from coaria.backends.genesis_site import Pile
+    from coaria.backends.machine_scene import MachineEntry, MachineScene, MachineSceneConfig
+    log = DrawLog(trace=True) if cameras else None
+    cfg = MachineSceneConfig(
+        machines=(MachineEntry("loader_1", "cad_wl", (-1.0, -7.0, 0.0), motion),
+                  MachineEntry("digger_1", "cad_backhoe", (3.4, 2.5, 0.0), motion),
+                  MachineEntry("digger_2", "cad_backhoe", (10.6, 2.5, math.pi), motion),
+                  MachineEntry("dozer_1", "cad_dozer", (0.0, 9.0, 0.0), motion)),
+        piles=(Pile((6.5, -7.0), 2.0, 1.1, 0.5), Pile((7.0, 2.5), 2.0, 1.1, 0.5),
+               Pile((5.0, 9.0), 1.5, 0.8, 0.3)),
+        out_dir=str(GOLDEN / "_work" / "scene"), cameras=cameras, camera_res=CAMERA_RES,
+        render_mode=render)
+    scene = MachineScene(cfg)
+    scene.connect()
+
+    def state(obs):
+        return {"machines": {n: {"feedback": ser(o.machine), "state": ser(o.state)}
+                             for n, o in obs.items()},
+                "ground_truth": ser(scene.ground_truth()), "terrain": terrain_rec(scene.terrain),
+                "total_volume": scene.total_volume(), "stamp": ser(scene.stamp())}
+
+    def drawn():
+        return log.take(scene.frames, scene.frame_stamps)
+    obs = scene.observe()
+    out = {"config": ser(cfg), "init": state(obs), "ticks": []}
+    if log:
+        out["gl"], out["init"]["draw"] = gl_info(scene._view.cams.values()), drawn()
+    for ep, k in _episode_steps(episodes, ticks):
+        if ep > 0 and k == 0:
+            obs = scene.reset()
+            out.setdefault("resets", []).append(state(obs))
+        for n, m in scene.machines.items():
+            inputs = _scene_inputs(k, m)
+            if inputs is not None:
+                st = obs[n].stamp
+                m.send_command(m.schema.command(st, st.ns + 100_000_000, k, **inputs))
+        obs = scene.step(cfg.physics_hz // CONTROL_HZ)
+        rec = {"k": k, "episode": ep, **state(obs)}
+        if log:
+            rec["draw"] = drawn()
+        out["ticks"].append(rec)
+    out["final"] = {"machine_contacts": ser(scene.machine_contacts())}
+    if log and render != "sync":
+        out["final"].update(flushed=scene.flush_render(), draw=drawn())
+    return out
+
+
 # ---------------------------------------------------------------------------- scenarios
 # name -> (runner, kwargs, default control steps, needs Genesis)
 SCENARIOS = {
@@ -880,6 +949,10 @@ SCENARIOS = {
                  "truck": True, "cameras": ("truck_side",), "render": "async"}, 400, True),
     "draw_fleet_deferred": (run_fleet, {"motion": "kinematic", "cameras": ("overview",),
                                         "render": "deferred", "trace": True}, 200, True),
+    # a scene of four machines, one model twice
+    "scene_four_machines_reset": (run_scene, {"motion": "kinematic", "episodes": 2}, 140, False),
+    "draw_scene_four_machines": (run_scene, {"motion": "kinematic", "render": "deferred",
+                                             "cameras": ("overview", "ego_digger_2")}, 140, True),
     # two episodes: the steps count per episode, the reset comes with a loaded tool / vessel
     "wl_kinematic_grains_reset": (
         run_wl, {"motion": "kinematic", "grains": None, "material": "crushed_stone",

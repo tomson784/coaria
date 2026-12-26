@@ -28,6 +28,23 @@ from coaria.policies.site_scripts import (
 from coaria.robots.site_machines import CAD_SITE_MACHINES as SITE_MACHINE_NAMES
 from coaria.robots.site_machines import site_machine
 
+# start joints (role -> value) of the site machines, and of a machine package by its kind
+START_JOINTS = {"cad_backhoe": {"boom": 0.4, "arm": -0.6, "bucket": 1.2},
+                "cad_backhoe20": {"boom": 0.4, "arm": -0.45, "bucket": 1.2},
+                "cad_dozer": {"lift": -0.3}}
+PACKAGE_START_JOINTS = {"excavator": START_JOINTS["cad_backhoe"],
+                        "dozer": START_JOINTS["cad_dozer"]}
+
+
+def start_joints(machine: str) -> dict[str, float]:
+    """Start joints (role -> value) of a site machine; a machine package: those of its kind with
+    its [demo] init_joints. Joints without an entry start at 0."""
+    from coaria.machines.package import find
+    pkg = find(machine) if machine not in SITE_MACHINE_NAMES else None
+    if pkg is None:
+        return dict(START_JOINTS.get(machine, {}))
+    return {**PACKAGE_START_JOINTS.get(pkg.kind, {}), **pkg.demo.get("init_joints", {})}
+
 
 def build_scenario(machine: str, cycles: int = 3, **common):
     """Return (SiteConfig, policy). `common` goes to SiteConfig (cameras, camera_res, ...,
@@ -70,7 +87,7 @@ def build_scenario(machine: str, cycles: int = 3, **common):
                          piles=(Pile(sc.pile_center, sc.pile_radius, sc.pile_height,
                                      sc.pile_top_radius),),
                          start=(0.0, 0.0, 0.0),
-                         init_joints={"boom": 0.4, "arm": -0.6, "bucket": 1.2},
+                         init_joints=start_joints(machine),
                          camera_fixed={"side": ((2.0, -8.0, 3.5), (2.0, 1.0, 1.0)),
                                        "front": ((8.5, 4.5, 4.5), (1.5, 1.0, 1.0)),
                                        "overview": ((-7.5, -10.0, 9.0), (2.0, 1.0, 0.0))})
@@ -107,7 +124,7 @@ def build_scenario(machine: str, cycles: int = 3, **common):
                          piles=(Pile(sc.pile_center, sc.pile_radius, sc.pile_height,
                                      sc.pile_top_radius),),
                          start=(0.0, 0.0, 0.0),
-                         init_joints={"boom": 0.4, "arm": -0.45, "bucket": 1.2},
+                         init_joints=start_joints(machine),
                          camera_fixed={"side": ((4.5, -14.5, 6.0), (4.0, 2.0, 2.0)),
                                        "front": ((18.7, 9.9, 9.9), (3.3, 2.2, 2.2)),
                                        "overview": ((-16.5, -22.0, 19.8), (4.4, 2.2, 0.0))})
@@ -126,7 +143,7 @@ def build_scenario(machine: str, cycles: int = 3, **common):
             common.update(granular_region=(2.0, -2.5, 12.5, 2.5), granular_z=(0.0, 2.0))
         cfg = SiteConfig(**common, terrain_origin=(-4.0, -7.0), terrain_size=(28.0, 14.0),
                          piles=piles,
-                         start=(-1.0, 0.0, 0.0), init_joints={"lift": -0.3},
+                         start=(-1.0, 0.0, 0.0), init_joints=start_joints(machine),
                          camera_fixed={"side": ((9.0, -13.0, 5.0), (9.0, 0.0, 1.0)),
                                        "front": ((25.0, 7.0, 6.0), (10.0, 0.0, 1.0)),
                                        "overview": ((-8.0, -18.0, 15.0), (9.0, 0.0, 0.0))})
@@ -201,7 +218,7 @@ def _custom_scenario(pkg, spec, common: dict):
     piles = tuple(Pile((x, y), r, h) for x, y, r, h in demo["piles"])
     cfg = SiteConfig(**common, terrain_origin=(-sx / 3, -sy / 2), terrain_size=(sx, sy),
                      piles=piles, start=(0.0, 0.0, 0.0),
-                     init_joints=dict(demo.get("init_joints", {})),
+                     init_joints=start_joints(pkg.name),
                      camera_fixed={"side": ((L, -2.5 * L - 4.0, 2.5), (L, 0.0, 1.0)),
                                    "front": ((3.0 * L + 4.0, 2.0 * L, 3.0), (L, 0.0, 1.0)),
                                    "overview": ((-2.0 * L - 4.0, -3.0 * L - 5.0, 3.0 * L + 4.0),
@@ -229,7 +246,7 @@ def _package_scenario(pkg, spec, common: dict, gscene: str, cycles: int):
         d = {n: _scaled(v, k) for n, v in d.items()}
         d["bucket_angles"] = (-0.2, 1.0, 1.6, -0.6, 1.4)
         sc = _scenario(ExcavatorScenario, d, over, pkg.manifest)
-        init = {"boom": 0.4, "arm": -0.6, "bucket": 1.2, **demo.get("init_joints", {})}
+        init = start_joints(pkg.name)
         cfg = SiteConfig(**common, terrain_origin=_scaled((-3.0, -5.0), k),
                          terrain_size=_scaled((10.0, 10.0), k),
                          piles=(Pile(sc.pile_center, sc.pile_radius, sc.pile_height,
@@ -255,7 +272,7 @@ def _package_scenario(pkg, spec, common: dict, gscene: str, cycles: int):
             common.update(granular_region=_scaled((2.0, -2.5, 12.5, 2.5), k),
                           granular_z=_scaled((0.0, 2.0), k))
         piles = tuple(Pile((float(x) * k, 0.0), *_scaled(size, k)) for x in xs)
-        init = {"lift": -0.3, **demo.get("init_joints", {})}
+        init = start_joints(pkg.name)
         cfg = SiteConfig(**common, terrain_origin=_scaled((-4.0, -7.0), k),
                          terrain_size=_scaled((28.0, 14.0), k), piles=piles,
                          start=(-1.0 * k, 0.0, 0.0), init_joints=init,

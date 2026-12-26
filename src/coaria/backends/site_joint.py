@@ -215,6 +215,19 @@ def site_joint_schema(machine: str) -> MachineSchema:
                              [(n, lay.limit) for n in lay.names])
 
 
+def joint_feedback(schema: MachineSchema, joints, q: dict, dq: dict, drives, speeds
+                   ) -> tuple[float, ...]:
+    """Feedback values in the order of the outputs of `schema`: positions `q` and velocities `dq`
+    of the work `joints` by name, then the `speeds` of the wheel / track `drives`."""
+    values = [0.0] * len(schema.outputs)
+    for j in joints:
+        values[schema.output_index(f"{j}_position")] = float(q[j])
+        values[schema.output_index(f"{j}_velocity")] = float(dq[j])
+    for n, w in zip(drives, speeds, strict=True):
+        values[schema.output_index(f"{n}_velocity")] = float(w)
+    return tuple(values)
+
+
 def articulated_yaw_rate(lay: DriveLayout, v: float, gamma: float) -> float:
     """Yaw rate (rad/s, left positive) of the rear frame (the base) of an articulated machine
     at rear-axle speed v and articulation angle gamma (+: front frame turned left), steady
@@ -394,15 +407,9 @@ class SiteJointBackend:
     def observe(self) -> Observation:
         st = self._stamp()
         sim, S = self.sim, self.schema
-        values = [0.0] * len(S.outputs)
-        dq = self._joint_velocity()
-        drives = self._drive_velocity()
-        for j in self.work_joints:
-            values[S.output_index(f"{j}_position")] = float(sim.q[j])
-            values[S.output_index(f"{j}_velocity")] = float(dq[j])
-        for n, w in zip(self.layout.names, drives, strict=True):
-            values[S.output_index(f"{n}_velocity")] = float(w)
-        fb = MachineFeedback(st, S.id, tuple(values), self._commands.state,
+        values = joint_feedback(S, self.work_joints, sim.q, self._joint_velocity(),
+                                self.layout.names, self._drive_velocity())
+        fb = MachineFeedback(st, S.id, values, self._commands.state,
                              self._commands.last_sequence, tuple(self._commands.applied))
         # sim.frames holds the current epoch's images only (SiteSimulator.reset clears them)
         sensors = tuple(
@@ -687,5 +694,5 @@ def machine_info_of(machine: str):
 
 __all__ = ["JOINT_SITE_MACHINES", "DriveLayout", "SiteJointBackend", "articulated_yaw_rate",
            "drive_layout", "drive_travel", "is_joint_site_machine", "joint_drives",
-           "machine_info_of",
+           "joint_feedback", "machine_info_of",
            "site_joint_schema", "site_machine_info", "skid_travel"]

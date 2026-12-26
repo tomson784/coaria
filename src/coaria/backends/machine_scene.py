@@ -1,0 +1,392 @@
+"""One scene with any number of named machines on one terrain and one clock (`MachineScene`).
+
+Every machine takes joint-level commands under its name, whatever its kind: the inputs are its work
+joints (URDF names) and its wheel / track drives (`site_joint.site_joint_schema`,
+`parts.loader_kinematics.loader_joint_schema`), and the feedback holds what joint and wheel
+encoders report. The rules of a command (clock, epoch, exclusive expiry, increasing sequence) and
+the fallback on expiry are those of the single-machine backends (`core.command_slot`).
+
+    scene = MachineScene(MachineSceneConfig(
+        machines=(MachineEntry("loader_1", "cad_wl", (0.0, 0.0, 0.0)),
+                  MachineEntry("digger_1", "cad_backhoe", (0.0, 8.0, 0.0))),
+        piles=(Pile((8.0, 0.0), 2.0, 1.1),)))
+    scene.connect()
+    obs = scene.reset(seed=0)                    # {name: Observation}
+    scene.machines["loader_1"].send_command(cmd)
+    obs = scene.step(5)
+
+The machines move in the kinematic motion model: they follow their commands within their speed
+limits, on the terrain. They have no collision bodies, so they can pass through each other;
+`machine_contacts` reports where they came close. The bed of a dump truck moves, but it carries
+no load. `ground_truth` and `total_volume` are for evaluation only and never part of an
+observation.
+
+Pictures are optional (`cameras`, `show_viewer`; `scene_view`). Without them Genesis is not
+imported."""
+from __future__ import annotations
+
+import math
+import re
+import time
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from types import MappingProxyType
+
+import numpy as np
+
+from coaria.backends.genesis_site import Pile, SiteConfig
+from coaria.backends.parts.loader_kinematics import (
+    KinematicLoader,
+    KinematicLoaderConfig,
+    loader_joint_schema,
+)
+from coaria.backends.parts.scene_start import check_scenery, check_start
+from coaria.backends.parts.tool import _ToolSlot
+from coaria.backends.site_joint import drive_layout, joint_feedback, site_joint_schema
+from coaria.backends.site_scenarios import start_joints
+from coaria.backends.site_unit import make_site_unit
+from coaria.core.contracts import ClockDomain, Observation, RobotState, SensorFrame, Stamp
+from coaria.core.naming import normalize_motion, render_fields
+from coaria.core.scene import MachineLink, SimClock, check_ticks
+from coaria.robots.registry import WHEEL_LOADER, list_machines, machine_kind
+from coaria.robots.site_commands import SiteJointCommand
+from coaria.robots.site_machines import site_machine
+from coaria.terrain.heightfield import MATERIALS, HeightfieldTerrain
+
+RELAX_HZ = 20  # whole-grid slope relaxation
+CONTACT_HZ = 10  # `machine_contacts`
+CONTACT_NEAR = 0.15  # m: spacing of its surface samples, and the distance it reports below
+_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
+
+
+@dataclass(frozen=True)
+class MachineEntry:
+    """One machine of a scene. `name`: its address (letters, digits and _, unique). `pose`:
+    x [m], y [m], yaw [rad] of the base link at the start: between the tracks or wheels of a site
+    machine, the rear axle of a wheel loader."""
+    name: str
+    model: str
+    pose: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    motion: str = "kinematic"
+    joints: Mapping[str, float] | None = None  # role -> start value; None: the model's own
+
+
+@render_fields()
+@dataclass(frozen=True)
+class MachineSceneConfig:
+    machines: tuple[MachineEntry, ...] = ()
+    piles: tuple[Pile, ...] = ()
+    material: str = "crushed_stone"
+    terrain_origin: tuple[float, float] = (-10.0, -15.0)
+    terrain_size: tuple[float, float] = (40.0, 30.0)
+    cell: float = 0.2  # m
+    physics_hz: int = 100
+    out_dir: str = "outputs"
+    contacts: bool = True  # `machine_contacts`
+    # pictures (`scene_view`): without cameras and viewer nothing is drawn, no Genesis
+    cameras: tuple[str, ...] = ()  # overview | top | follow_<name> | ego_<name> | camera_fixed
+    camera_fixed: Mapping[str, tuple] = field(default_factory=dict)  # name -> (pos, look-at)
+    camera_res: tuple[int, int] = (640, 360)
+    camera_hz: int = 20
+    render_mode: str = "sync"  # sync | deferred (read back at the next camera tick)
+    renderer: str = "rasterizer"
+    render_quality: str = "fast"
+    render_randomize: bool | None = None
+    render_overrides: str = ""
+    scenery: bool = True
+    scenery_field: str = "pit"
+    show_viewer: bool = False
+    seed: int = 0  # of the pictures (camera model, ground texture, scenery)
+
+
+class SceneMachine(MachineLink):
+    """One machine of a `MachineScene`, a `core.interfaces.MachinePort`."""
+
+    def __init__(self, entry: MachineEntry, cfg: MachineSceneConfig, material, clock: SimClock,
+                 timing: dict[str, float]) -> None:
+        kind = machine_kind(entry.model)
+        if kind is None:
+            raise ValueError(f"machine {entry.name!r}: unknown model {entry.model!r} (choose "
+                             f"from {', '.join(list_machines(packages=True))}, or a machine "
+                             "package on $COARIA_MACHINE_PATH)")
+        self.entry = entry
+        self.kind = kind
+        self._timing = timing
+        self.slot: _ToolSlot
+        out = Path(cfg.out_dir) / entry.name
+        if kind == WHEEL_LOADER:
+            from coaria.robots.packaged import package_wl_config
+            if entry.joints:
+                raise ValueError(f"machine {entry.name!r}: a wheel loader starts with its joints "
+                                 "at 0")
+            rates = {k: v for k, v in package_wl_config(entry.model).items()
+                     if k in KinematicLoaderConfig.__dataclass_fields__}
+            lc = KinematicLoaderConfig(model=entry.model, start=tuple(entry.pose), **rates)
+            self.unit = KinematicLoader(lc, material, out)
+            spec = self.unit.spec
+            schema = loader_joint_schema(spec, lc)
+            self.work_joints = (spec.steer_joint, spec.boom_joint, spec.bucket_joint)
+            self.drives = tuple(spec.wheel_joints)
+        else:
+            spec = site_machine(entry.model)
+            joints = start_joints(entry.model) if entry.joints is None else dict(entry.joints)
+            unknown = sorted(set(joints) - set(spec.joints))
+            if unknown:
+                raise ValueError(f"machine {entry.name!r}: {entry.model} has no joints {unknown} "
+                                 f"(roles: {', '.join(spec.joints)})")
+            kin = spec.kinematics()
+            for role, v in joints.items():
+                lo, hi = kin.limits(spec.joints[role])
+                if not lo <= v <= hi:  # also NaN
+                    raise ValueError(f"machine {entry.name!r}: joints[{role!r}] = {v:g} is "
+                                     f"outside {lo:g} to {hi:g}")
+            sc = SiteConfig(machine=entry.model, material=cfg.material, start=tuple(entry.pose),
+                            init_joints=joints, physics_hz=cfg.physics_hz, out_dir=str(out),
+                            motion="kinematic")
+            self.unit = make_site_unit(sc, spec, kin, material, timing)
+            self.unit.check_joint_modes()
+            schema = site_joint_schema(entry.model)
+            self._layout = drive_layout(entry.model)
+            self.work_joints = tuple(spec.joints.values())
+            self.drives = self._layout.names
+        super().__init__(entry.name, entry.model, schema, clock)
+
+    # ------------------------------------------------------------------ episode
+    def reset(self, terrain: HeightfieldTerrain) -> None:
+        self.commands.reset()
+        self.slot = _ToolSlot()
+        self.unit.reset(terrain)
+        if self.kind == WHEEL_LOADER:
+            self.unit.slot = self.slot
+            self.unit.place(terrain)
+        self._dq = dict.fromkeys(self.work_joints, 0.0)
+
+    def apply_command(self) -> None:
+        """The inputs of this tick to the unit."""
+        inputs, ok = self.take_inputs()
+        self.unit.send(SiteJointCommand(inputs, hold=not ok))
+
+    def tick(self, dt: float, t_ns: int, terrain: HeightfieldTerrain) -> None:
+        """Motion of one tick and the tool on the shared terrain, with this tool's state."""
+        u = self.unit
+        q0 = {j: u.q[j] for j in self.work_joints}
+        if self.kind == WHEEL_LOADER:  # swaps its slot in for the tool step alone
+            t0 = time.perf_counter()
+            u.tick(dt, t_ns, terrain)
+            self._timing["machine"] += time.perf_counter() - t0
+        else:
+            self.slot.swap_in(terrain)
+            u.tick(dt, t_ns, terrain)
+            self.slot.swap_out(terrain)
+            u.t += dt
+        self._dq = {j: (u.q[j] - q0[j]) / dt for j in self.work_joints}
+
+    # ------------------------------------------------------------------ measurements
+    def observe(self, sensors: tuple[SensorFrame, ...] = ()) -> Observation:
+        u = self.unit
+        if self.kind == WHEEL_LOADER:
+            speeds, robot = u.drive_velocity(), u.observe(self.clock.stamp()).state
+        else:
+            speeds = u.drive_velocity(self._layout)
+            robot = RobotState(vehicle_velocity=float(u.v))
+        values = joint_feedback(self.schema, self.work_joints, u.q,
+                                {**self._dq, **u.joint_velocity()}, self.drives, speeds)
+        return Observation(self.clock.stamp(), robot, sensors, machine=self.feedback(values))
+
+
+class MachineScene:
+    """Any number of machines (`machines`, by name) on one T0 terrain with one clock. A
+    `core.interfaces.SceneBackend`."""
+
+    def __init__(self, cfg: MachineSceneConfig) -> None:
+        self.cfg = cfg
+        self.tick_ns = 1_000_000_000 // cfg.physics_hz
+        if 1_000_000_000 % cfg.physics_hz or cfg.physics_hz % RELAX_HZ:
+            raise ValueError(f"physics_hz must divide 1e9 and be a multiple of {RELAX_HZ}")
+        if cfg.material not in MATERIALS:
+            raise ValueError(f"unknown material {cfg.material!r} (choose from "
+                             f"{', '.join(MATERIALS)})")
+        _check_names([e.name for e in cfg.machines])
+        for e in cfg.machines:
+            if normalize_motion(e.motion, "MachineEntry.motion") != "kinematic":
+                raise ValueError(f"machine {e.name!r}: a scene of several machines moves them in "
+                                 f"the kinematic motion model only, not {e.motion!r}")
+            if len(e.pose) != 3 or not all(math.isfinite(v) for v in e.pose):
+                raise ValueError(f"machine {e.name!r}: pose must be finite x, y, yaw")
+        self.material = MATERIALS[cfg.material]
+        self.dt = 1.0 / cfg.physics_hz
+        self.clock = SimClock(self.tick_ns)
+        self.timing = {"machine": 0.0, "terrain": 0.0, "contacts": 0.0}
+        self._members = tuple(SceneMachine(e, cfg, self.material, self.clock, self.timing)
+                              for e in cfg.machines)
+        self.machines: Mapping[str, SceneMachine] = MappingProxyType(
+            {m.name: m for m in self._members})
+        self._monitor = _clash_monitor(self._members) if cfg.contacts else None
+        self._view = None
+        if cfg.cameras or cfg.show_viewer:
+            from coaria.backends.scene_view import SceneView
+            if cfg.scenery:
+                check_scenery(cfg.scenery_field, cfg.terrain_origin, cfg.terrain_size, cfg.seed)
+            self.timing.update(vis=0.0, render=0.0)
+            self._view = SceneView(cfg, self._members, self.material, self.timing)
+        self._connected = False
+        self._new_episode()
+        check_start(self._members, self.terrain, cfg.piles)
+
+    # ------------------------------------------------------------------ backend
+    def connect(self) -> None:
+        self._connected = True
+        self.reset()
+
+    def disconnect(self) -> None:
+        for m in self._members:
+            m.commands.clear()
+        self._connected = False
+
+    def stamp(self) -> Stamp:
+        return self.clock.stamp()
+
+    def reset(self, *, seed: int = 0) -> dict[str, Observation]:
+        """New episode: terrain, piles and machines at their start. Nothing in the scene is
+        random, `seed` has no effect."""
+        self._require()
+        self.clock.restart()
+        self._new_episode()
+        if self._view is not None:
+            self._view.render(self.terrain, 0)
+        return self.observe()
+
+    def step(self, ticks: int = 1) -> dict[str, Observation]:
+        self._require()
+        check_ticks(ticks)
+        for _ in range(ticks):
+            self._tick()
+        return self.observe()
+
+    def observe(self) -> dict[str, Observation]:
+        """The observation of every machine by name. The image of its own camera ("ego_<name>")
+        is in its `sensors` as "camera_ego"."""
+        return {m.name: m.observe(self._ego_frames(m.name)) for m in self._members}
+
+    def _ego_frames(self, name: str) -> tuple[SensorFrame, ...]:
+        img = self.frames.get(f"ego_{name}")
+        if img is None:
+            return ()
+        st = Stamp(self.frame_stamps[f"ego_{name}"], ClockDomain.SIM, self.clock.epoch)
+        return (SensorFrame("camera_ego", st, "camera_ego_optical", "rgb8", img.shape, "uint8",
+                            "cpu", img),)
+
+    # ------------------------------------------------------------------ pictures
+    @property
+    def frames(self) -> Mapping[str, np.ndarray]:
+        """The latest image of every camera (h, w, 3), rgb8."""
+        return self._view.frames if self._view is not None else {}
+
+    @property
+    def frame_stamps(self) -> Mapping[str, int]:
+        """The acquisition time [ns] of each of `frames`."""
+        return self._view.stamps if self._view is not None else {}
+
+    def flush_render(self) -> int:
+        """Read the images still pending (render_mode "deferred", end of a run) into `frames`;
+        the number read."""
+        return self._view.flush() if self._view is not None else 0
+
+    def _require(self) -> None:
+        if not self._connected:
+            raise RuntimeError("scene is disconnected")
+
+    # ------------------------------------------------------------------ evaluation only
+    def total_volume(self) -> float:
+        """Bulk volume [m3] of the terrain and of every tool."""
+        return self.terrain.total_volume() + sum(m.slot.payload_volume for m in self._members)
+
+    def ground_truth(self) -> dict[str, dict]:
+        """By machine: base pose (x, y, yaw) and bulk volume in the tool [m3]."""
+        return {m.name: {"pose": (float(m.unit.x), float(m.unit.y), float(m.unit.yaw)),
+                         "payload_volume": float(m.slot.payload_volume)}
+                for m in self._members}
+
+    def machine_contacts(self) -> dict:
+        """Pairs of machines whose collision geometry came closer than `CONTACT_NEAR` since the
+        reset, "a/b" -> how often, the smallest distance between their surface samples, the
+        first and last time and the two links; checked at `CONTACT_HZ`. It does not act on the
+        machines. {} when off."""
+        if self._monitor is None:
+            return {}
+        out = {}
+        for (a, b), st in self._monitor.machine_stats.items():
+            if st.near_ticks:
+                d = st.as_dict()
+                out[f"{a}/{b}"] = {k: d[k] for k in ("episodes", "min_gap_m", "first_s", "last_s")}
+                out[f"{a}/{b}"]["links"] = st.worst["links"]
+        return out
+
+    # ------------------------------------------------------------------ one episode
+    def _new_episode(self) -> None:
+        c = self.cfg
+        t = HeightfieldTerrain(c.terrain_size[0], c.terrain_size[1], c.cell, c.terrain_origin,
+                               self.material)
+        for p in c.piles:
+            t.add_pile(p.center, p.radius, p.height, p.top_radius, p.length)
+        self.terrain = t
+        for m in self._members:
+            m.reset(t)
+        if self._monitor is not None:
+            self._monitor.reset()
+        if self._view is not None:
+            self._view.reset(t)
+
+    def _tick(self) -> None:
+        """One physics tick: every command, every machine with its tool in the order of the
+        configuration, one relaxation of the slopes, the clock."""
+        t, now = self.terrain, self.clock.stamp()
+        for m in self._members:
+            m.apply_command()
+        for m in self._members:
+            m.tick(self.dt, now.ns, t)
+        if self.clock.tick % (self.cfg.physics_hz // RELAX_HZ) == 0:
+            t0 = time.perf_counter()
+            # no material flows into the cells that the tools occupy; their slots are out
+            masks = [m.slot.shove_blocked for m in self._members
+                     if m.slot.shove_blocked is not None]
+            t.other_blocked = np.logical_or.reduce(masks) if masks else None
+            t.relax(iterations=2)
+            t.other_blocked = None
+            self.timing["terrain"] += time.perf_counter() - t0
+        self.clock.tick += 1
+        if self._monitor is not None \
+                and self.clock.tick % (self.cfg.physics_hz // CONTACT_HZ) == 0:
+            t0 = time.perf_counter()
+            self._monitor.update(self.clock.tick * self.dt)
+            self.timing["contacts"] += time.perf_counter() - t0
+        if self._view is not None and self.clock.tick % self._view.every == 0:
+            self._view.render(t, self.clock.tick * self.tick_ns)
+
+
+def _check_names(names: list[str]) -> None:
+    for n in names:
+        if not isinstance(n, str) or not _NAME.fullmatch(n):
+            raise ValueError(f"machine name {n!r}: use letters, digits and _, a letter first")
+    twice = sorted({n for n in names if names.count(n) > 1})
+    if twice:
+        raise ValueError(f"machine names used more than once: {', '.join(twice)}")
+
+
+def _clash_monitor(members):
+    """`ClashMonitor` over every pair of machines, None with fewer than two."""
+    if len(members) < 2:
+        return None
+    from coaria.robots.clearance import ClashMonitor, body_clash_boxes
+    mon, boxes = ClashMonitor(near=CONTACT_NEAR), {}
+    for m in members:
+        if m.model not in boxes:
+            u = m.unit
+            urdf = u.urdf if m.kind == WHEEL_LOADER else u.spec.urdf_text()
+            boxes[m.model] = body_clash_boxes(urdf, spacing=CONTACT_NEAR)
+        mon.add_body(m.name, boxes[m.model], m.unit.link_T)
+    return mon
+
+
+__all__ = ["MachineEntry", "MachineScene", "MachineSceneConfig", "SceneMachine"]

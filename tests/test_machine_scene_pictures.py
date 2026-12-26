@@ -1,0 +1,97 @@
+"""Pictures of a `MachineScene` (Genesis, CPU): images, their times, the render modes, a reset."""
+import pytest
+
+np = pytest.importorskip("numpy")
+pytest.importorskip("trimesh")
+pytest.importorskip("genesis")
+
+from coaria.backends.genesis_site import Pile
+from coaria.backends.machine_scene import MachineEntry, MachineScene, MachineSceneConfig
+from coaria.robots.cad_models import CAD_MODELS
+
+MACHINES = (MachineEntry("a", "cad_wl", (0.0, 0.0, 0.0)),
+            MachineEntry("b", "cad_backhoe", (2.4, 7.0, 0.0)),
+            MachineEntry("c", "cad_backhoe", (-4.0, 7.0, 0.0)))
+CAMERAS = ("overview", "follow_c", "ego_a", "ego_b", "gate")
+STEPS = 9
+
+
+def _run(tmp_path, cameras, mode="sync", episodes=2):
+    """The scene after the run and, per episode and step, the feedback, images and times."""
+    scene = MachineScene(MachineSceneConfig(
+        machines=MACHINES, piles=(Pile((8.0, 0.0), 2.0, 1.1, 0.5),), out_dir=str(tmp_path),
+        cameras=cameras, camera_res=(96, 64), render_mode=mode,
+        camera_fixed={"gate": ((0.0, -14.0, 5.0), (2.0, 2.0, 1.0))}))
+    scene.connect()
+    out = []
+    for _ in range(episodes):
+        obs, log = scene.reset(), []
+        first = (dict(scene.frames), dict(scene.frame_stamps), obs)
+        for k in range(STEPS):
+            for n, m in scene.machines.items():
+                st = obs[n].stamp
+                m.send_command(m.schema.command(
+                    st, st.ns + 100_000_000, k, **{c.name: 0.4 * c.hi for c in m.schema.inputs}))
+            obs = scene.step(5)
+            log.append((dict(scene.frames), dict(scene.frame_stamps), obs))
+        out.append((first, log))
+    return scene, out
+
+
+@pytest.fixture(scope="module")
+def runs(tmp_path_factory):
+    if not all(CAD_MODELS[m.model].available() for m in MACHINES):
+        pytest.skip("assets/models not present")
+    return {mode or "none": _run(tmp_path_factory.mktemp(mode or "none"),
+                                 CAMERAS if mode else (), mode or "sync")
+            for mode in ("sync", "deferred", "")}
+
+
+def test_pictures_do_not_change_the_machines(runs):
+    logs = [[(o[n].machine, o[n].state) for _, log in out for *_, o in log for n in "abc"]
+            for _, out in runs.values()]
+    assert logs[0] == logs[1] == logs[2]
+    assert runs["none"][0].frames == {} and runs["none"][0].flush_render() == 0
+
+
+def test_every_camera_has_an_image_of_its_own_from_the_reset_on(runs):
+    for mode in ("sync", "deferred"):
+        for (frames, stamps, _), _ in runs[mode][1]:
+            assert set(frames) == set(CAMERAS) and set(stamps.values()) == {0}
+            assert all(f.shape == (64, 96, 3) and f.dtype == np.uint8 and f.std() > 5
+                       for f in frames.values())
+            images = [f.tobytes() for f in frames.values()]
+            assert len(set(images)) == len(images)
+
+
+def test_images_follow_the_machines_with_their_acquisition_time(runs):
+    period = 50_000_000
+    sync, late = (runs[m][1] for m in ("sync", "deferred"))
+    for (_, a), (_, b) in zip(sync, late, strict=True):
+        for k in range(STEPS):
+            assert set(a[k][1].values()) == {(k + 1) * period}
+            assert set(b[k][1].values()) == {k * period}  # one camera tick late
+        for k in range(1, STEPS):
+            assert all(np.array_equal(a[k - 1][0][c], b[k][0][c]) for c in CAMERAS)
+        for c in ("ego_a", "ego_b", "follow_c"):
+            assert not np.array_equal(a[0][0][c], a[-1][0][c]), c
+    scene = runs["deferred"][0]
+    assert scene.flush_render() == len(CAMERAS) and scene.flush_render() == 0
+    assert all(np.array_equal(scene.frames[c], sync[-1][1][-1][0][c]) for c in CAMERAS)
+
+
+def test_second_episode_draws_the_same(runs):
+    for mode in ("sync", "deferred"):
+        (first, log), (first2, log2) = runs[mode][1]
+        for x, y in zip([first, *log], [first2, *log2], strict=True):
+            assert x[1] == y[1]
+            assert all(np.array_equal(x[0][c], y[0][c]) for c in CAMERAS)
+
+
+def test_a_machine_gets_only_its_own_camera(runs):
+    frames, _, obs = runs["sync"][1][1][1][-1]
+    for n in "ab":
+        (f,) = obs[n].sensors
+        assert (f.name, f.frame_id, f.encoding) == ("camera_ego", "camera_ego_optical", "rgb8")
+        assert f.payload is frames[f"ego_{n}"] and f.stamp == obs[n].stamp
+    assert obs["c"].sensors == ()
