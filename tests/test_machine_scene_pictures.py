@@ -192,3 +192,16 @@ def test_the_flush_of_a_split_scene_keeps_every_image(tmp_path):
     ({"device": "gpu"}, True), ({"renderer": "nyx"}, True), ({"renderer": "raytracer"}, True)])
 def test_the_scene_a_site_simulator_needs(kw, own):
     assert needs_own_scene(SiteConfig(**kw)) is own
+
+
+def test_a_site_simulator_without_shadows(tmp_path):
+    from coaria.backends.genesis_site import SiteSimulator
+    from coaria.backends.site_scenarios import build_scenario
+    pictures = []
+    for shadow in (True, False):
+        cfg, _ = build_scenario("cad_backhoe", motion="kinematic", grain_pool=0, shadow=shadow,
+                                cameras=("side",), camera_res=(160, 90), out_dir=str(tmp_path))
+        sim = SiteSimulator(cfg)
+        sim.step(5)
+        pictures.append(sim.frames["side"].astype(int))
+    assert abs(pictures[0] - pictures[1]).max() > 30

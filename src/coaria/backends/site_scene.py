@@ -15,6 +15,7 @@ from coaria.backends.machine_scene import (
     MachineSceneConfig,
 )
 from coaria.backends.parts.conveyor import Conveyor, ConveyorFlow
+from coaria.backends.render_setup import quality_of
 from coaria.backends.scene_view import SceneView
 from coaria.robots.registry import DOZER
 from coaria.terrain.protocol import ledger_errors
@@ -230,6 +231,7 @@ class SiteView(SceneView):
     def __init__(self, sim, *args) -> None:
         self._sim = weakref.ref(sim)
         super().__init__(*args)
+        self.quality = quality_of(sim.cfg)
 
     def check(self, cfg, members) -> None:
         """`SiteSimulator` has checked its configuration."""
