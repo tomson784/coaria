@@ -233,12 +233,12 @@ T0 高さ場は NumPy の配列で、**Genesis の衝突体ではありません
 | | genesis_wl（ホイールローダー） | site（バックホウ・ドーザ・ダンプトラック） | fleet（複数台） |
 |---|---|---|---|
 | 機体の動き | Genesis の剛体（駆動・油圧のモデル） | 動力学的な型（既定）: Genesis の剛体（`site_physical`）。運動学的な型: 指令から姿勢を決めて置く（`collision=False`） | 動力学的な型（既定）: 掘削機・ローダーも Genesis の剛体。運動学的な型: 掘削機・ローダーは運動学的に動かす。**ダンプはどちらの型でも Genesis の剛体** |
-| 地面 | `gs.morphs.Plane`（z = 0、**常に衝突あり**。scenery=True のときは非表示 `visualization=not c.scenery`） | 運動学的な型の機体: なし（`SiteUnit.place_base` で高さ場の上に置く）。動力学的な型の機体、剛体粒、粒子: `gs.morphs.Plane`（z = 0） | scenery=True（既定）: `add_quarry_collision` で背景と同じ場の静的な `gs.morphs.Terrain`（水平 1.5 m 格子、鉛直 0.01 m、±75 m、非表示）。scenery=False: `gs.morphs.Plane()` |
+| 地面 | 剛体のシーンの `gs.morphs.Plane`（z = 0）。**常に衝突あり**で、描かない。scenery=False のときは、描画のシーンに見える `Plane` が別にある | 運動学的な型の機体: なし（`SiteUnit.place_base` で高さ場の上に置く）。動力学的な型の機体、剛体粒、粒子: `gs.morphs.Plane`（z = 0） | scenery=True（既定）: `add_quarry_collision` で背景と同じ場の静的な `gs.morphs.Terrain`（水平 1.5 m 格子、鉛直 0.01 m、±75 m、非表示）。scenery=False: `gs.morphs.Plane()` |
 | T0 の山との接触 | **車輪の支持の箱だけ**（下記） | 運動学的な型: なし（姿勢を高さ場に合わせるだけ）。動力学的な型: 車輪ごとの支持の箱（ダンプトラック）か、履帯ごとの支持の板（バックホウ）だけ。cad_dozer は支持の板を使わず、ローラーは地面の Plane に乗る | 運動学的な型: なし（掘削機は `place_base`、ローダーは `place` で高さ場に合わせる）。動力学的な型: 掘削機の履帯の支持の板と、ローダーの車輪の支持の箱だけ。どちらの型でも、トラックにとって山は衝突体ではない |
 | 反力を機体に作用 | **する**（`apply_links_external_wrench`） | 運動学的な型: しない（計算して記録だけ）。動力学的な型: **する**（切削の分は動きを妨げる向きだけ。`site_physical.py:tool_reaction`。ダンプトラックは道具がないのでなし） | 運動学的な型: しない（計算して記録だけ）。動力学的な型: 掘削機とローダーに**する**（site と同じ `tool_reaction`） |
 | 剛体粒 | 全材料で既定 最大 60 個（`grain_pool=0` でなし） | `run_site.py` では全材料で既定 最大 60 個（ライブラリの既定の `SiteConfig.grain_pool` は 0）。粒は地面の Plane と道具の代理に当たる（§4） | 全材料で既定 最大 60 個を 2 つの道具で共有（`grain_pool=0` でなし、粒子のときは 0）。道具は非表示の代理（`ToolProxy`）で粒に当たる。動力学的な型のローダーは代理を使わず、中空のバケット自身が当たる |
 
-- **車輪の支持**（`parts/loader_dynamics.py:LoaderBody.support`。`genesis_wl.py:_update_support` が物理の毎 tick に呼ぶ）: 非表示の固定の箱（2.0 × 0.8 × 1.0 m）が 4 個あります（`_build`）。車輪ごとに前後 ±0.9 m（9 点）× 横 ±0.25 m（3 点）の高さを取り、横方向の最大を取ってから最小二乗の直線を当て、最も高い列が下に収まるまで持ち上げます（傾きは arctan(±0.9) で制限）。その面を箱の上面にし、山がないとき（h_max ≤ base 平均 + 0.03）は箱を (−120 − 3k, 30, −2) へ退避します。接地と摩擦は Genesis が解きます。`HeightfieldTerrain.support_plane` に同じ処理がありますが、genesis_wl は 4 輪まとめた自前の版を使います。
+- **車輪の支持**（`parts/loader_dynamics.py:LoaderBody.support`。`genesis_wl.py:_update_support` が物理の毎 tick に呼ぶ）: 非表示の固定の箱（2.0 × 0.8 × 1.0 m）が 4 個あります（`wl_scene.py:LoaderMember.add_body`）。車輪ごとに前後 ±0.9 m（9 点）× 横 ±0.25 m（3 点）の高さを取り、横方向の最大を取ってから最小二乗の直線を当て、最も高い列が下に収まるまで持ち上げます（傾きは arctan(±0.9) で制限）。その面を箱の上面にし、山がないとき（h_max ≤ base 平均 + 0.03）は箱を (−120 − 3k, 30, −2) へ退避します。接地と摩擦は Genesis が解きます。`HeightfieldTerrain.support_plane` に同じ処理がありますが、genesis_wl は 4 輪まとめた自前の版を使います。
 - **反力の作用**（`simple`、`genesis_wl.py:_terrain_tick`）: |F| が 250 kN を超えたら全体を同じ比率で縮め、切削の分は刃先に、重さは profile の頂点の平均（面積の重心ではない）に置いて、力とトルクをバケットのリンクに加えます。
 - **共有の地形**（fleet）: 1 つの高さ場を掘削機とローダーで共有し、`_ToolSlot` が道具ごとに payload・フィルタ・blocked と押し出しの状態（sweep_dir・shove_hold・shove_blocked・blade_v）を入れ替えます（ほかの道具の shove_blocked は `other_blocked` として全体の relax が外します）（`parts/tool.py:_ToolSlot.swap_in/swap_out`）。
 
@@ -248,7 +248,7 @@ T0 高さ場は NumPy の配列で、**Genesis の衝突体ではありません
 
 ![表示だけの背景と台帳を持つ山](images/terrain_materials/scenery_vs_ledger.jpg)
 
-*図 3-2（Genesis の画面、cad_wl・soil、CAD のプラント、overview カメラ、balanced、2 回の実行、どちらも t = 6.25 s）: 上は scenery=True、下は scenery=False。採石場の壁、背景の山、プラントは**表示だけのメッシュ**で、消すと Genesis のチェッカー模様の Plane と手前の T0 の山だけが残る。Plane は両方の実行で衝突体として存在し、scenery=True のときは表示しないだけ（`Plane(visualization=not c.scenery)`）。掘削の対象として台帳を持つのは手前の T0 の山だけ。右下の枠は赤枠の部分の 2.2 倍の拡大（`terrain_materials_shots.py scenery`）。genesis_wl では背景の場は衝突体にならない（衝突用の地面にするのは fleet の `add_quarry_collision` だけ）。*
+*図 3-2（Genesis の画面、cad_wl・soil、CAD のプラント、overview カメラ、balanced、2 回の実行、どちらも t = 6.25 s）: 上は scenery=True、下は scenery=False。採石場の壁、背景の山、プラントは**表示だけのメッシュ**で、消すと Genesis のチェッカー模様の Plane と手前の T0 の山だけが残る。衝突用の地面は、両方の実行とも描かれない別の Plane。掘削の対象として台帳を持つのは手前の T0 の山だけ。右下の枠は赤枠の部分の 2.2 倍の拡大（`terrain_materials_shots.py scenery`）。genesis_wl では背景の場は衝突体にならない（衝突用の地面にするのは fleet の `add_quarry_collision` だけ）。*
 
 ---
 
@@ -484,7 +484,7 @@ genesis_wl の列は、既定の動力学的な型です。site と fleet の列
 | コンベヤ | `backends/parts/conveyor.py`: `ConveyorConfig`、`Conveyor`（`tick`、`landing_point`、`stream_points`）、`ConveyorFlow` |
 | 運動学的な型の機械 | `site_unit.py:KinematicSiteUnit.tick`、`SiteUnit.place_base`、`SiteUnit.track_tool`；`parts/loader_kinematics.py:KinematicLoader.tick`、`place` |
 | 共有の地形 | `parts/tool.py:_ToolSlot`、`genesis_fleet.py:FleetSimulator.step` |
-| 衝突用の地面 | `genesis_fleet.py:add_quarry_collision`（fleet）、`gs.morphs.Plane`（genesis_wl の `_build`） |
+| 衝突用の地面 | `genesis_fleet.py:add_quarry_collision`（fleet）、`gs.morphs.Plane`（genesis_wl は `scene_physics.py:ScenePhysics`） |
 | 地形の表示 | `scene_assets.py:TerrainTiles`、`grid_mesh`；`rendering/shading.py:terrain_colors`；`parts/scene_draw.py:terrain_tile_meshes` |
 | 岩の表示 | `wl_visuals.py:_terrain_rocks`、`_draw_payload`；`scene_assets.py:RockInstancer`；`heightfield.py:fill_polygon` |
 | 背景（表示だけ） | `scene_assets.py:field_scenery`、`stockpile` |

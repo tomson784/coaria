@@ -175,8 +175,8 @@ def sink(volume: float, geom: BucketGeometry, pose: BucketPose) -> float:
 
 | バックエンド | 作るところ |
 |---|---|
-| `genesis_wl.GenesisWheelLoaderBackend.reset` | `HeightfieldTerrain(c.terrain_size[0], ...)` |
-| `machine_scene.MachineScene._new_episode`（`genesis_site` もここ） | 同上（全部の機械で1つを共有） |
+| `machine_scene.MachineScene._new_episode`（`genesis_wl` と `genesis_site` もここ） | `HeightfieldTerrain(c.terrain_size[0], ...)`（全部の機械で1つを共有） |
+| `wl_own_scene.OwnSceneLoader._new_episode`（`genesis_wl` で粒子・GPU・レイトレーサ・Nyx を使うとき） | 同上 |
 | `site_own_scene.OwnSceneSite._new_episode`（`genesis_site` で粒子・GPU・レイトレーサ・Nyx を使うとき） | 同上 |
 | `genesis_fleet` | 同上（全部の道具で1つを共有） |
 | 非同期描画のワーカー（`wl_render_worker`） | 表示のための写し。`height`、`revision`、`payload_volume` を受け取るだけ |

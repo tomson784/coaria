@@ -175,8 +175,8 @@ The rigid grain layer (`GrainPool`) lives with the Genesis backends (`backends/p
 
 | Backend | Where it is created |
 |---|---|
-| `genesis_wl.GenesisWheelLoaderBackend.reset` | `HeightfieldTerrain(c.terrain_size[0], ...)` |
-| `machine_scene.MachineScene._new_episode` (also `genesis_site`) | Same as above (one shared by all machines) |
+| `machine_scene.MachineScene._new_episode` (also `genesis_wl` and `genesis_site`) | `HeightfieldTerrain(c.terrain_size[0], ...)` (one shared by all machines) |
+| `wl_own_scene.OwnSceneLoader._new_episode` (`genesis_wl` with particles, GPU, ray tracer or Nyx) | Same as above |
 | `site_own_scene.OwnSceneSite._new_episode` (`genesis_site` with particles, the GPU, the ray tracer or Nyx) | Same as above |
 | `genesis_fleet` | Same as above (one shared by all tools) |
 | Asynchronous rendering worker (`wl_render_worker`) | A copy for display. It only receives `height`, `revision`, and `payload_volume` |
