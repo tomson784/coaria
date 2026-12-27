@@ -210,7 +210,6 @@ class SceneView:
             return
         import genesis as gs
 
-        from coaria.backends import scene_assets as A
         c = self.cfg
         if not getattr(gs, "_initialized", False):
             gs.init(backend=gs.cpu, logging_level="warning", seed=c.seed)
@@ -225,25 +224,14 @@ class SceneView:
             show_viewer=c.show_viewer)
         if not c.scenery:  # else the floor of the scenery
             scene.add_entity(gs.morphs.Plane(collision=False))
-        self._robots = []
-        for m in self.members:
-            urdf = m.unit.urdf if m.kind == WHEEL_LOADER \
-                else m.unit.display_urdf(Path(c.out_dir) / m.name / "urdf")
-            ent = scene.add_entity(gs.morphs.URDF(file=str(urdf), fixed=True),
-                                   material=gs.materials.Kinematic())
-            self._robots.append((m, ent))
+        self._robots = [(m, self._add_machine(scene, m)) for m in self.members]
         self._drawn_grains = None
         if self.grains is not None:  # the same grains again, only posed
             from coaria.backends.parts.grain_pool import GrainPool
             g = self.grains
             self._drawn_grains = GrainPool(SimpleNamespace(
                 cfg=g.cfg, material=g.material, scene=scene, _tick=0), g.n)
-        self.cams = {n: scene.add_camera(res=render_res(self.quality, c.camera_res),
-                                         pos=(0, -15, 5), lookat=(0, 0, 1),
-                                         fov=self.camera_fov(n), far=600,
-                                         **camera_kwargs(self.quality)) for n in c.cameras}
-        self.pipe = CameraPipeline(self.quality, c.cameras, c.seed, depth=c.depth_cameras,
-                                   far=600.0, res=c.camera_res)
+        self._add_cameras(scene)
         scene.build()
         self.scene = scene
         if self._drawn_grains is not None:
@@ -251,6 +239,30 @@ class SceneView:
         self._dofs = [([j.name for j in ent.joints if j.n_dofs],
                        [j.dofs_idx_local[0] for j in ent.joints if j.n_dofs])
                       for _, ent in self._robots]
+        self._setup_display()
+
+    def _add_machine(self, scene, m):
+        """The drawn entity of a machine, which `_pose_machines` poses."""
+        import genesis as gs
+        urdf = m.unit.urdf if m.kind == WHEEL_LOADER \
+            else m.unit.display_urdf(Path(self.cfg.out_dir) / m.name / "urdf")
+        return scene.add_entity(gs.morphs.URDF(file=str(urdf), fixed=True),
+                                material=gs.materials.Kinematic())
+
+    def _add_cameras(self, scene) -> None:
+        """`cams` and their image pipeline, before the scene is built."""
+        c = self.cfg
+        self.cams = {n: scene.add_camera(res=render_res(self.quality, c.camera_res),
+                                         pos=(0, -15, 5), lookat=(0, 0, 1),
+                                         fov=self.camera_fov(n), far=600,
+                                         **camera_kwargs(self.quality)) for n in c.cameras}
+        self.pipe = CameraPipeline(self.quality, c.cameras, c.seed, depth=c.depth_cameras,
+                                   far=600.0, res=c.camera_res)
+
+    def _setup_display(self) -> None:
+        """What stands still, and the look of what changes; the scene is built."""
+        from coaria.backends import scene_assets as A
+        c = self.cfg
         for key, mesh in self._static_meshes():
             self._replace(key, mesh)
         shape = self.terrain.height.shape
@@ -296,10 +308,20 @@ class SceneView:
     def pose_scene(self) -> None:
         """Machines, changed terrain tiles, tool contents, bed loads and the flow of the conveyor
         into the Genesis scene."""
-        t = self.terrain
+        self.pose_bodies()
+        self._draw_material()
+
+    def pose_bodies(self) -> None:
+        """Machines and grains to where they are now."""
+        self._pose_machines()
+        self._pose_grains()
+
+    def _pose_machines(self) -> None:
         pose_entities([(ent, [q.get(n, 0.0) for n in names], idx, m.unit.base_T())
                        for (m, ent), (names, idx) in zip(self._robots, self._dofs, strict=True)
                        for q in (m.unit.display_q(),)])
+
+    def _pose_grains(self) -> None:
         if self._drawn_grains is not None:
             pool, active = self._drawn_grains, self.grains.pool.active
             pool.active = active.copy()
@@ -309,6 +331,9 @@ class SceneView:
                 solver, links = self.scene.sim.rigid_solver, pool.links[idx]
                 solver.set_base_links_pos(pos[idx], links)
                 solver.set_base_links_quat(quat[idx], links)
+
+    def _draw_material(self) -> None:
+        t = self.terrain
         if t.revision != self._drawn_rev:
             for key, mesh in terrain_tile_meshes(
                     t, self._tiles, self.material.color, noise=self._noise, noise_amp=0.05,

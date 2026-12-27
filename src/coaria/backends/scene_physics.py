@@ -10,10 +10,6 @@ under the tracks and boxes under the wheels carry the machines over them. A mach
 motion model has no body here."""
 from __future__ import annotations
 
-from pathlib import Path
-
-from coaria.robots.registry import WHEEL_LOADER
-
 SUBSTEPS = 2
 # rigid collision pairs: the default of Genesis for one or two machines
 PAIRS_MIN, PAIRS_PER_MACHINE, PAIRS_PER_GRAIN = 300, 150, 12
@@ -22,12 +18,14 @@ PAIRS_MIN, PAIRS_PER_MACHINE, PAIRS_PER_GRAIN = 300, 150, 12
 class ScenePhysics:
     """The bodies of `members` (dynamic `machine_scene.SceneMachine`s). Every unit gets its `tick`
     and its `support` before `step`, which ends with the `sync` of each. `grains`: the
-    `scene_grains.SceneGrains` of the scene."""
+    `scene_grains.SceneGrains` of the scene. `fixed_boxes`: colliders that stand still, (centre,
+    size, yaw [deg]) each."""
 
-    def __init__(self, cfg, members, grains=None) -> None:
+    def __init__(self, cfg, members, grains=None, *, substeps: int = SUBSTEPS,
+                 fixed_boxes=()) -> None:
         import genesis as gs
 
-        from coaria.backends.site_physical import ELLIPTIC_FRICTION, add_tool_affinity
+        from coaria.backends.site_physical import ELLIPTIC_FRICTION
         if not getattr(gs, "_initialized", False):
             gs.init(backend=gs.cpu, logging_level="warning", seed=cfg.seed)
         self.members = tuple(members)
@@ -35,7 +33,7 @@ class ScenePhysics:
         cone = ({"friction_cone": gs.friction_cone.elliptic} if cfg.resistance != "simple"
                 and any(m.model in ELLIPTIC_FRICTION for m in self.members) else {})
         self.scene = gs.Scene(
-            sim_options=gs.options.SimOptions(dt=1.0 / cfg.physics_hz, substeps=SUBSTEPS),
+            sim_options=gs.options.SimOptions(dt=1.0 / cfg.physics_hz, substeps=substeps),
             rigid_options=gs.options.RigidOptions(
                 enable_self_collision=False,
                 max_collision_pairs=max(PAIRS_MIN, PAIRS_PER_MACHINE * len(self.members))
@@ -43,15 +41,12 @@ class ScenePhysics:
             show_viewer=False)
         self.scene.add_entity(gs.morphs.Plane(visualization=False))
         for m in self.members:
-            u = m.unit
-            if m.kind == WHEEL_LOADER:
-                u.add_entities(self.scene, gs, hollow_bucket=grains is not None, visible=False)
-                add_tool_affinity(u.entity)
-            else:
-                u.add_entities(self.scene, gs, Path(cfg.out_dir) / m.name, m.entry.params)
-                add_tool_affinity(u.phys.entity)
+            m.add_body(self.scene, gs, cfg, hollow_bucket=grains is not None)
         if grains is not None:
             grains.add_entities(self.scene)
+        for pos, size, yaw in fixed_boxes:
+            self.scene.add_entity(gs.morphs.Box(pos=pos, size=size, euler=(0.0, 0.0, yaw),
+                                                fixed=True, visualization=False))
         # nothing is drawn from this scene: without an offscreen renderer it has no GL context, which
         # would also take that of an open viewer away
         self.scene.visualizer.rasterizer._offscreen = False
@@ -59,18 +54,15 @@ class ScenePhysics:
         if grains is not None:
             grains.post_build()
         for m in self.members:
-            m.unit.post_build()
+            m.bind_body()
 
     def restart(self) -> None:
         """Every body at its start pose at rest, after the `reset` of the units."""
         self.scene.reset()
         for m in self.members:
-            m.unit.supports_parked()
-            m.unit.restart()
+            m.restart_body()
 
     def step(self) -> None:
         self.scene.step()
         for m in self.members:
-            m.unit.sync()
-            if m.kind != WHEEL_LOADER:
-                m.unit.t += m.unit.dt
+            m.read_body()

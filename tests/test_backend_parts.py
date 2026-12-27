@@ -19,8 +19,10 @@ PARTS = sorted((BACKENDS / "parts").glob("*.py"))
 # modules of coaria.backends built on the parts -> the ones of this table they import (lazy
 # imports included)
 HOST_IMPORTS = {
-    "genesis_wl": {"wl_render_worker", "wl_visuals"}, "wl_render_worker": {"wl_visuals"},
-    "wl_visuals": set(),
+    "genesis_wl": {"wl_own_scene", "wl_render_worker", "wl_scene", "wl_visuals"},
+    "wl_scene": {"genesis_site", "machine_scene", "scene_physics", "scene_view", "wl_visuals"},
+    "wl_own_scene": {"genesis_wl", "wl_scene", "wl_visuals"},
+    "wl_render_worker": {"wl_visuals"}, "wl_visuals": set(),
     "truck_scenario": {"genesis_wl"},
     "site_physical": {"site_joint"}, "site_joint": {"site_physical"},  # both ways, in functions
     "site_unit": {"site_joint", "site_physical"},
@@ -35,9 +37,10 @@ HOST_IMPORTS = {
                       "site_joint", "site_physical", "site_scenarios", "site_unit"},
 }
 # imports in functions only, without which no module reaches itself: the body and the drive layout,
-# and the scene a `SiteSimulator` picks when it is made
+# and the scene a `SiteSimulator` or wheel-loader backend picks
 LAZY = {("site_physical", "site_joint"), ("site_joint", "site_physical"),
-        ("genesis_site", "site_scene"), ("genesis_site", "site_own_scene")}
+        ("genesis_site", "site_scene"), ("genesis_site", "site_own_scene"),
+        ("genesis_wl", "wl_scene"), ("genesis_wl", "wl_own_scene")}
 # what a part may import from coaria.backends: other parts, and modules that import none of it
 PARTS_MAY_IMPORT = {"parts", "scene_assets", "prim_cull", "genesis_tool_proxy", "marker_inplace"}
 SCENES = ("genesis_wl", "genesis_site", "genesis_fleet")

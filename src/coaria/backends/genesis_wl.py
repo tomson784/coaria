@@ -1,5 +1,8 @@
 """Genesis wheel-loader backend with T0 heightfield terrain (scoop / carry / dump).
 
+The bodies and the pictures are those of a `MachineScene` of one machine (`wl_scene`); particles,
+the GPU, the ray tracer and Nyx take one scene of their own (`wl_own_scene`).
+
 Coupling (see docs/algorithms.md §1-§3):
 - Genesis: rigid vehicle on a fixed collision plane (no per-frame scene rebuild).
 - TerrainCore (NumPy heightfield) owns the bulk material. Each physics tick the bucket pose is
@@ -26,8 +29,8 @@ Coupling (see docs/algorithms.md §1-§3):
   stamp, as with "async".
 - Motion model: `motion` "dynamic" (default, everything above) or "kinematic": the
   machine pose (base and joints) is set directly from the same `Action` by the fleet's
-  `KinematicLoader` (no tyre slip; no stalling; nothing pushes back). The URDF is a
-  Genesis Kinematic entity (drawn, no physics, no collision); terrain cutting, the T0 ledger,
+  `KinematicLoader` (no tyre slip; no stalling; nothing pushes back). The machine has
+  no body in the simulated scene (drawn, no collision); terrain cutting, the T0 ledger,
   the payload, the truck bed and the rigid grain pool work as in the dynamic variant, the
   grains hit a MeshSet proxy of the bucket plates (`genesis_tool_proxy.ToolProxy`, as the
   fleet). The terrain reaction is computed (`gt.last.force`) but not applied. The particle
@@ -62,7 +65,6 @@ from __future__ import annotations
 
 import time
 from collections import deque
-from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -105,8 +107,6 @@ from coaria.backends.parts.loader_kinematics import (
 )
 from coaria.backends.parts.loader_kinematics import loader_joint_schema as joint_schema
 from coaria.backends.parts.pool_scene import (
-    add_proxy_grain_pool,
-    add_tool_proxy,
     attach_pool,
     clear_drives,
     drive_proxy,
@@ -248,8 +248,8 @@ class GenesisWLConfig:
     render_randomize: bool = False
     render_overrides: str = ""  # e.g. "supersample=1,sky_haze=0" (rendering.quality)
     show_viewer: bool = False
-    # pacing of the interactive viewer (Genesis ViewerOptions.realtime_factor): 1.0 = Genesis
-    # holds scene.step() to real time (scripts/run_dig.py); None = no pacing inside the step
+    # pacing of the interactive viewer (Genesis ViewerOptions.realtime_factor): 1.0 = every
+    # tick lasts its real time (scripts/run_dig.py); None = no pacing inside the step
     # (the ROS bridge paces the physics itself, docs/ros2.md §19)
     viewer_realtime_factor: float | None = 1.0
     camera_fixed: dict = field(default_factory=dict)  # name -> (pos, lookat), fixed views
@@ -484,7 +484,29 @@ def dynamic_layer(cfg: GenesisWLConfig) -> str:
     return "rigid_pool" if cfg.grain_pool else "t0"
 
 
+def needs_own_scene(cfg: GenesisWLConfig) -> bool:
+    """Whether `cfg` needs `wl_own_scene.OwnSceneLoader`: particles, GPU, ray tracer, Nyx."""
+    from coaria.backends.render_setup import quality_of
+    return (cfg.granular != "t0" or cfg.device != "cpu"
+            or quality_of(cfg).renderer in ("raytracer", "nyx"))
+
+
 class GenesisWheelLoaderBackend:
+    """One wheel loader (`unit`) with its terrain, a parked truck, cameras and LiDARs behind the
+    contract of `core.interfaces`. The simulated bodies and the drawn ones are those of a
+    `MachineScene` of one machine (`wl_scene.LoaderScene`)."""
+
+    # a particle patch and what feeds it: `wl_own_scene.OwnSceneLoader` only
+    patch = None
+    _host = None  # LoaderScene, made by `_build`
+    _drawn_apart = True  # the drawn scene is never stepped: its poses are read again per picture
+
+    def __new__(cls, cfg: GenesisWLConfig | None = None):
+        if cls is GenesisWheelLoaderBackend and cfg is not None and needs_own_scene(cfg):
+            from coaria.backends.wl_own_scene import OwnSceneLoader
+            return object.__new__(OwnSceneLoader)
+        return object.__new__(cls)
+
     @property
     def rocks(self) -> GrainPool | None:
         """Deprecated alias of `grains`."""
@@ -585,7 +607,7 @@ class GenesisWheelLoaderBackend:
         self.truck_load: VesselLoad | None = None
         self.truck_T = pose_matrix(*self.cfg.truck_pose)
         self.clash = None  # ClashMonitor of the loader vs the truck (cfg.truck set)
-        self.vis: WLVisuals | None = None  # display meshes in the physics scene (sync / viewer)
+        self.vis: WLVisuals | None = None  # display meshes and cameras (sync / deferred / viewer)
         self._renderer = None  # AsyncRenderer (render_mode "async")
         # render_mode "deferred": (stamp, perf_counter at submit) of the images not yet read back
         self._deferred: tuple[Stamp, float] | None = None
@@ -627,7 +649,6 @@ class GenesisWheelLoaderBackend:
         """Validate the experimental entity-version options before any build."""
         import warnings
 
-        from coaria.terrain.granular import GranularPatchSpec
         c = self.cfg
         if c.granular not in GRANULAR_KINDS:
             raise ValueError(f"granular must be one of {GRANULAR_KINDS}")
@@ -644,62 +665,11 @@ class GenesisWheelLoaderBackend:
             raise ValueError(f"granular_scheme must be one of {GRANULAR_SCHEMES}")
         if c.granular_spawn not in ("bucket", "cut"):
             raise ValueError("granular_spawn must be 'bucket' or 'cut'")
-        self._feeder = None  # CutFeeder ("cut" scheme, built with the patch)
         self.cfg = c = granular_scene_config(c, self.spec)
         self.particles = c.granular != "t0"
-        self.coupled = self.particles
-        self.patch = None  # GenesisParticlePatch (built in _build)
-        self._patch_spec = None
-        self._substeps = c.substeps  # scene substeps (raised for MPM below)
-        if not self.particles:
-            return
-        if c.granular == "mpm" and c.device != "gpu":
-            raise ValueError(f"granular={c.granular} needs device='gpu' (CPU measured far below "
-                             "real time, docs/granular_entities.md §4)")
-        if c.granular == "pbd" and c.device != "gpu":
-            warnings.warn("granular=pbd on the CPU backend is unmeasured", stacklevel=3)
-        if self.rocky:
-            raise ValueError("a particle patch cannot be combined with a rocky material "
-                             "(rock pool)")
-        from coaria.backends.genesis_granular import (
-            check_tool_width,
-            resolve_budget,
-            resolve_grid_density,
-        )
-        from coaria.terrain.granular_profile import (
-            grid_density_for,
-            is_coarse,
-            resolve_mpm_substeps,
-        )
-        ps = c.granular_psize
-        check_tool_width(c.model, self.spec.bucket.width, ps, "wheel_loader")
-        # auto values resolved into the config (0 = auto): budget, grid density (MPM: checked
-        # psize * grid_density <= 1; PBD has no grid)
-        gd = (resolve_grid_density(ps, c.granular_grid_density) if c.granular == "mpm"
-              else (c.granular_grid_density or grid_density_for(ps)))
-        self.cfg = c = replace(c, particle_budget=resolve_budget(ps, c.particle_budget),
-                               granular_grid_density=gd)
-        if c.granular == "mpm" and is_coarse(ps, c.cell):
-            # coarse psize only: the substep dt within the MPM stability bound of the grid
-            # (psize <= cell keeps c.substeps as before, 2 by default; measured RTF unchanged)
-            self._substeps = resolve_mpm_substeps(1.0 / c.physics_hz, gd, c.substeps,
-                                                  "genesis_wl")
-        spec = GranularPatchSpec(c.granular, tuple(c.granular_region), 0.0, c.granular_z_hi,
-                                 c.granular_psize, c.particle_budget)
-        t = HeightfieldTerrain(c.terrain_size[0], c.terrain_size[1], c.cell, c.terrain_origin,
-                               self.material, resistance=c.resistance, relaxation=c.relaxation)
-        t.add_pile(c.pile_center, c.pile_radius, c.pile_height, c.pile_top_radius, c.pile_length)
-        spec.validate(t)
-        need = spec.required(t) if c.granular_scheme == "region" else 0
-        if need > spec.budget:
-            raise ValueError(f"granular region holds {need} particles, budget {spec.budget}: "
-                             "shrink --granular-region or raise --particle-budget")
-        self._patch_spec = spec
-        from coaria.terrain.granular_lifecycle import PatchLifecycle, PatchTrigger
-        # activate when the cutting edge enters the region; release when it leaves it or nears
-        # the domain ceiling; 2 s before the next activation
-        self._patch_life = PatchLifecycle(PatchTrigger(spec.region, ceiling_z=spec.z_hi - 0.3,
-                                                       cooldown_s=2.0))
+        self._substeps = c.substeps  # scene substeps
+        if self.particles:
+            self._init_particles()
 
     def _resolve_resistance(self) -> GenesisWLConfig:
         """`cfg` with the resistance that "auto" stands for."""
@@ -740,137 +710,40 @@ class GenesisWheelLoaderBackend:
         self._renderer = AsyncRenderer(c, shape)
 
     def _build(self) -> None:
-        import genesis as gs
-
-        from coaria.backends.render_setup import quality_of, scene_kwargs, vis_options
-        c = self.cfg
         if self._async:
             self._start_renderer()  # the worker builds its scene while this one builds
-        if not getattr(gs, "_initialized", False):
-            gs.init(backend=gs.cpu if c.device == "cpu" else gs.gpu, logging_level="warning",
-                    seed=c.seed)
-        self.gs = gs
-        _disable_marker_xray()
-        n_rocks = c.grain_pool
-        extra = {}
-        if self.coupled:
-            from .genesis_granular import GranularOptions, solver_scene_kwargs, vis_for_renderer
-            # the ray tracer draws the surface reconstructed from the particles
-            self._gopts = GranularOptions(kind=c.granular, grid_density=c.granular_grid_density,
-                                          vis=vis_for_renderer(c.granular_vis,
-                                                               quality_of(c).renderer),
-                                          vis_requested=c.granular_vis,
-                                          renderer=quality_of(c).renderer)
-            extra.update(solver_scene_kwargs(self._patch_spec, self._gopts))
-        self.scene = gs.Scene(
-            sim_options=gs.options.SimOptions(dt=1.0 / c.physics_hz, substeps=self._substeps),
-            rigid_options=gs.options.RigidOptions(
-                enable_self_collision=False, max_collision_pairs=max(300, 12 * n_rocks),
-                multiplier_collision_broad_phase=8),
-            vis_options=vis_options(quality_of(c)),
-            **scene_kwargs(quality_of(c), nyx=True),
-            **extra,
-            viewer_options=gs.options.ViewerOptions(camera_pos=(-6, -16, 8),
-                                                    camera_lookat=(7, 0, 1),
-                                                    realtime_factor=c.viewer_realtime_factor),
-            show_viewer=c.show_viewer)
-        # coupling with the particle solver: the ground plane and the machine couple
-        # (every URDF link: per-link coupling exists only for the IPC coupler); the kinematic
-        # wheel-support boxes and the truck colliders do not
-        rigid = (lambda **kw: {"material": gs.materials.Rigid(**kw)}) if self.coupled \
-            else (lambda **kw: {})
-        self.scene.add_entity(gs.morphs.Plane(visualization=not c.scenery),
-                              **rigid(coup_friction=0.8))
         # rigid grains / particles must enter the bucket: thin plates instead of the closed hull
-        self.hollow_bucket = bool(n_rocks) or self.particles
-        urdf = self.spec.urdf_path(Path(c.out_dir) / "urdf", hollow_bucket=self.hollow_bucket)
-        if self.kinematic:  # drawn only; the same free-base layout as the physical
-            self.robot = self.scene.add_entity(  # one, so the render worker takes its qpos
-                gs.morphs.URDF(file=str(urdf), pos=(0, 0, self.spec.spawn_height)),
-                material=gs.materials.Kinematic())
-        else:
-            self.robot = self.scene.add_entity(
-                gs.morphs.URDF(file=str(urdf), pos=(0, 0, self.spec.spawn_height)),
-                **rigid(coup_friction=0.5))
-        self.patches = []
-        if c.wheel_support:
-            for k in range(4):
-                self.patches.append(self.scene.add_entity(
-                    gs.morphs.Box(pos=(-120.0 - 3 * k, 30.0, -2.0), size=(2.0, 0.8, 1.0),
-                                  fixed=True, visualization=False), **rigid(needs_coup=False)))
-        if not self.kinematic:
-            self.unit.attach(self.scene, self.robot, urdf, self.patches)
-        if (n_rocks or self.particles) and self.kinematic:
-            # the grains / particles hit a MeshSet proxy of the bucket plates (genesis_fleet's
-            # way; particles too)
-            from coaria.terrain import tool_plates as TP
-            self.proxy = add_tool_proxy(self.scene, TP.bucket_plates(self.spec.bucket),
-                                        "bucket_proxy", Path(c.out_dir) / "proxy")
-            if n_rocks:
-                self.grains = add_proxy_grain_pool(self, n_rocks, generic_opening=False)
-        elif n_rocks:
-            self.grains = GrainPool(self, n_rocks)
-        if c.truck is not None:
-            yaw = np.degrees(c.truck_pose[2])
-            boxes = list(c.truck.collision_boxes())
-            if c.truck_walls:
-                from coaria.robots.clearance import truck_wall_boxes
-                boxes += truck_wall_boxes(c.truck)
-            for ctr, size in boxes:
-                p = self.truck_T @ np.array([*ctr, 1.0])
-                self.scene.add_entity(gs.morphs.Box(pos=tuple(p[:3]), size=size,
-                                                    euler=(0.0, 0.0, yaw), fixed=True,
-                                                    visualization=False),
-                                      **rigid(needs_coup=False))
-        if self.particles:
-            from .genesis_granular import GenesisParticlePatch
-            self.patch = GenesisParticlePatch(self.scene, self._patch_spec, self._gopts,
-                                              self.material)
-            # overlay heightfield only for a consumer that reads it (async renderer, LiDAR)
-            self.patch.want_overlay = bool(self._async or c.lidars)
-            if c.granular_scheme == "cut":
-                from coaria.terrain.granular_lifecycle import CutFeeder
-
-                from .genesis_granular import in_domain
-                sp, go = self._patch_spec, self._gopts
-                self._feeder = CutFeeder(
-                    self.patch, self.spec.bucket, c.granular_spawn,
-                    lambda p: in_domain(p, sp, go) & (p[:, 2] < sp.z_hi))
-                if self.kinematic:  # a kinematic pose jump gives no particle velocity
-                    self._feeder.calm = _calm_pose
-        if (c.cameras and not self._async) or c.show_viewer:
-            self.vis = WLVisuals(self.scene, c, self.spec, self.material, self.truck_T)
-            if not self._async:
-                self.vis.add_cameras()
-        with self.vis.building() if self.vis is not None else nullcontext():
-            self.scene.build()
-        if self.kinematic:
-            self._kinematic_post_build()
-        else:
-            self._physical_post_build()
+        self.hollow_bucket = bool(self.cfg.grain_pool) or self.particles
+        self._urdf_scene = self.spec.urdf_path(Path(self.cfg.out_dir) / "urdf",
+                                               hollow_bucket=self.hollow_bucket)
+        self._build_scene()
         if self._lidar is not None and self._lidar.objects != "off":
-            self._lidar_objects_setup(urdf)
-        self.patch_links = np.array([e.base_link.idx for e in self.patches], dtype=int)
-        if self.grains is not None:
-            self.grains.post_build()
-        if self.patch is not None:
-            self.patch.post_build()
-        self._warmup()
+            self._lidar_objects_setup(self._urdf_scene)
         self._init_clash()  # after the warm-up (its ticks are not counted)
         if self.proxy is not None:  # warm-up drives are not counted
             clear_drives(self.proxy)
-        if self._need_vis():
-            self._setup_visuals()
         self._built = True
 
-    def _kinematic_post_build(self) -> None:
-        """Display dofs of the Kinematic entity (URDF joints of the KinematicLoader)."""
-        names = set(self.unit.q)
-        dofs = [(j.name, j.dofs_idx_local[0]) for j in self.robot.joints
-                if j.n_dofs and j.name in names]
-        self._display_dofs = ([n for n, _ in dofs], [i for _, i in dofs])
-        if self.proxy is not None:
-            self.proxy.post_build()
+    def _build_scene(self) -> None:
+        """The Genesis scenes, as far as this configuration needs them: `scene`, that of the
+        simulated bodies, else the drawn one, else None."""
+        from coaria.backends.wl_scene import LoaderScene
+        host = self._host = LoaderScene(self)
+        host.build()
+        self.scene, self.robot = host.body_scene, getattr(self.unit, "entity", None)
+        self.patches = [] if self.kinematic else self.unit.supports
+        self.patch_links = np.array([e.base_link.idx for e in self.patches], dtype=int)
+        self.grains, self.proxy = host.pool, host.proxy
+        if self.scene is not None:
+            self._warmup()
+        view = host.view
+        if view is not None:
+            view.build()
+            self.vis = view.vis
+            if self.scene is None:
+                self.scene = view.scene
+            if self.robot is None:
+                self.robot = view.robot
 
     def _physical_post_build(self) -> None:
         u = self.unit
@@ -908,9 +781,6 @@ class GenesisWheelLoaderBackend:
             self.grains.reset()
         if self.patch is not None:
             self.patch.reset()
-
-    def _setup_visuals(self) -> None:
-        self.vis.setup()
 
     # ------------------------------------------------------------------ contract
     def connect(self) -> None:
@@ -953,18 +823,13 @@ class GenesisWheelLoaderBackend:
         check_resistance(c.resistance, "kinematic" if self.kinematic else "dynamic",
                          "GenesisWLConfig.resistance", c.model)
         self._refuse_double_resistance()
-        self.scene.reset()
-        self._epoch += 1
-        self._tick = 0
+        t = self._new_episode()
         self._prepared = None  # a prepared tick belongs to the old episode: dropped
         self._action = None
         self._last_sequence = -1
         self._reset_machine()
         if self.clash is not None:
             self.clash.reset()
-        t = HeightfieldTerrain(c.terrain_size[0], c.terrain_size[1], c.cell, c.terrain_origin,
-                               self.material, resistance=c.resistance, relaxation=c.relaxation)
-        t.add_pile(c.pile_center, c.pile_radius, c.pile_height, c.pile_top_radius, c.pile_length)
         if self.grains is not None:
             g = self.grains
             attach_pool(g, t,  # a kinematic pose jump gives no grain velocity (fleet's rule)
@@ -990,13 +855,7 @@ class GenesisWheelLoaderBackend:
                 self.proxy.drive(self._T_prev, self._T_prev, 1.0 / c.physics_hz)
         self._prev_edge = None
         if self.patch is not None:
-            self.patch.reset()
-            self._patch_life.reset()
-            self.gt.activation_ms = 0.0
-            if self._feeder is not None:
-                self._feeder.reset(t)
-            if c.granular_scene == "small_pile" and c.granular_scheme == "region":
-                self.gt.activation_ms = self.patch.activate(t)  # whole small pile -> particles
+            self._reset_particles(t)
         self.initial_volume = t.total_volume()
         if self.vis is not None:
             self.vis.invalidate()
@@ -1033,6 +892,13 @@ class GenesisWheelLoaderBackend:
         if self.control_mode == "machine":
             self._taps_setup()
         return self.observe()
+
+    def _new_episode(self) -> HeightfieldTerrain:
+        """Bodies back at their start, a new epoch at tick 0; the terrain of the new episode."""
+        host = self._host
+        host.new_episode()
+        self._epoch, self._tick = host.clock.epoch, host.clock.tick
+        return host.terrain
 
     def set_control_mode(self, mode: str) -> None:
         """Switch between "action" (4-value Action) and "machine" (MachineCommand). Pending
@@ -1142,35 +1008,12 @@ class GenesisWheelLoaderBackend:
                     self._apply_kinematic(a, dt)
                 else:
                     self._apply_action(a, dt)
-            pose = self._prepared  # terrain part done by prepare_next_tick, if any
-            self._prepared = None
-            if pose is None:
-                pose = self._terrain_part(dt)
-            elif self.grains is not None:
-                self.grains.flush()  # its grain placements, after the command (GrainPool._set)
-            t1 = time.perf_counter()
-            self._update_support()
-            t2 = time.perf_counter()
-            if self.grains is not None:
-                if self._tick % terrain_every == 0:
-                    self.grains.update(self.spec.bucket, pose, dt * terrain_every)
-                self.grains.apply_cohesion(dt)
-            tm["support"] += t2 - t1
-            if self.proxy is not None:
-                self._drive_proxy(dt)
-            tm["grains"] += time.perf_counter() - t2
-            t3 = time.perf_counter()
-            if not self.kinematic or self.proxy is not None:  # kinematic, T0 only: nothing
-                self.scene.step()                               # to simulate in Genesis
-            t4 = time.perf_counter()
+            self._advance(dt)
             if c.log_contacts:
-                n = int(np.asarray(self.scene.sim.rigid_solver.collider.collider_state
-                                   .n_contacts.to_numpy()).max())
-                self._contacts_max = max(self._contacts_max, n)
-            self._tick += 1
-            tm["physics"] += t4 - t3
-            tv = t4  # "vis" counts from here (LiDAR, proxy check, display meshes), as before
+                self._contacts_max = max(self._contacts_max, self._contact_count())
+            tv = time.perf_counter()  # "vis" counts from here (LiDAR, proxy check, display meshes)
             if self.clash is not None:
+                t4 = tv
                 self.clash.update(self._tick / c.physics_hz)
                 tv = time.perf_counter()
                 tm["clash"] += tv - t4
@@ -1199,6 +1042,28 @@ class GenesisWheelLoaderBackend:
             tm["render"] += time.perf_counter() - t5
         self.gt.contacts = self._contacts_max
         return self.observe()
+
+    def _advance(self, dt: float) -> None:
+        """The tick after its command: terrain, wheel support, grains, simulated bodies, clock."""
+        self._host.advance()
+        self._tick = self._host.clock.tick
+        self._host.show()
+
+    def _contact_count(self) -> int:
+        """Contacts in the simulated scene now; 0 without one."""
+        if self._host.body_scene is None:
+            return 0
+        return _n_contacts(self._host.body_scene)
+
+    def _tool_part(self, dt: float) -> BucketPose:
+        """The terrain part of the tick that runs, or the one done by `prepare_next_tick` with
+        its grain placements, which come after the command (`GrainPool._set`)."""
+        pose, self._prepared = self._prepared, None
+        if pose is None:
+            return self._terrain_part(dt)
+        if self.grains is not None:
+            self.grains.flush()
+        return pose
 
     def _terrain_part(self, dt: float) -> BucketPose:
         """Terrain interaction of the tick about to run (bucket pose, cut / fill, the external
@@ -1328,27 +1193,12 @@ class GenesisWheelLoaderBackend:
         if self.grains is not None:
             lg["carried"] += carry_grains(self.scene.sim.rigid_solver, self.grains,
                                           self.spec.bucket, T_a, T_b)
-        if self.patch is not None:  # particle patch: the held ones
-            pa = BucketPose(T_a[:3, 3].copy(), T_a[:3, :3].copy())
-            lg["carried_particles"] = lg.get("carried_particles", 0) + self.patch.carry(
-                self._in_bucket_fn(pa), T_a, T_b)
 
     def _calm_cut_sink(self, dv: float, geom: BucketGeometry, pose: BucketPose) -> float:
         return self.grains.cut_sink(dv, geom, _calm_pose(pose))
 
     def _calm_spill_sink(self, out: float, geom: BucketGeometry, pose: BucketPose) -> float:
         return self.grains.spill_sink(out, geom, _calm_pose(pose))
-
-    def _pose_display(self) -> None:
-        """Kinematic variant: put the drawn URDF (Kinematic entity) at the machine pose."""
-        k = self.unit
-        T = k.base_T()
-        q = k.display_q()
-        names, idx = self._display_dofs
-        r = self.robot
-        r.set_pos(T[:3, 3])
-        r.set_quat(_R_to_quat(T[:3, :3]))
-        r.set_dofs_position(np.array([q.get(n, 0.0) for n in names]), idx)
 
     def _init_clash(self) -> None:
         """Report-only clash monitor of the loader's bucket / boom (CAD collision boxes) and of
@@ -1461,12 +1311,7 @@ class GenesisWheelLoaderBackend:
             g.total_volume += g.truck_volume
         g.terrain_revision = t.revision
         if self.patch is not None:
-            pt = self.patch
-            g.patch_state = pt.state
-            g.particle_volume = pt.held_volume()
-            g.particles_active = pt.n_active
-            g.particles_in_bucket_volume = pt.in_bucket_volume
-            g.particles_lost = pt.nonfinite + pt.stats["n_outside"]
+            self._particle_truth(g)
         g.base_pos, Rb = self.base_pose()
         g.base_yaw = float(np.arctan2(Rb[1, 0], Rb[0, 0]))
         return pose
@@ -1483,65 +1328,13 @@ class GenesisWheelLoaderBackend:
         bed = Bed(self.truck_T, self.truck_load, self.cfg.truck)
         self.gt.truck_rim_overflow += settle_bed(bed, self.terrain, iterations=3, rate=0.3)
 
-    # ------------------------------------------------------------------ particle patch
-    def _in_bucket_fn(self, pose: BucketPose):
-        """Particle classifier for the in-bucket ground truth and the release split: inside the
-        profile (widened by psize) or heaped above the mouth (coaria.terrain.granular)."""
-        from coaria.terrain.granular import bucket_hold_mask
-        from coaria.terrain.granular_profile import hold_tol
-        geom = self.spec.bucket
-        tol = hold_tol(self.cfg.granular_psize)
-        repose = float(self.material.repose_angle_deg)
-        up_b = pose.rotation[2, :]  # world up in the bucket frame
-
-        def inside(p: np.ndarray) -> np.ndarray:
-            return bucket_hold_mask((p - pose.origin) @ pose.rotation, geom, tol, repose, up_b)
-        return inside
-
-    def _granular_tick(self, pose: BucketPose, dt: float, refresh: bool) -> None:
-        """Patch lifecycle: activate when the cutting edge enters the region with no T0 payload;
-        release before the bucket can take particles out of the solver domain (edge leaves the
-        region after having entered it, or nears the domain ceiling). Display / ground-truth
-        refresh at the terrain rate."""
-        if self.cfg.granular_scheme == "cut":
-            self._granular_cut_tick(pose, dt, refresh)
-            return
-        pt, t = self.patch, self.terrain
-        act = self._patch_life.tick(
-            dt, self.gt.edge_pos, pt.state == "active",
-            gate=lambda: t.payload_volume < 1e-9 and pt.spec.required(t) > 0)
-        if act == "release":
-            pt.release(t, self._in_bucket_fn(pose))
-        elif act == "activate":
-            self.gt.activation_ms = pt.activate(t)
-        if refresh:
-            pt.update(t, self._in_bucket_fn(pose))
-
-    def _granular_cut_tick(self, pose: BucketPose, dt: float, refresh: bool) -> None:
-        """Hybrid "cut" scheme (`CutFeeder`): arm the T0 cut sink while the edge is in the
-        region (gate: no T0 payload); when it leaves the region or nears the ceiling, the held
-        particles become the T0 payload. At the terrain rate, particles that reached the T0
-        surface go back into it, then the display / ground-truth refresh."""
-        fd, t = self._feeder, self.terrain
-        act = self._patch_life.tick(dt, self.gt.edge_pos, fd.armed,
-                                    gate=lambda: t.payload_volume < 1e-9)
-        if act == "activate":
-            fd.arm(t)
-        elif act == "release":
-            fd.disarm(t, self._in_bucket_fn(pose))
-        if refresh:
-            fd.refresh(t, self._in_bucket_fn(pose))
-
     def granular_check(self) -> list[str]:
         """Patch ledger invariant (privileged, measurement): [] when it holds."""
         return [] if self.patch is None else self.patch.check(self.terrain)
 
     def _display_terrain(self):
-        """Terrain as display / sensor consumers see it: T0 with the particle overlay."""
-        if self.patch is None:
-            return self.terrain
-        from coaria.terrain.granular import OverlayTerrainView
-        return OverlayTerrainView(self.terrain, self.patch)
+        """Terrain as display / sensor consumers see it."""
+        return self.terrain
 
     def _spill_sink(self, out: float, geom: BucketGeometry, pose: BucketPose) -> float:
         """Terrain spill hook with a truck: a spill over the bed goes into the bed load, the rest
@@ -1563,15 +1356,16 @@ class GenesisWheelLoaderBackend:
         return grain_into_bed([bed], p, vol) is not None
 
     # ------------------------------------------------------------------ visualisation
-    def _need_vis(self) -> bool:
-        return self.vis is not None
-
     def _draw(self, force: bool = False) -> None:
         if self.vis is not None:
-            if self.kinematic:
+            if force and self.cfg.show_viewer:  # a new episode; else every tick (`_advance`)
                 self._pose_display()
             self.vis.draw(self.terrain, self._bucket_pose(), self.truck_load,
                           self._tick / self.cfg.physics_hz, force)
+
+    def _pose_display(self) -> None:
+        """The drawn machine and grains to where they are now."""
+        self._host.view.pose_bodies()
 
     def _camera_poses(self) -> dict:
         p, R = self.base_pose()
@@ -1582,15 +1376,14 @@ class GenesisWheelLoaderBackend:
             return
         stamp = self._stamp()
         t_cap = time.perf_counter()
-        if self.grains is not None:
-            self.grains.show_active()
+        self._pose_display()
         if self.cfg.render_mode == "deferred":
             self.flush_render()  # the images of the previous camera tick (GPU done by now)
-            now = self.vis.render_submit(self._camera_poses())
+            now = self.vis.render_submit(self._camera_poses(), self._drawn_apart)
             self._deferred = (stamp, t_cap)
             self._take_frames(now, stamp, t_cap)  # reads that cannot be deferred (depth)
             return
-        self._take_frames(self.vis.render(self._camera_poses()), stamp, t_cap)
+        self._take_frames(self.vis.render(self._camera_poses(), self._drawn_apart), stamp, t_cap)
 
     def _take_frames(self, frames: dict, stamp: Stamp, t_cap: float) -> None:
         depths = self._take_depths(frames)
@@ -1621,9 +1414,6 @@ class GenesisWheelLoaderBackend:
     # ------------------------------------------------------------------ async rendering
     def _snapshot(self, force: bool = False) -> dict:
         """State the render worker needs for one frame (no Genesis objects)."""
-        r = self.robot
-        if self.kinematic:
-            self._pose_display()  # the worker sets the same free-base qpos
         # particle patch: the worker has no particle solver, it draws the overlay heightfield
         t = self._display_terrain()
         if force or t.revision != self._sent_terrain_rev:
@@ -1642,9 +1432,16 @@ class GenesisWheelLoaderBackend:
         bp = self._bucket_pose()
         stamp = self._stamp()
         return {"stamp_ns": stamp.ns, "epoch": stamp.epoch, "now": self._tick / self.cfg.physics_hz,
-                "qpos": _np(r.get_qpos()), "grains": rocks, "terrain_rev": t.revision,
+                "machine": self._machine_state(), "grains": rocks, "terrain_rev": t.revision,
                 "payload_volume": t.payload_volume, "bucket": (bp.rotation, bp.origin),
                 "truck": truck, "cams": self._camera_poses(), "force": force}
+
+    def _machine_state(self):
+        """For the drawn machine: the qpos of the simulated machine, or base pose and joint values
+        by name (`wl_visuals.machine_qpos`)."""
+        if self.kinematic:
+            return self.unit.base_T(), self.unit.display_q()
+        return _np(self.robot.get_qpos())
 
     def _render_async(self) -> None:
         r = self._renderer
@@ -1918,6 +1715,12 @@ class GenesisWheelLoaderBackend:
 
     def ground_truth(self) -> GroundTruth:
         return replace(self.gt)
+
+
+def _n_contacts(scene) -> int:
+    """Contacts found by the rigid solver of a Genesis scene in its last step."""
+    return int(np.asarray(scene.sim.rigid_solver.collider.collider_state
+                          .n_contacts.to_numpy()).max())
 
 
 # old names (S4), resolved with a DeprecationWarning

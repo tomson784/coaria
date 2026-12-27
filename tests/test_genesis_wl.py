@@ -123,11 +123,11 @@ def test_parked_rocks_are_hidden_from_cameras_only():
         rocks.active[:3] = True  # as if three rocks had been spawned
         be._render_cameras()
         be._render_cameras()  # nodes exist after the first render
-        vis = rocks.visibility
+        vis = be._host.view.grain_visibility
         assert vis.shown is not None and list(vis.shown) == [True] * 3 + [False] * 5
         nodes = vis._nodes()
         # hidden: draw count zero in the renderer's table (prim_cull), no table rebuild
-        jit = be.scene.visualizer.context.jit
+        jit = be.vis.scene.visualizer.context.jit
         drawn = [all(jit.n_indices[jit._primitive_index[p]] != 0
                      for g in gs_ for p in nodes[g].mesh.primitives) for gs_ in vis.vgeoms]
         assert drawn == [True] * 3 + [False] * 5

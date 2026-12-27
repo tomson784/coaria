@@ -10,7 +10,7 @@ import pytest
 np = pytest.importorskip("numpy")
 pytest.importorskip("trimesh")
 
-from coaria.backends import genesis_fleet, genesis_wl
+from coaria.backends import genesis_fleet, genesis_wl, wl_own_scene
 from coaria.backends.genesis_tool_proxy import PROXY_MASK
 from coaria.backends.parts import pool_scene as PS
 from coaria.backends.parts.loader_kinematics import POOL_JUMP_SPEED
@@ -360,7 +360,7 @@ def test_fleet_drives_carry_only_with_the_pool(with_pool):
 
 @pytest.mark.parametrize("grains, patch", [(True, False), (False, True), (False, False)])
 def test_wheel_loader_carries_the_grains_or_the_particles(grains, patch):
-    be = object.__new__(genesis_wl.GenesisWheelLoaderBackend)
+    be = object.__new__(wl_own_scene.OwnSceneLoader)
     be.spec = MODELS["cad_wl"]
     pool, moved = _Pool(pos=[_inside(be.spec.bucket)]), []
     be.scene, be.grains, be.proxy = pool.scene, pool if grains else None, _Proxy()

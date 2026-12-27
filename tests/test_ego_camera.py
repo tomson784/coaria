@@ -261,13 +261,14 @@ def test_wheel_loader_frames_carry_acquisition_stamps():
         def __init__(self):
             self.cams = {"ego": None}
 
-        def render(self, poses):
+        def render(self, poses, sync_scene):
             seen.append(poses)
             return {"ego": rgb}
     be.vis = _Vis()
     be.grains = None
     be._frames = {}
     be._tick = 37
+    be._pose_display = lambda: None
     be._camera_poses = lambda: {"ego": (np.zeros(3), np.ones(3), np.array([0, 0, 1.0]))}
     be._render_cameras()
     frame, st = be._frames["ego"]

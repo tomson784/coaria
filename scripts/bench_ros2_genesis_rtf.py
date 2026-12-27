@@ -856,16 +856,16 @@ class SensorCounter:
 def code_version() -> str:
     """Which bridge code ran: git HEAD (+ "-dirty" when src/ or scripts/ differ from it, or
     "nogit") and a hash of the ROS 2 adapter sources (src/coaria/adapters/ros2/*.py,
-    src/coaria/backends/genesis_wl.py, src/coaria/backends/parts/*.py,
-    src/coaria/backends/wl_render_worker.py, src/coaria/machine_io/backend.py and
+    the scene hosts of src/coaria/backends, src/coaria/backends/parts/*.py, src/coaria/machine_io/backend.py and
     ros2/coaria_bridge_cpp/src/*.cpp), which tells uncommitted variants apart. The image id does not: compose mounts the working tree."""
     root = Path(__file__).resolve().parents[1]
     h = hashlib.sha256()
     for f in sorted((root / "src/coaria/adapters/ros2").glob("*.py")):
         h.update(f.name.encode() + b"\0" + f.read_bytes())
     # the hosted backends' step / prepare_next_tick and the machine-I/O wrapper
-    for rel in ("src/coaria/backends/genesis_wl.py", "src/coaria/machine_io/backend.py",
-                "src/coaria/backends/wl_render_worker.py"):
+    for rel in ("src/coaria/machine_io/backend.py", *(f"src/coaria/backends/{n}.py" for n in (
+            "genesis_wl", "machine_scene", "scene_grains", "scene_physics", "scene_view",
+            "wl_own_scene", "wl_render_worker", "wl_scene", "wl_visuals"))):
         f = root / rel
         if f.is_file():
             h.update(rel.encode() + b"\0" + f.read_bytes())

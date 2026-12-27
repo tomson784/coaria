@@ -1,7 +1,8 @@
 """Display of the wheel-loader scene: terrain tiles, payload, rocks, dump-truck load and cameras.
 
 One implementation for both render modes:
-- "sync": drawn into the physics scene and rendered inside the physics step (as before).
+- "sync" / "deferred": drawn into the scene of `coaria.backends.wl_scene.LoaderView`, which is
+  never stepped, or into the one scene of `coaria.backends.wl_own_scene`.
 - "async": drawn into a visual-only scene in the render worker process
   (`coaria.backends.wl_render_worker`), from a state snapshot sent by the physics process.
 
@@ -25,6 +26,7 @@ from coaria.backends.parts.scene_draw import (  # noqa: F401 - the PAYLOAD_*, pa
     payload_same,
     terrain_tile_meshes,
 )
+from coaria.backends.parts.util import _R_to_quat
 from coaria.robots.camera_mounts import EGO_CAMERA, ego_mount
 from coaria.terrain.heightfield import BucketPose
 
@@ -68,6 +70,20 @@ def camera_poses(cfg, base: np.ndarray, R: np.ndarray,
     for name, (p, look) in cfg.camera_fixed.items():
         poses[name] = (np.asarray(p, float), np.asarray(look, float))
     return {name: poses[name] for name in cfg.cameras}
+
+
+def machine_qpos(robot, state) -> np.ndarray:
+    """qpos of the drawn machine `robot` (free base): `state` itself, or (4x4 base pose, joint
+    values by name) for a machine that is not simulated; joints without a value are at 0."""
+    if isinstance(state, np.ndarray):
+        return state
+    T, q = state
+    qpos = np.zeros(robot.n_qs)
+    for j in robot.joints:
+        if j.n_qs == 1:
+            qpos[j.qs_idx_local[0]] = q.get(j.name, 0.0)
+    qpos[:3], qpos[3:7] = T[:3, 3], _R_to_quat(T[:3, :3])
+    return qpos
 
 
 def payload_rock_select(surf, a: np.ndarray, s: np.ndarray, r: np.ndarray,
