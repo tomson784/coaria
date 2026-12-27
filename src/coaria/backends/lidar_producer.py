@@ -78,6 +78,7 @@ from coaria.rendering.lidar_objects import (
 )
 from coaria.rendering.lidar_worker import LidarJob, LidarWorker
 from coaria.robots.lidar_mounts import LidarMount, lidar_mount
+from coaria.terrain.raycast import warm_up
 
 LIDAR_ENCODING = "xyzi_f32"
 LIDAR_ENCODINGS = {"xyzi": "xyzi_f32", "xyzirt": "xyzirt_f32"}  # by `fields`
@@ -297,6 +298,7 @@ class LidarProducer:
         if maxlen < 1:
             raise ValueError("maxlen must be >= 1")
         self._drain = deque(maxlen=maxlen)
+        warm_up()  # not at the first scan
 
     def enable_debug(self, maxlen: int = 16) -> None:
         """Debug hit labels from the next scan on (module doc); bounded (oldest dropped)."""
