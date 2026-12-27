@@ -13,7 +13,9 @@ Two differences from genesis_wl:
   provisional; genesis_wl's action mode has 1e7 N m, i.e. no limit),
 - the T0 bucket reaction goes through `site_physical.tool_reaction` (the cutting part resists
   the edge motion only, at most what stops the machine in one step, never pushes; the payload
-  weight at the profile centroid; all clamped to 1.25 W), as the physical crawlers.
+  weight at the profile centroid; all clamped to 1.25 W), as the physical crawlers. With a
+  digging resistance other than "simple" it is that of genesis_wl (`LoaderBody.resist`), the
+  resistance clamped to 1.25 W.
 
 The excavator of the physical fleet is `site_unit.CrawlerUnit` (cad_backhoe), stepped by the fleet.
 The dump trucks are the fleet's rigid `DumpTruck`s in both variants.
@@ -139,7 +141,6 @@ class PhysicalLoader(LoaderBody):
         self.v = 0.0
         self.edge = np.zeros(3)
         self._prev_edge = None
-        self.v_edge_f = np.zeros(3)
         self.last = None
         self._T = pose_matrix(*self.cfg.start)
         self._T[2, 3] = self.spec.spawn_height
@@ -260,7 +261,12 @@ class PhysicalLoader(LoaderBody):
         pose, edge = tool_pose(g, T[:3, 3], T[:3, :3], self._prev_edge, dt)
         self._prev_edge = self.edge = edge
         self.last = rep = tool_step(terrain, g, pose, edge, dt, slot=self.slot)
-        self._reaction(rep, pose, edge, dt)
+        if terrain.resistance.name == "simple":
+            self._reaction(rep, pose, edge, dt)
+        else:
+            self.resist(self.slot.last_resistance, rep.force_weight, pose, edge, dt,
+                        self.p.reaction_clamp_w * self.mass * GRAVITY)
+            self.reaction_max = max(self.reaction_max, self.reaction_last)
 
     def _reaction(self, rep, pose: BucketPose, edge: np.ndarray, dt: float) -> None:
         cxz = np.asarray(self.spec.bucket.profile_xz).mean(0)

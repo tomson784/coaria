@@ -1,7 +1,7 @@
 """The option that chooses the digging resistance (`resistance`: "simple" | "wedge") in the
 simulators, run scripts, ROS bridge and machine packages: "wedge" changes logged forces only with the
-kinematic motion model, and is refused with the dynamic one except for a single cad_wl, cad_backhoe,
-cad_backhoe20 or cad_dozer. No Genesis scene, no ROS."""
+kinematic motion model, and is refused with the dynamic one except for cad_wl, cad_backhoe,
+cad_backhoe20 and cad_dozer. No Genesis scene, no ROS."""
 import dataclasses
 import math
 import runpy
@@ -40,7 +40,7 @@ def test_the_check():
         check_resistance("wedge", "dynamic", "here", machine)
     for machine in ("cad_truck", "conveyor"):
         check_resistance("wedge", "kinematic", "here", machine)
-        with pytest.raises(ValueError, match=f"^here: {REFUSED}.* a single "
+        with pytest.raises(ValueError, match=f"^here: {REFUSED}.* only for "
                            "cad_wl, cad_backhoe, cad_backhoe20 or cad_dozer"):
             check_resistance("wedge", "dynamic", "here", machine)
     for bad in ("Wedge", "", None):
@@ -79,13 +79,9 @@ def _fleet(tmp_path, **kw):
                                       **{"motion": "kinematic", **kw}))
 
 
-@pytest.mark.parametrize("make, machines", [
-    (_truck, ("cad_truck",)),
-    (_fleet, ("cad_wl", "cad_backhoe", "cad_truck"))], ids=["site", "fleet"])
-def test_simulators_refuse_before_a_build(monkeypatch, tmp_path, make, machines):
-    _needs(*machines)
-    from coaria.backends.genesis_fleet import FleetSimulator
-    monkeypatch.setattr(FleetSimulator, "_build", lambda self: pytest.fail("built"))
+def test_simulators_refuse_before_a_build(tmp_path):
+    _needs("cad_truck")
+    make = _truck
     with pytest.raises(ValueError, match=REFUSED):
         make(tmp_path, motion="dynamic", resistance="wedge")
     with pytest.warns(DeprecationWarning), pytest.raises(ValueError, match=REFUSED):
@@ -94,15 +90,48 @@ def test_simulators_refuse_before_a_build(monkeypatch, tmp_path, make, machines)
         make(tmp_path, motion="kinematic", resistance="hard")
 
 
-@pytest.mark.parametrize("make, machines", [
-    (_truck, ("cad_truck",)),
-    (_fleet, ("cad_wl", "cad_backhoe", "cad_truck"))], ids=["site", "fleet"])
-def test_reset_refuses_a_changed_configuration(monkeypatch, tmp_path, make, machines):
-    _needs(*machines)
+def test_the_dynamic_fleet_takes_the_wedge(monkeypatch, tmp_path):
+    _needs("cad_wl", "cad_backhoe", "cad_truck")
     from coaria.backends.genesis_fleet import FleetSimulator
     monkeypatch.setattr(FleetSimulator, "_build", lambda self: None)
-    sim = make(tmp_path, motion="dynamic")
-    sim = sim[0] if isinstance(sim, tuple) else sim
+    sim = _fleet(tmp_path, motion="dynamic", resistance="wedge")
+    assert sim.physical and sim.exc.cfg.resistance == "wedge"
+    with pytest.raises(ValueError, match="unknown digging resistance 'hard'"):
+        _fleet(tmp_path, resistance="hard")
+    sim.cfg.resistance = "simple"  # the excavator was made for the other one
+    with pytest.raises(ValueError, match="made for 'wedge'; 'simple' needs a new simulator"):
+        sim.reset()
+    from coaria.terrain.granular_profile import GranularProfile, MachineGranular
+    region = GranularProfile(solver="mpm", machines={"loader": MachineGranular(tool="region")})
+    with pytest.raises(ValueError, match="'wedge' .*tool 'region': the particles"):
+        _fleet(tmp_path, motion="dynamic", resistance="wedge", device="gpu", granular=region)
+
+
+def _named(tmp_path, *machines, **kw):
+    from coaria.backends.machine_scene import MachineEntry, MachineScene, MachineSceneConfig
+    return MachineScene(MachineSceneConfig(out_dir=str(tmp_path), machines=tuple(
+        MachineEntry(f"m{i}", m, (12.0 * i - 6.0, 0.0, 0.0), motion)
+        for i, (m, motion) in enumerate(machines)), **kw))
+
+
+def test_a_scene_of_named_machines(monkeypatch, tmp_path):
+    _needs("cad_wl", "cad_backhoe20", "cad_truck")
+    from coaria.robots.wheel_loader import MODELS
+    scene = _named(tmp_path, ("cad_wl", "dynamic"), ("cad_backhoe20", "dynamic"),
+                   ("cad_truck", "dynamic"), resistance="wedge")  # a truck has no tool
+    assert scene.machines["m1"].unit.cfg.resistance == "wedge"
+    with pytest.raises(ValueError, match="unknown digging resistance 'hard'"):
+        _named(tmp_path, ("cad_wl", "dynamic"), resistance="hard")
+    monkeypatch.setitem(MODELS, "other_wl", dataclasses.replace(MODELS["cad_wl"], name="other_wl"))
+    monkeypatch.setattr("coaria.backends.machine_scene.machine_kind", lambda m: "wheel_loader")
+    _named(tmp_path, ("other_wl", "kinematic"), resistance="wedge")
+    with pytest.raises(ValueError, match=f"machine 'm1': resistance: {REFUSED}"):
+        _named(tmp_path, ("cad_wl", "dynamic"), ("other_wl", "dynamic"), resistance="wedge")
+
+
+def test_reset_refuses_a_changed_configuration(tmp_path):
+    _needs("cad_truck")
+    sim = _truck(tmp_path, motion="dynamic")[0]
     terrain = getattr(sim, "terrain", None)
     # a legal pair for a new simulator, but this one keeps its dynamic machine
     sim.cfg.motion, sim.cfg.resistance = "kinematic", "wedge"
@@ -369,15 +398,16 @@ def _refused(monkeypatch, tmp_path, capsys, script, *argv) -> str:
 def test_option_of_the_run_scripts(monkeypatch, tmp_path, capsys, script):
     _needs(*SCRIPTS[script])
     cfg, settings = _script(monkeypatch, tmp_path, script, "--motion", "kinematic",
-                            "--resistance", "wedge")
+                            "--resistance", "wedge", "--relaxation", "isotropic")
     assert cfg.resistance == "wedge" and settings["method"]["resistance"] == "wedge"
+    assert cfg.relaxation == settings["method"]["relaxation"] == "isotropic"
     cfg, settings = _script(monkeypatch, tmp_path, script)
     assert cfg.resistance == "simple" and "resistance" not in settings["method"]
+    assert cfg.relaxation == "axis" and "relaxation" not in settings["method"]
     dynamic = ("--motion", "dynamic", "--resistance", "wedge")
-    if script != S.FLEET:
-        assert _script(monkeypatch, tmp_path, script, *dynamic)[0].resistance == "wedge"
-    if script in (S.SITE, S.FLEET):
-        dynamic += ("--machine", "cad_truck") if script == S.SITE else ()
+    assert _script(monkeypatch, tmp_path, script, *dynamic)[0].resistance == "wedge"
+    if script == S.SITE:
+        dynamic += ("--machine", "cad_truck")
         err = _refused(monkeypatch, tmp_path, capsys, script, *dynamic)
         assert err.splitlines()[-1].startswith(f"{script}: error: --resistance: {REFUSED}")
     report = (ROOT / "scripts" / script).read_text(encoding="utf-8")
@@ -406,18 +436,34 @@ def test_key_of_the_configuration_file(monkeypatch, tmp_path, capsys, script):
     cfg, _ = _script(monkeypatch, tmp_path, script, *args, "--resistance", "simple")
     assert cfg.resistance == "simple"
     path = str(tmp_path / "a.toml")
-    if script != S.FLEET:
-        args = file('motion = "dynamic"\nresistance = "wedge"')
-        assert _script(monkeypatch, tmp_path, script, *args)[0].resistance == "wedge"
-    if script in (S.SITE, S.FLEET):
-        if script == S.SITE:
-            machines["a"] = "cad_truck"
+    args = file('motion = "dynamic"\nresistance = "wedge"')
+    assert _script(monkeypatch, tmp_path, script, *args)[0].resistance == "wedge"
+    if script == S.SITE:
+        machines["a"] = "cad_truck"
         err = _refused(monkeypatch, tmp_path, capsys, script,
                        *file('motion = "dynamic"\nresistance = "wedge"'))
         assert err.startswith(f"{path} (with the typed arguments): --resistance: {REFUSED}")
         assert err.count("\n") == 1
     err = _refused(monkeypatch, tmp_path, capsys, script, *file('resistance = "hard"'))
     assert err == f'{path}: method.resistance = "hard": choose from simple, wedge\n'
+
+
+def test_file_of_a_scene_of_named_machines(monkeypatch, tmp_path):
+    _needs("cad_wl")
+    path = tmp_path / "a.toml"
+    path.write_text(f'format = "{S.FORMAT}"\n[world]\nlayout = "free"\n[method]\n'
+                    'resistance = "wedge"\nrelaxation = "isotropic"\n[[machines]]\nname = "a"\n'
+                    'model = "cad_wl"\npose = { x = 0, y = 0 }\n')
+    script, args = S.script_for(str(path), [])
+    cfg, _ = _script(monkeypatch, tmp_path, script, *args)
+    assert (cfg.resistance, cfg.relaxation) == ("wedge", "isotropic")
+    from coaria.adapters.ros2.scene_config import describe, parse_args, scene_from_args
+    a = parse_args(["--config", str(path)])
+    scene = scene_from_args(a)
+    assert (scene.cfg.resistance, scene.cfg.relaxation) == ("wedge", "isotropic")
+    assert "resistance=wedge relaxation=isotropic" in describe(a, scene)[0]
+    a = parse_args(["--config", str(path), "--resistance", "simple", "--relaxation", "axis"])
+    assert (a.resistance, a.relaxation) == ("simple", "axis")
 
 
 # ------------------------------------------------------------------------------- ROS bridge

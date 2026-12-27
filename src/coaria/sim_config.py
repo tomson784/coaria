@@ -120,7 +120,8 @@ KEYS: tuple[Key, ...] = (
     Key("demo", "cycles", "integer", "--cycles", (SITE, FLEET), minimum=0, bridge=SKIPPED),
     Key("demo", "passes", "integer", "--passes", (TRUCK, FLEET), minimum=0, bridge=SKIPPED),
     Key("method", "motion", "string", "--motion"),
-    Key("method", "resistance", "string", "--resistance", DEMOS),
+    Key("method", "resistance", "string", "--resistance"),
+    Key("method", "relaxation", "string", "--relaxation"),
     Key("method", "cell", "number", "--cell", minimum=0),
     Key("method", "grains", "integer", "--grains", minimum=0),
     Key("method", "particles", "path", "--granular-config", (DIG, SITE, FLEET), bridge=REFUSED),
@@ -844,14 +845,14 @@ def parse_with_config(ap: argparse.ArgumentParser, script: str,
     return ap.parse_args(argv)
 
 
-def check_method(ap: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+def check_method(ap: argparse.ArgumentParser, args: argparse.Namespace,
+                 machines: Sequence[str] = ()) -> None:
     """End a run script with one error line if --resistance does not fit --motion. Call it after
-    `check_renamed`."""
+    `check_renamed`. `machines`: the models with a tool, default that of --machine."""
     try:
         with file_errors(args):
-            # a scene with several machines has no --machine
-            check_resistance(args.resistance, args.motion, "--resistance",
-                             getattr(args, "machine", None))
+            for m in machines or (args.machine,):
+                check_resistance(args.resistance, args.motion, "--resistance", m)
     except ValueError as e:
         ap.error(str(e))
 

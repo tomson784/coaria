@@ -27,16 +27,19 @@ class ScenePhysics:
     def __init__(self, cfg, members, grains=None) -> None:
         import genesis as gs
 
-        from coaria.backends.site_physical import add_tool_affinity
+        from coaria.backends.site_physical import ELLIPTIC_FRICTION, add_tool_affinity
         if not getattr(gs, "_initialized", False):
             gs.init(backend=gs.cpu, logging_level="warning", seed=cfg.seed)
         self.members = tuple(members)
+        # one friction cone for the whole scene
+        cone = ({"friction_cone": gs.friction_cone.elliptic} if cfg.resistance != "simple"
+                and any(m.model in ELLIPTIC_FRICTION for m in self.members) else {})
         self.scene = gs.Scene(
             sim_options=gs.options.SimOptions(dt=1.0 / cfg.physics_hz, substeps=SUBSTEPS),
             rigid_options=gs.options.RigidOptions(
                 enable_self_collision=False,
                 max_collision_pairs=max(PAIRS_MIN, PAIRS_PER_MACHINE * len(self.members))
-                + (PAIRS_PER_GRAIN * grains.n if grains is not None else 0)),
+                + (PAIRS_PER_GRAIN * grains.n if grains is not None else 0), **cone),
             show_viewer=False)
         self.scene.add_entity(gs.morphs.Plane(visualization=False))
         for m in self.members:

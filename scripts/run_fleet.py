@@ -24,6 +24,7 @@ import numpy as np
 
 from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
 from coaria.cli_compat import (
+    add_relaxation_option,
     add_renamed_option,
     add_render_options,
     add_resistance_option,
@@ -102,10 +103,11 @@ add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION, default="dynamic
                         "kinematic = the poses follow the commands exactly. "
                         "Formerly --dynamics physical|kinematic")
 add_resistance_option(ap)
+add_relaxation_option(ap)
 add_config_options(ap)
 args = parse_with_config(ap, "run_fleet.py")
 check_renamed(ap, args)
-check_method(ap, args)
+check_method(ap, args, ("cad_backhoe", "cad_wl"))
 if args.render is None:  # default: deferred (RTF first, frames one render late)
     args.render = "deferred"
 if args.seconds is None:
@@ -125,7 +127,7 @@ cfg = FleetConfig(cameras=cams, camera_res=(w, h), excavator_cycles=args.cycles,
                   device=args.device, granular_substeps=args.granular_substeps,
                   grain_pool=args.grains, grain_cohesion=args.grain_cohesion,
                   material=args.material, motion=args.motion, policy=args.policy,
-                  resistance=args.resistance,
+                  resistance=args.resistance, relaxation=args.relaxation,
                   **({"cell": args.cell} if args.cell else {}),
                   excavator="cad_backhoe", loader="cad_wl", truck="cad_truck", plant="cad")
 if args.granular_config:
@@ -264,6 +266,7 @@ report = {
     "motion": cfg.motion, "terrain_reaction_fed_back": cfg.motion == "dynamic",
     "cell": cfg.cell,  # T0 heightfield cell (m)
     "resistance": cfg.resistance,  # digging resistance model
+    "relaxation": cfg.relaxation,
     # dynamic: actuator limits / peaks / time at the limits, reactions (None when kinematic;
     # key `physical` before contract 0.4.0)
     "dynamic_summary": sim.dynamic_summary(),

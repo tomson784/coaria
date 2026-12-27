@@ -193,7 +193,7 @@ When not buried and $V_\text{payload} > \text{capacity}$, $\min(\text{excess}, 4
 
 ### 2.7 Angle-of-repose relaxation (`relax`, `relax_local`)
 
-The part of the height step between 4-neighbor cells that exceeds $\tan\varphi\cdot\Delta$ is moved gradually to the lower side.
+The part of the height step between 4-neighbor cells that exceeds $\tan\varphi\cdot\Delta$ is moved gradually to the lower side. This is the default `--relaxation axis`. `isotropic` compares the length of the whole gradient, so the slope is the same in every direction ([algorithms.md](algorithms.md) §1.8).
 
 $$
 \text{flux} = \operatorname{sign}(\Delta h)\cdot\max(|\Delta h| - \tan\varphi\,\Delta,\ 0)\cdot\text{rate}
@@ -207,7 +207,7 @@ $$
 
 ![Converged shape of angle-of-repose relaxation](images/terrain_materials/relax_materials.png)
 
-*Figure 2-4 (COARIA model, result of repeating the actual `relax()` until convergence): a 0.8 × 0.8 m column 1.5 m high relaxed for the three materials (converged in 152 to 177 calls). The slope along the axes becomes tan φ (0.675, 0.840, 0.901), but **the diagonal is about √2 times steeper** (0.95, 1.19, 1.27), and the plan shape becomes a diamond (|x|+|y| = constant). This is because only the x and y height steps of the 4 neighbors are limited. The relative volume change is 1.2e-16 or less (`terrain_materials.py relax`).*
+*Figure 2-4 (COARIA model, `axis`, result of repeating the actual `relax()` until convergence): a 0.8 × 0.8 m column 1.5 m high relaxed for the three materials (converged in 152 to 177 calls). The slope along the axes becomes tan φ (0.675, 0.840, 0.901), but **the diagonal is about √2 times steeper** (0.95, 1.19, 1.27), and the plan shape becomes a diamond (|x|+|y| = constant). This is because only the x and y height steps of the 4 neighbors are limited. The relative volume change is 1.2e-16 or less (`terrain_materials.py relax`).*
 
 ### 2.8 Reaction force (`_reaction`)
 
@@ -446,7 +446,7 @@ Source: `genesis_wl.py:GenesisWheelLoaderBackend.step`, `genesis_site.py:SiteSim
 **Limits from the height-field structure**
 - One height per column, so overhangs and tunnels cannot be represented. Material above the top of the outline is also removed with the whole column (Figure 2-3).
 - Roll is assumed to be small.
-- Relaxation processes the 4 neighbors per axis, so the diagonal is about √2 times steeper and the plan shape of a pile becomes a diamond (Figure 2-4).
+- The default relaxation processes the 4 neighbors per axis, so the diagonal is about √2 times steeper and the plan shape of a pile becomes a diamond (Figure 2-4). `--relaxation isotropic` does not have this limit.
 - The load is a single scalar, and the distribution inside the bucket is not held.
 
 **Coupling limits**

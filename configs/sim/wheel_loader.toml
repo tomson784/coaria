@@ -14,7 +14,7 @@ model = "cad_wl"
 [method]
 motion = "dynamic"           # dynamic | kinematic
 cell   = 0.1                 # m, terrain grid
-# resistance = "wedge"       # simple | wedge (digging force, only logged; motion "kinematic")
+# resistance = "wedge"       # simple | wedge (digging force; logged only in motion "kinematic")
 # grains = 60                # rigid grains; 0 = heightfield only; omitted = automatic
 
 [render]

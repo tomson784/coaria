@@ -32,7 +32,9 @@ from coaria.backends.machine_scene import (
 )
 from coaria.cli_compat import (
     add_lidar_options,
+    add_relaxation_option,
     add_render_options,
+    add_resistance_option,
     camera_resolution,
     check_renamed,
 )
@@ -80,6 +82,8 @@ ap.add_argument("--grains", type=int, default=0,
                 help="number of rigid grains that all machines share (0, default: height field "
                      "only)")
 ap.add_argument("--cell", type=float, default=0.2, help="T0 heightfield cell (m)")
+add_resistance_option(ap)
+add_relaxation_option(ap)
 add_lidar_options(ap)
 ap.add_argument("--out", default="outputs/scene")
 ap.add_argument("--tag", default="")
@@ -103,7 +107,8 @@ out = Path(args.out) / args.tag if args.tag else Path(args.out)
 area = {k: tuple(v) for k in ("terrain_origin", "terrain_size") if (v := getattr(args, k))}
 cfg = MachineSceneConfig(
     machines=machine_entries(args.machines, args.motion), piles=pile_entries(args.piles),
-    material=args.material, cell=args.cell, grain_pool=args.grains, **area, out_dir=str(out),
+    material=args.material, cell=args.cell, resistance=args.resistance,
+    relaxation=args.relaxation, grain_pool=args.grains, **area, out_dir=str(out),
     cameras=cams, camera_res=res, camera_hz=args.camera_hz,
     render_mode=args.render, renderer=args.renderer, render_quality=args.quality,
     render_overrides=args.quality_set, render_randomize=args.randomize_camera,
@@ -174,7 +179,8 @@ sim_s, steps = scene.stamp().ns / 1e9, np.array(wall_steps)
 report = {
     "scene": "free", "policy": args.policy, "motion": motions[0] if len(motions) == 1 else "mixed",
     "material": cfg.material,
-    "cell": cfg.cell, "terrain_origin": cfg.terrain_origin, "terrain_size": cfg.terrain_size,
+    "cell": cfg.cell, "resistance": cfg.resistance,
+    "relaxation": cfg.relaxation, "terrain_origin": cfg.terrain_origin, "terrain_size": cfg.terrain_size,
     "machines": {n: {"model": m.model, "motion": m.motion, "pose_start": start_pose[n],
                      "pose_end": last[n], "travel_m": travel[n], "payload_max_m3": load_max[n],
                      "payload_end_m3": m.payload_volume,

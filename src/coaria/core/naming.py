@@ -28,11 +28,13 @@ __all__ = [
     "KIND_LEGACY",
     "LEGACY_MOTION",
     "MOTION_MODELS",
+    "RELAXATIONS",
     "RENDERERS",
     "RENDERER_QUALITIES",
     "RENDER_QUALITIES",
     "RENDER_QUALITY_LEGACY",
     "STATE_SOURCES_LEGACY",
+    "check_relaxation",
     "check_resistance",
     "legacy_preset_name",
     "module_aliases",
@@ -52,8 +54,9 @@ LEGACY_MOTION: dict[str, str] = {"physical": "dynamic"}
 
 # Digging resistance models that a configuration can name (coaria.terrain.resistance has them)
 DIGGING_RESISTANCES: tuple[str, ...] = ("simple", "wedge")
-# Machines on which the force of a model other than "simple" acts in the dynamic motion model, in a
-# scene with one machine
+# How the slopes of the terrain slump (coaria.terrain.heightfield.HeightfieldTerrain.relax)
+RELAXATIONS: tuple[str, ...] = ("axis", "isotropic")
+# Machines on which the force of a model other than "simple" acts in the dynamic motion model
 DYNAMIC_RESISTANCE_MACHINES: tuple[str, ...] = ("cad_wl", "cad_backhoe", "cad_backhoe20",
                                                 "cad_dozer")
 
@@ -121,17 +124,24 @@ def check_resistance(resistance: str, motion: str, where: str = "resistance",
                      machine: str | None = None) -> None:
     """ValueError for a digging resistance that is unknown, or that the (canonical) motion model
     does not take: in the dynamic motion model, "simple" is for every machine and the others for
-    `DYNAMIC_RESISTANCE_MACHINES`. `machine`: the model name in a scene with one machine; None in
-    other scenes."""
+    `DYNAMIC_RESISTANCE_MACHINES`. `machine`: the model name. A scene with several machines
+    checks each one that has a tool."""
     if resistance not in DIGGING_RESISTANCES:
         raise ValueError(f"{where}: unknown digging resistance {resistance!r} (one of "
                          f"{', '.join(DIGGING_RESISTANCES)})")
     if resistance != "simple" and motion != "kinematic" \
             and machine not in DYNAMIC_RESISTANCE_MACHINES:
         raise ValueError(f"{where}: {resistance!r} needs the kinematic motion model, not "
-                         f"{motion!r} (in the dynamic motion model it is available only for a "
-                         f"single {', '.join(DYNAMIC_RESISTANCE_MACHINES[:-1])} or "
+                         f"{motion!r} (in the dynamic motion model it is available only for "
+                         f"{', '.join(DYNAMIC_RESISTANCE_MACHINES[:-1])} or "
                          f"{DYNAMIC_RESISTANCE_MACHINES[-1]})")
+
+
+def check_relaxation(relaxation: str, where: str = "relaxation") -> None:
+    """ValueError for a slope relaxation that is unknown."""
+    if relaxation not in RELAXATIONS:
+        raise ValueError(f"{where}: unknown slope relaxation {relaxation!r} (one of "
+                         f"{', '.join(RELAXATIONS)})")
 
 
 def motion_arg(motion: str | None, dynamics: str | None, where: str,

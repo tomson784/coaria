@@ -201,7 +201,7 @@ $$
 
 ### 1.8 Angle-of-repose relaxation
 
-`relax`: the part of the height difference between 4-neighbors that exceeds $\Delta h_\text{max} = \Delta\tan\varphi$ flows to the lower side at rate $r$.
+`relax`: the part of the height difference between 4-neighbors that exceeds $\Delta h_\text{max} = \Delta\tan\varphi$ flows to the lower side at rate $r$. `--relaxation` selects what is compared with $\Delta h_\text{max}$: `axis` (default) or `isotropic` (end of this section).
 
 Source: moving part of the height difference above the angle of repose to the lower side follows the thermal erosion method [8]. The avalanche of AGX Terrain (the cellular automaton of [1]) and the slope collapse of OperaSim-PhysX ([6], thermal erosion of Unity Terrain Tools, 8-neighbor) are methods of the same kind. The COARIA implementation is its own 4-neighbor version, and the rate, iteration count and window are provisional values.
 
@@ -214,13 +214,31 @@ $$
 - Local relaxation (`relax_local`): on every tick in which the terrain changed, up to 12 iterations in a ±3 m window around the cutting edge, $r = 0.4$. It stops when the excess is less than 5 mm.
 - Cells occupied by a full tool (`blocked`) do not exchange material.
 
+**`isotropic`**: `axis` compares the height difference along x and along y, each on its own, so a slope at 45° to the grid can stay up to √2 times steeper. `isotropic` compares the whole gradient. For a pair along x, $\Delta h_\perp$ is the mean height difference per cell along y at the two cells (up to 4 differences; those to a blocked cell or beyond the edge of the grid do not count):
+
+$$
+g = \sqrt{\Delta h^2 + \Delta h_\perp^2}, \qquad
+q = \Delta h\,\max(1 - \Delta h_\text{max}/g,\ 0)\,r
+$$
+
+On a slope along an axis ($\Delta h_\perp = 0$) this is the equation above. The limits, the order, the rates and the windows are the same, and so is the exact ledger.
+
+Slope from the top to the toe of a heap of 12 m³, poured at one point (NumPy/numba, no Genesis; 13 directions from 0° to 90°; one run each, 2026-12-27):
+
+| Material (angle of repose), grid | `axis`: 0° / 22.5° / 45° | Largest / smallest radius | `isotropic`: 0° / 22.5° / 45° | Largest / smallest radius |
+|---|---|---|---|---|
+| soil (34°), 0.2 m | 33.9 / 41.0 / 43.5° | 1.41 | 32.4 / 32.4 / 32.9° | 1.06 |
+| soil, 0.1 m | 33.8 / 40.4 / 43.4° | 1.42 | 33.7 / 33.7 / 34.3° | 1.03 |
+| crushed_stone (40°), 0.2 m | 39.8 / 46.0 / 47.5° | 1.32 | 38.4 / 38.6 / 40.0° | 1.07 |
+| crushed_stone, 0.1 m | 39.7 / 47.0 / 49.5° | 1.41 | 39.9 / 40.1 / 39.8° | 1.04 |
+
 ![Cross-section of a 1 m column collapsing by angle-of-repose relaxation, and convergence of the maximum slope](images/algorithms/relax.png)
 
 Figure: relaxation of a soil column of 1 m × 1 m and 1 m height. Top: y = 0 cross-section after calling `relax()` 1, 5 and 50 times, and `relax_local()` once. Bottom: the maximum slope between cells approaching $\tan\varphi$ (0.67). `relax_local()` runs up to 12 iterations per call, so it converges quickly. The relative change of the total volume was 3e-16 (`scripts/docs_figures/algorithms.py relax`, one run).
 
 ### 1.9 Simple reaction force
 
-This section describes the default model `simple`. `--resistance wedge` replaces the cutting and passive terms with a soil wedge in front of the tool (weight, surcharge, cohesion, speed, edge penetration). This part of the force is horizontal and acts against the digging direction. An edge that moves up also gets a downward force from the soil it shears off. In the kinematic motion model the force is only logged. In the dynamic motion model it is available only for a single `cad_wl`, `cad_backhoe`, `cad_backhoe20` or `cad_dozer`, where it acts on the machine. Soil values are uncalibrated.
+This section describes the default model `simple`. `--resistance wedge` replaces the cutting and passive terms with a soil wedge in front of the tool (weight, surcharge, cohesion, speed, edge penetration). This part of the force is horizontal and acts against the digging direction. An edge that moves up also gets a downward force from the soil it shears off. In the kinematic motion model the force is only logged. In the dynamic motion model it is available for `cad_wl`, `cad_backhoe`, `cad_backhoe20` and `cad_dozer`, and acts on the machine. Soil values are uncalibrated.
 
 `_reaction` (provisional, not calibrated). Let $v$ be the velocity of the tool's cutting edge.
 

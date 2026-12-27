@@ -827,10 +827,11 @@ def haul_inputs(k: int, scene) -> dict:
 
 def run_scene(ticks: int, motion: str, cameras: tuple = (), render: str = "sync",
               episodes: int = 1, haul: bool = False, grains: int = 0,
-              sensors: bool = False) -> dict:
+              sensors: bool = False, **method) -> dict:
     """Four machines on one terrain, one model twice (`machine_scene.MachineScene`), with
     joint-level commands. haul: an excavator loads a dump truck, which carries and tips it.
-    sensors: LiDARs and sensor suites on two machines, their frames are recorded."""
+    sensors: LiDARs and sensor suites on two machines, their frames are recorded. method: other
+    fields of the configuration."""
     from coaria.backends.genesis_site import Pile
     from coaria.backends.machine_scene import MachineEntry, MachineScene, MachineSceneConfig
     log = DrawLog(trace=True) if cameras else None
@@ -842,10 +843,10 @@ def run_scene(ticks: int, motion: str, cameras: tuple = (), render: str = "sync"
         piles=(Pile((6.5, -7.0), 2.0, 1.1, 0.5), Pile((7.0, 2.5), 2.0, 1.1, 0.5),
                Pile((5.0, 9.0), 1.5, 0.8, 0.3)),
         out_dir=str(GOLDEN / "_work" / "scene"), cameras=cameras, camera_res=CAMERA_RES,
-        render_mode=render, grain_pool=grains)
+        render_mode=render, grain_pool=grains, **method)
     if haul:
         cfg = haul_config(motion, out_dir=cfg.out_dir, cameras=cameras, camera_res=CAMERA_RES,
-                          render_mode=render, grain_pool=grains)
+                          render_mode=render, grain_pool=grains, **method)
     if sensors:
         own = {"loader_1": {"lidars": ("roof", "rear"), "sensor_suite": "cad_wl_multi_sensor"},
                "digger_1": {"lidars": ("roof",), "sensor_suite": "cad_backhoe_basic"}}
@@ -1093,6 +1094,9 @@ SCENARIOS = {
                                420, True),
     "scene_four_machines_sensors_reset": (run_scene, {"motion": "dynamic", "sensors": True,
                                                       "episodes": 2}, 60, True),
+    "scene_four_machines_wedge_isotropic_reset": (
+        run_scene, {"motion": "dynamic", "resistance": "wedge", "relaxation": "isotropic",
+                    "episodes": 2}, 140, True),
 }
 
 

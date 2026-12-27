@@ -38,8 +38,8 @@ class HingedBed:
     """Tipping bed of a dump truck (`unit`: a `site_unit.SiteUnit` of that kind) with its load in
     the frame of the bed link, so the load tips with it."""
 
-    def __init__(self, unit, material: Material) -> None:
-        self.unit, self.material = unit, material
+    def __init__(self, unit, material: Material, relaxation: str = "axis") -> None:
+        self.unit, self.material, self.relaxation = unit, material, relaxation
         self.spec = truck_spec(unit.spec.name)
         self.clear()
 
@@ -47,7 +47,7 @@ class HingedBed:
         """An empty bed; the unit carries the mass of this load from now on."""
         self.load = self.unit.vessel = VesselLoad(
             self.unit.spec.extra["vessel_box"], self.material,
-            wall_heights=self.spec.wall_heights)
+            wall_heights=self.spec.wall_heights, relaxation=self.relaxation)
 
     @property
     def T(self) -> np.ndarray:

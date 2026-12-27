@@ -25,7 +25,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from coaria.core.naming import renamed_fields
+from coaria.core.naming import check_relaxation, renamed_fields
 from coaria.terrain.resistance import (
     DiggingResistance,
     ResistanceParts,
@@ -459,6 +459,12 @@ def warm_up() -> None:
             blocked=np.zeros((10, 10), bool)[1:9, 1:9])
     t.shove_blocked = np.zeros(t.height.shape, bool)
     t.relax(iterations=1)
+    iso = HeightfieldTerrain(1.0, 1.0, 0.1, relaxation="isotropic")
+    iso.relax(iterations=1)
+    iso.relax(iterations=1, window=(1, 9, 1, 9), tol=0.005)
+    iso.relax(iterations=1, blocked=np.zeros((10, 10), bool))
+    iso.relax(iterations=1, window=(1, 9, 1, 9), blocked=np.zeros((10, 10), bool)[1:9, 1:9])
+    iso._active_windows(0.1, 4, True)
     sq = np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]])
     sq_ro = sq.copy()  # interact passes _profile_array (read-only)
     sq_ro.setflags(write=False)
@@ -498,10 +504,11 @@ class _Kernels:
 
 
 _KERNEL_NAMES = ("npmax", "npmin", "nan_add", "nan_sub", "pw_leaf", "pairwise", "sweep", "settled", "relax",
-                 "clip_below_nb", "clip_hp_area", "plane_fill", "corners", "columns")
+                 "iso_sweep", "iso_active", "iso_relax", "clip_below_nb", "clip_hp_area", "plane_fill", "corners",
+                 "columns")
 # set to the compiled kernels by _numba_kernels (None until then)
 _nbk_npmax = _nbk_npmin = _nbk_nan_add = _nbk_nan_sub = _nbk_pw_leaf = _nbk_pairwise = _nbk_sweep = _nbk_settled = None
-_nbk_clip_hp_area = None
+_nbk_clip_hp_area = _nbk_iso_sweep = None
 
 
 # kernel sources (compiled by _numba_kernels with njit(cache=True, nogil=True); never called
@@ -687,6 +694,138 @@ def _py_settled(h, blocked, has_blocked, max_dh, tol):  # pragma: no cover - com
     m0, m1 = res[0], res[1]
     mx = m1 if m1 > m0 else m0  # noqa: FURB136 (Python max(m0, m1), NaN in m1 ignored)
     return (mx - max_dh) < tol
+
+
+def _py_iso_sweep(h, base, blocked, has_blocked, axis, rate, max_dh, flux, cross, count):
+    # pragma: no cover - compiled
+    """One axis sweep of the "isotropic" relaxation in place (`_iso_relax_block`): (sum |flux|,
+    largest excess). Plain loops over rows, which the compiler vectorizes."""
+    nx, ny = h.shape
+    mx, my = (nx - 1, ny) if axis == 0 else (nx, ny - 1)
+    if mx <= 0 or my <= 0:
+        return 0.0, 0.0
+    # per cell: sum and number of the differences across the axis (`_cross_slope`)
+    for i in range(nx):
+        if axis == 0:
+            for j in range(ny):
+                cross[i, j] = 0.0
+                count[i, j] = 0.0
+            for j in range(ny - 1):
+                cross[i, j] = h[i, j + 1] - h[i, j]
+                count[i, j] = 1.0
+            if has_blocked:
+                for j in range(ny - 1):
+                    if blocked[i, j + 1] or blocked[i, j]:
+                        cross[i, j] = 0.0
+                        count[i, j] = 0.0
+            # in place from the right: cell j = pair j + pair j - 1
+            for j in range(ny - 1, 0, -1):
+                cross[i, j] = cross[i, j] + cross[i, j - 1]
+                count[i, j] = count[i, j] + count[i, j - 1]
+        else:
+            for j in range(ny):
+                a = h[i + 1, j] - h[i, j] if i + 1 < nx else 0.0
+                b = h[i, j] - h[i - 1, j] if i >= 1 else 0.0
+                cross[i, j] = a + b
+                count[i, j] = (1.0 if i + 1 < nx else 0.0) + (1.0 if i >= 1 else 0.0)
+            if has_blocked:
+                for j in range(ny):
+                    a = b = n = 0.0
+                    if i + 1 < nx and not (blocked[i + 1, j] or blocked[i, j]):
+                        a = h[i + 1, j] - h[i, j]
+                        n += 1.0
+                    if i >= 1 and not (blocked[i, j] or blocked[i - 1, j]):
+                        b = h[i, j] - h[i - 1, j]
+                        n += 1.0
+                    cross[i, j] = a + b
+                    count[i, j] = n
+    lim = max_dh * max_dh
+    di, dj = (1, 0) if axis == 0 else (0, 1)
+    top = 0.0
+    for i in range(mx):
+        n_active = 0
+        for j in range(my):
+            dh = h[i + di, j + dj] - h[i, j]
+            n = count[i, j] + count[i + di, j + dj]
+            t = (cross[i, j] + cross[i + di, j + dj]) / (max(1.0, n))
+            g2 = dh * dh + t * t
+            flux[i * my + j] = g2
+            n_active += g2 > lim
+        for j in range(my):
+            g2 = flux[i * my + j]
+            f = 0.0
+            if n_active and g2 > lim:
+                dh = h[i + di, j + dj] - h[i, j]
+                f = dh * (1.0 - max_dh / np.sqrt(g2))
+                if has_blocked and (blocked[i + di, j + dj] or blocked[i, j]):
+                    f = 0.0
+                top = max(top, abs(f))
+                f = f * rate
+            if f > 0:  # not below base
+                c = (h[i + di, j + dj] - base[i + di, j + dj]) * 0.5
+                f = min(c, f)
+            else:
+                c = -(h[i, j] - base[i, j]) * 0.5
+                f = max(c, f)
+            flux[i * my + j] = f
+    for i in range(mx):
+        if axis == 0:
+            for j in range(my):
+                h[i + 1, j] -= flux[i * my + j]
+            for j in range(my):
+                h[i, j] += flux[i * my + j]
+        else:
+            for j in range(my):
+                h[i, j + 1] -= flux[i * my + j]
+            for j in range(my):
+                h[i, j] += flux[i * my + j]
+    n = mx * my
+    for q in range(n):
+        flux[q] = abs(flux[q])
+    return 0.0 + _nbk_pairwise(flux, 0, n), top
+
+
+def _py_iso_active(h, base, lim, c0, c1, act):  # pragma: no cover - compiled
+    """`act` of `_active_windows` for the "isotropic" relaxation. c0, c1: work arrays."""
+    nx, ny = h.shape
+    for i in range(nx):  # per cell: largest difference to a neighbour along each axis
+        for j in range(ny):
+            act[i, j] = not (h[i, j] >= base[i, j])
+            c1[i, j] = 0.0
+        for j in range(ny):
+            a = abs(h[i + 1, j] - h[i, j]) if i + 1 < nx else 0.0
+            b = abs(h[i, j] - h[i - 1, j]) if i >= 1 else 0.0
+            c0[i, j] = max(b, a)
+        for j in range(ny - 1):
+            c1[i, j] = abs(h[i, j + 1] - h[i, j])
+        for j in range(ny - 1, 0, -1):
+            c1[i, j] = max(c1[i, j - 1], c1[i, j])
+    for i in range(nx):
+        for j in range(ny):
+            if i + 1 < nx:
+                d, t = h[i + 1, j] - h[i, j], max(c1[i, j], c1[i + 1, j])
+                if d * d + t * t > lim:
+                    act[i, j] = act[i + 1, j] = True
+            if j + 1 < ny:
+                d, t = h[i, j + 1] - h[i, j], max(c0[i, j], c0[i, j + 1])
+                if d * d + t * t > lim:
+                    act[i, j] = act[i, j + 1] = True
+
+
+def _py_iso_relax(h, base, blocked, has_blocked, iterations, rate, max_dh, tol):
+    # pragma: no cover - compiled
+    nx, ny = h.shape
+    flux = np.empty(max(nx * ny, 1))
+    cross, count = np.empty((nx, ny)), np.empty((nx, ny))
+    moved = 0.0
+    for _ in range(iterations):
+        m0, e0 = _nbk_iso_sweep(h, base, blocked, has_blocked, 0, rate, max_dh, flux, cross, count)
+        m1, e1 = _nbk_iso_sweep(h, base, blocked, has_blocked, 1, rate, max_dh, flux, cross, count)
+        moved += m0
+        moved += m1
+        if e0 < tol and e1 < tol:
+            break
+    return moved
 
 
 def _py_relax(h, base, blocked, has_blocked, iterations, rate, max_dh, tol, has_tol):
@@ -940,6 +1079,70 @@ def _relax_block(h: np.ndarray, base: np.ndarray, iterations: int, rate: float, 
     return moved
 
 
+def _cross_slope(h: np.ndarray, axis: int, blocked: np.ndarray | None) -> np.ndarray:
+    """Height difference per cell across `axis` at every neighbour pair along `axis`: the mean of
+    the (up to 4) differences of its two cells to their neighbours on both sides. Pairs with a
+    blocked cell and the outside of the grid do not count."""
+    if axis == 1:
+        return _cross_slope(h.T, 0, None if blocked is None else blocked.T).T
+    d, ok = np.diff(h, axis=1), np.ones((h.shape[0], max(h.shape[1] - 1, 0)))
+    if blocked is not None:
+        pair = blocked[:, 1:] | blocked[:, :-1]
+        d, ok = np.where(pair, 0.0, d), np.where(pair, 0.0, ok)
+    s, n = np.zeros(h.shape), np.zeros(h.shape)
+    for a, b in ((s, d), (n, ok)):
+        a[:, :-1] += b
+        a[:, 1:] += b
+    return (s[:-1] + s[1:]) / np.maximum(n[:-1] + n[1:], 1.0)
+
+
+def _iso_excess(h: np.ndarray, axis: int, max_dh: float,
+                blocked: np.ndarray | None) -> np.ndarray:
+    """"isotropic" relaxation: signed excess height of every neighbour pair along `axis`.
+
+    The slope at the pair is the length g of the whole gradient (dh along the axis, `_cross_slope`
+    across it), so the steepest direction decides, whatever its angle to the grid. Where
+    g > max_dh, the part of the excess g - max_dh that falls along the axis moves:
+    dh * (1 - max_dh / g). On a slope along the axis that is |dh| - max_dh, as in "axis"."""
+    dh = np.diff(h, axis=axis)
+    t = _cross_slope(h, axis, blocked)
+    g2 = dh * dh + t * t
+    m = g2 > max_dh * max_dh
+    if blocked is not None:
+        m &= ~((blocked[1:, :] | blocked[:-1, :]) if axis == 0
+               else (blocked[:, 1:] | blocked[:, :-1]))
+    return np.where(m, dh * (1.0 - max_dh / np.sqrt(np.where(m, g2, 1.0))), 0.0)
+
+
+def _iso_relax_block(h: np.ndarray, base: np.ndarray, iterations: int, rate: float,
+                     max_dh: float, tol: float | None, blocked: np.ndarray | None) -> float:
+    """`_relax_block` of the "isotropic" relaxation: flux = `_iso_excess` * rate per pair, with
+    the same clamp at `base`. tol: stop after an iteration that found no larger excess."""
+    tol = 0.0 if tol is None else float(tol)
+    k = _nb()
+    if k is not None:
+        has_b = blocked is not None
+        return k.iso_relax(h, base, blocked if has_b else _NO_BLOCK, has_b, int(iterations),
+                           float(rate), float(max_dh), tol)
+    moved = 0.0
+    for _ in range(iterations):
+        top = 0.0
+        for axis in (0, 1):
+            ex = _iso_excess(h, axis, max_dh, blocked)
+            top = max(top, float(np.abs(ex).max(initial=0.0)))
+            hi, lo, bhi, blo = (h[1:, :], h[:-1, :], base[1:, :], base[:-1, :]) if axis == 0 \
+                else (h[:, 1:], h[:, :-1], base[:, 1:], base[:, :-1])
+            flux = ex * rate
+            flux = np.where(flux > 0, np.minimum(flux, (hi - bhi) * 0.5),
+                            np.maximum(flux, -(lo - blo) * 0.5))
+            hi -= flux
+            lo += flux
+            moved += float(np.abs(flux).sum())
+        if top < tol:
+            break
+    return moved
+
+
 def _settled(h: np.ndarray, max_dh: float, tol: float, blocked: np.ndarray | None) -> bool:
     """Largest slope excess over unblocked pairs below tol (relax early stop)."""
     d0, d1 = np.abs(np.diff(h, axis=0)), np.abs(np.diff(h, axis=1))
@@ -1008,7 +1211,9 @@ class HeightfieldTerrain:
 
     def __init__(self, size_x: float, size_y: float, cell: float, origin=(0.0, 0.0),
                  material: Material = MATERIALS["soil"], base_height: float = 0.0,
-                 resistance: str | DiggingResistance = "simple") -> None:
+                 resistance: str | DiggingResistance = "simple",
+                 relaxation: str = "axis") -> None:
+        check_relaxation(relaxation)
         if cell <= 0 or size_x <= 0 or size_y <= 0:
             raise ValueError("invalid terrain dimensions")
         self.cell = float(cell)
@@ -1017,6 +1222,8 @@ class HeightfieldTerrain:
         self.material = material
         self.base = np.full((self.nx, self.ny), float(base_height))
         self.height = self.base.copy()
+        # how `relax` measures a slope: "axis" along the grid axes | "isotropic" by its gradient
+        self.relaxation = relaxation
         self.payload_volume = 0.0
         self.outside_volume = 0.0
         self.dynamic_volume = 0.0  # owned by a particle layer (see module doc)
@@ -1090,6 +1297,7 @@ class HeightfieldTerrain:
     def __setstate__(self, state: dict) -> None:  # copy / pickle: keep `base` read-only
         state = dict(state)
         state.setdefault("_buffers", {})
+        state.setdefault("relaxation", "axis")
         legacy = state.pop("base", None)  # state pickled before `base` became a property
         self.__dict__.update(state)
         if legacy is not None:
@@ -1898,6 +2106,11 @@ class HeightfieldTerrain:
         """Angle-of-repose relaxation on 4-neighbours. Mass conserving. Returns moved volume.
         References: docs/references.md [8] (thermal erosion).
 
+        `self.relaxation`: "axis" compares the height difference along each grid axis with the
+        repose slope, so a slope diagonal to the grid can stay steeper than the repose angle (up
+        to a factor of sqrt(2) in its tangent); "isotropic" compares the whole gradient
+        (`_iso_excess`).
+
         window=(i0, i1, j0, j1) restricts it to a sub-grid (flux only inside the window, so
         the ledger stays exact). tol: stop early when the largest excess is below tol.
         blocked: cells (same shape as the window) that exchange no material, e.g. the columns
@@ -1908,6 +2121,7 @@ class HeightfieldTerrain:
         cell (only the summation order of the returned volume differs, ~1e-16 relative)."""
         tan = np.tan(np.radians(self.material.repose_angle_deg))
         max_dh = tan * self.cell
+        iso = self.relaxation == "isotropic"
         # whole grid: the cells a bucket occupies while its shell shoves (`shove_blocked`, set
         # by interact) exchange no material either (since 2026-12-16; the berm it shoved out
         # slumped back under a stalled bucket and was cut again, every relax). A full bucket's
@@ -1924,7 +2138,7 @@ class HeightfieldTerrain:
             wins = [(i0, i1, j0, j1)]
         elif tol is None and blocked is None and iterations > 0 \
                 and self.height.size >= RELAX_ACTIVE_MIN_CELLS:
-            wins = self._active_windows(max_dh, 2 * iterations)
+            wins = self._active_windows(max_dh, 2 * iterations, iso)
         else:
             wins = [None]
         moved = 0.0
@@ -1939,8 +2153,11 @@ class HeightfieldTerrain:
                 h, base = self.height[i0:i1, j0:j1], self.base[i0:i1, j0:j1]
                 if grid_blocked is not None:
                     bl = grid_blocked[i0:i1, j0:j1]
-            moved += _relax_block(h, base, iterations, rate, max_dh, tol, bl,
-                                  self._scratch)
+            if iso:
+                moved += _iso_relax_block(h, base, iterations, rate, max_dh, tol, bl)
+            else:
+                moved += _relax_block(h, base, iterations, rate, max_dh, tol, bl,
+                                      self._scratch)
         if moved > 0:
             self.revision += 1
         return moved * self.cell_area
@@ -1954,7 +2171,8 @@ class HeightfieldTerrain:
             buf = self._buffers[key] = np.empty(n, dtype)
         return buf[:n].reshape(shape)  # C-contiguous view
 
-    def _active_windows(self, max_dh: float, steps: int) -> list[tuple[int, int, int, int]]:
+    def _active_windows(self, max_dh: float, steps: int,
+                        iso: bool = False) -> list[tuple[int, int, int, int]]:
         """Disjoint windows outside which a whole-grid relax of `steps` axis sweeps (2 per
         iteration) changes nothing.
 
@@ -1966,14 +2184,26 @@ class HeightfieldTerrain:
         columns, dilated by `steps` cells; windows are split where the dilated runs do not
         overlap (two windows are then >= 2 * steps + 1 cells apart, so their regions cannot
         meet within `steps` sweeps and relaxing them one after another is the same as relaxing
-        the whole grid)."""
+        the whole grid).
+
+        iso: a pair also reads the neighbours of its cells across the axis, which are 1 cell
+        away too. Its slope across counts here as the largest difference there, not the mean:
+        a mean over fewer cells (at the edge of a window, next to a blocked cell) is never
+        larger, so a pair outside A0 cannot start to move because of the cut."""
         h, base = self.height, self.base
         nx, ny = h.shape
         # cells below base, or NaN in height / base (a NaN cell spreads NaN into the cell above
         # it through the clamp, as in the whole-grid computation)
-        act = np.greater_equal(h, base, out=self._scratch("act", (nx, ny), bool))
-        np.logical_not(act, out=act)
-        for axis in (0, 1):
+        act = self._scratch("act", (nx, ny), bool)
+        lim = max_dh * max_dh * (1.0 - 1e-12)  # iso: rounding of the mean slope across
+        kernel = _nb() if iso else None
+        if kernel is not None:
+            kernel.iso_active(h, base, lim, self._scratch("c0", (nx, ny), float),
+                              self._scratch("c1", (nx, ny), float), act)
+        else:
+            np.greater_equal(h, base, out=act)
+            np.logical_not(act, out=act)
+        for axis in (0, 1) if kernel is None else ():
             shp = (nx - 1, ny) if axis == 0 else (nx, ny - 1)
             d = self._scratch(f"d{axis}", shp, float)
             if axis == 0:
@@ -1981,6 +2211,8 @@ class HeightfieldTerrain:
             else:
                 np.subtract(h[:, 1:], h[:, :-1], out=d)
             np.abs(d, out=d)
+            if iso:
+                continue
             # d > max_dh <=> |dh| - max_dh > 0 in IEEE arithmetic (gradual underflow)
             a = np.greater(d, max_dh, out=self._scratch(f"a{axis}", shp, bool))
             if axis == 0:
@@ -1989,6 +2221,20 @@ class HeightfieldTerrain:
             else:
                 act[:, :-1] |= a
                 act[:, 1:] |= a
+        if iso and kernel is None:
+            d0, d1 = self._scratch("d0", (nx - 1, ny), float), \
+                self._scratch("d1", (nx, ny - 1), float)
+            c0, c1 = np.zeros((nx, ny)), np.zeros((nx, ny))  # per cell; fmax: NaN is in act
+            np.fmax(c0[:-1], d0, out=c0[:-1])
+            np.fmax(c0[1:], d0, out=c0[1:])
+            np.fmax(c1[:, :-1], d1, out=c1[:, :-1])
+            np.fmax(c1[:, 1:], d1, out=c1[:, 1:])
+            a = d0 * d0 + np.fmax(c1[:-1], c1[1:]) ** 2 > lim
+            act[:-1] |= a
+            act[1:] |= a
+            a = d1 * d1 + np.fmax(c0[:, :-1], c0[:, 1:]) ** 2 > lim
+            act[:, :-1] |= a
+            act[:, 1:] |= a
         rows = np.flatnonzero(act.any(axis=1))
         if len(rows) == 0:
             return []

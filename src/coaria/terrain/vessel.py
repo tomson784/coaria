@@ -24,13 +24,14 @@ RIM_SPILL_RADIUS = 0.5
 
 class VesselLoad:
     def __init__(self, box, material: Material, cell: float = 0.1,
-                 wall_heights: tuple[float, float, float, float] | None = None) -> None:
+                 wall_heights: tuple[float, float, float, float] | None = None,
+                 relaxation: str = "axis") -> None:
         """box = ((x0, x1), (y0, y1), floor_z) of the inner floor in the vessel frame.
         wall_heights = heights above the floor of the walls at x0, x1, y0, y1 (None: walls of
-        unlimited height, no rim spill)."""
+        unlimited height, no rim spill). relaxation: as in `HeightfieldTerrain`."""
         (x0, x1), (y0, y1), floor = box
         self.hf = HeightfieldTerrain(x1 - x0, y1 - y0, cell, (x0, y0), material,
-                                     base_height=floor)
+                                     base_height=floor, relaxation=relaxation)
         self.floor = floor
         self.box_x, self.box_y = (float(x0), float(x1)), (float(y0), float(y1))
         self.wall_heights = None if wall_heights is None else tuple(float(w) for w in wall_heights)

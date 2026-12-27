@@ -32,6 +32,7 @@ from typing import Any
 
 from coaria.core.naming import (
     DIGGING_RESISTANCES,
+    RELAXATIONS,
     RENDER_QUALITIES,
     RENDER_QUALITY_LEGACY,
     RENDERER_QUALITIES,
@@ -43,6 +44,7 @@ __all__ = [
     "RENAMED_FLAGS",
     "RENAMED_VALUE_EXPANSIONS",
     "SCRIPT_RENAMED_FLAGS",
+    "add_relaxation_option",
     "add_renamed_option",
     "add_render_options",
     "add_resistance_option",
@@ -219,13 +221,22 @@ def add_lidar_options(parser_or_group) -> None:
              "loads of truck beds, rigid grains) | all (also its own machine)")
 
 
+def add_relaxation_option(parser_or_group) -> argparse.Action:
+    """`--relaxation` (`HeightfieldTerrain.relax`)."""
+    return parser_or_group.add_argument(
+        "--relaxation", default="axis", choices=list(RELAXATIONS),
+        help="how slopes steeper than the repose angle slump: axis (default; along the axes of "
+             "the grid, a slope diagonal to them can stay steeper) or isotropic (the same angle "
+             "in every direction)")
+
+
 def add_resistance_option(parser_or_group) -> argparse.Action:
     """`--resistance` (`coaria.core.naming.check_resistance` has the motion models it takes)."""
     return parser_or_group.add_argument(
         "--resistance", default="simple", choices=list(DIGGING_RESISTANCES),
         help="digging resistance model of the terrain: simple (default) or wedge (a soil wedge "
-             "in front of the tool; kinematic motion model: its force is only logged; dynamic: a single "
-             "cad_wl, cad_backhoe, cad_backhoe20 or cad_dozer only, it acts on the machine)")
+             "in front of the tool; kinematic motion model: its force is only logged; dynamic: "
+             "cad_wl, cad_backhoe, cad_backhoe20 and cad_dozer only, it acts on the machine)")
 
 
 def _resolve_render(parser: argparse.ArgumentParser, ns: argparse.Namespace,
