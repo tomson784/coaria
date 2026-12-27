@@ -153,6 +153,7 @@ from coaria.core.naming import (
     normalize_motion,
     renamed_fields,
     render_fields,
+    resolve_resistance,
     warn_renamed,
 )
 from coaria.machines.wheel_loader import WheelLoaderDrive, WheelLoaderDriveParams
@@ -283,7 +284,8 @@ class GenesisWLConfig:
     # (its force is only logged with the kinematic motion model; with the dynamic one it acts on
     # cad_wl, `max_terrain_force` then limits the resistance without the payload weight, and the
     # granular scheme "region" is refused)
-    resistance: str = "simple"
+    # "auto": "wedge" where it acts on the machine, else "simple" (naming.resolve_resistance)
+    resistance: str = "auto"
     # how the slopes of the terrain and of truck loads slump: "axis" | "isotropic"
     # (HeightfieldTerrain.relax)
     relaxation: str = "isotropic"
@@ -518,6 +520,7 @@ class GenesisWheelLoaderBackend:
         if motion != self.cfg.motion:
             self.cfg = replace(self.cfg, motion=motion)
         self.kinematic = motion == "kinematic"
+        self._resolve_resistance()
         check_resistance(self.cfg.resistance, motion, "GenesisWLConfig.resistance",
                          self.cfg.model)
         if self.kinematic:
@@ -697,6 +700,15 @@ class GenesisWheelLoaderBackend:
         # the domain ceiling; 2 s before the next activation
         self._patch_life = PatchLifecycle(PatchTrigger(spec.region, ceiling_z=spec.z_hi - 0.3,
                                                        cooldown_s=2.0))
+
+    def _resolve_resistance(self) -> GenesisWLConfig:
+        """`cfg` with the resistance that "auto" stands for."""
+        c = self.cfg
+        if c.resistance == "auto":
+            self.cfg = c = replace(c, resistance=resolve_resistance(
+                c.resistance, "kinematic" if self.kinematic else "dynamic", (c.model,),
+                particles=c.granular != "t0" and c.granular_scheme == "region"))
+        return c
 
     def _refuse_double_resistance(self) -> None:
         """In an active region patch the bucket pushes the particles themselves: a resistance of the
@@ -936,8 +948,8 @@ class GenesisWheelLoaderBackend:
 
     def reset(self, *, seed: int = 0) -> Observation:
         self._require()
-        c = self.cfg
         # the configuration can have changed since the motion model was taken from it
+        c = self._resolve_resistance()
         check_resistance(c.resistance, "kinematic" if self.kinematic else "dynamic",
                          "GenesisWLConfig.resistance", c.model)
         self._refuse_double_resistance()

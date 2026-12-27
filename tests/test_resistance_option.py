@@ -6,13 +6,14 @@ import dataclasses
 import math
 import runpy
 import sys
+from importlib.util import find_spec
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from coaria import sim_config as S
-from coaria.core.naming import DIGGING_RESISTANCES, check_resistance
+from coaria.core.naming import DIGGING_RESISTANCES, check_resistance, resolve_resistance
 from coaria.machines import package as P
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,6 +31,51 @@ def _needs(*machines):
 
 
 # -------------------------------------------------------------------------------- one check
+def test_auto():
+    def auto(motion, *machines, **kw):
+        return resolve_resistance("auto", motion, machines, **kw)
+    for machine in ("cad_wl", *SITE):
+        assert auto("dynamic", machine) == "wedge" and auto("kinematic", machine) == "simple"
+    assert auto("dynamic", "cad_wl", "cad_dozer") == "wedge"
+    assert auto("dynamic", "cad_wl", "own_machine") == auto("dynamic", "own_machine") == "simple"
+    assert auto("dynamic") == auto("dynamic", "cad_wl", particles=True) == "simple"
+    for r in DIGGING_RESISTANCES:
+        assert resolve_resistance(r, "kinematic", ()) == r
+    for motion in ("kinematic", "dynamic"):
+        check_resistance("auto", motion, machine="cad_truck")
+
+
+def test_auto_in_the_simulators(tmp_path):
+    """The configuration of a simulator names the resistance that it uses, also after a reset."""
+    _needs("cad_wl", *SITE, "cad_truck")
+    from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
+    from coaria.backends.genesis_site import SiteConfig, SiteSimulator
+    from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfig
+    from coaria.backends.machine_scene import MachineEntry, MachineScene, MachineSceneConfig
+    out = {"out_dir": str(tmp_path)}
+    for motion, want in (("dynamic", "wedge"), ("kinematic", "simple")):
+        hosts = [SiteSimulator(SiteConfig(machine=m, motion=motion, **out)) for m in SITE]
+        if find_spec("genesis"):  # the fleet needs it at creation
+            hosts.append(fleet := FleetSimulator(FleetConfig(motion=motion, **out)))
+            assert fleet.exc_cfg.resistance == want
+        hosts += [MachineScene(MachineSceneConfig(machines=(
+            MachineEntry("a", "cad_wl", motion=motion), MachineEntry(
+                "b", "cad_truck", (0.0, 9.0, 0.0), motion=motion)), **out))]
+        for h in hosts:
+            assert h.cfg.resistance == h.terrain.resistance.name == want
+            if isinstance(h, MachineScene):  # its reset needs the Genesis scene
+                continue
+            h.reset()
+            assert h.cfg.resistance == h.terrain.resistance.name == want
+        wl = GenesisWheelLoaderBackend(GenesisWLConfig(motion=motion, **out))
+        assert wl.cfg.resistance == want
+    truck = SiteSimulator(SiteConfig(machine="cad_truck", motion="dynamic", **out))
+    assert truck.cfg.resistance == "simple"
+    wl = GenesisWheelLoaderBackend(GenesisWLConfig(granular="mpm", device="gpu", material="soil",
+                                                   **out))
+    assert wl.cfg.resistance == "simple"  # the particles resist the bucket
+
+
 def test_the_check():
     for motion in ("kinematic", "dynamic"):
         check_resistance("simple", motion)
@@ -402,7 +448,7 @@ def test_option_of_the_run_scripts(monkeypatch, tmp_path, capsys, script):
     assert cfg.resistance == "wedge" and settings["method"]["resistance"] == "wedge"
     assert cfg.relaxation == settings["method"]["relaxation"] == "axis"
     cfg, settings = _script(monkeypatch, tmp_path, script)
-    assert cfg.resistance == "simple" and "resistance" not in settings["method"]
+    assert cfg.resistance in ("auto", "wedge") and "resistance" not in settings["method"]
     assert cfg.relaxation == "isotropic" and "relaxation" not in settings["method"]
     dynamic = ("--motion", "dynamic", "--resistance", "wedge")
     assert _script(monkeypatch, tmp_path, script, *dynamic)[0].resistance == "wedge"
@@ -411,7 +457,7 @@ def test_option_of_the_run_scripts(monkeypatch, tmp_path, capsys, script):
         err = _refused(monkeypatch, tmp_path, capsys, script, *dynamic)
         assert err.splitlines()[-1].startswith(f"{script}: error: --resistance: {REFUSED}")
     report = (ROOT / "scripts" / script).read_text(encoding="utf-8")
-    assert '"resistance": cfg.resistance' in report
+    assert 'cfg.resistance,' in report
 
 
 @pytest.mark.parametrize("script", SCRIPTS)
@@ -445,7 +491,7 @@ def test_key_of_the_configuration_file(monkeypatch, tmp_path, capsys, script):
         assert err.startswith(f"{path} (with the typed arguments): --resistance: {REFUSED}")
         assert err.count("\n") == 1
     err = _refused(monkeypatch, tmp_path, capsys, script, *file('resistance = "hard"'))
-    assert err == f'{path}: method.resistance = "hard": choose from simple, wedge\n'
+    assert err == f'{path}: method.resistance = "hard": choose from auto, simple, wedge\n'
 
 
 def test_file_of_a_scene_of_named_machines(monkeypatch, tmp_path):
@@ -472,7 +518,7 @@ SITE_BRIDGE = {"backend": "genesis", "model": "cad_backhoe", "joint_converter": 
 
 def test_bridge_configuration():
     from coaria.adapters.ros2.config import BridgeConfig, config_from_mapping
-    assert BridgeConfig().resistance == "simple"
+    assert BridgeConfig().resistance == "auto"
     assert BridgeConfig(**SITE_BRIDGE, resistance="wedge").resistance == "wedge"  # kinematic
     got = config_from_mapping({**SITE_BRIDGE, "motion": "kinematic", "resistance": "wedge"})
     assert got.resistance == "wedge"
@@ -526,7 +572,7 @@ def test_host_of_the_cpp_front_end(monkeypatch, capsys):
     argv = ["--backend", "genesis", "--model", "cad_backhoe", "--joint-converter",
             "sample_skid_drive"]
     assert shm_host.main(argv) == shm_host.main([*argv, "--resistance", "wedge"]) == 0
-    assert [c.resistance for c in got] == ["simple", "wedge"]
+    assert [c.resistance for c in got] == ["auto", "wedge"]
     other = [a.replace("cad_backhoe", "cad_truck") for a in argv]
     assert shm_host.main([*other, "--motion", "dynamic", "--resistance", "wedge"]) == 2
     err = capsys.readouterr().err

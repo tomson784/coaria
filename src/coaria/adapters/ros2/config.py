@@ -174,8 +174,9 @@ class BridgeConfig:
     # (site machines only) and site_dynamics ("physical" = "dynamic")
     motion: str | None = None
     # digging resistance model (Genesis): "simple" | "wedge" (in the dynamic motion model for
-    # cad_wl, cad_backhoe, cad_backhoe20 and cad_dozer only; its force is not published)
-    resistance: str = "simple"
+    # cad_wl, cad_backhoe, cad_backhoe20 and cad_dozer only; its force is not published) |
+    # "auto" ("wedge" where it acts on the machine, else "simple")
+    resistance: str = "auto"
     # how slopes slump (Genesis): "axis" | "isotropic"
     relaxation: str = "isotropic"
     # cameras: opt-in; none by default (the no-sensor bridge is unchanged)
@@ -559,7 +560,7 @@ def config_file_lines(sim: SimFile, given: Mapping[str, object], cfg: BridgeConf
     plant = "" if site else f" plant={c.plant}"
     truck = f" truck={cfg.resolved_truck}" if cfg.resolved_truck else ""
     scenario = "" if site else f" scenario={cfg.scenario}"
-    resistance = "" if c.resistance == "simple" else f" resistance={c.resistance}"
+    resistance = "" if c.resistance == "auto" else f" resistance={c.resistance}"
     resistance += "" if c.relaxation == "isotropic" else f" relaxation={c.relaxation}"
     lines.append(f"model={cfg.model} namespace=/{cfg.machine}{scenario}{truck} "
                  f"motion={c.motion}{resistance} material={c.material} field={c.scenery_field} "

@@ -204,7 +204,7 @@ def test_resistance_reaches_the_backend(bridge, monkeypatch, tmp_path):
                  ("--config", f)):
         with pytest.raises(_Stop):
             bridge.main([*argv, *more])
-    assert got == [("cad_backhoe", r) for r in ("simple", "wedge", "wedge")]
+    assert got == [("cad_backhoe", r) for r in ("auto", "wedge", "wedge")]
 
 
 def test_machine_keys(bridge, monkeypatch, tmp_path):

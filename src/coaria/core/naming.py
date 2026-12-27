@@ -16,7 +16,7 @@ from __future__ import annotations
 import dataclasses
 import functools
 import warnings
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 __all__ = [
@@ -43,6 +43,7 @@ __all__ = [
     "normalize_render",
     "renamed_fields",
     "render_fields",
+    "resolve_resistance",
     "take_renamed",
     "warn_renamed",
 ]
@@ -125,16 +126,30 @@ def check_resistance(resistance: str, motion: str, where: str = "resistance",
     """ValueError for a digging resistance that is unknown, or that the (canonical) motion model
     does not take: in the dynamic motion model, "simple" is for every machine and the others for
     `DYNAMIC_RESISTANCE_MACHINES`. `machine`: the model name. A scene with several machines
-    checks each one that has a tool."""
+    checks each one that has a tool. "auto" (`resolve_resistance`) fits every machine."""
+    if resistance == "auto":
+        return
     if resistance not in DIGGING_RESISTANCES:
         raise ValueError(f"{where}: unknown digging resistance {resistance!r} (one of "
-                         f"{', '.join(DIGGING_RESISTANCES)})")
+                         f"auto, {', '.join(DIGGING_RESISTANCES)})")
     if resistance != "simple" and motion != "kinematic" \
             and machine not in DYNAMIC_RESISTANCE_MACHINES:
         raise ValueError(f"{where}: {resistance!r} needs the kinematic motion model, not "
                          f"{motion!r} (in the dynamic motion model it is available only for "
                          f"{', '.join(DYNAMIC_RESISTANCE_MACHINES[:-1])} or "
                          f"{DYNAMIC_RESISTANCE_MACHINES[-1]})")
+
+
+def resolve_resistance(resistance: str, motion: str, machines: Sequence[str],
+                       particles: bool = False) -> str:
+    """The digging resistance that "auto" stands for; any other value is returned unchanged.
+    "wedge" where it acts on the machine: in the dynamic motion model, if every one of `machines`
+    (models with a tool) takes it and no patch of `particles` resists the tool. Else "simple"."""
+    if resistance != "auto":
+        return resistance
+    ok = motion == "dynamic" and machines and not particles \
+        and all(m in DYNAMIC_RESISTANCE_MACHINES for m in machines)
+    return "wedge" if ok else "simple"
 
 
 def check_relaxation(relaxation: str, where: str = "relaxation") -> None:

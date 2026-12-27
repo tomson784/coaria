@@ -125,6 +125,7 @@ from coaria.core.naming import (
     normalize_motion,
     renamed_fields,
     render_fields,
+    resolve_resistance,
     warn_renamed,
 )
 from coaria.policies.site_scripts import ExcavatorDigPolicy, ExcavatorScenario
@@ -262,7 +263,8 @@ class FleetConfig:
     # digging resistance model of the terrain (coaria.terrain.resistance): "simple" | "wedge"
     # (kinematic motion model: its force is only logged; dynamic: it acts on the excavator and the
     # loader; not with particles of a tool "region")
-    resistance: str = "simple"
+    # "auto": "wedge" where it acts on the machine, else "simple" (naming.resolve_resistance)
+    resistance: str = "auto"
     # how the slopes of the terrain and of truck loads slump: "axis" | "isotropic"
     # (HeightfieldTerrain.relax)
     relaxation: str = "isotropic"
@@ -390,7 +392,7 @@ class FleetSimulator:
                                   terrain_size=cfg.terrain_size, cell=cfg.cell,
                                   piles=(grp["pile"],), init_joints=dict(grp["init"]),
                                   physics_hz=cfg.physics_hz, out_dir=str(self.out / "exc"),
-                                  motion=cfg.motion, resistance=cfg.resistance,
+                                  motion=cfg.motion, resistance=self.cfg.resistance,
                                   relaxation=cfg.relaxation,
                                   physical_params=cfg.physical_params.get("excavator"))
         exc_spec = site_machine(cfg.excavator)
@@ -480,6 +482,7 @@ class FleetSimulator:
         if motion != c.motion:
             self.cfg = c = replace(c, motion=motion)
         self.physical = motion == "dynamic"
+        c = self._resolve_resistance()
         self._check_resistance(motion)
         self._made_resistance = c.resistance
         if not self.physical:
@@ -489,6 +492,18 @@ class FleetSimulator:
                              f"({', '.join(PHYSICAL_CRAWLERS)}), not {c.excavator!r} (use the "
                              "CAD models, docs/dynamics_scope.md)")
 
+    def _resolve_resistance(self) -> FleetConfig:
+        """`cfg` with the resistance that "auto" stands for."""
+        c = self.cfg
+        if c.resistance == "auto":
+            region = c.granular is not None and any(
+                c.granular.for_machine(*m).tool == "region"
+                for m in (("excavator", "excavator"), ("loader", "wheel_loader")))
+            self.cfg = c = replace(c, resistance=resolve_resistance(
+                c.resistance, "dynamic" if self.physical else "kinematic",
+                (c.excavator, c.loader), particles=region))
+        return c
+
     def _check_resistance(self, motion: str) -> None:
         for m in (self.cfg.excavator, self.cfg.loader):
             check_resistance(self.cfg.resistance, motion, "FleetConfig.resistance", m)
@@ -497,6 +512,7 @@ class FleetSimulator:
     def reset(self) -> None:
         c = self.cfg
         # the configuration can have changed since the motion model was taken from it
+        c = self._resolve_resistance()
         self._check_resistance("dynamic" if self.physical else "kinematic")
         if self.physical and c.resistance != self._made_resistance:
             raise ValueError(f"FleetConfig.resistance: the machines were made for "
@@ -1559,8 +1575,7 @@ def default_granular_region(cfg: FleetConfig, machine: str) -> tuple[float, floa
 def _fleet_terrain(cfg: FleetConfig) -> HeightfieldTerrain:
     """The terrain of `FleetSimulator.reset` (both piles), for sizing (no Genesis)."""
     t = HeightfieldTerrain(cfg.terrain_size[0], cfg.terrain_size[1], cfg.cell, cfg.terrain_origin,
-                           MATERIALS[cfg.material], resistance=cfg.resistance,
-                           relaxation=cfg.relaxation)
+                           MATERIALS[cfg.material], relaxation=cfg.relaxation)
     for p in (EXC_PILE, LOADER_PILE):
         t.add_pile(p.center, p.radius, p.height, p.top_radius, p.length)
     return t

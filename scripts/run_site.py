@@ -240,7 +240,7 @@ if crawler:  # joint torques, applied tool reaction (kinematic log.csv unchanged
     cols += [f"tau_{r}" for r in roles] + ["reaction_N", "roll"]
 elif physical:  # bed hoist PD target / torque (kinematic log.csv unchanged)
     cols += ["bed_target", "bed_torque_Nm"]
-parts = cfg.resistance != "simple"  # what the digging force is made of
+parts = sim.cfg.resistance != "simple"  # what the digging force is made of
 if parts:
     cols += PART_COLUMNS
 rows = []
@@ -324,7 +324,7 @@ report = {
     "grain_cohesion": cfg.grain_cohesion, "grain_pool": sim.pool_summary(),
     # motion model (key `motion`), timeouts of the demo policy that fired
     "motion": cfg.motion, "terrain_reaction_fed_back": physical, "cell": cfg.cell,
-    "resistance": cfg.resistance,  # digging resistance model
+    "resistance": sim.cfg.resistance,  # digging resistance model
     "relaxation": cfg.relaxation,
     "phase_timeouts": policy.timeouts,
 }

@@ -44,7 +44,7 @@ import math
 import re
 import time
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import MappingProxyType
 
@@ -65,7 +65,12 @@ from coaria.backends.site_physical import is_physical_site_machine
 from coaria.backends.site_scenarios import start_joints
 from coaria.backends.site_unit import make_site_unit
 from coaria.core.contracts import ClockDomain, Observation, RobotState, SensorFrame, Stamp
-from coaria.core.naming import check_resistance, normalize_motion, render_fields
+from coaria.core.naming import (
+    check_resistance,
+    normalize_motion,
+    render_fields,
+    resolve_resistance,
+)
 from coaria.core.scene import MachineLink, SimClock, check_ticks
 from coaria.core.sensors import SensorSetup
 from coaria.robots.registry import (
@@ -111,7 +116,8 @@ class MachineSceneConfig:
     # digging resistance model of the terrain (coaria.terrain.resistance): "simple" | "wedge" (its
     # force is only logged for a kinematic machine; dynamic: cad_wl, cad_backhoe, cad_backhoe20
     # and cad_dozer only, it acts on the machine)
-    resistance: str = "simple"
+    # "auto": "wedge" where it acts on the machine, else "simple" (naming.resolve_resistance)
+    resistance: str = "auto"
     # how the slopes of the terrain and of truck loads slump: "axis" | "isotropic"
     # (HeightfieldTerrain.relax)
     relaxation: str = "isotropic"
@@ -296,6 +302,8 @@ class MachineScene:
             raise ValueError(f"unknown material {cfg.material!r} (choose from "
                              f"{', '.join(MATERIALS)})")
         _check_names([e.name for e in cfg.machines])
+        if cfg.resistance == "auto":
+            self.cfg = cfg = replace(cfg, resistance=_auto_resistance(cfg.machines))
         for e in cfg.machines:
             if len(e.pose) != 3 or not all(math.isfinite(v) for v in e.pose):
                 raise ValueError(f"machine {e.name!r}: pose must be finite x, y, yaw")
@@ -588,6 +596,18 @@ def pile_entries(piles) -> tuple[Pile, ...]:
     """The `piles` of such a file."""
     return tuple(Pile((p["x"], p["y"]), p["radius"], p["height"], p.get("top_radius", 0.0),
                       p.get("length", 0.0)) for p in piles)
+
+
+def _auto_resistance(machines: tuple[MachineEntry, ...]) -> str:
+    """The resistance that "auto" stands for: the machines share one terrain and so one model."""
+    tools = []
+    for e in machines:
+        kind = machine_kind(e.model)
+        if kind == WHEEL_LOADER or kind and site_machine(e.model).tool is not None:
+            motion = normalize_motion(e.motion or default_motion(e.model), "MachineEntry.motion")
+            if motion == "dynamic":
+                tools.append(e.model)
+    return resolve_resistance("auto", "dynamic", tools)
 
 
 def _check_names(names: list[str]) -> None:
