@@ -65,9 +65,11 @@ def _episode(scene, name="m"):
                    lambda: scene.step(TICKS)[name], lambda: scene.terrain)
 
 
-@pytest.mark.parametrize("model", ["cad_backhoe", "cad_dozer", "cad_truck"])
-def test_alone_as_in_the_single_machine_simulator(model, tmp_path):
-    scene = _scene(tmp_path, MachineEntry("m", model, motion="dynamic"))
+@pytest.mark.parametrize("model, resistance", [
+    ("cad_backhoe", "simple"), ("cad_dozer", "simple"), ("cad_truck", "simple"),
+    ("cad_backhoe", "wedge"), ("cad_backhoe20", "wedge"), ("cad_dozer", "wedge")])
+def test_alone_as_in_the_single_machine_simulator(model, resistance, tmp_path):
+    scene = _scene(tmp_path, MachineEntry("m", model, motion="dynamic"), resistance=resistance)
     v0 = scene.total_volume()
     first = _episode(scene)
     assert scene.total_volume() == pytest.approx(v0, rel=1e-9)
@@ -76,7 +78,7 @@ def test_alone_as_in_the_single_machine_simulator(model, tmp_path):
 
     cfg, _ = build_scenario(model, grain_pool=0, motion="dynamic", material=scene.cfg.material,
                             out_dir=str(tmp_path / "alone"))
-    cfg.start, cfg.conveyor = (0.0, 0.0, 0.0), None
+    cfg.start, cfg.conveyor, cfg.resistance = (0.0, 0.0, 0.0), None, resistance
     cfg.piles, cfg.cell = [PILE], scene.cfg.cell
     cfg.terrain_origin, cfg.terrain_size = scene.cfg.terrain_origin, scene.cfg.terrain_size
     alone = SiteJointBackend(SiteSimulator(cfg))
@@ -147,6 +149,36 @@ def test_wheel_loader_digs_and_a_camera_changes_nothing(tmp_path):
     seen = _scene(tmp_path, entry, cameras=("follow_m",), camera_res=(160, 90))
     assert _same(first, _episode(seen))
     assert seen.frames["follow_m"].std() > 5.0
+
+
+def test_two_machines_dig_one_pile_against_the_wedge(tmp_path):
+    """Both feel the soil, without sudden losses of the force, and none of it is lost."""
+    pile = Pile((7.0, 0.0), 3.0, 1.5, 0.5)
+    scene = _scene(tmp_path, MachineEntry("a", "cad_wl", (-3.0, 0.0, 0.0), "dynamic"),
+                   MachineEntry("b", "cad_wl", (17.0, 0.0, np.pi), "dynamic"), piles=(pile,),
+                   resistance="wedge")
+    v0, obs = scene.total_volume(), scene.observe()
+    force = {n: [] for n in scene.machines}
+    tick = scene._tick
+
+    def logged():
+        tick()
+        for n, m in scene.machines.items():
+            force[n].append(m.unit.reaction_last)
+    scene._tick = logged
+    for k in range(100):
+        for n, m in scene.machines.items():
+            st = obs[n].stamp
+            m.send_command(m.schema.command(st, st.ns + 100_000_000, k, **dict.fromkeys(
+                m.drives, (0.8 if k < 50 else 0.0) / m.unit.spec.wheel_radius), boom_joint=0.0,
+                bucket_joint=0.3 if k > 45 else 0.0))
+        obs = scene.step(TICKS)
+    assert scene.total_volume() == pytest.approx(v0, rel=1e-9)
+    for n, m in scene.machines.items():
+        f = np.array(force[n])
+        assert m.payload_volume > 0.3 and f.max() > 3e4
+        assert np.diff(f).min() > -5e4
+        assert abs(m.unit.pitch_max) < np.radians(3.0)
 
 
 def test_simulated_machines_push_each_other_and_pass_a_kinematic_one(tmp_path):

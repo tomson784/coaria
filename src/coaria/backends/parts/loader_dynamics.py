@@ -184,6 +184,11 @@ class LoaderBody(ABC):
         self.targets = np.zeros(3)
         self.wheel_target = 0.0
         self.release_commands()
+        self.v_edge_f = np.zeros(3)  # m/s, low-passed edge velocity
+        self.v_edge_last: np.ndarray | None = None  # m/s, edge velocity of the tick before
+        self.resist_last = 0.0  # N, the resistance applied by `resist` ...
+        self.resist_clamped = False  # ... and whether its limit held it down
+        self.reaction_last = 0.0  # N, the same with the payload weight
 
     def release_commands(self) -> None:
         """Forget the state of the joint and machine modes. No simulation access."""
@@ -263,6 +268,40 @@ class LoaderBody(ABC):
         r.control_dofs_velocity(omega.copy(), d.wheel_dofs)
         tg = self._track_arm_rates(rates, q, dt)
         return np.array([float(np.mean(omega)) * self.spec.wheel_radius, tg[0], tg[1], tg[2]])
+
+    def apply_tool_wrench(self, force: np.ndarray, torque: np.ndarray) -> None:
+        """World wrench on the bucket link (N, N m about its origin) for the next scene step.
+        Independent of the command targets."""
+        self.scene.sim.rigid_solver.apply_links_external_wrench(
+            force=force[None], torque=torque[None], links_idx=[self.d.bucket_link_idx])
+
+    def resist(self, parts: ResistanceParts | None, weight: np.ndarray, pose: BucketPose,
+               edge: np.ndarray, dt: float, clamp: float) -> None:
+        """A digging resistance other than "simple" (`parts.tool_wrench`) and the payload weight on
+        the bucket link for the next scene step. Call it in every tick, also without a resistance:
+        it follows the edge velocity. clamp: largest resistance (N), 0: none acts."""
+        v = np.asarray(pose.velocity, float)
+        last = v if self.v_edge_last is None else self.v_edge_last
+        self.v_edge_last = v
+        self.v_edge_f = self.v_edge_f + min(dt / EDGE_VELOCITY_TAU, 1.0) * (v - self.v_edge_f)
+        x, z = np.asarray(self.spec.bucket.profile_xz).mean(0)
+        centroid = pose.origin + pose.rotation @ np.array([x, 0.0, z])
+        w = tool_wrench(parts if clamp > 0 else None, weight, edge, centroid, pose.origin, v, last,
+                        self.v_edge_f, self.resist_last,
+                        lambda u: self._edge_mass(pose, edge, u), dt, clamp)
+        self.resist_last, self.resist_clamped = w.resistance, w.clamped
+        self.reaction_last = float(np.linalg.norm(w.force))
+        if w.force.any():
+            self.apply_tool_wrench(w.force, w.torque)
+
+    def _edge_mass(self, pose: BucketPose, edge: np.ndarray, direction: np.ndarray) -> float:
+        """Mass (kg) that a force on the cutting edge along `direction` (unit) moves: the whole
+        machine with its joints and wheels free."""
+        r = self.entity
+        J = _np(r.get_jacobian(r.get_link(self.spec.bucket_link),
+                               pose.rotation.T @ (edge - pose.origin))).astype(float)
+        j = direction @ J[:3]
+        return 1.0 / float(j @ np.linalg.solve(_np(r.get_mass_mat()).astype(float), j))
 
     def _measure_wheels(self, dq: np.ndarray) -> None:
         self.wheel_speed = float(np.mean(dq[self.d.wheel_dofs])) * self.spec.wheel_radius
@@ -355,11 +394,6 @@ class DynamicLoader(LoaderBody):
         """Targets to 0 and `release_commands`. No simulation access; `terrain` is not used.
         The measured taps stay: the host clears them at the end of its reset (`clear_taps`)."""
         super().reset(terrain)
-        self.v_edge_f = np.zeros(3)  # m/s, low-passed edge velocity
-        self.v_edge_last: np.ndarray | None = None  # m/s, edge velocity of the tick before
-        self.resist_last = 0.0  # N, the resistance applied by `resist` ...
-        self.resist_clamped = False  # ... and whether its limit held it down
-        self.reaction_last = 0.0  # N, the same with the payload weight
 
     def hold_here(self) -> None:
         """Action-mode targets: the joints where they are now, the wheels stopped."""
@@ -475,40 +509,6 @@ class DynamicLoader(LoaderBody):
                           {j: float(dq[i]) for j, i in dofs.items()}, float(self.wheel_speed))
 
     # -- every tick
-    def apply_tool_wrench(self, force: np.ndarray, torque: np.ndarray) -> None:
-        """World wrench on the bucket link (N, N m about its origin) for the next scene step.
-        Independent of the command targets."""
-        self.scene.sim.rigid_solver.apply_links_external_wrench(
-            force=force[None], torque=torque[None], links_idx=[self.d.bucket_link_idx])
-
-    def resist(self, parts: ResistanceParts | None, weight: np.ndarray, pose: BucketPose,
-               edge: np.ndarray, dt: float, clamp: float) -> None:
-        """A digging resistance other than "simple" (`parts.tool_wrench`) and the payload weight on
-        the bucket link for the next scene step. Call it in every tick, also without a resistance:
-        it follows the edge velocity. clamp: largest resistance (N), 0: none acts."""
-        v = np.asarray(pose.velocity, float)
-        last = v if self.v_edge_last is None else self.v_edge_last
-        self.v_edge_last = v
-        self.v_edge_f = self.v_edge_f + min(dt / EDGE_VELOCITY_TAU, 1.0) * (v - self.v_edge_f)
-        x, z = np.asarray(self.spec.bucket.profile_xz).mean(0)
-        centroid = pose.origin + pose.rotation @ np.array([x, 0.0, z])
-        w = tool_wrench(parts if clamp > 0 else None, weight, edge, centroid, pose.origin, v, last,
-                        self.v_edge_f, self.resist_last,
-                        lambda u: self._edge_mass(pose, edge, u), dt, clamp)
-        self.resist_last, self.resist_clamped = w.resistance, w.clamped
-        self.reaction_last = float(np.linalg.norm(w.force))
-        if w.force.any():
-            self.apply_tool_wrench(w.force, w.torque)
-
-    def _edge_mass(self, pose: BucketPose, edge: np.ndarray, direction: np.ndarray) -> float:
-        """Mass (kg) that a force on the cutting edge along `direction` (unit) moves: the whole
-        machine with its joints and wheels free."""
-        r = self.entity
-        J = _np(r.get_jacobian(r.get_link(self.spec.bucket_link),
-                               pose.rotation.T @ (edge - pose.origin))).astype(float)
-        j = direction @ J[:3]
-        return 1.0 / float(j @ np.linalg.solve(_np(r.get_mass_mat()).astype(float), j))
-
     # command -> actuator targets; each returns the logged targets
     def apply_action(self, a: Action | None, dt: float) -> np.ndarray:
         """Action mode (`LoaderBody.apply_action`); also measures `wheel_speed`, as the other

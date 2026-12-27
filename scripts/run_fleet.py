@@ -107,7 +107,7 @@ add_relaxation_option(ap)
 add_config_options(ap)
 args = parse_with_config(ap, "run_fleet.py")
 check_renamed(ap, args)
-check_method(ap, args)
+check_method(ap, args, ("cad_backhoe", "cad_wl"))
 if args.render is None:  # default: deferred (RTF first, frames one render late)
     args.render = "deferred"
 if args.seconds is None:

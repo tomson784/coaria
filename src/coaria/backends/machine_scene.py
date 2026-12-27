@@ -65,7 +65,7 @@ from coaria.backends.site_physical import is_physical_site_machine
 from coaria.backends.site_scenarios import start_joints
 from coaria.backends.site_unit import make_site_unit
 from coaria.core.contracts import ClockDomain, Observation, RobotState, SensorFrame, Stamp
-from coaria.core.naming import normalize_motion, render_fields
+from coaria.core.naming import check_resistance, normalize_motion, render_fields
 from coaria.core.scene import MachineLink, SimClock, check_ticks
 from coaria.core.sensors import SensorSetup
 from coaria.robots.registry import (
@@ -108,6 +108,10 @@ class MachineSceneConfig:
     terrain_origin: tuple[float, float] = (-10.0, -15.0)
     terrain_size: tuple[float, float] = (40.0, 30.0)
     cell: float = 0.2  # m
+    # digging resistance model of the terrain (coaria.terrain.resistance): "simple" | "wedge" (its
+    # force is only logged for a kinematic machine; dynamic: cad_wl, cad_backhoe, cad_backhoe20
+    # and cad_dozer only, it acts on the machine)
+    resistance: str = "simple"
     # how the slopes of the terrain and of truck loads slump: "axis" | "isotropic"
     # (HeightfieldTerrain.relax)
     relaxation: str = "axis"
@@ -161,6 +165,8 @@ class SceneMachine(MachineLink):
         self.dynamic = self.motion == "dynamic"
         out = Path(cfg.out_dir) / entry.name
         if kind == WHEEL_LOADER:
+            check_resistance(cfg.resistance, self.motion, f"machine {entry.name!r}: resistance",
+                             entry.model)
             from coaria.robots.packaged import package_wl_config
             if entry.joints:
                 raise ValueError(f"machine {entry.name!r}: a wheel loader starts with its joints "
@@ -182,6 +188,9 @@ class SceneMachine(MachineLink):
             if self.dynamic and not is_physical_site_machine(entry.model):
                 raise ValueError(f"machine {entry.name!r}: {entry.model} has no dynamic motion "
                                  "model")
+            if spec.tool is not None:
+                check_resistance(cfg.resistance, self.motion, f"machine {entry.name!r}: resistance",
+                                 entry.model)
             joints = start_joints(entry.model) if entry.joints is None else dict(entry.joints)
             unknown = sorted(set(joints) - set(spec.joints))
             if unknown:
@@ -195,7 +204,7 @@ class SceneMachine(MachineLink):
                                      f"outside {lo:g} to {hi:g}")
             sc = SiteConfig(machine=entry.model, material=cfg.material, start=tuple(entry.pose),
                             init_joints=joints, physics_hz=cfg.physics_hz, out_dir=str(out),
-                            motion=self.motion)
+                            motion=self.motion, resistance=cfg.resistance)
             self.unit = make_site_unit(sc, spec, kin, material, timing)
             self.unit.check_joint_modes()
             if spec.kind == DUMP_TRUCK:
@@ -478,7 +487,8 @@ class MachineScene:
     def _new_episode(self) -> None:
         c = self.cfg
         t = HeightfieldTerrain(c.terrain_size[0], c.terrain_size[1], c.cell, c.terrain_origin,
-                               self.material, relaxation=c.relaxation)
+                               self.material, resistance=c.resistance,
+                               relaxation=c.relaxation)
         for p in c.piles:
             t.add_pile(p.center, p.radius, p.height, p.top_radius, p.length)
         if self._beds or self.n_grains:

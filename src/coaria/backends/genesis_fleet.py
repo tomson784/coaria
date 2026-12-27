@@ -260,7 +260,8 @@ class FleetConfig:
     motion: str = "dynamic"  # motion model; was `dynamics`
     physical_params: dict = field(default_factory=dict)
     # digging resistance model of the terrain (coaria.terrain.resistance): "simple" | "wedge"
-    # (kinematic motion model only: its force is logged, it does not act on the machines)
+    # (kinematic motion model: its force is only logged; dynamic: it acts on the excavator and the
+    # loader; not with particles of a tool "region")
     resistance: str = "simple"
     # how the slopes of the terrain and of truck loads slump: "axis" | "isotropic"
     # (HeightfieldTerrain.relax)
@@ -479,7 +480,8 @@ class FleetSimulator:
         if motion != c.motion:
             self.cfg = c = replace(c, motion=motion)
         self.physical = motion == "dynamic"
-        check_resistance(c.resistance, motion, "FleetConfig.resistance")
+        self._check_resistance(motion)
+        self._made_resistance = c.resistance
         if not self.physical:
             return
         if c.excavator not in PHYSICAL_CRAWLERS:
@@ -487,12 +489,18 @@ class FleetSimulator:
                              f"({', '.join(PHYSICAL_CRAWLERS)}), not {c.excavator!r} (use the "
                              "CAD models, docs/dynamics_scope.md)")
 
+    def _check_resistance(self, motion: str) -> None:
+        for m in (self.cfg.excavator, self.cfg.loader):
+            check_resistance(self.cfg.resistance, motion, "FleetConfig.resistance", m)
+
     # ------------------------------------------------------------------ state
     def reset(self) -> None:
         c = self.cfg
         # the configuration can have changed since the motion model was taken from it
-        check_resistance(c.resistance, "dynamic" if self.physical else "kinematic",
-                         "FleetConfig.resistance")
+        self._check_resistance("dynamic" if self.physical else "kinematic")
+        if self.physical and c.resistance != self._made_resistance:
+            raise ValueError(f"FleetConfig.resistance: the machines were made for "
+                             f"{self._made_resistance!r}; {c.resistance!r} needs a new simulator")
         t = HeightfieldTerrain(c.terrain_size[0], c.terrain_size[1], c.cell, c.terrain_origin,
                                self.material, resistance=c.resistance, relaxation=c.relaxation)
         self.stats.clear()  # side_spill / rim_overflow of a previous episode
@@ -710,6 +718,11 @@ class FleetSimulator:
         self._gtools = {n: m for n, m in tools.items() if m.tool in ("cut", "region")}
         if not self._gtools:
             return
+        if c.resistance != "simple" and self.physical \
+                and any(m.tool == "region" for m in self._gtools.values()):
+            raise ValueError(f"FleetConfig.resistance={c.resistance!r} with motion='dynamic' cannot "
+                             "be combined with a tool 'region': the particles of the patch already "
+                             "resist it")
         if prof.solver != "mpm":
             raise ValueError(f"fleet particles: solver must be 'mpm', got {prof.solver!r}")
         if c.device != "gpu":
