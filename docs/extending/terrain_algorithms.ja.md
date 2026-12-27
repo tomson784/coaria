@@ -79,7 +79,7 @@ assert isinstance(my_terrain, TerrainModel)  # members exist (signatures are not
 | `bucket_capacity` | `interact` の中で使う。バックエンドは直接呼ばない（容量は `StepReport.capacity` で受け取る） | — |
 | `cut_sink`、`spill_sink` | T1 の層・トラックの荷台が、切削とこぼれの一部を受け取るフック | `interact` の中から |
 | `blocked`、`depth_filtered`、`surcharge_filtered`、`payload_volume`、`sweep_dir`、`shove_hold`、`shove_blocked`、`blade_v` | 道具ごとの状態。複数台では道具ごとに入れ替える（`backends/parts/tool.py` の `_ToolSlot`）。道具を止めた tick（姿勢なしなど）では `blocked`・`shove_blocked`・`shove_hold`・`blade_v` を消す | 道具の tick ごと |
-| `other_blocked` | 同じ地形を使うほかの道具が押し出し中のセル。全体の `relax()` が外す。バックエンドが、ほかの道具の `shove_blocked` を入れて、tick の後に None に戻す（`genesis_fleet`） | 道具の tick ごと |
+| `other_blocked` | 同じ地形を使うほかの道具が押し出し中のセル。全体の `relax()` が外す。バックエンドが、ほかの道具の `shove_blocked` を入れて、tick の後に None に戻す（`machine_scene`） | 道具の tick ごと |
 
 `StepReport`（`interact` の戻り値）:
 
@@ -175,10 +175,10 @@ def sink(volume: float, geom: BucketGeometry, pose: BucketPose) -> float:
 
 | バックエンド | 作るところ |
 |---|---|
-| `machine_scene.MachineScene._new_episode`（`genesis_wl` と `genesis_site` もここ） | `HeightfieldTerrain(c.terrain_size[0], ...)`（全部の機械で1つを共有） |
+| `machine_scene.MachineScene._new_episode`（`genesis_wl`、`genesis_site`、`genesis_fleet` もここ） | `HeightfieldTerrain(c.terrain_size[0], ...)`（全部の機械で1つを共有） |
 | `wl_own_scene.OwnSceneLoader._new_episode`（`genesis_wl` で粒子・GPU・レイトレーサ・Nyx を使うとき） | 同上 |
 | `site_own_scene.OwnSceneSite._new_episode`（`genesis_site` で粒子・GPU・レイトレーサ・Nyx を使うとき） | 同上 |
-| `genesis_fleet` | 同上（全部の道具で1つを共有） |
+| `fleet_own_scene.OwnSceneFleet`（`genesis_fleet` で粒子・レイトレーサ・Nyx を使うとき） | 同上（全部の道具で1つを共有） |
 | 非同期描画のワーカー（`wl_render_worker`） | 表示のための写し。`height`、`revision`、`payload_volume` を受け取るだけ |
 
 そのため、つなぎ方は次の2つです。

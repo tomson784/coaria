@@ -80,7 +80,7 @@ When a work-plan truck (parking position and `DumpTruckSpec`, `clearance.TruckSi
 
 In the multi-machine demo, truck A is placed at yaw π (cab toward −x). If the cab faced the pile side (+x), the cab (top at 3.45 m) and the front wall (2.67 m) would be in the swing path, and cad_backhoe cannot raise the bucket above them there (at a reach of about 3.6 m, the bucket pin reaches up to a height of about 3.0 m). In the opposite orientation, the swing passes over the tailgate and the left side wall (rim 1.87 m).
 
-Truck A **enters in reverse** from the −x side (`TruckRoute.reverse_in`, the same as loading on the site) and leaves forward toward −x. When it enters forward from +x, the inner wheels appear to sink into the T0 pile (up to about 0.9 m; the truck does not hit the pile) at the edge of `EXC_PILE` (center (6.3, 0), radius 3.4 m). The start point is (−25.7, 3.55), and it exits to x ≈ −19.7 (outside the T0 grid, on the quarry floor). For this group only, the `follow_a` camera uses the body-frame position (12, −7, 5.5) and look-at point (−3, 2, 1), to watch the parked truck (while driving, it views from the front of the truck).
+Truck A **enters in reverse** from the −x side (`TruckRoute.reverse_in`, the same as loading on the site) and leaves forward toward −x. If it entered forward from +x, its inner wheels would drive over the edge of `EXC_PILE` (center (6.3, 0), radius 3.4 m; the T0 pile is up to about 0.9 m high there). The start point is (−25.7, 3.55), and it exits to x ≈ −19.7 (outside the T0 grid, on the quarry floor). For this group only, the `follow_a` camera uses the body-frame position (12, −7, 5.5) and look-at point (−3, 2, 1), to watch the parked truck (while driving, it views from the front of the truck).
 
 Cost: the bucket is raised above the rim over the pile before swinging, so the soil that spills from the bucket while it is raised falls on the pile and does not enter truck A (§4). In the CPU replay, 6 cycles take 97.0 s.
 
@@ -103,19 +103,19 @@ Cost: the bucket is raised above the rim over the pile before swinging, so the s
 
 ## 4. Measured (one run each)
 
-GPU runs use `--grains 0 --quality fast --cameras excavator,ego_excavator` (multi-machine). The dynamic motion model does not reproduce bit for bit between runs. The RTF values are reference values.
+The multi-machine runs use `--quality fast --cameras excavator,ego_excavator` (physics on the CPU). The dynamic motion model does not reproduce bit for bit between runs. The RTF values are reference values.
 
 | Run | Result |
 |---|---|
-| Multi-machine, kinematic motion model (`--grains 0`) | A 0.324 m³, B 8.359 m³ (over-the-rim 2.239), side spill 0.015, **RTF 1.42**, `machine_contacts` 0 ticks (box overlap also 0) |
-| Multi-machine, dynamic motion model (`--grains 0`) | A 0.316 m³, B 6.541 m³ (over-the-rim 0.949), side spill 0.237, **RTF 1.04**, `machine_contacts` 0 ticks (box overlap 0), physics contact force 0 ticks, monitor 0.26 ms/tick |
-| Multi-machine, dynamic motion model, default grain pool (60 grains) | A 0.3217 m³, B 7.1815 m³ (over-the-rim 2.169), side spill 0.0154, grains: created 780, to bed 2 (truck A), to bucket 492, to ground 286, RTF 0.84. Ledger error 0 (relative 1e-15), `machine_contacts` 0, physics contact force 0 |
+| Multi-machine, kinematic motion model (`--grains 0`) | A 0.349 m³, B 8.345 m³ (over-the-rim 2.043), side spill 0.015, **RTF 1.72**, `machine_contacts` 0 ticks (box overlap also 0) |
+| Multi-machine, dynamic motion model (`--grains 0`) | A 0.336 m³, B 5.904 m³ (over-the-rim 0.862), side spill 0.013, **RTF 1.29**, `machine_contacts` 0 ticks (box overlap 0), physics contact force 0 ticks, monitor 0.20 ms/tick |
+| Multi-machine, dynamic motion model, default grain pool (60 grains) | A 0.332 m³, B 5.987 m³ (over-the-rim 1.004), side spill 0.014, grains: created 601, to bed 1 (truck A), to bucket 278, to ground 322, RTF 0.84. Ledger error 0 (relative 1e-15), `machine_contacts` 0, physics contact force 0 |
 | Site cad_truck, dynamic motion model (`--motion dynamic --quality fast --cameras side`, grain pool 60) | Payload 4.0 m³, phase times (load 15.25 s, haul 32.8 s, tip 46.35 s, lower 55.4 s, end 66.2 s), bed torque saturation 37 ticks, grains: created 322, to ground 322, RTF 2.22 |
 
 - Why truck A's payload is small: the bucket is raised above the rim over the pile before swinging, so the soil that spills while it is raised falls on the pile (§2).
 - Planning cost: about 2.2 ms per control step (20 Hz) (kinematic motion model; `timing_s.machines` is 0.368 s per 1 s of simulation). In the CPU replay, one depth query takes 0.26 to 0.6 ms (pruned first by heading and height; the pruning is a strict necessary condition, and the result matches the computation without pruning).
 - Body shift: how much the standing excavator of the dynamic motion model moves from the swing reaction. The planning follows the own machine's pose (§2).
-- In the multi-machine `--grains 0` runs, neither the excavator's work tool nor the payload touches the collision shapes inside the bed (the work tool stays above the bed by planning, and the payload is not a collision shape). In the run with the grain pool, 2 grains reached truck A's bed (one run).
+- In the multi-machine `--grains 0` runs, neither the excavator's work tool nor the payload touches the collision shapes inside the bed (the work tool stays above the bed by planning, and the payload is not a collision shape). In the run with the grain pool, 1 grain reached truck A's bed (one run).
 - On the site cad_truck, the grains pushed out over the rear edge while tipping (`pour_grains`) touch the underside shape of the bed (the underside of the floor plate is 0.10 m below the floor height).
 - Body monitor (`bodies`): default settings of `run_fleet.py` and `run_truck_loading.py` (no cameras, default grain pool), GPU. Body, machine-to-machine and truck-to-truck: 0 contact ticks, 0 suspected-contact ticks. Box overlap alone (not a contact): `loader/truck_b` 263 ticks (kinematic motion model) and 332 ticks (dynamic motion model).
 
