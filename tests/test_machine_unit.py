@@ -71,13 +71,19 @@ def _physical_loader(out_dir):
     return PhysicalLoader(KinematicLoaderConfig(model="cad_wl"), MATERIALS["soil"], out_dir)
 
 
-def _site(out_dir, machine="cad_backhoe", **kw):
+def _site(out_dir, machine="cad_backhoe", cls=None, **kw):
     if not CAD_MODELS[machine].available():
         pytest.skip(f"assets/models ({machine}) not present")
     from coaria.backends.genesis_site import SiteSimulator
     from coaria.backends.site_scenarios import build_scenario
-    return SiteSimulator(build_scenario(machine, grain_pool=0, out_dir=str(out_dir),
-                                        **{"motion": "kinematic", **kw})[0])
+    return (cls or SiteSimulator)(build_scenario(
+        machine, out_dir=str(out_dir), **{"motion": "kinematic", "grain_pool": 0, **kw})[0])
+
+
+def _own_scene_site(out_dir, machine="cad_backhoe", **kw):
+    """The simulator with a scene of its own, which the particles and the ray tracer use."""
+    from coaria.backends.site_own_scene import OwnSceneSite
+    return _site(out_dir, machine, OwnSceneSite, **kw)
 
 
 def _truck_unit(out_dir):
@@ -510,7 +516,7 @@ def test_dynamic_wheel_loader_scene_shares_its_state_with_the_unit(tmp_path):
 @pytest.mark.parametrize("motion", ["kinematic", "dynamic"])
 @pytest.mark.parametrize("machine", ["cad_backhoe", "cad_dozer", "cad_truck"])
 def test_site_scene_shares_its_state_with_the_unit(machine, motion, tmp_path):
-    sim = _site(tmp_path, machine, motion=motion)
+    sim = _own_scene_site(tmp_path, machine, motion=motion)
     u = sim.unit
 
     def shared():
@@ -541,6 +547,21 @@ def test_site_scene_shares_its_state_with_the_unit(machine, motion, tmp_path):
         np.testing.assert_array_equal(u.tool_T(), sim.link_T(sim.spec.tool.link))
 
 
+@pytest.mark.parametrize("motion", ["kinematic", "dynamic"])
+@pytest.mark.parametrize("machine", ["cad_backhoe", "cad_truck"])
+def test_site_simulator_shares_its_state_with_the_unit_of_its_scene(machine, motion, tmp_path):
+    sim = _site(tmp_path, machine, motion=motion)
+    u, gt = sim.unit, sim.gt
+    assert u is sim._host.member.unit and sim.terrain is sim._host.terrain
+    assert sim.timing is u.timing is sim._host.timing
+    sim.x, sim.t = 1.0, 3.0
+    assert (u.x, u.t, sim.state().t) == (1.0, 3.0, 3.0)
+    sim.reset()
+    assert sim.unit is u and sim.gt is u.gt is not gt and sim.vessel is u.vessel
+    assert (sim.x, sim.y, sim.yaw) == tuple(sim.cfg.start) and sim.t == 0.0
+    assert (sim.vessel is None) == (machine != "cad_truck")
+
+
 class _SiteBody:
     """The simulated body of a dynamic excavator, 2 m further along x at every read."""
 
@@ -568,7 +589,7 @@ def _edges_of_site_unit(monkeypatch):
 
 def test_site_unit_reset_keeps_the_last_edge_and_the_last_body_pose(monkeypatch, tmp_path):
     prev = _edges_of_site_unit(monkeypatch)
-    sim = _site(tmp_path, motion="dynamic")
+    sim = _own_scene_site(tmp_path, motion="dynamic")
     u = sim.unit
     assert prev == [None] and u._T_phys is None
     u.phys = _SiteBody(dict(u.q))
@@ -665,7 +686,7 @@ class _Crawler(_SiteBody):
 
 
 def test_dynamic_crawler_tick_order(monkeypatch, tmp_path):
-    sim = _site(tmp_path, motion="dynamic")
+    sim = _own_scene_site(tmp_path, motion="dynamic")
     u, t, log = sim.unit, sim.terrain, []
     u.phys, sim._built = _Crawler(u, log), True
     sim.scene = SimpleNamespace(step=lambda: log.append(("step", ())))
@@ -694,8 +715,8 @@ def test_dynamic_crawler_tick_order(monkeypatch, tmp_path):
 
 def test_dynamic_crawler_wall_time_split(monkeypatch, tmp_path):
     """`timing` with a clock that only the work itself moves: each part by its own power of two."""
-    from coaria.backends import genesis_site, site_unit
-    sim = _site(tmp_path, motion="dynamic")
+    from coaria.backends import site_own_scene, site_unit
+    sim = _own_scene_site(tmp_path, motion="dynamic")
     u, t, now = sim.unit, sim.terrain, [0.0]
 
     def takes(obj, name, seconds, f=lambda *a, **k: None):
@@ -706,7 +727,7 @@ def test_dynamic_crawler_wall_time_split(monkeypatch, tmp_path):
     u.phys = body = _Crawler(u, [])
     sim.scene = SimpleNamespace(step=None)
     clock = SimpleNamespace(perf_counter=lambda: now[0])
-    monkeypatch.setattr(genesis_site, "time", clock)
+    monkeypatch.setattr(site_own_scene, "time", clock)
     monkeypatch.setattr(site_unit, "time", clock)
     takes(site_unit, "tool_pose", 1.0, site_unit.tool_pose)
     takes(t, "interact", 2.0, t.interact)
@@ -749,7 +770,7 @@ class _Truck(_SiteBody):
 
 def test_dynamic_truck_tick_order(monkeypatch, tmp_path):
     from coaria.backends.site_joint import drive_layout
-    sim = _site(tmp_path, "cad_truck", motion="dynamic")
+    sim = _own_scene_site(tmp_path, "cad_truck", motion="dynamic")
     u, t, log = sim.unit, sim.terrain, []
     u.phys, sim._built = _Truck(log), True
     sim.scene = SimpleNamespace(step=lambda: log.append(("step", ())))
@@ -787,8 +808,8 @@ def test_dynamic_truck_tick_order(monkeypatch, tmp_path):
 
 
 def test_dynamic_truck_wall_time_split(monkeypatch, tmp_path):
-    from coaria.backends import genesis_site, site_unit
-    sim = _site(tmp_path, "cad_truck", motion="dynamic")
+    from coaria.backends import site_own_scene, site_unit
+    sim = _own_scene_site(tmp_path, "cad_truck", motion="dynamic")
     now = [0.0]
 
     def takes(obj, name, seconds, f=lambda *a, **k: None):
@@ -799,7 +820,7 @@ def test_dynamic_truck_wall_time_split(monkeypatch, tmp_path):
     sim.unit.phys = body = _Truck([])
     sim.scene = SimpleNamespace(step=None)
     clock = SimpleNamespace(perf_counter=lambda: now[0])
-    monkeypatch.setattr(genesis_site, "time", clock)
+    monkeypatch.setattr(site_own_scene, "time", clock)
     monkeypatch.setattr(site_unit, "time", clock)
     takes(body, "command", 1.0)
     takes(sim, "_dump_truck_tick", 2.0)
@@ -849,7 +870,7 @@ def test_dynamic_site_body_gets_the_parameters_of_the_config(machine, own, monke
                                                              tmp_path):
     """SiteConfig.physical_params through the scene build, None: those of the machine. The build
     stops at the body, the Genesis calls before it are mocked."""
-    from coaria.backends import genesis_site, site_physical
+    from coaria.backends import site_own_scene, site_physical
 
     class Reached(Exception):
         pass
@@ -863,11 +884,11 @@ def test_dynamic_site_body_gets_the_parameters_of_the_config(machine, own, monke
         default, cls = site_physical.crawler_params(machine), site_physical.PhysicalSiteCrawler
         other = replace(default, n_rollers=default.n_rollers + 2)
     params = other if own else None
-    sim = _site(tmp_path, machine, motion="dynamic", physical_params=params)
+    sim = _own_scene_site(tmp_path, machine, motion="dynamic", physical_params=params)
     monkeypatch.setitem(sys.modules, "genesis", MagicMock())
-    monkeypatch.setattr(genesis_site, "_disable_marker_xray", lambda: None)
-    monkeypatch.setattr(genesis_site, "vis_options", lambda q: None)
-    monkeypatch.setattr(genesis_site, "scene_kwargs", lambda q, **kw: {})
+    monkeypatch.setattr(site_own_scene, "_disable_marker_xray", lambda: None)
+    monkeypatch.setattr(site_own_scene, "vis_options", lambda q: None)
+    monkeypatch.setattr(site_own_scene, "scene_kwargs", lambda q, **kw: {})
     monkeypatch.setattr(cls, "add_entities", add_entities)
     with pytest.raises(Reached):
         sim._build()
@@ -1032,3 +1053,128 @@ def test_fleet_excavator_is_a_unit_with_the_members_in_use(monkeypatch, tmp_path
     assert u.gt.base_z == pytest.approx(z + 0.25)
     fleet.reset()
     assert fleet.exc is u and u.gt.base_z == z
+
+
+def test_site_reset_takes_over_a_changed_config(tmp_path):
+    sim = _site(tmp_path)
+    sim.cfg.start, sim.cfg.init_joints = (1.0, 2.0, 0.5), {"boom": 5.0}  # beyond its limit
+    sim.reset()
+    assert (sim.x, sim.y, sim.yaw) == (1.0, 2.0, 0.5) and sim.q["boom_joint"] == 5.0
+    sim.cfg.resistance, sim.cfg.relaxation = "wedge", "axis"
+    sim.reset()
+    assert sim.unit.cfg.resistance == "wedge" and sim.terrain.relaxation == "axis"
+    truck = _site(tmp_path, "cad_truck")
+    truck.cfg.relaxation = "axis"
+    truck.reset()
+    assert truck.vessel.hf.relaxation == "axis"
+
+
+def test_the_bed_of_a_site_truck_has_no_limit(tmp_path):
+    """No material falls over the boards of the bed, also after a reset."""
+    sim = _site(tmp_path, "cad_truck")
+    for _ in range(2):
+        v0 = sim.terrain.total_volume()
+        sim.vessel.add(np.array([2.3, 0.0]), 9.0)
+        sim.step(100)
+        assert sim.vessel.volume == pytest.approx(9.0)
+        assert sim.terrain.total_volume() == pytest.approx(v0)
+        sim.reset()
+
+
+def test_a_viewer_opens_before_the_bodies_are_built(monkeypatch, tmp_path):
+    """Genesis opens no viewer while another scene is built."""
+    from coaria.backends import scene_physics
+    from coaria.backends.scene_view import SceneView
+    log = []
+    monkeypatch.setattr(SceneView, "build", lambda self: log.append("view"))
+    monkeypatch.setattr(scene_physics, "ScenePhysics", lambda *a: log.append("physics"))
+    sim = _site(tmp_path, motion="dynamic", show_viewer=True)
+    sim._host.build()
+    assert log[:2] == ["view", "physics"]
+
+
+def test_site_picture_shows_the_tool_of_now(monkeypatch, tmp_path):
+    """The simulated body has moved since the unit tracked its tool: the cameras that aim at the
+    tool get the pose of now, and the velocity of the tool stays that of the tick."""
+    from coaria.backends.scene_view import SceneView
+    sim = _site(tmp_path, cameras=("chase",))
+    u, view, seen = sim.unit, sim._host._view, []
+    monkeypatch.setattr(SceneView, "pose_scene",
+                        lambda self: seen.append((self._t, sim.gt.tool_pos.copy())))
+    before, edge = sim.gt.tool_pos.copy(), u._prev_edge
+    u.x, u.t = u.x + 0.5, 1.5
+    view.pose_scene()
+    ((t, pos),) = seen
+    assert t == 1.5 and u._prev_edge is edge
+    np.testing.assert_allclose(pos - before, [0.5, 0, 0], atol=1e-9)
+
+
+def test_grains_of_a_site_truck_do_not_join_its_load(tmp_path):
+    sim = _site(tmp_path, "cad_truck", grain_pool=5)
+    grains = sim._host._grains
+    p = sim.vessel_T()[:3, 3] + [0.0, 0.0, 0.5]
+    assert sim.vessel.inside(np.zeros(3)) and grains._to_bed(p, 0.01) is False
+    assert sim.vessel.volume == 0.0
+
+
+def test_a_site_conveyor_can_come_change_and_go(tmp_path):
+    """The conveyor of the configuration counts in every step; what it has fed stays counted."""
+    from coaria.backends.parts.conveyor import ConveyorConfig
+    from coaria.backends.site_unit import SiteDriveCommand
+    sim, on = _site(tmp_path, "cad_truck"), SiteDriveCommand(conveyor_on=True)
+    sim.cfg.conveyor = None
+    sim.send(on)
+    sim.step(10)
+    assert sim.conveyor is None and sim.gt.fed_volume == 0.0
+    sim.cfg.conveyor = ConveyorConfig(flow=0.2)
+    sim.step(10)
+    assert sim.gt.fed_volume == pytest.approx(0.02)
+    sim.cfg.conveyor = ConveyorConfig(flow=0.4)
+    sim.step(10)
+    assert sim.gt.fed_volume == pytest.approx(0.06)
+    sim.cfg.conveyor = None
+    sim.step(10)
+    assert sim.conveyor is None and sim.gt.fed_volume == pytest.approx(0.06)
+    assert sim.total_volume() == pytest.approx(sim.v0 + 0.06)
+    sim.cfg.conveyor = ConveyorConfig(flow=0.2)
+    sim.reset()
+    assert sim.conveyor.fed == sim.gt.fed_volume == 0.0
+
+
+def test_a_site_scene_takes_over_what_changed_before_it_is_built(monkeypatch, tmp_path):
+    from coaria.backends.scene_view import SceneView
+    monkeypatch.setattr(SceneView, "build", lambda self: None)
+    sim, params = _site(tmp_path), object()
+    sim.cfg.physical_params, sim.cfg.cameras, sim.cfg.camera_hz = params, ("chase",), 10
+    sim._host.build()
+    view = sim._host._view
+    assert sim._host.member.entry.params is params
+    assert view.ticks.cameras == ("chase",) and view.terrain is sim.terrain
+    assert sim.cameras is view.ticks and sim._every == view.every == 10
+
+
+@pytest.mark.parametrize("hz", [60, 120, 240])
+def test_site_rates_that_do_not_divide_a_second_in_ns(tmp_path, hz):
+    sim = _site(tmp_path, physics_hz=hz)
+    sim.step(hz)
+    assert sim.t == pytest.approx(1.0) and sim._stamp_ns() == hz * (10**9 // hz)
+    with pytest.raises(ValueError, match="multiple of 20"):
+        _site(tmp_path, physics_hz=50)
+
+
+@pytest.mark.parametrize("machine", ["cad_backhoe", "cad_truck"])
+def test_the_terrain_of_a_site_can_be_replaced_by_a_copy(tmp_path, machine):
+    import copy
+    sim, ref = _site(tmp_path, machine), _site(tmp_path, machine)
+    for s in (sim, ref):
+        s.step(10)
+    old = sim.terrain
+    sim.terrain = copy.deepcopy(old)
+    assert sim.terrain is not old
+    for s in (sim, ref):
+        s.step(30)
+    assert np.array_equal(sim.terrain.height, ref.terrain.height)
+    assert sim.total_volume() == ref.total_volume()
+    with pytest.raises(ValueError, match="rigid grains"):
+        grains = _site(tmp_path, machine, grain_pool=5)
+        grains.terrain = old

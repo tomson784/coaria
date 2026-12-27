@@ -200,16 +200,16 @@ flowchart TD
 | `mock` | `backends/mock.py` | なし（玩具の状態遷移） | `Action` | なし | なし |
 | `mock_machine` | `backends/mock_machine.py` | なし。駆動モデル（`machines.wheel_loader`）＋質点の速度＋関節角の積分 | `MachineCommand` | なし | なし |
 | `genesis_wl` | `backends/genesis_wl.py` | 既定の動力学的な型（`motion="dynamic"`）は Genesis の剛体（ホイールローダー、車輪支持の箱、剛体粒プール、トラックの箱）。運動学的な型（`motion="kinematic"`）は車体と関節の姿勢を指令から直接置く。実験的な粒子のパッチ（`granular`、[granular_entities.ja.md](granular_entities.ja.md)）もある | `Action`、`MachineCommand`（`control_mode="machine"`、§11.1）、関節の指令（`control_mode="joint"`） | T0 | sync / async（ワーカー） / deferred |
-| `genesis_site` | `backends/genesis_site.py` | 既定の動力学的な型（`motion="dynamic"`）は Genesis の剛体（`backends/site_physical.py`）。運動学的な型（`motion="kinematic"`）では、機械の物理はなし（Genesis は描画に使い、剛体粒プールか粒子があるときだけ step する） | 暫定の `SiteDriveCommand`（`robots/site_commands.py`）。関節ごとの指令（`SiteJointCommand`）は `backends/site_joint.py` | T0＋剛体粒（`run_site.py` の既定。`--grains 0` で T0 だけ） | sync / deferred / split |
+| `genesis_site` | `backends/genesis_site.py`、`backends/site_scene.py` | バックホウ・ドーザー・ダンプトラックのどれか 1 台。機械が 1 台の `machine_scene` として動く。粒子、GPU、レイトレーサ、Nyx を使うときは専用のシーンで動く（`backends/site_own_scene.py`）。既定の動力学的な型（`motion="dynamic"`）は Genesis の剛体（`backends/site_physical.py`）。運動学的な型（`motion="kinematic"`）では、機械の物理はなし（Genesis は描画に使い、剛体粒プールか粒子があるときだけ step する） | 暫定の `SiteDriveCommand`（`robots/site_commands.py`）。関節ごとの指令（`SiteJointCommand`）は `backends/site_joint.py` | T0＋剛体粒（`run_site.py` の既定。`--grains 0` で T0 だけ） | sync / deferred / split |
 | `genesis_fleet` | `backends/genesis_fleet.py` | Genesis の剛体: ダンプトラックと、既定の剛体粒プール、両方の道具の非表示の代理（粒とだけ当たる。動力学的な型のホイールローダーは代理を使わず、バケット自身が粒に当たる）。バックホウ（油圧ショベル）とホイールローダーも、既定の動力学的な型（`motion="dynamic"`）では Genesis の剛体（バックホウは `backends/site_physical.py`、ホイールローダーは `backends/fleet_physical.py`）。`motion="kinematic"` では運動学的な型 | バックホウ: 暫定の `SiteDriveCommand`。ホイールローダー: `Action` | T0（共有）＋剛体粒（`--grains 0` で T0 だけ） | sync / deferred |
-| `machine_scene` | `backends/machine_scene.py` | 名前を付けた機械を何台でも動かす。運動モデルは機械ごと。既定の動力学的な型の機械は Genesis の剛体で、物理だけのシーンに入る（`backends/scene_physics.py`、CPU）。描画は別のシーン（`backends/scene_view.py`）。剛体粒は任意で、すべての機械が共有する（`backends/scene_grains.py`）。機械ごとに LiDAR とセンサーセットを付けられる（`backends/scene_sensors.py`）。全機械が運動学的な型で、粒もカメラもビューアもなければ、Genesis を読み込まない | 機械ごとに、関節ごとの `MachineCommand` | T0（共有） | sync / deferred |
+| `machine_scene` | `backends/machine_scene.py` | 名前を付けた機械を何台でも動かす。運動モデルは機械ごと。既定の動力学的な型の機械は Genesis の剛体で、物理だけのシーンに入る（`backends/scene_physics.py`、CPU）。描画は別のシーン（`backends/scene_view.py`）。剛体粒は任意で、すべての機械が共有する（`backends/scene_grains.py`）。機械ごとに LiDAR とセンサーセットを付けられる（`backends/scene_sensors.py`）。ベルトコンベヤも置ける（`backends/parts/conveyor.py`）。全機械が運動学的な型で、粒もカメラもビューアもなければ、Genesis を読み込まない | 機械ごとに、関節ごとの `MachineCommand` | T0（共有） | sync / deferred / split |
 
 補足:
 
 - `genesis_wl` は `RobotBackend` / `SimulationBackend` のプロトコルを満たします（`connect`、`disconnect`、`observe`、`send_action`、`reset`、`step`）。`genesis_site` と `genesis_fleet` はデモ用のシミュレータで、このプロトコルの形ではありません（`SiteSimulator.send/step`、`FleetSimulator.step`）。
-- 機械のユニット: ユニット（`backends/parts/unit.py`）は機械 1 台を受け持ち、その姿勢、関節、指令の目標、道具の姿勢と、動力学的な型ではシミュレーションの剛体を持ちます。残り（地形、粒、粒子、荷台の荷、センサー、`scene.step`、時計）はホスト（`GenesisWheelLoaderBackend`、`SiteSimulator`、`FleetSimulator`）が持ち、地形をユニットに渡します。
+- 機械のユニット: ユニット（`backends/parts/unit.py`）は機械 1 台を受け持ち、その姿勢、関節、指令の目標、道具の姿勢と、動力学的な型ではシミュレーションの剛体を持ちます。残り（地形、粒、粒子、荷台の荷、センサー、`scene.step`、時計）はホスト（`GenesisWheelLoaderBackend`、`MachineScene`、`FleetSimulator`）が持ち、地形をユニットに渡します。
   - `genesis_wl`: `KinematicLoader` か `DynamicLoader`（`parts/loader_kinematics.py`、`parts/loader_dynamics.py`）。
-  - `genesis_site`: `KinematicSiteUnit`、`CrawlerUnit`、`TruckUnit` のどれか。`make_site_unit`（`backends/site_unit.py`）が選びます。
+  - `genesis_site`: `MachineScene` の中の 1 台です。`KinematicSiteUnit`、`CrawlerUnit`、`TruckUnit` のどれかで、`make_site_unit`（`backends/site_unit.py`）が選びます。
   - `genesis_fleet`: バックホウは `make_site_unit` で作り、ホイールローダーは `KinematicLoader` か `PhysicalLoader`（`backends/fleet_physical.py`）です。ダンプトラックはユニットではありません（`parts/truck_body.py` の `DumpTruck`）。
   - `machine_scene`（`MachineScene`）: ホイールローダーは `PhysicalLoader` か `KinematicLoader`、ほかは `make_site_unit` で作ります。1 台ごとに `SceneMachine` が 1 つあります。
 - 機種:
@@ -272,13 +272,14 @@ flowchart TD
 
 ### 5.3 `genesis_site` と `genesis_fleet`
 
-- `genesis_site`（`SiteSimulator._tick_once`、運動学的な型）: 走行・関節を積分 → 車体を高さ場に置く → 道具の姿勢 → `interact` → 局所緩和 → 荷台（ダンプトラック cad_truck） → 20 Hz で全体の緩和。剛体粒プール（`run_site.py` の既定）か粒子があるときは、続けて道具の代理を動かし、`scene.step` を呼びます。どちらもなければ step しません。描画はカメラの周期で同じプロセス内で行います。
+- `genesis_site`（`SiteSimulator.step`）: 機械が 1 台の `MachineScene` の物理 tick（`MachineScene.advance`。下を参照）を進め、カメラの周期が来ていれば描画します。
+- 粒子、GPU、レイトレーサ、Nyx を使う `genesis_site`（`site_own_scene.OwnSceneSite`）: 物理と描画を 1 つの Genesis のシーンで行います。運動学的な型（`_tick_once`）: 走行・関節を積分 → 車体を高さ場に置く → 道具の姿勢 → `interact` → 局所緩和 → 荷台（ダンプトラック cad_truck） → 20 Hz で全体の緩和。剛体粒プール（`run_site.py` の既定）か粒子があるときは、続けて道具の代理を動かし、`scene.step` を呼びます。どちらもなければ step しません。描画はカメラの周期で同じプロセス内で行います。
   - 動力学的な型（`_tick_dynamic`）: 前の step の姿勢で道具と地形を計算 → 反力を道具に加え、指令を車輪・ローラーと関節の目標にする → 荷台（ダンプトラック） → 20 Hz で全体の緩和 → 支持の箱・板を動かす → `scene.step` → 機械の姿勢と関節を読む。
 - `genesis_fleet`（`FleetSimulator.step`、制御周期ごと）: 配車の合図 → 上位の制御 → 物理 tick を繰り返す → カメラがあれば描画。物理 tick の中の順は、型によって違います。
   - 運動学的な型: トラックの車輪指令 → `scene.step` → トラックの姿勢を読む → バックホウの tick → ホイールローダーの tick → 5 tick ごとに荷台の緩和。
   - 動力学的な型: トラックの車輪指令 → バックホウの tick → ホイールローダーの tick → `scene.step` → トラック・バックホウ・ホイールローダーの状態を読む → 5 tick ごとに荷台の緩和。
   - 1枚の地形を複数の道具で共有します。`HeightfieldTerrain` が持つ道具1つ分の状態（積載、フィルタ、塞いだセル、押し出しの状態）を、道具ごとの `_ToolSlot` に入れ替えます。
-- `machine_scene`（`MachineScene._tick`）: 全機械の指令 → 設定に書いた順に 1 台ずつ、動きと、道具と地形の計算（荷台の上でこぼした分は荷台へ） → 荷台の荷: 放土と緩和 → 20 Hz で全体の緩和（どの道具が塞いでいるセルも除く） → 動力学的な型の機械か粒があれば、履帯の下の板、車輪の下の箱、道具の代理を動かし、粒に粘着の力を加えて `scene.step`、姿勢を読む。止まった粒は 20 Hz で戻す → 時計 → 10 Hz で機械どうしの距離 → カメラの周期で描画 → 周期の来たセンサーセットと LiDAR。時計（`SimClock`）と指令の規則（`CommandSlot`）は `coaria.core` にあります。機械と場面の形は `MachinePort` と `SceneBackend`（`core/interfaces.py`）です。
+- `machine_scene`（`MachineScene._tick`）: 全機械の指令 → 設定に書いた順に 1 台ずつ、動きと、道具と地形の計算（荷台の上でこぼした分は荷台へ） → コンベヤ → 荷台の荷: 放土と緩和 → 20 Hz で全体の緩和（どの道具が塞いでいるセルも除く） → 動力学的な型の機械か粒があれば、履帯の下の板、車輪の下の箱、道具の代理を動かし、粒に粘着の力を加えて `scene.step`、姿勢を読む。止まった粒は 20 Hz で戻す → 時計 → 10 Hz で機械どうしの距離 → カメラの周期で描画 → 周期の来たセンサーセットと LiDAR。時計（`SimClock`）と指令の規則（`CommandSlot`）は `coaria.core` にあります。機械と場面の形は `MachinePort` と `SceneBackend`（`core/interfaces.py`）です。
 
 ## 6. プロセスとスレッド
 
@@ -318,7 +319,7 @@ sequenceDiagram
 - GPU から CPU への読み戻しはワーカーの中で行い、共有メモリ経由でコピーします。ゼロコピーではありません。
 - ワーカーが異常終了すると、次の受信で例外になります。自動の再起動はしません。
 - 同じプロセスで読み戻しだけを遅らせる `--render deferred`（`render_mode="deferred"`、ホイールローダー・現場のシーン・複数台）もあります。`run_dig.py`・`run_truck_loading.py`・`run_site.py`・`run_fleet.py` の既定はこれです（`--viewer` を付けると sync。`run_fleet.py` にビューワーはありません）。設定のオブジェクト（`GenesisWLConfig` など）の既定は sync です。描画は`step()` の呼び出し（制御ステップ、カメラ周期ごと）の中で行い、GPU が描き終わるのを待つ読み戻しを、次のカメラ周期（その間の物理のあと）に行います。フレームの届き方（1 回遅れ、取得時刻の stamp、`flush_render`）は `async` と同じです。
-- 対話ビューワー（`--viewer`）は、物理シーンで描きます（物理ループの中）。
+- 対話ビューワー（`--viewer`）は、物理ループの中で描きます。
 - ROS 2 の SIM ブリッジは別のプロセスで、スレッドを使います（§11.2）。
 
 同期描画と、非同期描画の2つのモードで、物理プロセスと描画ワーカーが時間をどう使うかを並べた模式図です。
@@ -533,6 +534,7 @@ Nyx は Genesis のプラグイン（`gs-nyx-plugin`）で、Vulkan の GPU パ�
 | `outputs/fleet[/<tag>]/` | `config.toml`、`report.json`、`log.csv`、`fleet_<視点>.mp4`、`fleet_grid.mp4`、`frame_<t>s.png`、`--telemetry` で `telemetry.csv`・`telemetry_meta.json` | `run_fleet.py` |
 | `outputs/machine_check/<名前>/` | `check.png`（側面図と道具の断面） | `python -m coaria.machines.check` |
 | `outputs/urdf/` | 生成・展開した URDF（サスペンション入り `*_susp.urdf` など） | `WheelLoaderSpec.urdf_path` など |
+| `outputs/<機械の名前>/urdf/`、`outputs/<機械の名前>/proxy/` | シーンの機械ごとの URDF と、作業具の代わりの剛体。`genesis_site` では `outputs/machine/` | `machine_scene`、`genesis_site` |
 | `outputs/rocks/` | 岩のメッシュ（OBJ） | `GrainPool` |
 | `outputs/render_worker/` | 描画ワーカー用の URDF と岩（物理プロセスと書き込みが重ならないように分ける） | `wl_render_worker` |
 | `outputs/cache/cad_models/` | 正規化・間引きした CAD メッシュ（元ファイルのハッシュがキー） | `robots/cad_models.py` |

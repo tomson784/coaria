@@ -789,12 +789,13 @@ def validate_inprocess(runs: list[Run]) -> list[tuple[str, str]]:
     from coaria.backends.genesis_fleet import FleetSimulator
     from coaria.backends.genesis_site import SiteSimulator
     from coaria.backends.genesis_wl import GenesisWheelLoaderBackend
+    from coaria.backends.site_own_scene import OwnSceneSite
 
     def stop(*a, **k):
         raise _DryStop()
 
     GenesisWheelLoaderBackend.connect = stop
-    SiteSimulator._build = stop
+    SiteSimulator._build = OwnSceneSite._build = stop
     FleetSimulator._build = stop
     FleetSimulator._render = stop
     np.save = stop
@@ -1232,7 +1233,7 @@ def collect_row(r: Run, run_dir: Path) -> dict | None:
         # are 0 there). With the pool or --motion dynamic the scene step is timed in
         # physics_s and the pool overhead in grains_s; both are added (as dig's phys_ms holds
         # physics_s + support_s + grains_s). Kinematic particle mode steps the scene inside
-        # granular_s (genesis_site._granular_tick), so physics_s is not added there.
+        # granular_s (site_own_scene._granular_tick), so physics_s is not added there.
         phys = col("machine_s") + col("grains_s")
         if ax["granular"] == "t0" or ax["motion"] == "dynamic":
             phys += col("physics_s")

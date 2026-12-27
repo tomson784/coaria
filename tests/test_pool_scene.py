@@ -10,10 +10,11 @@ import pytest
 np = pytest.importorskip("numpy")
 pytest.importorskip("trimesh")
 
-from coaria.backends import genesis_fleet, genesis_site, genesis_wl
+from coaria.backends import genesis_fleet, genesis_wl
 from coaria.backends.genesis_tool_proxy import PROXY_MASK
 from coaria.backends.parts import pool_scene as PS
 from coaria.backends.parts.loader_kinematics import POOL_JUMP_SPEED
+from coaria.backends.site_own_scene import OwnSceneSite
 from coaria.backends.site_scenarios import build_scenario
 from coaria.robots.cad_models import CAD_MODELS
 from coaria.robots.site_machines import site_machine
@@ -114,8 +115,8 @@ def _needs(*machines):
 
 def _site(machine, **kw):
     _needs(machine)
-    return genesis_site.SiteSimulator(build_scenario(machine, grain_pool=0,
-                                                     **{"motion": "kinematic", **kw})[0])
+    return OwnSceneSite(build_scenario(machine, grain_pool=0,
+                                       **{"motion": "kinematic", **kw})[0])
 
 
 def _fleet(physical=False, **kw):

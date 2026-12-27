@@ -171,12 +171,13 @@ def sink(volume: float, geom: BucketGeometry, pose: BucketPose) -> float:
 
 ### 5.1 いまのつなぎ方
 
-**バックエンドは、地形のクラスを選ぶ設定を持っていません。** 各バックエンドの `reset` が `HeightfieldTerrain(...)` を直接作っています。
+**バックエンドは、地形のクラスを選ぶ設定を持っていません。** 各バックエンドは、エピソードの始めに `HeightfieldTerrain(...)` を直接作ります。
 
 | バックエンド | 作るところ |
 |---|---|
 | `genesis_wl.GenesisWheelLoaderBackend.reset` | `HeightfieldTerrain(c.terrain_size[0], ...)` |
-| `genesis_site.SiteSimulator.reset` | 同上 |
+| `machine_scene.MachineScene._new_episode`（`genesis_site` もここ） | 同上（全部の機械で1つを共有） |
+| `site_own_scene.OwnSceneSite._new_episode`（`genesis_site` で粒子・GPU・レイトレーサ・Nyx を使うとき） | 同上 |
 | `genesis_fleet` | 同上（全部の道具で1つを共有） |
 | 非同期描画のワーカー（`wl_render_worker`） | 表示のための写し。`height`、`revision`、`payload_volume` を受け取るだけ |
 

@@ -14,6 +14,7 @@ np = pytest.importorskip("numpy")
 pytest.importorskip("trimesh")
 
 from coaria.backends.genesis_site import SITE_GRANULAR_SCENES, SITE_POOL_MACHINES, SiteSimulator
+from coaria.backends.site_own_scene import OwnSceneSite
 from coaria.backends.site_scenarios import build_scenario
 from coaria.terrain.heightfield import MATERIALS
 from coaria.terrain.protocol import ledger_errors
@@ -84,6 +85,10 @@ def test_truck_conveyor_scenario_runs_with_every_material(material):
 
 
 # ---------------------------------------------------------------- spawn rules (stub pool)
+def _own_scene_site(machine):
+    return OwnSceneSite(_sim(machine, grain_pool=0)[0].cfg)
+
+
 def _stub_pool(sim, n=16, rate=1000.0):
     """GrainPool without a scene on `sim` (the attributes __init__ / post_build would set)."""
     from coaria.backends.genesis_fleet import POOL_JUMP_SPEED, _calm_pose
@@ -111,7 +116,7 @@ def _stub_pool(sim, n=16, rate=1000.0):
 
 
 def test_blade_sink_spawns_ahead_of_the_moldboard_and_keeps_the_ledger():
-    sim, _ = _sim("cad_dozer", grain_pool=0)
+    sim = _own_scene_site("cad_dozer")
     pool = _stub_pool(sim)
     t = sim.terrain
     g = sim.spec.tool.geometry
@@ -134,7 +139,7 @@ def test_blade_sink_spawns_ahead_of_the_moldboard_and_keeps_the_ledger():
 
 
 def test_pour_grains_leave_the_rear_lip_and_only_take_from_the_pour():
-    sim, _ = _sim("cad_truck", grain_pool=0)
+    sim = _own_scene_site("cad_truck")
     pool = _stub_pool(sim)
     t = sim.terrain
     V = sim.vessel_T()

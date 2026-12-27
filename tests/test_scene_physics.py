@@ -71,6 +71,7 @@ def _episode(scene, name="m"):
 def test_alone_as_in_the_single_machine_simulator(model, resistance, tmp_path):
     scene = _scene(tmp_path, MachineEntry("m", model, motion="dynamic"), resistance=resistance)
     v0 = scene.total_volume()
+    assert scene._physics.scene.visualizer.rasterizer._renderer is None  # no GL context of its own
     first = _episode(scene)
     assert scene.total_volume() == pytest.approx(v0, rel=1e-9)
     assert _same(first, _episode(scene))  # a reset leaves nothing of the episode before

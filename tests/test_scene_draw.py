@@ -7,7 +7,13 @@ import pytest
 np = pytest.importorskip("numpy")
 pytest.importorskip("trimesh")
 
-from coaria.backends import genesis_fleet, genesis_site, marker_inplace, scene_assets, wl_visuals
+from coaria.backends import (
+    genesis_fleet,
+    marker_inplace,
+    scene_assets,
+    site_own_scene,
+    wl_visuals,
+)
 from coaria.backends.parts import scene_draw as SD
 from coaria.rendering.shading import terrain_colors
 from coaria.robots.cad_models import CAD_MODELS
@@ -69,7 +75,7 @@ def drawn(monkeypatch):
 def calls(monkeypatch):
     """What the scenes pass to the shared steps: name -> [(args, kwargs)], the steps still run."""
     out = {}
-    for host in (genesis_fleet, genesis_site, wl_visuals):
+    for host in (genesis_fleet, site_own_scene, wl_visuals):
         for name in ("terrain_tile_meshes", "payload_mesh", "payload_heap", "bed_load_mesh"):
             fn = getattr(host, name, None)
             if fn is None:
@@ -154,13 +160,13 @@ def test_bed_load_is_shaded_by_its_depth(speckled):
 def _site(machine="cad_backhoe", piles=(1.1, 1.7), vessel=None):
     _needs(machine)
     t = _terrain()
-    sim = object.__new__(genesis_site.SiteSimulator)
+    sim = object.__new__(site_own_scene.OwnSceneSite)
     pose = BucketPose(np.array([4.0, 0.0, 1.0]), np.eye(3))
     sim.__dict__.update(
         scene=None, mirror=None, _dbg={}, _dbg_T={}, terrain=t, material=SOIL, _drawn_rev=-1,
         cfg=SimpleNamespace(piles=[SimpleNamespace(height=h) for h in piles], conveyor=None),
         spec=site_machine(machine), quality=SimpleNamespace(terrain_detail=True), vessel=vessel,
-        conveyor_on=False, _tiles=scene_assets.TerrainTiles(t.height.shape),
+        conveyor=None, conveyor_on=False, _tiles=scene_assets.TerrainTiles(t.height.shape),
         _h0=t.height.copy(), _noise=_noise(t.height.shape), _fnoise=_noise(t.height.shape, 1),
         _update_tool=lambda track_velocity=True: pose, vessel_T=lambda: _T(5.0))
     return sim, t, pose

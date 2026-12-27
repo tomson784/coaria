@@ -302,8 +302,10 @@ class PhysicalSiteTruck:
         tr._payload_mass = m
 
     def payload_changed(self) -> None:
-        """Set the mass at the next `update_payload`, however small the change."""
-        self.truck._payload_mass = None
+        """Set the mass at the next `update_payload`, however small the change. Not when the bed
+        was empty and stays so: the first call of the setter compiles kernels."""
+        if self.truck._payload_mass != 1.0:
+            self.truck._payload_mass = None
 
     def supports_parked(self) -> None:
         self._support_on = False

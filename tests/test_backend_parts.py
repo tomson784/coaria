@@ -24,14 +24,20 @@ HOST_IMPORTS = {
     "truck_scenario": {"genesis_wl"},
     "site_physical": {"site_joint"}, "site_joint": {"site_physical"},  # both ways, in functions
     "site_unit": {"site_joint", "site_physical"},
-    "genesis_site": {"site_physical", "site_unit"}, "site_scenarios": {"genesis_site"},
+    "genesis_site": {"site_physical", "site_unit", "site_scene", "site_own_scene"},
+    "site_scene": {"machine_scene", "scene_view"},
+    "site_own_scene": {"genesis_site", "site_physical", "site_unit"},
+    "site_scenarios": {"genesis_site"},
     "fleet_physical": {"site_physical"},
     "genesis_fleet": {"genesis_site", "site_physical", "site_unit", "fleet_physical"},
     "scene_view": set(), "scene_physics": {"site_physical"},
     "machine_scene": {"fleet_physical", "genesis_site", "scene_physics", "scene_view",
                       "site_joint", "site_physical", "site_scenarios", "site_unit"},
 }
-LAZY_PAIR = {"site_physical", "site_joint"}
+# imports in functions only, without which no module reaches itself: the body and the drive layout,
+# and the scene a `SiteSimulator` picks when it is made
+LAZY = {("site_physical", "site_joint"), ("site_joint", "site_physical"),
+        ("genesis_site", "site_scene"), ("genesis_site", "site_own_scene")}
 # what a part may import from coaria.backends: other parts, and modules that import none of it
 PARTS_MAY_IMPORT = {"parts", "scene_assets", "prim_cull", "genesis_tool_proxy", "marker_inplace"}
 SCENES = ("genesis_wl", "genesis_site", "genesis_fleet")
@@ -115,20 +121,21 @@ def test_import_scanner():
 
 
 def test_backends_do_not_import_each_other_in_a_cycle():
-    """The fleet is built on the site scene, the scenes on `parts`. The one lazy pair excepted,
-    no backend reaches itself."""
+    """The fleet is built on the site scene, the scenes on `parts`. Apart from the lazy imports, no
+    backend reaches itself."""
     assert {h: _backends_of(BACKENDS / f"{h}.py") & set(HOST_IMPORTS)
             for h in HOST_IMPORTS} == HOST_IMPORTS
-    for h, direct in HOST_IMPORTS.items():
+    direct = {h: {m for m in ms if (h, m) not in LAZY} for h, ms in HOST_IMPORTS.items()}
+    for h in HOST_IMPORTS:
         seen: set[str] = set()
-        todo = set(direct)
+        todo = set(direct[h])
         while todo:
             m = todo.pop()
             seen.add(m)
-            todo |= HOST_IMPORTS[m] - seen
-        assert h not in seen or h in LAZY_PAIR, h
-    for h in LAZY_PAIR:
-        assert not _backends_of(BACKENDS / f"{h}.py", top_only=True) & set(HOST_IMPORTS)
+            todo |= direct[m] - seen
+        assert h not in seen, h
+    for h, m in LAZY:
+        assert m not in _backends_of(BACKENDS / f"{h}.py", top_only=True)
 
 
 def _run(code: str) -> subprocess.CompletedProcess:

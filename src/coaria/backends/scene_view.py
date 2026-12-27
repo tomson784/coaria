@@ -3,21 +3,21 @@ scene that draws the machines, the terrain and the material in the tools and tru
 interactive viewer.
 
 Drawing only: the Genesis scene is never stepped, every machine is posed from its unit. Built at
-the first picture; without cameras and viewer the scene host makes no `SceneView` and imports no
-Genesis.
+the first picture, or earlier by the host (a viewer opens before the bodies are built); without
+cameras and viewer the scene host makes no `SceneView` and imports no Genesis.
 
 Cameras: "overview" and "top" stand still and show the start of the scene, "follow_<name>" rides
 behind a machine, "ego_<name>" is fixed to its body (`robots.camera_mounts`); further fixed ones
 come from the configuration."""
 from __future__ import annotations
 
-import time
 from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 
-from coaria.backends import gl_context
+from coaria.backends.camera_ticks import CAMERA_MODES, CameraTicks
+from coaria.backends.parts.conveyor import ConveyorFlow
 from coaria.backends.parts.scene_draw import (
     bed_load_mesh,
     draw_mesh,
@@ -29,8 +29,6 @@ from coaria.backends.parts.scene_draw import (
 )
 from coaria.backends.parts.util import _disable_marker_xray
 from coaria.backends.render_setup import (
-    RENDER_MODES,
-    CameraFrames,
     CameraPipeline,
     camera_kwargs,
     quality_of,
@@ -61,8 +59,8 @@ def check_view(cfg, members) -> None:
         raise ValueError("a camera is named twice")
     if cfg.camera_hz < 1 or cfg.physics_hz % cfg.camera_hz:
         raise ValueError(f"camera_hz must divide physics_hz ({cfg.physics_hz})")
-    if cfg.render_mode not in RENDER_MODES:
-        raise ValueError(f"render_mode must be one of {RENDER_MODES}")
+    if cfg.render_mode not in CAMERA_MODES:
+        raise ValueError(f"render_mode must be one of {CAMERA_MODES}")
     if cfg.show_viewer and cfg.render_mode != "sync":
         raise ValueError(f"render_mode {cfg.render_mode!r} needs offscreen cameras "
                          "(no show_viewer)")
@@ -70,6 +68,12 @@ def check_view(cfg, members) -> None:
     if q.renderer != "rasterizer":
         raise ValueError(f"a scene of several machines is drawn by the rasterizer only, not by "
                          f"{q.renderer!r}")
+    if cfg.depth_cameras:
+        from coaria.rendering.depth_image import depth_refusal, validate_depth_cameras
+        validate_depth_cameras(cfg.depth_cameras, cfg.cameras)
+        reason = depth_refusal(q)
+        if reason is not None:
+            raise ValueError(f"depth_cameras: {reason}")
     for m in members:
         if f"ego_{m.name}" in cfg.cameras:
             ego_mount(m.model)
@@ -81,21 +85,26 @@ def camera_names(cfg, members, fixed: bool = True) -> list[str]:
 
 
 class SceneView:
-    """Draws `members` (`machine_scene.SceneMachine`) on a terrain. `frames` / `stamps`: the
-    latest image of every camera and its acquisition time [ns]."""
+    """Draws `members` (`machine_scene.SceneMachine`) on a terrain. The images are in `ticks`
+    (`camera_ticks.CameraTicks`), whose `Picture` this is. `grains`:
+    `scene_grains.SceneGrains`; `conveyor`: `parts.conveyor.Conveyor`."""
 
-    def __init__(self, cfg, members, material, timing: dict[str, float], grains=None) -> None:
-        check_view(cfg, members)
-        self.grains = grains  # `scene_grains.SceneGrains`
+    keep_loads = True  # a drawn tool content is kept while it changed little (`payload_same`)
+
+    def __init__(self, cfg, members, material, timing: dict[str, float], grains=None,
+                 conveyor=None) -> None:
+        self.check(cfg, members)
+        self.grains, self.conveyor = grains, conveyor
+        self._beds = tuple(m.bed for m in members if m.bed is not None)
         self.cfg, self.members, self.material, self.timing = cfg, members, material, timing
         self.quality = quality_of(cfg)
-        self.every = cfg.physics_hz // cfg.camera_hz  # ticks between two pictures
+        self.show_viewer = cfg.show_viewer
+        self.every = max(1, cfg.physics_hz // cfg.camera_hz)  # ticks between two pictures
         self._mounts = {f"ego_{m.name}": (m, ego_mount(m.model)) for m in members
                         if f"ego_{m.name}" in cfg.cameras}
         self._follow = {f"follow_{m.name}": m for m in members}
-        self.frames: dict[str, np.ndarray] = {}
-        self.stamps: dict[str, int] = {}
-        self._cam_frames = CameraFrames(self.frames, self.stamps, cfg.render_mode)
+        self.ticks = CameraTicks(self, cfg.render_mode, cfg.cameras, self.every, timing,
+                                 cfg.depth_cameras)
         self.scene = None
         self.cams: dict = {}
         self._drawn: dict = {}
@@ -103,45 +112,44 @@ class SceneView:
         self._drawn_sig: dict = {}
         self._overview = self._overview_poses()
 
+    def check(self, cfg, members) -> None:
+        check_view(cfg, members)
+
     # ------------------------------------------------------------------ episode
     def reset(self, terrain) -> None:
         """New episode on `terrain`: no image of the old one is left."""
-        self._cam_frames.discard()
-        self.frames.clear()
-        self.stamps.clear()
+        self.ticks.reset()
+        self.terrain = terrain
+        self._t = 0.0
         self._drawn_rev = -1
         self._h0 = terrain.height.copy()
 
-    def render(self, terrain, stamp_ns: int) -> None:
+    def render(self, stamp_ns: int) -> None:
         """Draw the current state; `stamp_ns` is its acquisition time."""
-        if self.scene is None:
-            self._build(terrain)
-        t0 = time.perf_counter()
-        self._pose_scene(terrain)
-        t1 = time.perf_counter()
-        cf = self._cam_frames
-        with gl_context.holding(self.cams.values()):
-            cf.begin(self.pipe)  # deferred: the images of the previous camera tick
-            for k, (name, cam) in enumerate(self.cams.items()):
-                pos, look, up = self.camera_pose(name)
-                cam.set_pose(pos=pos, lookat=look, up=tuple(up))
-                # the scene is never stepped: force the renderer to re-read the poses
-                cf.render(self.pipe, name, cam, stamp_ns, force_render=k == 0)
-            cf.end(self.pipe)
-        if self.cfg.show_viewer:
-            self.scene.visualizer.update()
-        self.timing["vis"] += t1 - t0
-        self.timing["render"] += time.perf_counter() - t1
+        self.build()
+        self._t = 1e-9 * stamp_ns
+        self.ticks.render(stamp_ns)
 
-    def flush(self) -> int:
-        """Read the images still pending (render_mode "deferred"); the number read."""
-        if self.scene is None:
-            return 0
-        t = time.perf_counter()
-        with gl_context.holding(self.cams.values()):
-            n = self._cam_frames.flush(self.pipe)
-        self.timing["render"] += time.perf_counter() - t
-        return n
+    def after_tick(self, tick: int, stamp_ns: int, due: bool) -> None:
+        """End of a tick. `due`: the cameras show this state."""
+        if self.ticks.mode == "split":
+            self.build()
+            self._t = 1e-9 * stamp_ns
+            self.ticks.split_step(tick, due, stamp_ns)
+        elif due:
+            self.render(stamp_ns)
+        self.pace()
+
+    def pace(self) -> None:
+        """End of a tick with a viewer that paces (`viewer_realtime_factor`): waits until the tick
+        has lasted its time; the window stays responsive."""
+        if self.show_viewer and self.cfg.viewer_realtime_factor is not None \
+                and self.scene is not None:
+            self.scene.visualizer.viewer.update_on_sim_step(advanced=True)
+
+    def flush(self, take=None) -> int:
+        """Read the images still on their way; the number read (`CameraTicks.flush`)."""
+        return self.ticks.flush(take) if self.scene is not None else 0
 
     # ------------------------------------------------------------------ cameras
     def _overview_poses(self) -> dict:
@@ -178,6 +186,10 @@ class SceneView:
             return base - 11.0 * fwd - 6.0 * left + 6.0 * up, base + 2.0 * fwd + 0.8 * up, up
         return self._overview[name]
 
+    def pose_camera(self, name: str, cam) -> None:
+        pos, look, up = self.camera_pose(name)
+        cam.set_pose(pos=pos, lookat=look, up=tuple(up))
+
     def ego_calibration(self, member) -> dict:
         """Entry of `core.sensors.SensorSetup.cameras` for the camera on `member`."""
         from coaria.backends.scene_sensors import mount_frame
@@ -193,7 +205,9 @@ class SceneView:
                 "K": pinhole_K(self.camera_fov(name), res)}
 
     # ------------------------------------------------------------------ Genesis scene
-    def _build(self, terrain) -> None:
+    def build(self) -> None:
+        if self.scene is not None:
+            return
         import genesis as gs
 
         from coaria.backends import scene_assets as A
@@ -201,13 +215,13 @@ class SceneView:
         if not getattr(gs, "_initialized", False):
             gs.init(backend=gs.cpu, logging_level="warning", seed=c.seed)
         _disable_marker_xray()
-        pos, look, _ = self._overview["overview"]
+        pos, look = self.viewer_pose()
         scene = gs.Scene(
             sim_options=gs.options.SimOptions(dt=1.0 / c.physics_hz, gravity=(0.0, 0.0, 0.0)),
             vis_options=vis_options(self.quality), **scene_kwargs(self.quality),
             viewer_options=gs.options.ViewerOptions(camera_pos=tuple(pos),
                                                     camera_lookat=tuple(look),
-                                                    realtime_factor=None),
+                                                    realtime_factor=c.viewer_realtime_factor),
             show_viewer=c.show_viewer)
         if not c.scenery:  # else the floor of the scenery
             scene.add_entity(gs.morphs.Plane(collision=False))
@@ -228,7 +242,8 @@ class SceneView:
                                          pos=(0, -15, 5), lookat=(0, 0, 1),
                                          fov=self.camera_fov(n), far=600,
                                          **camera_kwargs(self.quality)) for n in c.cameras}
-        self.pipe = CameraPipeline(self.quality, c.cameras, c.seed, res=c.camera_res)
+        self.pipe = CameraPipeline(self.quality, c.cameras, c.seed, depth=c.depth_cameras,
+                                   far=600.0, res=c.camera_res)
         scene.build()
         self.scene = scene
         if self._drawn_grains is not None:
@@ -236,61 +251,76 @@ class SceneView:
         self._dofs = [([j.name for j in ent.joints if j.n_dofs],
                        [j.dofs_idx_local[0] for j in ent.joints if j.n_dofs])
                       for _, ent in self._robots]
-        for key, mesh in self._static_meshes(terrain):
+        for key, mesh in self._static_meshes():
             self._replace(key, mesh)
-        shape = terrain.height.shape
-        self._noise = np.random.default_rng(c.seed + 3).normal(0, 1, shape)
+        shape = self.terrain.height.shape
+        rng = np.random.default_rng(c.seed + 3)
+        self._noise = rng.normal(0, 1, shape)
+        self._flow = (ConveyorFlow(self.conveyor, rng, c.seed + 50)
+                      if self.conveyor is not None else None)
         self._fnoise = (fractal_noise(shape, np.random.default_rng(c.seed + 11))
                         if self.quality.terrain_detail else None)
         self._tiles = A.TerrainTiles(shape)
-        self._peak = max((p.height for p in c.piles), default=1.0)
         from coaria.rendering.payload_heap import warm_up as warm_up_payload_heap
         warm_up_payload_heap()  # its kernels: here, not at the first load
 
-    def _static_meshes(self, terrain) -> list[tuple]:
-        """(key, mesh) of the background around the terrain area."""
+    def viewer_pose(self) -> tuple[np.ndarray, np.ndarray]:
+        """Where the interactive viewer starts: (position, look-at)."""
+        return self._overview["overview"][:2]
+
+    def background_piles_y(self, hy: float) -> tuple[float, float]:
+        """y from the centre of the terrain area to the two background stockpiles; `hy`: half its
+        extent."""
+        return max(hy + 9.0, 20.0), max(hy + 8.0, 22.0)
+
+    def _static_meshes(self) -> list[tuple]:
+        """(key, mesh) of the background around the terrain area, and of the conveyor."""
         from coaria.backends import scene_assets as A
         c = self.cfg
+        belt = self.conveyor.static_meshes() if self.conveyor is not None else []
         if not c.scenery:
-            return []
+            return belt
         hx, hy = 0.5 * c.terrain_size[0], 0.5 * c.terrain_size[1]
         ctr = (c.terrain_origin[0] + hx, c.terrain_origin[1] + hy)
         # background stockpiles beside the area
-        piles = [((ctr[0] - 22.0, ctr[1] + hy + 9.0), 8.0, 4.5, (0.55, 0.53, 0.50)),
-                 ((ctr[0] + 24.0, ctr[1] + hy + 8.0), 7.0, 4.0, (0.66, 0.55, 0.42))]
+        dy1, dy2 = self.background_piles_y(hy)
+        piles = [((ctr[0] - 22.0, ctr[1] + dy1), 8.0, 4.5, (0.55, 0.53, 0.50)),
+                 ((ctr[0] + 24.0, ctr[1] + dy2), 7.0, 4.0, (0.66, 0.55, 0.42))]
         return [(f"scenery_{i}", m) for i, m in enumerate(
-            A.field_scenery(c.scenery_field, ctr, c.seed, piles))]
+            A.field_scenery(c.scenery_field, ctr, c.seed, piles))] + belt
 
     def _replace(self, key: str, mesh, T=None) -> None:
         self._drawn_sig.pop(key, None)
         draw_mesh(self.scene, None, self._drawn, self._drawn_T, key, mesh, T)
 
-    def _pose_scene(self, terrain) -> None:
-        """Machines, changed terrain tiles, tool contents and bed loads into the Genesis
-        scene."""
-        t = terrain
+    def pose_scene(self) -> None:
+        """Machines, changed terrain tiles, tool contents, bed loads and the flow of the conveyor
+        into the Genesis scene."""
+        t = self.terrain
         pose_entities([(ent, [q.get(n, 0.0) for n in names], idx, m.unit.base_T())
                        for (m, ent), (names, idx) in zip(self._robots, self._dofs, strict=True)
                        for q in (m.unit.display_q(),)])
         if self._drawn_grains is not None:
-            pos, quat, active = self.grains.poses()
-            solver, links = self.scene.sim.rigid_solver, self._drawn_grains.links
-            solver.set_base_links_pos(pos, links)
-            solver.set_base_links_quat(quat, links)
-            self._drawn_grains.active = active
-            self._drawn_grains.show_active()
+            pool, active = self._drawn_grains, self.grains.pool.active
+            pool.active = active.copy()
+            idx = np.flatnonzero(active) if pool.show_active() else np.arange(pool.n)
+            if len(idx):  # hidden ones need no pose
+                pos, quat = self.grains.poses()
+                solver, links = self.scene.sim.rigid_solver, pool.links[idx]
+                solver.set_base_links_pos(pos[idx], links)
+                solver.set_base_links_quat(quat[idx], links)
         if t.revision != self._drawn_rev:
             for key, mesh in terrain_tile_meshes(
                     t, self._tiles, self.material.color, noise=self._noise, noise_amp=0.05,
-                    pile_height=self._peak, shade=(0.8, 0.25), detail=self.quality.terrain_detail,
-                    h0=self._h0, fnoise=self._fnoise):
+                    pile_height=max((p.height for p in self.cfg.piles), default=1.0),
+                    shade=(0.8, 0.25), detail=self.quality.terrain_detail, h0=self._h0, fnoise=self._fnoise):
                 self._replace(key, mesh)
             self._drawn_rev = t.revision
         for m in self.members:
             if m.bed is not None:
                 self._pose_bed(f"load_{m.name}", m.bed)
                 continue
-            key, v, geom = f"load_{m.name}", m.slot.payload_volume, m.unit.tool_geometry
+            key, v, geom = f"load_{m.name}", m.payload_volume, m.unit.tool_geometry
             if geom is None or v <= 0.005:
                 self._replace(key, None)
                 continue
@@ -301,7 +331,10 @@ class SceneView:
                 return payload_mesh(t, geom, BucketPose(T[:3, 3], T[:3, :3]), v,
                                     self.material.color, side_gap=0.05, shrink=0.95), (v, up)
             place_mesh(self.scene, None, self._drawn, self._drawn_T, self._drawn_sig, key,
-                       lambda s, v=v, up=up: payload_same(s, v, up), build, T, self._replace)
+                       lambda s, v=v, up=up: self.keep_loads and payload_same(s, v, up), build, T,
+                       self._replace)
+        if self._flow is not None:
+            self._replace("flow", self._flow.mesh(self._t, self._beds, t))
 
     def _pose_bed(self, key: str, bed) -> None:
         """The load of a truck bed: a new mesh only when its surface changed."""

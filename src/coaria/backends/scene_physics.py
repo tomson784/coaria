@@ -48,10 +48,13 @@ class ScenePhysics:
                 u.add_entities(self.scene, gs, hollow_bucket=grains is not None, visible=False)
                 add_tool_affinity(u.entity)
             else:
-                u.add_entities(self.scene, gs, Path(cfg.out_dir) / m.name)
+                u.add_entities(self.scene, gs, Path(cfg.out_dir) / m.name, m.entry.params)
                 add_tool_affinity(u.phys.entity)
         if grains is not None:
             grains.add_entities(self.scene)
+        # nothing is drawn from this scene: without an offscreen renderer it has no GL context, which
+        # would also take that of an open viewer away
+        self.scene.visualizer.rasterizer._offscreen = False
         self.scene.build()
         if grains is not None:
             grains.post_build()
@@ -69,3 +72,5 @@ class ScenePhysics:
         self.scene.step()
         for m in self.members:
             m.unit.sync()
+            if m.kind != WHEEL_LOADER:
+                m.unit.t += m.unit.dt

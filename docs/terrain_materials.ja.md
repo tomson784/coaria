@@ -47,7 +47,7 @@
 |---|---|---|---|---|---|
 | **T0 高さ場** | 0.1 m 格子の各セルに高さを 1 つ持つ | 切削・積載・押し出し・こぼれ・安息角の緩和・簡易反力 | 使わない（NumPy だけ） | **ただ 1 つの持ち主** | `terrain/heightfield.py:HeightfieldTerrain` |
 | **T1 剛体粒プール**（genesis_wl・fleet・run_site.py の既定） | 凸多面体の剛体（最大 60 個）。土砂は土塊、砕石は角ばった粒、粗い岩は岩 | 落下・転がり・粒どうし/バケット/地面の接触。土砂は粒どうしの粘着と粘性（COARIA が力として加える） | **Genesis の剛体** | 飛んでいる間だけ `dynamic_volume` で持つ | `backends/parts/grain_pool.py:GrainPool`、`terrain/grain_cohesion.py` |
-| **表示だけ** | 地表と積載の岩、コンベヤ上と落下流の岩、背景の山、採石場の壁（fleet では壁・床の高さの場が別に衝突用の地面になる、下記） | なし（見た目だけ） | 使わない（debug mesh） | 関与しない | `backends/wl_visuals.py`、`backends/genesis_site.py:_draw_conveyor_flow`、`backends/scene_assets.py` |
+| **表示だけ** | 地表と積載の岩、コンベヤ上と落下流の岩、背景の山、採石場の壁（fleet では壁・床の高さの場が別に衝突用の地面になる、下記） | なし（見た目だけ） | 使わない（debug mesh） | 関与しない | `backends/wl_visuals.py`、`backends/parts/conveyor.py:ConveyorFlow`、`backends/scene_assets.py` |
 | 荷台の積荷 | 荷台の座標系の小さな T0 高さ場 | 積込み・緩和・排出 | 使わない（fleet ではトラックの質量に反映） | 地面とは別の台帳 | `terrain/vessel.py:VesselLoad` |
 
 **剛体粒プールは、`Material.grain`（`GrainSpec`）を持つ全材料（soil・crushed_stone・coarse_rock）で既定です**（`GenesisWLConfig.grain_pool=None` → 60、`grain_pool=0` / `--grains 0` で T0 だけ。粒子モード `--granular mpm|pbd` のときは自動で 0）。プールを持つときは、粒が入れるようにバケットを中空（板）にします。**地表と積載の表示用の石は別で、`display_stone_diameter` を持つ材料（coarse_rock）だけ**です（`wl_visuals.py:WLVisuals.rocky`）。剛体粒を作るのはホイールローダーの Genesis バックエンド（`genesis_wl`）と、複数台の `genesis_fleet.py`（`FleetConfig.grain_pool`、`run_fleet.py --grains`。2 つの道具で 1 つのプールを共有）です。`genesis_site.py` のバックホウ（油圧ショベル）・ドーザ・ダンプトラックもプールを持ちます。`run_site.py --grains` の既定は自動（60）で、ライブラリの既定の `SiteConfig.grain_pool` は 0 です（§4）。`MachineScene`（`run_scene.py`）は、指定したときだけプールを持ちます。`--grains` と `MachineSceneConfig.grain_pool` の既定は 0 です（§4）。
@@ -301,7 +301,7 @@ soil・crushed_stone は剛体の密度を嵩密度 / (1 − porosity) にする
 **site（`genesis_site.py`、`run_site.py`）**
 - cad_backhoe・cad_backhoe20・cad_dozer・cad_truck だけ。`run_site.py --grains` の既定は自動（60）、`--grains 0` で T0 だけ、`--granular mpm` では自動で 0。`SiteConfig.grain_pool` のライブラリの既定は 0（外部トピックブリッジなどでヘッドレスに使うため）。
 - プールのときだけ、シーンを重力あり・substeps 2 で作って毎 tick step します（既定は CPU）。粒は地面の Plane と道具の代理（バックホウのバケット、ドーザの排土板。fleet と同じ MeshSet の代理）と当たり、T0 の山とは当たりません。
-- 出どころ: バックホウは切削とこぼれ・放土（fleet と同じ）、ドーザは排土板が削った量の一部を排土板の前に（`_blade_sink`）、ダンプは荷台を傾けて後端から流し出す量の一部をリップの後ろに（`_pour_grains`）。どれも量の最大 0.5（`grain_cut_fraction`）を粒にし、残りは高さ場のまま。ドーザとダンプの粒は積載にならず、地面・山に戻るだけです。
+- 出どころ: バックホウは切削とこぼれ・放土（fleet と同じ）、ドーザは排土板が削った量の一部を排土板の前に（`parts/grain_sources.py:blade_grains`）、ダンプは荷台を傾けて後端から流し出す量の一部をリップの後ろに（`pour_grains`）。どれも量の最大 0.5（`grain_cut_fraction`）を粒にし、残りは高さ場のまま。ドーザとダンプの粒は積載にならず、地面・山に戻るだけです。
 
 **名前を付けた機械の場面（`machine_scene.py`、`run_scene.py`）**
 - `scene_grains.py:SceneGrains`。既定は 0 個です（`--grains`、`MachineSceneConfig.grain_pool`。`None` なら 60）。
@@ -322,20 +322,20 @@ soil・crushed_stone は剛体の密度を嵩密度 / (1 − porosity) にする
 
 ## 5. ベルトコンベヤ
 
-コンベヤは `backends/genesis_site.py` の cad_truck のシナリオ（`site_scenarios.build_scenario` が `ConveyorConfig` を与える）にあります。図も cad_truck で作りました。**fleet にはコンベヤの流れはなく**、`plant="cad"` はプラントのメッシュを表示するだけです（`scene_assets.field_scenery`）。
+コンベヤ（`backends/parts/conveyor.py`）は cad_truck のシナリオにあります（`site_scenarios.build_scenario` が `ConveyorConfig` を与える）。名前を付けた機械の場面にも置けます（`MachineSceneConfig.conveyor`。`MachineScene.conveyor.on` の間だけ動く）。図も cad_truck で作りました。**fleet にはコンベヤの流れはなく**、`plant="cad"` はプラントのメッシュを表示するだけです（`scene_assets.field_scenery`）。
 
 **設定**（`ConveyorConfig`）: belt_speed 2.0 m/s、flow 0.25 m³/s（暫定）、width 0.9 m。cad_truck では tail/head を CAD のコンベヤの姿勢から決めます。
 
-**台帳**（`SiteSimulator._dump_truck_tick`、毎 tick）
-- `conveyor_on` の間、`vol = flow · dt` を流入として `fed_volume` に数えます（台帳の外からの供給）。
+**台帳**（`backends/parts/conveyor.py:Conveyor.tick`、毎 tick）
+- 動いている間（指令の `conveyor_on`）、`vol = flow · dt` を流入として `fed_volume` に数えます（台帳の外からの供給）。
 - 落下点 `landing_point`: $p_0 = \text{head} + 0.25u$、$v_0 = \text{belt\_speed}\cdot u$ の放物線（空気抵抗なし）。着地面の高さ（荷台の積荷の表面、または地形）を固定点反復で 3 回更新します。
 - 落下点が荷台の中で、床 − 0.5 m より上なら `VesselLoad.add`（半径 0.25 m）、外なら地形に `deposit`（半径 0.4 m）して `spilled_feed` に数えます。
 - **ベルトの上の材料の在庫は持ちません**。スイッチを入れた瞬間から一定流量が落下点に届きます。
 
-**表示**（`_draw_conveyor_flow`、すべて見た目だけ）
+**表示**（`ConveyorFlow`、すべて見た目だけ）
 - ベルト上の岩 260 個: 位置 $s = (kL/260 + \text{belt\_speed}\cdot t) \bmod L$、横に N(0,1)·0.18 m、ベルトから 0.08 m 上。
 - 落下流の岩 160 個: `stream_points`（同じ放物線、位相 t·3.1）に乱れを加えたもの。
-- 半径は 0.05〜0.09 m の固定の乱数（`SiteSimulator._build`）で、**材料の display_stone_diameter とは無関係**（色だけ材料の色）。
+- 半径は 0.05〜0.09 m の固定の乱数（`ConveyorFlow`）で、**材料の display_stone_diameter とは無関係**（色だけ材料の色）。
 - すべて `RockInstancer` の 1 枚の debug mesh で、**剛体でも台帳でもありません**。`conveyor_on` のときだけ描きます。
 - コンベヤ本体と尾部の山（`stockpile`、半径 4 m、高さ 2.4 m）も表示だけで、山は減りません。
 
@@ -343,7 +343,7 @@ soil・crushed_stone は剛体の密度を嵩密度 / (1 − porosity) にする
 
 ![コンベヤの近景](images/terrain_materials/conveyor_closeup.jpg)
 
-*図 5-1（Genesis の画面、cad_truck、fast、1 回の実行）: 上はベルトを見るカメラ（load + 3 s、t = 18 s）、下は落下点と荷台を見るカメラ（load + 12 s、t ≈ 27 s、荷台 3.0 m³）。**ベルト上と落下流の岩は表示だけ**（`_draw_conveyor_flow`、剛体でも台帳でもない）。台帳では、流量 0.25 m³/s のスカラーを放物線の落下点で荷台（VesselLoad）に足しているだけ。荷台の円錐形の山は VesselLoad の高さ場（`terrain_materials_shots.py conveyor`）。*
+*図 5-1（Genesis の画面、cad_truck、fast、1 回の実行）: 上はベルトを見るカメラ（load + 3 s、t = 18 s）、下は落下点と荷台を見るカメラ（load + 12 s、t ≈ 27 s、荷台 3.0 m³）。**ベルト上と落下流の岩は表示だけ**（`ConveyorFlow`、剛体でも台帳でもない）。台帳では、流量 0.25 m³/s のスカラーを放物線の落下点で荷台（VesselLoad）に足しているだけ。荷台の円錐形の山は VesselLoad の高さ場（`terrain_materials_shots.py conveyor`）。*
 
 ![コンベヤの弾道と台帳の時系列](images/terrain_materials/conveyor_ballistics.png)
 
@@ -385,9 +385,9 @@ soil・crushed_stone は剛体の密度を嵩密度 / (1 − porosity) にする
 
 描画は台帳にも物理にも影響しません。ただし `scene_assets.py` には物理に使われる関数が 2 つあります。剛体粒の形を作る `rock_mesh` / `clod_mesh`（`grain_mesh`）と、fleet の衝突用の地面（`genesis_fleet.add_quarry_collision` の静的な `gs.morphs.Terrain`、1.5 m 格子）の高さを返す `field_heights`（中身は `quarry_pit_field` / `river_pit_field`、表示のメッシュと同じ場）です。シーンは作り直さず、`scene.draw_debug_mesh` のメッシュを差し替えます。
 
-**地形のメッシュ**（`wl_visuals._terrain_meshes`、`genesis_site._draw`、`genesis_fleet._render`）
+**地形のメッシュ**（`wl_visuals._terrain_meshes`、`scene_view.SceneView.pose_scene`、`genesis_fleet._render`）
 - `scene_assets.TerrainTiles`: 32 × 32 セル（3.2 m）のタイルに分け、高さが 1e-4 m を超えて変わったタイルだけを作り直します。隣のタイルと縁の頂点を共有します（すき間なし）。LOD はありません。
-- `scene_assets.grid_mesh`: 1 つの四角形を 2 つの三角形にし、`mask` の頂点に触れる四角形だけを残します。呼ぶ側（`parts/scene_draw.py:terrain_tile_meshes`。`wl_visuals._terrain_meshes`、`genesis_site._draw`、`genesis_fleet._render` が使う）が mask = dh > 0.005 m と、z の +0.02 m（床との z-fighting の回避）を与えます。
+- `scene_assets.grid_mesh`: 1 つの四角形を 2 つの三角形にし、`mask` の頂点に触れる四角形だけを残します。呼ぶ側（`parts/scene_draw.py:terrain_tile_meshes`。`wl_visuals._terrain_meshes`、`SceneView`、`genesis_fleet._render` が使う）が mask = dh > 0.005 m と、z の +0.02 m（床との z-fighting の回避）を与えます。
 - 頂点色 `rendering/shading.py:terrain_colors`: 材料の色 × (0.78 + 0.3·dh/pile_height + noise·amp)。`terrain_detail`（品質 `balanced`・`camera`。どちらのレンダラーでも）のときは、フラクタルノイズ、傾斜による暗化、凹部の陰、初期の高さからの変化（掘り跡）の色を加えます。dh < 0.05 m では床の色に溶かします。
 
 **表示用の石**（`display_stone_diameter` を持つ coarse_rock のときだけ、`wl_visuals.py`、表示だけ。剛体粒プールの有無とは別）
@@ -422,7 +422,7 @@ genesis_wl の列は、既定の動力学的な型です。site と fleet の列
 | 荷台の緩和 | 20 Hz | 100 Hz | 20 Hz |
 | 表示メッシュと描画 | camera_hz 20 Hz | camera_hz 20 Hz | 制御周期 20 Hz |
 
-出典: `genesis_wl.py:GenesisWheelLoaderBackend.step`、`genesis_site.py:SiteSimulator._tick_once`・`_tick_dynamic`・`_pool_tick`、`genesis_fleet.py:FleetSimulator.step`。
+出典: `genesis_wl.py:GenesisWheelLoaderBackend.step`、`machine_scene.py:MachineScene.advance`、`genesis_fleet.py:FleetSimulator.step`。
 
 ![1 tick ごとの処理の割り当て](images/terrain_materials/rates_timeline.png)
 
@@ -481,7 +481,7 @@ genesis_wl の列は、既定の動力学的な型です。site と fleet の列
 | 車輪の支持 | `parts/loader_dynamics.py:LoaderBody.support`（`heightfield.py:support_plane` は同等の単体版） |
 | 剛体粒 | `parts/grain_pool.py:GrainPool`（`cut_sink`、`spill_sink`、`update`、`_spawn`、`apply_cohesion`）、`resolve_grain_pool`、`terrain/heightfield.py:GrainSpec`、`terrain/grain_cohesion.py`、`scene_assets.py:grain_mesh` / `rock_mesh` / `clod_mesh` |
 | 荷台 | `terrain/vessel.py:VesselLoad`；フック `genesis_wl.py:_spill_sink`、`genesis_fleet.py:truck_spill_sink`、`machine_scene.py:MachineScene._spill`、`parts/truck_bed.py:spill_into_beds`；放土 `parts/truck_bed.py:pour_tipped`；質量 `parts/truck_body.py:DumpTruck.update_payload`、`site_physical.py:PhysicalSiteTruck.update_payload` |
-| コンベヤ | `backends/genesis_site.py:ConveyorConfig`、`_dump_truck_tick`、`landing_point`、`stream_points`、`_draw_conveyor_flow` |
+| コンベヤ | `backends/parts/conveyor.py`: `ConveyorConfig`、`Conveyor`（`tick`、`landing_point`、`stream_points`）、`ConveyorFlow` |
 | 運動学的な型の機械 | `site_unit.py:KinematicSiteUnit.tick`、`SiteUnit.place_base`、`SiteUnit.track_tool`；`parts/loader_kinematics.py:KinematicLoader.tick`、`place` |
 | 共有の地形 | `parts/tool.py:_ToolSlot`、`genesis_fleet.py:FleetSimulator.step` |
 | 衝突用の地面 | `genesis_fleet.py:add_quarry_collision`（fleet）、`gs.morphs.Plane`（genesis_wl の `_build`） |

@@ -1353,7 +1353,7 @@ docker compose -f docker/compose.ros2-mio.yaml -f docker/compose.ros2-mio.wsl.ya
 
 cad_backhoe・cad_dozer・cad_truck の `SiteConfig.render_mode` には、`deferred` のほかに `split` がある。**ブリッジの `--render-mode auto`（既定）は、これらの建機では realtime なら `split`、lockstep（とベンチの直接）なら `deferred`**（`SITE_RENDER_MODES`、`make_backend` の `render_wait` で分ける）。`--render-mode deferred` / `split` でどちらかに固定できる（これらの建機だけ。ホイールローダーでは `BridgeConfig` と `make_backend` が拒否）。下の計測は、`--render-mode deferred` と `split` を比べたもの。
 
-**刻みの割り振り**（`coaria.backends.split_render`、`SiteSimulator._render_split_step`。物理 100 Hz・カメラ 20 Hz の例）
+**刻みの割り振り**（`coaria.backends.split_render`、`camera_ticks.CameraTicks.split_step`。物理 100 Hz・カメラ 20 Hz の例）
 
 | 刻み | deferred | split |
 |---|---|---|

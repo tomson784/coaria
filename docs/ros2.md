@@ -1353,7 +1353,7 @@ docker compose -f docker/compose.ros2-mio.yaml -f docker/compose.ros2-mio.wsl.ya
 
 For cad_backhoe, cad_dozer and cad_truck, `SiteConfig.render_mode` has `split` in addition to `deferred`. **The bridge's `--render-mode auto` (default) becomes `split` in realtime and `deferred` in lockstep (and in the bench's direct) for these machines** (`SITE_RENDER_MODES`, split by `render_wait` in `make_backend`). `--render-mode deferred` / `split` fixes one of them (these machines only; for the wheel loader, `BridgeConfig` and `make_backend` reject it). The measurements below compare `--render-mode deferred` and `split`.
 
-**Tick assignment** (`coaria.backends.split_render`, `SiteSimulator._render_split_step`; example with physics at 100 Hz and camera at 20 Hz)
+**Tick assignment** (`coaria.backends.split_render`, `camera_ticks.CameraTicks.split_step`; example with physics at 100 Hz and camera at 20 Hz)
 
 | Tick | deferred | split |
 |---|---|---|

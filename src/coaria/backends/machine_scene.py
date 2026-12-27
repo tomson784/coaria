@@ -33,8 +33,11 @@ the beds pour, and go back into the terrain, a payload or a bed (`scene_grains`)
 Every machine can have sensors of its own (`MachineEntry.lidars`, `.sensor_suite`;
 `scene_sensors`) and a camera on its body ("ego_<name>" of `cameras`). An observation holds, in
 `sensors`, the point clouds and the suite frames released since the previous observation, and the
-latest image of the machine's camera. With a suite its `state` stays empty: what the machine
-measures comes from its sensors and its feedback.
+latest image of the machine's camera, with its depth image right after it. With a suite its `state`
+stays empty: what the machine measures comes from its sensors and its feedback.
+
+A belt conveyor (`conveyor`) feeds the truck bed under its head while `MachineScene.conveyor.on` is
+set.
 
 Pictures are optional (`cameras`, `show_viewer`; `scene_view`). Without them, without grains and
 without a dynamic machine Genesis is not imported."""
@@ -51,6 +54,7 @@ from types import MappingProxyType
 import numpy as np
 
 from coaria.backends.genesis_site import Pile, SiteConfig
+from coaria.backends.parts.conveyor import Conveyor, ConveyorConfig
 from coaria.backends.parts.grain_pool import resolve_pool_size
 from coaria.backends.parts.loader_kinematics import (
     KinematicLoader,
@@ -102,6 +106,8 @@ class MachineEntry:
     joints: Mapping[str, float] | None = None  # role -> start value; None: the model's own
     lidars: tuple[str, ...] = ()  # mount names (`robots.lidar_mounts`), e.g. ("roof",)
     sensor_suite: str = ""  # "<id>/<version>" or a path (`machine_io.find_suite`); "": none
+    # of the simulated body: `site_physical` CrawlerParams / PhysicalTruckParams; None: the model's
+    params: object = None
 
 
 @render_fields()
@@ -121,17 +127,24 @@ class MachineSceneConfig:
     # how the slopes of the terrain and of truck loads slump: "axis" | "isotropic"
     # (HeightfieldTerrain.relax)
     relaxation: str = "isotropic"
+    conveyor: ConveyorConfig | None = None  # `parts.conveyor`
     physics_hz: int = 100
     out_dir: str = "outputs"
     contacts: bool = True  # `machine_contacts`
     grain_pool: int | None = 0  # rigid grains; None: 60 for a material with a GrainSpec, else 0
     grain_cohesion: float = 1.0  # scale of the cohesion and damping of the material (0: dry)
+    grain_spawn_rate: float = 60.0  # grains/s of one machine
+    grain_cut_fraction: float = 0.5  # at most this share of a cut, spill or pour becomes grains
+    grain_settle_time: float = 0.8  # s
+    grain_bucket_max: int = 12  # rigid grains in one bucket
+    hide_parked_grains: bool = True  # draw only the active grains
     # pictures (`scene_view`): without cameras and viewer nothing is drawn, no Genesis
     cameras: tuple[str, ...] = ()  # overview | top | follow_<name> | ego_<name> | camera_fixed
     camera_fixed: Mapping[str, tuple] = field(default_factory=dict)  # name -> (pos, look-at)
+    depth_cameras: tuple[str, ...] = ()  # those of `cameras` with a depth image (`depths`)
     camera_res: tuple[int, int] = (640, 360)
     camera_hz: int = 20
-    render_mode: str = "sync"  # sync | deferred (read back at the next camera tick)
+    render_mode: str = "sync"  # sync | deferred | split (`camera_ticks`)
     renderer: str = "rasterizer"
     render_quality: str = "fast"
     render_randomize: bool | None = None
@@ -139,6 +152,7 @@ class MachineSceneConfig:
     scenery: bool = True
     scenery_field: str = "pit"
     show_viewer: bool = False
+    viewer_realtime_factor: float | None = None  # pacing by the viewer; None: none
     seed: int = 0  # of the pictures (camera model, ground texture, scenery)
     all_images: bool = False  # an observation holds every new image of the ego camera, not the last
     # LiDARs of all machines (`lidar_producer`)
@@ -152,6 +166,9 @@ class MachineSceneConfig:
 
 class SceneMachine(MachineLink):
     """One machine of a `MachineScene`, a `core.interfaces.MachinePort`."""
+
+    # the host of the scene gives the unit its commands itself (`unit.send`), not `send_command`
+    driven_by_host = False
 
     def __init__(self, entry: MachineEntry, cfg: MachineSceneConfig, material, clock: SimClock,
                  timing: dict[str, float]) -> None:
@@ -203,16 +220,10 @@ class SceneMachine(MachineLink):
                 raise ValueError(f"machine {entry.name!r}: {entry.model} has no joints {unknown} "
                                  f"(roles: {', '.join(spec.joints)})")
             kin = spec.kinematics()
-            for role, v in joints.items():
-                lo, hi = kin.limits(spec.joints[role])
-                if not lo <= v <= hi:  # also NaN
-                    raise ValueError(f"machine {entry.name!r}: joints[{role!r}] = {v:g} is "
-                                     f"outside {lo:g} to {hi:g}")
             sc = SiteConfig(machine=entry.model, material=cfg.material, start=tuple(entry.pose),
                             init_joints=joints, physics_hz=cfg.physics_hz, out_dir=str(out),
                             motion=self.motion, resistance=cfg.resistance)
             self.unit = make_site_unit(sc, spec, kin, material, timing)
-            self.unit.check_joint_modes()
             if spec.kind == DUMP_TRUCK:
                 self.bed = HingedBed(self.unit, material, cfg.relaxation)
             schema = site_joint_schema(entry.model)
@@ -220,6 +231,19 @@ class SceneMachine(MachineLink):
             self.work_joints = tuple(spec.joints.values())
             self.drives = self.layout.names
         super().__init__(entry.name, entry.model, schema, clock)
+
+    def check_joints(self) -> None:
+        """ValueError for start joints outside their limits, or for joints that take torques in
+        the kinematic motion model."""
+        if self.kind == WHEEL_LOADER:
+            return
+        u = self.unit
+        for role, v in u.cfg.init_joints.items():
+            lo, hi = u.kin.limits(u.spec.joints[role])
+            if not lo <= v <= hi:  # also NaN
+                raise ValueError(f"machine {self.name!r}: joints[{role!r}] = {v:g} is outside "
+                                 f"{lo:g} to {hi:g}")
+        u.check_joint_modes()
 
     # ------------------------------------------------------------------ episode
     def reset(self, terrain: HeightfieldTerrain) -> None:
@@ -238,6 +262,8 @@ class SceneMachine(MachineLink):
 
     def apply_command(self) -> None:
         """The inputs of this tick to the unit."""
+        if self.driven_by_host:
+            return
         inputs, ok = self.take_inputs()
         self.unit.send(SiteJointCommand(inputs, hold=not ok))
 
@@ -295,9 +321,8 @@ class MachineScene:
 
     def __init__(self, cfg: MachineSceneConfig) -> None:
         self.cfg = cfg
+        self._check_rate(cfg.physics_hz)
         self.tick_ns = 1_000_000_000 // cfg.physics_hz
-        if 1_000_000_000 % cfg.physics_hz or cfg.physics_hz % RELAX_HZ:
-            raise ValueError(f"physics_hz must divide 1e9 and be a multiple of {RELAX_HZ}")
         if cfg.material not in MATERIALS:
             raise ValueError(f"unknown material {cfg.material!r} (choose from "
                              f"{', '.join(MATERIALS)})")
@@ -313,11 +338,14 @@ class MachineScene:
         self.timing = {"machine": 0.0, "terrain": 0.0, "contacts": 0.0}
         self._members = tuple(SceneMachine(e, cfg, self.material, self.clock, self.timing)
                               for e in cfg.machines)
+        self._check_joints()
         self.machines: Mapping[str, SceneMachine] = MappingProxyType(
             {m.name: m for m in self._members})
         self._dynamic = tuple(m for m in self._members if m.dynamic)
         self._beds = tuple(m.bed for m in self._members if m.bed is not None)
         self.n_grains = resolve_pool_size(cfg.grain_pool, self.material, False)
+        self.conveyor = (Conveyor(cfg.conveyor, self.material) if cfg.conveyor is not None
+                         else None)
         self._grains = None
         if self.n_grains:
             from coaria.backends.scene_grains import SceneGrains
@@ -331,12 +359,8 @@ class MachineScene:
         self._monitor = _clash_monitor(self._members) if cfg.contacts else None
         self._view = None
         if cfg.cameras or cfg.show_viewer:
-            from coaria.backends.scene_view import SceneView
-            if cfg.scenery:
-                check_scenery(cfg.scenery_field, cfg.terrain_origin, cfg.terrain_size, cfg.seed)
             self.timing.update(vis=0.0, render=0.0)
-            self._view = SceneView(cfg, self._members, self.material, self.timing,
-                                   self._grains)
+            self._view = self._make_view()
         self._images: dict[str, list[SensorFrame]] = {}  # by machine, with `all_images`
         self._image_ns: dict[str, int] = {}
         self._sensors = None
@@ -346,14 +370,44 @@ class MachineScene:
             self.timing["sensors"] = 0.0
         self._connected = False
         self._new_episode()
-        check_start(self._members, self.terrain, cfg.piles)
+        self._check()
+
+    def _make_view(self):
+        from coaria.backends.scene_view import SceneView
+        return SceneView(self.cfg, self._members, self.material, self.timing, self._grains,
+                         self.conveyor)
+
+    def _check_rate(self, hz: int) -> None:
+        if 1_000_000_000 % hz or hz % RELAX_HZ:
+            raise ValueError(f"physics_hz must divide 1e9 and be a multiple of {RELAX_HZ}")
+
+    def _check_joints(self) -> None:
+        for m in self._members:
+            m.check_joints()
+
+    def _check(self) -> None:
+        """ValueError for a start that does not work out, or a background without room."""
+        c = self.cfg
+        if self._view is not None and c.scenery:
+            check_scenery(c.scenery_field, c.terrain_origin, c.terrain_size, c.seed)
+        check_start(self._members, self.terrain, c.piles)
 
     # ------------------------------------------------------------------ backend
-    def connect(self) -> None:
+    def build(self) -> None:
+        """The simulated bodies and grains where the machines stand now, once; nothing without
+        them."""
+        if self.cfg.show_viewer:  # Genesis opens a viewer only while no other scene is built
+            self._view.build()
         if (self._dynamic or self.n_grains) and self._physics is None:
             from coaria.backends.scene_physics import ScenePhysics
-            self._new_episode()  # the bodies are built where the machines start
             self._physics = ScenePhysics(self.cfg, self._dynamic, self._grains)
+            if self._grains is not None:
+                self._grains.restart(self.terrain)
+
+    def connect(self) -> None:
+        if self._physics is None:
+            self._new_episode()  # the bodies are built where the machines start
+            self.build()
         if self._sensors is not None:
             self._sensors.connect()
         self._connected = True
@@ -380,7 +434,7 @@ class MachineScene:
         self.clock.restart()
         self._new_episode()
         if self._view is not None:
-            self._view.render(self.terrain, 0)
+            self._view.render(0)
             self._keep_images()
 
     def step(self, ticks: int = 1) -> dict[str, Observation]:
@@ -392,7 +446,8 @@ class MachineScene:
 
     def observe(self) -> dict[str, Observation]:
         """The observation of every machine by name. The image of its own camera ("ego_<name>")
-        is in its `sensors` as "camera_ego", before the suite frames and the clouds
+        is in its `sensors` as "camera_ego" (with a depth image: a second frame under this name,
+        encoding 32FC1), before the suite frames and the clouds
         ("lidar_<mount>"), which are handed out once."""
         own = self._sensors.by_name if self._sensors is not None else {}
         return {m.name: m.observe(self._ego_frames(m.name)
@@ -402,13 +457,19 @@ class MachineScene:
     def _ego_frames(self, name: str) -> tuple[SensorFrame, ...]:
         if self.cfg.all_images:
             return tuple(self._images.pop(name, ()))
-        return (self._ego_frame(name),) if f"ego_{name}" in self.frames else ()
+        return self._ego_images(name) if f"ego_{name}" in self.frames else ()
 
-    def _ego_frame(self, name: str, copy: bool = False) -> SensorFrame:
-        img = self.frames[f"ego_{name}"]
-        st = Stamp(self.frame_stamps[f"ego_{name}"], ClockDomain.SIM, self.clock.epoch)
-        return SensorFrame("camera_ego", st, "camera_ego_optical", "rgb8", img.shape, "uint8",
-                           "cpu", img.copy() if copy else img)
+    def _ego_images(self, name: str, copy: bool = False) -> tuple[SensorFrame, ...]:
+        """The latest image of the ego camera, with its depth image if it has one."""
+        cam = f"ego_{name}"
+        img, depth = self.frames[cam], self.depths.get(cam)
+        st = Stamp(self.frame_stamps[cam], ClockDomain.SIM, self.clock.epoch)
+        rgb = SensorFrame("camera_ego", st, "camera_ego_optical", "rgb8", img.shape, "uint8",
+                          "cpu", img.copy() if copy else img)
+        if depth is None:
+            return (rgb,)
+        from coaria.rendering.depth_image import depth_sensor_frame
+        return rgb, depth_sensor_frame("ego", st, depth)
 
     def _keep_images(self) -> None:
         """`all_images`: the images that are new since the last call, for the observations."""
@@ -417,7 +478,7 @@ class MachineScene:
                 ns = self.frame_stamps.get(f"ego_{m.name}")
                 if ns != self._image_ns.get(m.name):
                     self._image_ns[m.name] = ns
-                    self._images.setdefault(m.name, []).append(self._ego_frame(m.name, True))
+                    self._images.setdefault(m.name, []).extend(self._ego_images(m.name, True))
 
     # ------------------------------------------------------------------ sensors
     def sensor_setups(self) -> dict[str, SensorSetup]:
@@ -441,17 +502,23 @@ class MachineScene:
     @property
     def frames(self) -> Mapping[str, np.ndarray]:
         """The latest image of every camera (h, w, 3), rgb8."""
-        return self._view.frames if self._view is not None else {}
+        return self._view.ticks.frames if self._view is not None else {}
 
     @property
     def frame_stamps(self) -> Mapping[str, int]:
         """The acquisition time [ns] of each of `frames`."""
-        return self._view.stamps if self._view is not None else {}
+        return self._view.ticks.stamps if self._view is not None else {}
+
+    @property
+    def depths(self) -> Mapping[str, np.ndarray]:
+        """The depth image [m] that belongs to the image in `frames`, of each of `depth_cameras`."""
+        return self._view.ticks.depths if self._view is not None else {}
 
     def flush_render(self) -> int:
-        """Read the images still pending (render_mode "deferred", end of a run) into `frames`;
-        the number read."""
-        n = self._view.flush() if self._view is not None else 0
+        """Read the images still on their way (end of a run in another render mode than "sync")
+        into `frames`; the number read."""
+        n = (self._view.flush(self._keep_images if self.cfg.all_images else None)
+             if self._view is not None else 0)
         self._keep_images()
         return n
 
@@ -462,7 +529,7 @@ class MachineScene:
     # ------------------------------------------------------------------ evaluation only
     def total_volume(self) -> float:
         """Bulk volume [m3] of the terrain, of every tool, of every truck bed and of the active
-        grains."""
+        grains. The conveyor adds to it (`conveyor.fed`)."""
         return self.terrain.total_volume() + sum(m.payload_volume for m in self._members)
 
     def ground_truth(self) -> dict[str, dict]:
@@ -500,12 +567,14 @@ class MachineScene:
         for p in c.piles:
             t.add_pile(p.center, p.radius, p.height, p.top_radius, p.length)
         if self._beds or self.n_grains:
-            t.spill_sink = self._spill
+            self._hook_spill(t)
         self.terrain = t
+        if self.conveyor is not None:
+            self.conveyor.reset()
         for m in self._members:
             m.reset(t)
         if self._physics is not None:
-            self._physics.restart()
+            self._restart_bodies()
             if self._grains is not None:
                 self._grains.restart(t)
         if self._monitor is not None:
@@ -516,6 +585,13 @@ class MachineScene:
         self._image_ns.clear()
         if self._sensors is not None:
             self._sensors.reset(self.clock.epoch)
+
+    def _hook_spill(self, t: HeightfieldTerrain) -> None:
+        # a function, not the method: a deep copy of the terrain does not copy the scene
+        t.spill_sink = lambda out, geom, pose: self._spill(out, geom, pose)
+
+    def _restart_bodies(self) -> None:
+        self._physics.restart()
 
     def _tool_cells(self, but: SceneMachine | None = None) -> np.ndarray | None:
         """Cells that the tools occupy, without that of `but`: no material flows into them."""
@@ -528,10 +604,11 @@ class MachineScene:
         return spill_into_beds(self._beds, out, geom, pose, lambda missed: None,
                                None if self._grains is None else self._grains.spill)
 
-    def _tick(self) -> None:
-        """One physics tick: every command, every machine with its tool in the order of the
-        configuration, the loads of the truck beds, one relaxation of the slopes, the step of the
-        simulated bodies and grains, the clock."""
+    def advance(self) -> None:
+        """The physics of one tick: every command, every machine with its tool in the order of the
+        configuration, the conveyor, the loads of the truck beds, one relaxation of the slopes, the
+        step of the simulated bodies and grains, the clock. `step` adds the contact report, the
+        pictures and the sensors."""
         t, now = self.terrain, self.clock.stamp()
         for m in self._members:
             m.apply_command()
@@ -543,8 +620,10 @@ class MachineScene:
         t.other_blocked = None
         if self._grains is not None:
             self._grains.source(None)
-        if self._beds:
+        if self._beds or self.conveyor is not None:
             t0 = time.perf_counter()
+            if self.conveyor is not None:
+                self.conveyor.tick(self.dt, self._beds, t)
             for bed, grains in zip(self._beds, self._pour, strict=True):
                 bed.tick(self.dt, t, grains)
             self.timing["terrain"] += time.perf_counter() - t0
@@ -568,13 +647,18 @@ class MachineScene:
                 self._grains.after_step()
                 self.timing["grains"] += t1 - t0 + time.perf_counter() - t2
         self.clock.tick += 1
+
+    def _tick(self) -> None:
+        self.advance()
+        t = self.terrain
         if self._monitor is not None \
                 and self.clock.tick % (self.cfg.physics_hz // CONTACT_HZ) == 0:
             t0 = time.perf_counter()
             self._monitor.update(self.clock.tick * self.dt)
             self.timing["contacts"] += time.perf_counter() - t0
-        if self._view is not None and self.clock.tick % self._view.every == 0:
-            self._view.render(t, self.clock.tick * self.tick_ns)
+        if self._view is not None:
+            self._view.after_tick(self.clock.tick, self.clock.tick * self.tick_ns,
+                                  self.clock.tick % self._view.every == 0)
             self._keep_images()
         if self._sensors is not None:
             t0 = time.perf_counter()

@@ -171,12 +171,13 @@ The rigid grain layer (`GrainPool`) lives with the Genesis backends (`backends/p
 
 ### 5.1 How it is connected now
 
-**Backends have no setting for choosing the terrain class.** The `reset` of each backend creates `HeightfieldTerrain(...)` directly.
+**Backends have no setting for choosing the terrain class.** Each backend creates `HeightfieldTerrain(...)` directly when an episode starts.
 
 | Backend | Where it is created |
 |---|---|
 | `genesis_wl.GenesisWheelLoaderBackend.reset` | `HeightfieldTerrain(c.terrain_size[0], ...)` |
-| `genesis_site.SiteSimulator.reset` | Same as above |
+| `machine_scene.MachineScene._new_episode` (also `genesis_site`) | Same as above (one shared by all machines) |
+| `site_own_scene.OwnSceneSite._new_episode` (`genesis_site` with particles, the GPU, the ray tracer or Nyx) | Same as above |
 | `genesis_fleet` | Same as above (one shared by all tools) |
 | Asynchronous rendering worker (`wl_render_worker`) | A copy for display. It only receives `height`, `revision`, and `payload_volume` |
 
