@@ -1136,7 +1136,10 @@ def physics_label(kind: str, motion: str, ncam: int, pool: int, granular: str) -
     docs/bench/rtf_matrix_2026-12-09.csv. `motion` "dynamic" | "kinematic" (old "physical" ok)."""
     dyn = LEGACY_MOTION.get(motion, motion) == "dynamic"
     if kind in ("dig", "tl"):
-        return "genesis_rigid" if dyn else "genesis_kinematic"
+        if dyn:
+            return "genesis_rigid"
+        built = ncam or pool or granular != "t0"  # else no Genesis scene
+        return "genesis_kinematic" if built else "kinematic_numpy"
     if kind == "fleet":
         return "genesis_fleet" + ("_physical" if dyn else "")
     if dyn:

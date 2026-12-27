@@ -481,6 +481,10 @@ def test_s4_legacy_motion_column_and_values(tmp_path):
     assert sw.physics_label("fleet", "dynamic", 0, 0, "t0") == "genesis_fleet_physical"
     assert sw.physics_label("dig", "physical", 0, 0, "t0") == "genesis_rigid"
     assert sw.physics_label("site", "dynamic", 0, 0, "t0") == "genesis_rigid_site"
+    # a kinematic wheel loader has a Genesis scene only for pictures, grains or particles
+    assert sw.physics_label("dig", "kinematic", 0, 0, "t0") == "kinematic_numpy"
+    for ncam, pool, layer in ((1, 0, "t0"), (0, 60, "t0"), (0, 0, "mpm")):
+        assert sw.physics_label("tl", "kinematic", ncam, pool, layer) == "genesis_kinematic"
 
 
 def test_append_csv_refuses_to_rewrite_evidence():

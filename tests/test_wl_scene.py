@@ -126,10 +126,11 @@ def test_the_same_run_as_with_a_scene_of_its_own(tmp_path, kw):
         assert a[0] == b[0] and np.array_equal(a[1], b[1]) and a[2:] == b[2:]
 
 
-def test_the_pictures_show_a_kinematic_machine_without_grains_moving(tmp_path):
+@pytest.mark.parametrize("cls", [GenesisWheelLoaderBackend, OwnSceneLoader])
+def test_the_pictures_show_a_kinematic_machine_without_grains_moving(tmp_path, cls):
     pytest.importorskip("genesis")
-    be = GenesisWheelLoaderBackend(_cfg(tmp_path, motion="kinematic", grain_pool=0,
-                                        cameras=("side",), camera_res=(160, 96)))
+    be = cls(_cfg(tmp_path, motion="kinematic", grain_pool=0, cameras=("side",),
+                  camera_res=(160, 96)))
     be.connect()
     first = be._frames["side"][0].copy()
     for k in range(20):
