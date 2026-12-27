@@ -16,9 +16,8 @@
    the T0 outline (envelope), the drawn inner outline, the MPM collision plates, the cutting
    edge and the lip; dump truck: the bed mesh cut at y = 0 against the [bed] floor box;
 5. loads the package's converter and sensor suites with the machine's joint schema;
-6. `--run S`: S seconds of the kinematic demo, headless on the CPU (excavator / dozer / dump
-   truck: no Genesis scene unless the grain pool is on, `--grains 0` keeps it off; wheel
-   loader: a Genesis CPU scene), and prints the carried volume. A custom machine
+6. `--run S`: S seconds of the kinematic demo, headless on the CPU (no Genesis scene unless
+   the grain pool is on; `--grains 0` keeps it off, a wheel loader runs without), and prints the carried volume. A custom machine
    (`coaria.machines.check_custom`): the report of step 3 adds the drive modes, efforts against
    the holding torques and the tool capacity per joint limit; the figure adds a front view;
    `--run` is a joint-level step procedure (`--motion`, dynamic by default when a joint is in
@@ -483,7 +482,7 @@ def run_demo(name: str, seconds: float, grains: int = 0) -> dict:
 
 
 def run_wl_demo(name: str, seconds: float) -> dict:
-    """The kinematic dig of run_dig.py (Genesis CPU scene, no grains, no scenery)."""
+    """The kinematic dig of run_dig.py (no grains, no scenery, no Genesis scene)."""
     import time
 
     from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfig

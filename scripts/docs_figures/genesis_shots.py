@@ -202,7 +202,7 @@ def shot_support_boxes(compose_only: bool) -> None:
 
         def on_step(be, k):
             for o in drawn:
-                be.scene.clear_debug_object(o)
+                be.vis.scene.clear_debug_object(o)
             drawn.clear()
             if not np.any(be.gt.wheel_support_h > 0):
                 return
@@ -217,7 +217,7 @@ def shot_support_boxes(compose_only: bool) -> None:
                 T[:3, 3] = p
                 m = trimesh.creation.box(extents=(2.0, 0.8, 1.0))
                 m.visual.face_colors = (255, 40, 200, 150)
-                drawn.append(be.scene.draw_debug_mesh(m, T=T))
+                drawn.append(be.vis.scene.draw_debug_mesh(m, T=T))
                 lo, hi = np.array([-1.0, -0.4, -0.5]), np.array([1.0, 0.4, 0.5])
                 w = trimesh.creation.box(bounds=np.stack([lo, hi]))
                 for a, b in w.edges_unique:  # outline (the 12 box edges, not the diagonals)
@@ -226,7 +226,7 @@ def shot_support_boxes(compose_only: bool) -> None:
                     p0, p1 = (T[:3, :3] @ w.vertices[[a, b]].T).T + T[:3, 3]
                     seg = trimesh.creation.cylinder(radius=0.02, segment=np.stack([p0, p1]))
                     seg.visual.face_colors = (255, 0, 160, 255)
-                    drawn.append(be.scene.draw_debug_mesh(seg))
+                    drawn.append(be.vis.scene.draw_debug_mesh(seg))
 
         run_dig(s, ("support",), (1280, 720), "fast", 14.0, 2, stop_phase="curl",
                 on_step=on_step, camera_fixed={"support": ((3.5, -10.6, 1.8), (8.6, -0.5, 0.6))})

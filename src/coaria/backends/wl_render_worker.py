@@ -220,7 +220,7 @@ def _worker_main(cfg, conn, height_name: str, height_shape, frame_names: dict,
         from coaria.backends.parts.grain_pool import EntityVisibility, GrainPool
         from coaria.backends.parts.util import _disable_marker_xray
         from coaria.backends.render_setup import quality_of, scene_kwargs, vis_options
-        from coaria.backends.wl_visuals import WLVisuals
+        from coaria.backends.wl_visuals import WLVisuals, machine_qpos
         from coaria.robots.dump_truck import pose_matrix
         from coaria.robots.wheel_loader import MODELS
         from coaria.terrain.heightfield import MATERIALS, BucketPose, HeightfieldTerrain
@@ -270,7 +270,7 @@ def _worker_main(cfg, conn, height_name: str, height_shape, frame_names: dict,
             if snap is None:
                 break
             t1 = time.perf_counter()
-            robot.set_qpos(snap["qpos"])
+            robot.set_qpos(machine_qpos(robot, snap["machine"]))
             if rocks is not None and snap["grains"] is not None:
                 pos, quat, active = snap["grains"]
                 solver.set_base_links_pos(pos, rock_links)

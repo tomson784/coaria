@@ -276,14 +276,15 @@ def gl_info(cams) -> dict:
 # ---------------------------------------------------------------------------- wheel loader
 def _wl_backend(motion: str, control_mode: str = "action", grains: int | None = 0,
                 material: str = "soil", truck: bool = False, cameras: tuple = (),
-                render: str = "sync", lidar: dict | None = None):
+                render: str = "sync", more: dict | None = None):
+    """more: other fields of the configuration."""
     from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfig
     common = {"scenery": True, "scenery_field": "pit", "plant": "cad",
               "render_mode": "deferred", "device": "cpu", "motion": motion,
-              "grain_pool": grains, "seed": 0, "out_dir": str(GOLDEN / "_work" / "outputs"),
-              **(lidar or {})}
+              "grain_pool": grains, "seed": 0, "out_dir": str(GOLDEN / "_work" / "outputs")}
     if cameras:
         common.update(cameras=cameras, camera_res=CAMERA_RES, render_mode=render, camera_hz=5)
+    common.update(more or {})
     params = None
     if truck:
         from coaria.backends.truck_scenario import truck_loading_config
@@ -429,10 +430,10 @@ def run_wl(ticks: int, motion: str, mode: str = "action", grains: int | None = 0
            material: str = "soil", truck: bool = False, cameras: tuple = (),
            render: str = "sync", trace: bool = False, episodes: int = 1,
            prepare: bool = False, record: tuple = (), depth: tuple = (),
-           particles: dict | None = None) -> dict:
+           config: dict | None = None) -> dict:
     """episodes: runs of `ticks` steps with a reset in between. prepare: `prepare_next_tick`
     after every step, as the lockstep bridge does. record: additional fields (RECORDS). depth:
-    cameras with a depth image. particles: configuration of the particle mode (GPU)."""
+    cameras with a depth image. config: other fields of the configuration."""
     _check_record(record, RECORDS)
     log = DrawLog(trace) if cameras else None
     lidar = None
@@ -442,7 +443,7 @@ def run_wl(ticks: int, motion: str, mode: str = "action", grains: int | None = 0
                  "lidar_objects": "all" if {"lidar_objects", "scans"} & set(record) else "off"}
     be, params = _wl_backend(motion, mode, grains, material, truck, cameras, render,
                              {**(lidar or {}), **({"depth_cameras": depth} if depth else {}),
-                              **(particles or {})})
+                              **(config or {})})
     steps = be.cfg.physics_hz // CONTROL_HZ
     if truck:
         from coaria.backends.truck_scenario import make_policy
@@ -515,6 +516,8 @@ def run_wl(ticks: int, motion: str, mode: str = "action", grains: int | None = 0
         out["final"]["machine_contacts"] = ser(be.machine_contacts())
     if log and render != "sync":
         out["final"].update(flushed=be.flush_render(), draw=drawn())
+        if episodes > 1:
+            out["final"].update(drain_dropped=be.drain_dropped, reset_dropped=be.reset_dropped)
     be.disconnect()
     return out
 
@@ -1185,6 +1188,30 @@ SCENARIOS = {
     "draw_site_cad_truck_cameras": (
         run_site, {"machine": "cad_truck", "motion": "dynamic", "trace": True,
                    "cameras": ("chase", "closeup", "cab", "orbit")}, 120, True),
+    # the wheel loader with other options than the defaults
+    "wl_dynamic_grains_simple_reset": (
+        run_wl, {"motion": "dynamic", "grains": None, "material": "crushed_stone",
+                 "episodes": 2, "config": {"resistance": "simple"}}, 180, True),
+    "wl_dynamic_options": (
+        run_wl, {"motion": "dynamic", "config": {
+            "wheel_support": False, "substeps": 4, "terrain_hz": 10, "log_contacts": True}},
+        180, True),
+    "draw_wl_dig_kinematic_plain": (
+        run_wl, {"motion": "kinematic", "cameras": ("side",), "trace": True,
+                 "config": {"scenery": False, "shadow": False}}, 240, True),
+    "draw_wl_dig_dynamic_cameras": (
+        run_wl, {"motion": "dynamic", "grains": None, "material": "crushed_stone", "trace": True,
+                 "cameras": ("cab", "chase", "closeup", "front", "ego"),
+                 "config": {"render_quality": "balanced", "ego_mount": {
+                     "parent": "base", "xyz": (0.4, 0.1, 3.0), "rpy_deg": (0.0, 15.0, 5.0),
+                     "vfov_deg": 70.0}}}, 160, True),
+    "draw_wl_truck_loading_kinematic_async": (
+        run_wl, {"motion": "kinematic", "grains": None, "material": "crushed_stone",
+                 "truck": True, "cameras": ("truck_side",), "render": "async"}, 400, True),
+    "draw_wl_dig_deferred_reset": (
+        run_wl, {"motion": "dynamic", "grains": None, "material": "crushed_stone",
+                 "cameras": ("ego", "side"), "render": "deferred", "depth": ("ego",),
+                 "trace": True, "episodes": 2}, 130, True),
     # LiDAR scans
     "wl_dynamic_scans": (run_wl, {"motion": "dynamic", "grains": None, "record": ("scans",),
                                   "material": "crushed_stone"}, 120, True),
@@ -1202,7 +1229,7 @@ SCENARIOS = {
     # particles (GPU)
     "gpu_wl_mpm_region": (
         run_wl, {"motion": "kinematic", "material": "soil", "record": ("patch",),
-                 "particles": {"granular": "mpm", "granular_scene": "small_pile",
+                 "config": {"granular": "mpm", "granular_scene": "small_pile",
                                "device": "gpu"}}, 200, True),
     "gpu_site_cad_backhoe_mpm_region": (
         run_site, {"machine": "cad_backhoe", "motion": "kinematic", "record": ("patch",),

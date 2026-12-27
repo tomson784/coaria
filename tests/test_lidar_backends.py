@@ -665,7 +665,8 @@ def test_cad_wl_lidar_mesh_mode_sees_bucket_cylinders_and_truck_on_genesis(motio
     cfg, _ = truck_loading_config(model="cad_wl", truck="cad_truck", motion=motion,
                                   lidars=("roof",), lidar_wait=True, grain_pool=0,
                                   lidar_objects="all",
-                                  lidar_pattern="generic32", out_dir=str(tmp_path))
+                                  lidar_pattern="generic32", out_dir=str(tmp_path),
+                                  cameras=("side",), camera_res=(64, 36), camera_hz=1)
     be = GenesisWheelLoaderBackend(cfg)
     be.enable_lidar_drain(16)
     be.enable_lidar_debug(16)

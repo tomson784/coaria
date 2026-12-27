@@ -195,7 +195,7 @@ def test_the_dynamic_wheel_loader_takes_the_wedge(monkeypatch, tmp_path):
     with pytest.raises(ValueError, match=REFUSED):
         _wl(tmp_path, motion="dynamic", resistance="wedge", model="other_wl")
     be = _wl(tmp_path, motion="dynamic", model="other_wl")
-    be._connected, be.scene = True, SimpleNamespace(reset=lambda: pytest.fail("reset"))
+    be._connected, be._host = True, SimpleNamespace(new_episode=lambda: pytest.fail("reset"))
     be.cfg.resistance = "wedge"
     with pytest.raises(ValueError, match=REFUSED):
         be.reset()
@@ -277,8 +277,6 @@ def _same(a, b, where=""):
 def _run_wl(tmp_path, resistance):
     from coaria.policies.wheel_loader_dig import DigParams, WheelLoaderDigPolicy
     be = _wl(tmp_path, motion="kinematic", resistance=resistance)
-    be._built, be.patches = True, None
-    be.scene = SimpleNamespace(reset=lambda: None)
     be.connect()
     c = be.cfg
     pol = WheelLoaderDigPolicy(5 * be.tick_ns, DigParams(

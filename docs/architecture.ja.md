@@ -199,7 +199,7 @@ flowchart TD
 |---|---|---|---|---|---|
 | `mock` | `backends/mock.py` | なし（玩具の状態遷移） | `Action` | なし | なし |
 | `mock_machine` | `backends/mock_machine.py` | なし。駆動モデル（`machines.wheel_loader`）＋質点の速度＋関節角の積分 | `MachineCommand` | なし | なし |
-| `genesis_wl` | `backends/genesis_wl.py` | 既定の動力学的な型（`motion="dynamic"`）は Genesis の剛体（ホイールローダー、車輪支持の箱、剛体粒プール、トラックの箱）。運動学的な型（`motion="kinematic"`）は車体と関節の姿勢を指令から直接置く。実験的な粒子のパッチ（`granular`、[granular_entities.ja.md](granular_entities.ja.md)）もある | `Action`、`MachineCommand`（`control_mode="machine"`、§11.1）、関節の指令（`control_mode="joint"`） | T0 | sync / async（ワーカー） / deferred |
+| `genesis_wl` | `backends/genesis_wl.py`、`backends/wl_scene.py` | ホイールローダー 1 台と、置くこともできる停車したダンプトラック。機械が 1 台の `machine_scene` として動く。粒子、GPU、レイトレーサ、Nyx を使うときは専用のシーンで動く（`backends/wl_own_scene.py`）。既定の動力学的な型（`motion="dynamic"`）は Genesis の剛体（ホイールローダー、車輪支持の箱、剛体粒プール、トラックの箱）。運動学的な型（`motion="kinematic"`）は車体と関節の姿勢を指令から直接置く。実験的な粒子のパッチ（`granular`、[granular_entities.ja.md](granular_entities.ja.md)）もある | `Action`、`MachineCommand`（`control_mode="machine"`、§11.1）、関節の指令（`control_mode="joint"`） | T0 | sync / async（ワーカー） / deferred |
 | `genesis_site` | `backends/genesis_site.py`、`backends/site_scene.py` | バックホウ・ドーザー・ダンプトラックのどれか 1 台。機械が 1 台の `machine_scene` として動く。粒子、GPU、レイトレーサ、Nyx を使うときは専用のシーンで動く（`backends/site_own_scene.py`）。既定の動力学的な型（`motion="dynamic"`）は Genesis の剛体（`backends/site_physical.py`）。運動学的な型（`motion="kinematic"`）では、機械の物理はなし（Genesis は描画に使い、剛体粒プールか粒子があるときだけ step する） | 暫定の `SiteDriveCommand`（`robots/site_commands.py`）。関節ごとの指令（`SiteJointCommand`）は `backends/site_joint.py` | T0＋剛体粒（`run_site.py` の既定。`--grains 0` で T0 だけ） | sync / deferred / split |
 | `genesis_fleet` | `backends/genesis_fleet.py` | Genesis の剛体: ダンプトラックと、既定の剛体粒プール、両方の道具の非表示の代理（粒とだけ当たる。動力学的な型のホイールローダーは代理を使わず、バケット自身が粒に当たる）。バックホウ（油圧ショベル）とホイールローダーも、既定の動力学的な型（`motion="dynamic"`）では Genesis の剛体（バックホウは `backends/site_physical.py`、ホイールローダーは `backends/fleet_physical.py`）。`motion="kinematic"` では運動学的な型 | バックホウ: 暫定の `SiteDriveCommand`。ホイールローダー: `Action` | T0（共有）＋剛体粒（`--grains 0` で T0 だけ） | sync / deferred |
 | `machine_scene` | `backends/machine_scene.py` | 名前を付けた機械を何台でも動かす。運動モデルは機械ごと。既定の動力学的な型の機械は Genesis の剛体で、物理だけのシーンに入る（`backends/scene_physics.py`、CPU）。描画は別のシーン（`backends/scene_view.py`）。剛体粒は任意で、すべての機械が共有する（`backends/scene_grains.py`）。機械ごとに LiDAR とセンサーセットを付けられる（`backends/scene_sensors.py`）。ベルトコンベヤも置ける（`backends/parts/conveyor.py`）。全機械が運動学的な型で、粒もカメラもビューアもなければ、Genesis を読み込まない | 機械ごとに、関節ごとの `MachineCommand` | T0（共有） | sync / deferred / split |
@@ -208,7 +208,7 @@ flowchart TD
 
 - `genesis_wl` は `RobotBackend` / `SimulationBackend` のプロトコルを満たします（`connect`、`disconnect`、`observe`、`send_action`、`reset`、`step`）。`genesis_site` と `genesis_fleet` はデモ用のシミュレータで、このプロトコルの形ではありません（`SiteSimulator.send/step`、`FleetSimulator.step`）。
 - 機械のユニット: ユニット（`backends/parts/unit.py`）は機械 1 台を受け持ち、その姿勢、関節、指令の目標、道具の姿勢と、動力学的な型ではシミュレーションの剛体を持ちます。残り（地形、粒、粒子、荷台の荷、センサー、`scene.step`、時計）はホスト（`GenesisWheelLoaderBackend`、`MachineScene`、`FleetSimulator`）が持ち、地形をユニットに渡します。
-  - `genesis_wl`: `KinematicLoader` か `DynamicLoader`（`parts/loader_kinematics.py`、`parts/loader_dynamics.py`）。
+  - `genesis_wl`: `MachineScene` の中の 1 台です。`KinematicLoader` か `DynamicLoader`（`parts/loader_kinematics.py`、`parts/loader_dynamics.py`）です。
   - `genesis_site`: `MachineScene` の中の 1 台です。`KinematicSiteUnit`、`CrawlerUnit`、`TruckUnit` のどれかで、`make_site_unit`（`backends/site_unit.py`）が選びます。
   - `genesis_fleet`: バックホウは `make_site_unit` で作り、ホイールローダーは `KinematicLoader` か `PhysicalLoader`（`backends/fleet_physical.py`）です。ダンプトラックはユニットではありません（`parts/truck_body.py` の `DumpTruck`）。
   - `machine_scene`（`MachineScene`）: ホイールローダーは `PhysicalLoader` か `KinematicLoader`、ほかは `make_site_unit` で作ります。1 台ごとに `SceneMachine` が 1 つあります。
@@ -268,6 +268,8 @@ flowchart TD
   - 関節は Genesis の位置制御（PD）。車輪は速度制御で、目標を 1.5 m/s² で傾斜させる。車輪のトルクの上限は `tractive_force / 4 × r`。
   - これらの値は暫定で、機械の値ではありません。
 - `control_mode="machine"` では、`_apply_action` の代わりに `_apply_machine` を呼びます（§11.1）。`"joint"` では `_apply_joint` です。
+- シミュレーションの剛体と、描く機械は、別々の Genesis のシーンにあります（§5.3 の `machine_scene`）。指令の適用、`_terrain_tick`、`_update_support` はバックエンドが行い、`MachineScene.advance` が上の順に呼びます。剛体、粒、カメラ、ビューアのどれもなければ、Genesis を読み込みません。
+- 粒子、GPU、レイトレーサ、Nyx を使うとき（`wl_own_scene.OwnSceneLoader`）は、物理と描画を 1 つの Genesis のシーンで行います。順番は同じです。
 - 地形と Genesis の結合は外力（レンチ）1つです。土山は Genesis の衝突体ではなく、車輪だけが支持の箱に乗ります。
 
 ### 5.3 `genesis_site` と `genesis_fleet`

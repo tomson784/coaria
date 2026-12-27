@@ -24,7 +24,8 @@ REPO = Path(__file__).resolve().parents[1]
 
 def test_kinematic_dig_cuts_keeps_the_ledger_and_feeds_no_reaction_back(tmp_path):
     cfg = GenesisWLConfig(model="cad_wl", material="soil", motion="kinematic",
-                          scenery=False, out_dir=str(tmp_path))
+                          scenery=False, out_dir=str(tmp_path), cameras=("side",),
+                          camera_res=(64, 36), camera_hz=1)
     be = GenesisWheelLoaderBackend(cfg)
     assert be.cfg.wheel_support is False and be.cfg.grain_pool == 60
     spec = MODELS["cad_wl"]

@@ -148,11 +148,11 @@ def _np(x) -> np.ndarray:
 
 def rerender(be, meshes) -> dict[str, np.ndarray]:
     """Draw the overlay meshes, render every camera again at the same tick, remove them."""
-    objs = [be.scene.draw_debug_mesh(m) for m in meshes]
+    objs = [be.vis.scene.draw_debug_mesh(m) for m in meshes]
     be._render_cameras()
     out = {f"{n}_ov": np.asarray(rgb).copy() for n, (rgb, _) in be._frames.items()}
     for o in objs:
-        be.scene.clear_debug_object(o)
+        be.vis.scene.clear_debug_object(o)
     return out
 
 

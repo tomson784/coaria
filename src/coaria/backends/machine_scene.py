@@ -290,6 +290,33 @@ class SceneMachine(MachineLink):
         self.unit.support(terrain)
         self._timing["terrain"] += time.perf_counter() - t0
 
+    # ------------------------------------------------------------------ simulated body
+    def add_body(self, scene, gs, cfg, hollow_bucket: bool) -> None:
+        """The body of a dynamic machine into a Genesis scene that is not built yet."""
+        from coaria.backends.site_physical import add_tool_affinity
+        u = self.unit
+        if self.kind == WHEEL_LOADER:
+            u.add_entities(scene, gs, hollow_bucket=hollow_bucket, visible=False)
+            add_tool_affinity(u.entity)
+        else:
+            u.add_entities(scene, gs, Path(cfg.out_dir) / self.name, self.entry.params)
+            add_tool_affinity(u.phys.entity)
+
+    def bind_body(self) -> None:
+        """After the scene is built."""
+        self.unit.post_build()
+
+    def restart_body(self) -> None:
+        """At the start pose at rest, after a reset of the scene."""
+        self.unit.supports_parked()
+        self.unit.restart()
+
+    def read_body(self) -> None:
+        """The state of the body after a step."""
+        self.unit.sync()
+        if self.kind != WHEEL_LOADER:
+            self.unit.t += self.unit.dt
+
     @property
     def payload_volume(self) -> float:
         """Bulk volume [m3] in the tool, or in the bed of a dump truck. For evaluation only."""
@@ -336,8 +363,7 @@ class MachineScene:
         self.dt = 1.0 / cfg.physics_hz
         self.clock = SimClock(self.tick_ns)
         self.timing = {"machine": 0.0, "terrain": 0.0, "contacts": 0.0}
-        self._members = tuple(SceneMachine(e, cfg, self.material, self.clock, self.timing)
-                              for e in cfg.machines)
+        self._members = tuple(self._make_member(e) for e in cfg.machines)
         self._check_joints()
         self.machines: Mapping[str, SceneMachine] = MappingProxyType(
             {m.name: m for m in self._members})
@@ -348,8 +374,7 @@ class MachineScene:
                          else None)
         self._grains = None
         if self.n_grains:
-            from coaria.backends.scene_grains import SceneGrains
-            self._grains = SceneGrains(cfg, self.n_grains, self._members, self.material)
+            self._grains = self._make_grains()
             self.timing["grains"] = 0.0
         self._pour = tuple(self._grains.pour(m) if self._grains else None
                            for m in self._members if m.bed is not None)
@@ -371,6 +396,17 @@ class MachineScene:
         self._connected = False
         self._new_episode()
         self._check()
+
+    def _make_member(self, entry: MachineEntry) -> SceneMachine:
+        return SceneMachine(entry, self.cfg, self.material, self.clock, self.timing)
+
+    def _make_grains(self):
+        from coaria.backends.scene_grains import SceneGrains
+        return SceneGrains(self.cfg, self.n_grains, self._members, self.material)
+
+    def _make_physics(self):
+        from coaria.backends.scene_physics import ScenePhysics
+        return ScenePhysics(self.cfg, self._dynamic, self._grains)
 
     def _make_view(self):
         from coaria.backends.scene_view import SceneView
@@ -399,8 +435,7 @@ class MachineScene:
         if self.cfg.show_viewer:  # Genesis opens a viewer only while no other scene is built
             self._view.build()
         if (self._dynamic or self.n_grains) and self._physics is None:
-            from coaria.backends.scene_physics import ScenePhysics
-            self._physics = ScenePhysics(self.cfg, self._dynamic, self._grains)
+            self._physics = self._make_physics()
             if self._grains is not None:
                 self._grains.restart(self.terrain)
 
@@ -609,9 +644,15 @@ class MachineScene:
         configuration, the conveyor, the loads of the truck beds, one relaxation of the slopes, the
         step of the simulated bodies and grains, the clock. `step` adds the contact report, the
         pictures and the sensors."""
-        t, now = self.terrain, self.clock.stamp()
         for m in self._members:
             m.apply_command()
+        self._terrain_part()
+        self._bodies_part()
+        self.clock.tick += 1
+
+    def _terrain_part(self) -> None:
+        """The machines with their tools, the conveyor, the bed loads and the slopes of one tick."""
+        t, now = self.terrain, self.clock.stamp()
         for m in self._members:
             t.other_blocked = self._tool_cells(m)
             if self._grains is not None:
@@ -633,9 +674,12 @@ class MachineScene:
             t.relax(iterations=2)
             t.other_blocked = None
             self.timing["terrain"] += time.perf_counter() - t0
+
+    def _bodies_part(self) -> None:
+        """The simulated bodies and the grains over one tick."""
         if self._physics is not None:
             for m in self._dynamic:
-                m.support(t)
+                m.support(self.terrain)
             t0 = time.perf_counter()
             if self._grains is not None:
                 self._grains.before_step()
@@ -646,7 +690,6 @@ class MachineScene:
             if self._grains is not None:
                 self._grains.after_step()
                 self.timing["grains"] += t1 - t0 + time.perf_counter() - t2
-        self.clock.tick += 1
 
     def _tick(self) -> None:
         self.advance()
