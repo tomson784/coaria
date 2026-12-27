@@ -37,9 +37,11 @@ class Bed(NamedTuple):
 class HingedBed:
     """Tipping bed of a dump truck (`unit`: a `site_unit.SiteUnit` of that kind) with its load in
     the frame of the bed link, so the load tips with it. `rim`: what is heaped above a board falls
-    over it (from the next `clear` on); without it the load has no limit."""
+    over it (from the next `clear` on); without it the load has no limit. `overflow`: how much did
+    [m3] since the last `clear`. `settle_every`: ticks between two relaxations of the load."""
 
     rim = True
+    settle_every = 1
 
     def __init__(self, unit, material: Material, relaxation: str = "isotropic") -> None:
         self.unit, self.material, self.relaxation = unit, material, relaxation
@@ -52,6 +54,8 @@ class HingedBed:
             self.unit.spec.extra["vessel_box"], self.material,
             wall_heights=self.spec.wall_heights if self.rim else None,
             relaxation=self.relaxation)
+        self.overflow = 0.0
+        self._ticks = 0
 
     @property
     def T(self) -> np.ndarray:
@@ -65,11 +69,14 @@ class HingedBed:
     def tick(self, dt: float, terrain: HeightfieldTerrain, grains: Callable | None = None) -> None:
         """The load of one tick: poured when tipped (`grains`: as in `pour_tipped`), then
         relaxed."""
+        due = self._ticks % self.settle_every == 0
+        self._ticks += 1
         if self.load.volume <= 0.0:
             return
         pour_tipped(self.load, self.T, self.unit.spec.extra["vessel_lip"], self.tip, dt, terrain,
                     grains)
-        settle_bed(self, terrain, iterations=2, rate=0.3)
+        if due:
+            self.overflow += settle_bed(self, terrain, iterations=2, rate=0.3)
 
 
 def spill_into_beds(beds: Iterable, out: float, geom: BucketGeometry, pose: BucketPose,

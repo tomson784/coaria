@@ -255,6 +255,7 @@ class PhysicalSiteTruck:
         self.entity.set_dofs_position(np.zeros(1), self.bed_dof)
         self.q_target = 0.0
         self.entity.control_dofs_position(np.zeros(1), self.bed_dof)
+        self._sent = 0.0  # the bed target the simulation holds
         self.truck.drive(0.0, 0.0)
 
     # -- every tick
@@ -270,12 +271,14 @@ class PhysicalSiteTruck:
         qt = self.q_target + bed_rate * dt
         qt = float(np.clip(qt, q - self.p.bed_lead, q + self.p.bed_lead))
         self.q_target = float(np.clip(qt, b.lower, b.upper))
-        self.entity.control_dofs_position(np.array([self.q_target]), self.bed_dof)
+        if self.q_target != self._sent:
+            self.entity.control_dofs_position(np.array([self.q_target]), self.bed_dof)
+            self._sent = self.q_target
 
     def command_wheels(self, omega: np.ndarray, bed_rate: float, dt: float) -> None:
         """Joint-level command: wheel spin velocity targets (rad/s, in the
         order of `truck.wheel_dofs`: axle 0 left, right, axle 1 ...) and the bed rate."""
-        self.truck.entity.control_dofs_velocity(np.asarray(omega, float), self.truck.wheel_dofs)
+        self.truck.spin(np.asarray(omega, float))
         self._bed_target(bed_rate, dt)
 
     def wheel_velocity(self) -> np.ndarray:

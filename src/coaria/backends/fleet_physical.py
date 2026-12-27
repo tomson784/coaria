@@ -1,7 +1,8 @@
-"""Dynamic variant of the fleet's wheel loader: `FleetConfig.motion="dynamic"`.
+"""The dynamic wheel loader of a scene with several machines (`machine_scene.MachineScene`, the
+loading demo of `genesis_fleet`).
 
 The loader is the physical wheel loader of `genesis_wl` (action mode, the machine of
-`run_dig.py` / `run_truck_loading.py`) placed in the fleet's Genesis scene: the same URDF entity
+`run_dig.py` / `run_truck_loading.py`) placed in the Genesis scene of all machines: the same URDF entity
 (hollow bucket with the grain pool, wheel suspension springs, URDF mimic joints), the same dof
 binding (`parts.loader_dynamics.bind_loader`), wheel-velocity drive with the tractive torque limit
 and stiff articulation / boom / bucket position PDs
@@ -16,9 +17,6 @@ Two differences from genesis_wl:
   weight at the profile centroid; all clamped to 1.25 W), as the physical crawlers. With a
   digging resistance other than "simple" it is that of genesis_wl (`LoaderBody.resist`), the
   resistance clamped to 1.25 W.
-
-The excavator of the physical fleet is `site_unit.CrawlerUnit` (cad_backhoe), stepped by the fleet.
-The dump trucks are the fleet's rigid `DumpTruck`s in both variants.
 
 Imports Genesis only through the entities / scene handed in (no module-level import).
 """

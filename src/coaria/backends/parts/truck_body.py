@@ -1,4 +1,4 @@
-"""Dump truck as a rigid body (`DumpTruck`), its route and the display values of the CAD truck
+"""Dump truck as a rigid body (`DumpTruck`) and the display values of the CAD truck
 wheels, shared by the fleet and the dynamic site truck.
 
 No Genesis import: the entity is handed in (`DumpTruck.attach`).
@@ -6,11 +6,11 @@ No Genesis import: the entity is handed in (`DumpTruck.attach`).
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
 
 import numpy as np
 
 from coaria.backends.parts.util import _np, _quat_to_R, _R_to_quat
+from coaria.policies.truck_route import RouteDriver, TruckRoute
 from coaria.robots.dump_truck import (
     DEFAULT_SUSPENSION,
     DumpTruckSpec,
@@ -26,57 +26,31 @@ CAD_TRUCK_WHEELS = tuple(f"wheel_{a}_{s}" for a in ("front", "rear1", "rear2")
                          for s in ("left", "right"))
 
 
-@dataclass
-class TruckRoute:
-    """Straight approach to the loading spot (bed centre `park`, heading `yaw`), then straight on
-    to leave. `approach` / `leave`: distances (m) before / after the spot. reverse_in: the truck
-    backs in to the spot (it starts `approach` m ahead of it, on the side it leaves to), then
-    drives off forward."""
-    park: tuple[float, float]
-    yaw: float
-    approach: float = 30.0
-    leave: float = 20.0  # inside the quarry pit (the scenery wall is beyond)
-    reverse_in: bool = False
-    max_speed: float = 4.0  # m/s (about 14 km/h on site)
-    accel: float = 1.0  # m/s^2
-    decel: float = 0.8  # m/s^2
-
-
 class DumpTruck:
     """Generic dump truck as a rigid body (chassis + six rigid wheels on independent
     spring-damper suspension, no steering linkage)
     driven along its route by wheel velocity; heading is held by a left / right wheel-speed
-    difference (skid steering of the straight route).
-
-    phases: "approach" -> "parked" (until `depart()`) -> "leave" -> "gone" (stopped at the end of
-    the route, or blocked: less than 0.5 m progress in `blocked_time` s, e.g. against a wall)."""
-
-    blocked_time = 3.0
+    difference (skid steering of the straight route). `driver`: the `RouteDriver` that `tick`
+    asks."""
 
     def __init__(self, name: str, spec: DumpTruckSpec, route: TruckRoute, material,
                  suspension: Suspension | None = DEFAULT_SUSPENSION,
                  relaxation: str = "isotropic") -> None:
-        self.name, self.spec, self.route, self.material = name, spec, route, material
+        self.name, self.spec, self.material = name, spec, material
+        self.driver = RouteDriver(route)
         self.suspension = suspension
         self.relaxation = relaxation  # of the load (HeightfieldTerrain.relax)
         self.entity = None
         self.reset()
 
     def start_pose(self) -> np.ndarray:
-        r = self.route
-        a = -r.approach if r.reverse_in else r.approach
-        return pose_matrix(r.park[0] - a * math.cos(r.yaw), r.park[1] - a * math.sin(r.yaw),
-                           r.yaw)
+        return pose_matrix(*self.route.start())
 
     def reset(self) -> None:
-        self.v_cmd = 0.0
-        self.phase = "approach"
+        self.driver.reset()
         self.load = VesselLoad(self.spec.bed_box, self.material,
                                wall_heights=self.spec.wall_heights,
                                relaxation=self.relaxation)
-        self.log: list[tuple[float, str]] = []
-        self._stuck = 0.0
-        self._stuck_ref = None  # (t, s) where the last 0.5 m of progress started
         self._T = self.start_pose()
         if self.entity is not None:
             self._place_at_start()
@@ -116,6 +90,7 @@ class DumpTruck:
         self.entity.set_pos(T[:3, 3] + np.array([0.0, 0.0, 0.02]))
         self.entity.set_quat(_R_to_quat(T[:3, :3]))
         self.entity.zero_all_dofs_velocity()
+        self._omega = None  # nothing sent since
         self._T = T
 
     def update_payload(self, min_change: float = 50.0) -> None:
@@ -150,70 +125,36 @@ class DumpTruck:
     def T(self) -> np.ndarray:
         return self._T
 
+    # -- the driver
+    @property
+    def route(self) -> TruckRoute:
+        return self.driver.route
+
+    @property
+    def phase(self) -> str:
+        return self.driver.phase
+
+    @property
+    def v_cmd(self) -> float:
+        return self.driver.v_cmd
+
+    @property
+    def log(self) -> list[tuple[float, str]]:
+        return self.driver.log
+
     @property
     def parked(self) -> bool:
-        return self.phase == "parked"
+        return self.driver.parked
 
     def depart(self, t: float) -> None:
-        if self.phase == "parked":
-            self._goto("leave", t)
-
-    def _goto(self, phase: str, t: float) -> None:
-        self.phase = phase
-        self.log.append((round(t, 2), phase))
-
-    def route_coords(self) -> tuple[float, float, float]:
-        """(s along the route from the loading spot, lateral offset, heading error)."""
-        r = self.route
-        d = np.array([math.cos(r.yaw), math.sin(r.yaw)])
-        rel = self._T[:2, 3] - np.asarray(r.park)
-        yaw = math.atan2(self._T[1, 0], self._T[0, 0])
-        dyaw = (yaw - r.yaw + math.pi) % (2 * math.pi) - math.pi
-        return float(rel @ d), float(d[0] * rel[1] - d[1] * rel[0]), dyaw
+        self.driver.depart(t)
 
     def tick(self, dt: float, t: float) -> None:
         """Wheel-velocity command for the next physics step."""
-        r = self.route
         self.update_payload()
-        s, lat, dyaw = self.route_coords()
-        if self.phase == "approach" and r.reverse_in:
-            v_t = -min(r.max_speed, math.sqrt(max(2 * r.decel * max(s, 0.0), 0.0)))
-        elif self.phase == "approach":
-            v_t = min(r.max_speed, math.sqrt(max(2 * r.decel * max(-s, 0.0), 0.0)))
-        elif self.phase == "leave":
-            v_t = r.max_speed
-        else:
-            v_t = 0.0
-        if self.v_cmd < 0.0 or v_t < 0.0:  # backing in: accel / decel mirrored
-            self.v_cmd += float(np.clip(v_t - self.v_cmd, -r.accel * dt, r.decel * dt * 1.5))
-        else:
-            self.v_cmd += float(np.clip(v_t - self.v_cmd, -r.decel * dt * 1.5, r.accel * dt))
-        if self.phase == "approach" and (s <= 0.05 if r.reverse_in else s >= -0.05):
-            self.v_cmd = 0.0
-            self._goto("parked", t)
-        elif self.phase == "leave":
-            if s >= r.leave:
-                self.v_cmd = 0.0
-                self._goto("gone", t)
-            else:  # against a wall or another obstacle: give up after a while
-                # progress along the route over the last `blocked_time` s (robust to the
-                # chassis jitter of a truck pushing against a wall, unlike the speed)
-                if self.v_cmd > 1.0:
-                    if self._stuck_ref is None or s - self._stuck_ref[1] > 0.5:
-                        self._stuck_ref = (t, s)
-                    self._stuck = t - self._stuck_ref[0]
-                else:
-                    self._stuck_ref, self._stuck = None, 0.0
-                if self._stuck > self.blocked_time:
-                    self.v_cmd = 0.0
-                    self._goto("gone", t)
-                    self.log.append((round(t, 2), "blocked"))
-        # hold the route line: yaw-rate command -> wheel-speed difference (skid steering); the
-        # lateral term changes sign when backing (lat' = v sin(dyaw))
-        sgn = -1.0 if self.v_cmd < 0.0 else 1.0
-        w = -1.2 * dyaw - 0.6 * sgn * lat / max(abs(self.v_cmd), 1.0)
-        w = float(np.clip(w, -0.3, 0.3)) if abs(self.v_cmd) > 0.05 else 0.0
-        self.drive(self.v_cmd, w)
+        T = self._T
+        self.drive(*self.driver.drive(float(T[0, 3]), float(T[1, 3]),
+                                      math.atan2(T[1, 0], T[0, 0]), dt, t))
 
     def drive(self, v: float, w: float) -> None:
         """Wheel-velocity command: travel speed v (m/s) and yaw rate w (rad/s) as a left / right
@@ -221,8 +162,14 @@ class DumpTruck:
         dv = w * self.spec.track / 2
         vr = self.spec.wheel_radius
         left, right = (v - dv) / vr, (v + dv) / vr
-        self.entity.control_dofs_velocity(np.array([left, right] * len(self.spec.axles_x)),
-                                          self.wheel_dofs)
+        self.spin(np.array([left, right] * len(self.spec.axles_x)))
+
+    def spin(self, omega: np.ndarray) -> None:
+        """Wheel speeds [rad/s] in the order of `wheel_dofs`; the simulation holds the last ones,
+        so only a change is sent."""
+        if self._omega is None or not np.array_equal(omega, self._omega):
+            self.entity.control_dofs_velocity(omega, self.wheel_dofs)
+            self._omega = omega.copy()
 
 
 def cad_truck_wheel_q(tr: DumpTruck, spin_idx: list, susp_idx: list) -> tuple[list, list]:

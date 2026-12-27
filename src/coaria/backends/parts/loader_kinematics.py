@@ -202,7 +202,7 @@ class KinematicLoader:
 # axle, so it steps by about 0.026 rad when it climbs the pile and the bucket moves 0.13 m in
 # one tick (13 m/s; normal motion p99 1.9 m/s, 2026-12-09). A proxy driven at that speed threw
 # the grains in its bucket out at 15-18 m/s. Above this speed [m/s] the proxy is re-posed and
-# its grains are carried along instead (FleetSimulator._carry_grains). The edge velocity the
+# its grains are carried along instead (`carry_grains`). The edge velocity the
 # terrain hands to the pool's spawn hooks has the same spike (10 m/s): grains spawned on such a
 # tick start at the tool velocity 0 instead (`_calm_pose`; before, a loader grain started at
 # -12 m/s, bounced off the proxy at 5 m/s and went through the floor, 2026-12-09).
@@ -212,7 +212,7 @@ POOL_JUMP_SPEED = 4.0
 def carry_grains(solver, pool, geom: BucketGeometry, T_a: np.ndarray, T_b: np.ndarray) -> int:
     """Move the active grains of `pool` (links of the rigid `solver`) that are inside the bucket `geom` at pose T_a rigidly to
     T_b (positions only, velocities kept); returns how many. For a kinematic tool pose jump
-    (FleetSimulator._carry_grains; genesis_wl's kinematic variant)."""
+    of a scene (`pool_scene.drive_proxies`)."""
     idx = np.flatnonzero(pool.active)
     if not len(idx):
         return 0

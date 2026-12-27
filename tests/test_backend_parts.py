@@ -31,16 +31,21 @@ HOST_IMPORTS = {
     "site_own_scene": {"genesis_site", "site_physical", "site_unit"},
     "site_scenarios": {"genesis_site"},
     "fleet_physical": {"site_physical"},
-    "genesis_fleet": {"genesis_site", "site_physical", "site_unit", "fleet_physical"},
+    "genesis_fleet": {"fleet_own_scene", "fleet_scene", "genesis_site", "site_physical"},
+    "fleet_scene": {"genesis_fleet", "machine_scene", "scene_physics", "scene_view",
+                    "site_physical"},
+    "fleet_own_scene": {"fleet_physical", "genesis_fleet", "genesis_site", "site_physical",
+                        "site_unit"},
     "scene_view": set(), "scene_physics": {"site_physical"},
     "machine_scene": {"fleet_physical", "genesis_site", "scene_physics", "scene_view",
                       "site_joint", "site_physical", "site_scenarios", "site_unit"},
 }
 # imports in functions only, without which no module reaches itself: the body and the drive layout,
-# and the scene a `SiteSimulator` or wheel-loader backend picks
+# and the scene a simulator or wheel-loader backend picks
 LAZY = {("site_physical", "site_joint"), ("site_joint", "site_physical"),
         ("genesis_site", "site_scene"), ("genesis_site", "site_own_scene"),
-        ("genesis_wl", "wl_scene"), ("genesis_wl", "wl_own_scene")}
+        ("genesis_wl", "wl_scene"), ("genesis_wl", "wl_own_scene"),
+        ("genesis_fleet", "fleet_scene"), ("genesis_fleet", "fleet_own_scene")}
 # what a part may import from coaria.backends: other parts, and modules that import none of it
 PARTS_MAY_IMPORT = {"parts", "scene_assets", "prim_cull", "genesis_tool_proxy", "marker_inplace"}
 SCENES = ("genesis_wl", "genesis_site", "genesis_fleet")
@@ -116,7 +121,7 @@ def test_modules_the_parts_use_import_no_backend(name):
 
 
 def test_import_scanner():
-    f = BACKENDS / "genesis_fleet.py"
+    f = BACKENDS / "fleet_own_scene.py"
     assert "coaria.backends.genesis_site" in _imports(f, top_only=True)
     assert "coaria.backends.fleet_physical" in _imports(f)  # imported in a function
     assert "coaria.backends.fleet_physical" not in _imports(f, top_only=True)

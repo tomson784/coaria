@@ -10,7 +10,7 @@ import pytest
 np = pytest.importorskip("numpy")
 pytest.importorskip("trimesh")
 
-from coaria.backends import genesis_fleet, genesis_wl, wl_own_scene
+from coaria.backends import fleet_own_scene, genesis_fleet, genesis_wl, wl_own_scene
 from coaria.backends.genesis_tool_proxy import PROXY_MASK
 from coaria.backends.parts import pool_scene as PS
 from coaria.backends.parts.loader_kinematics import POOL_JUMP_SPEED
@@ -120,7 +120,7 @@ def _site(machine, **kw):
 
 
 def _fleet(physical=False, **kw):
-    sim = object.__new__(genesis_fleet.FleetSimulator)
+    sim = object.__new__(fleet_own_scene.OwnSceneFleet)
     sim.cfg = genesis_fleet.FleetConfig(excavator="cad_backhoe", loader="cad_wl",
                                         motion="kinematic")
     sim.physical, sim.proxies, sim.pool = physical, {}, None
@@ -347,7 +347,7 @@ def test_fleet_drives_carry_only_with_the_pool(with_pool):
     now = {"excavator": _T(40.01), "loader": _T(0.0, 0.0, 0.13)}
     sim = _fleet(pool=pool if with_pool else None, scene=pool.scene, _T_prev=prev,
                  proxies={n: _Proxy() for n in prev}, _tool_T=now.get,
-                 _tool_geom=geoms.get, pool_log=genesis_fleet._new_pool_log())
+                 _tool_geom=geoms.get, pool_log=fleet_own_scene._new_pool_log())
     sim._drive_proxies()
     (ea, eb, dt), = sim.proxies["excavator"].log
     assert ea is prev["excavator"] and eb is now["excavator"] and dt == DT
@@ -396,11 +396,11 @@ def test_pool_updates_log_the_tracking_errors():
     assert sim.pool_log["proxy_err_max_m"] == 0.2
     assert sim.pool_log["proxy_jumps"] == [(1.23, "blade_proxy", 0.2, 3.0)]
 
-    sim = SimpleNamespace(pool=_Pool(), pool_log=genesis_fleet._new_pool_log(), t=7.0,
+    sim = SimpleNamespace(pool=_Pool(), pool_log=fleet_own_scene._new_pool_log(), t=7.0,
                           proxies={"loader": _Proxy(errors=[(0.3, 4.0)])}, _tool_prev={},
                           terrain=SimpleNamespace(dynamic_volume=0.0), _tool_T=lambda n: _T(),
                           _tool_geom=lambda n: MODELS["cad_wl"].bucket)
-    genesis_fleet.FleetSimulator._pool_update(sim, 0.05)
+    fleet_own_scene.OwnSceneFleet._pool_update(sim, 0.05)
     assert sim.pool_log["proxy_err_max_m"] == 0.3
     assert sim.pool_log["proxy_jumps"] == [(7.0, "loader", 0.3, 4.0)]
 
@@ -414,7 +414,7 @@ def test_fleet_particle_refresh_logs_the_tracking_errors():
                           feeders={}, t=9.0, _ledger_check=nothing,
                           proxies={"excavator": _Proxy(errors=[(0.4, 5.0)])},
                           granular_log={"proxy_err_max_m": 0.1, "proxy_jumps": []})
-    genesis_fleet.FleetSimulator._granular_refresh(sim)
+    fleet_own_scene.OwnSceneFleet._granular_refresh(sim)
     assert sim.granular_log == {"proxy_err_max_m": 0.4,
                                 "proxy_jumps": [(9.0, "excavator", 0.4, 5.0)]}
 

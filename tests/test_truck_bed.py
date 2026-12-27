@@ -194,7 +194,7 @@ def _truck(name, bed):
 
 def test_the_loads_of_the_two_scenes_relax_at_their_own_pace():
     pytest.importorskip("trimesh")
-    from coaria.backends.genesis_fleet import FleetSimulator
+    from coaria.backends.fleet_own_scene import OwnSceneFleet
     two, three = _settled("far", 2, 0.3), _settled("far", 3, 0.3)
     assert abs(two[2] - three[2]) > 1e-3 and two[2] > 0.1  # the count matters here
     bed, t = _bed("far", 6.0), _terrain()
@@ -207,10 +207,10 @@ def test_the_loads_of_the_two_scenes_relax_at_their_own_pace():
 
     bed, t = _bed("far", 6.0), _terrain()
     sim = SimpleNamespace(terrain=t, stats={})
-    FleetSimulator._settle_load(sim, _truck("a", _bed("a")))
+    OwnSceneFleet._settle_load(sim, _truck("a", _bed("a")))
     assert sim.stats == {}  # nothing went over a wall: no entry
     for _ in range(3):
-        FleetSimulator._settle_load(sim, _truck("b", bed))
+        OwnSceneFleet._settle_load(sim, _truck("b", bed))
     _same_load(bed.load, two[0].load)
     np.testing.assert_allclose(t.height, two[1].height, atol=1e-12)
     assert sim.stats == {"rim_overflow": pytest.approx(two[2], abs=1e-12),
@@ -256,9 +256,9 @@ def test_wheel_loader_spill_counts_and_grain_hook(kinematic):
 
 def test_every_fleet_truck_takes_its_spill_and_its_grains():
     pytest.importorskip("trimesh")
-    from coaria.backends.genesis_fleet import FleetSimulator
+    from coaria.backends.fleet_own_scene import OwnSceneFleet
     trucks = [_truck("a", _bed("a")), _truck("b", _bed("far"))]
-    sim = object.__new__(FleetSimulator)
+    sim = object.__new__(OwnSceneFleet)
     sim.trucks, sim.material, sim.terrain, sim.pool = trucks, SOIL, _terrain(), _Pool()
     sim.stats, sim._proxy_targets = {}, dict
     sim._pool_attach()

@@ -3,9 +3,9 @@ payloads, truck states and the time split of every control step, one row per con
 (20 Hz), for plots and the telemetry video (`scripts/make_fleet_telemetry_video.py`).
 
 What the quantities are (see `COLUMNS` for units and sources):
-- the excavator and the wheel loader are kinematic (poses set, no dynamics): their bucket force is
-  the one computed by the COARIA T0 terrain model (`HeightfieldTerrain._reaction`, provisional,
-  uncalibrated coefficients) and is NOT applied to the machine,
+- the bucket force of the excavator and the wheel loader is the one computed by the COARIA T0
+  terrain model (`HeightfieldTerrain._reaction`, provisional, uncalibrated coefficients). It acts
+  on the machine in the dynamic motion model and is NOT applied in the kinematic one (poses set),
 - the dump trucks are Genesis rigid bodies: speed, pose, tyre contact force, wheel drive torque
   and suspension travel are read from Genesis (contact solver output, not validated),
 - with a digging resistance other than "simple", `RESISTANCE_COLUMNS` add what the cutting force
@@ -14,7 +14,7 @@ What the quantities are (see `COLUMNS` for units and sources):
   `JOINT_SIGN` were checked numerically (URDFKinematics, cutting-edge motion) at the median pose
   of one cad_backhoe / cad_wl run,
 - material that fell over a truck-bed wall (`VesselLoad.spill_over_rim`) is moved to the T0
-  terrain (display / ledger only, not a collider for the trucks).
+  terrain.
 
 No Genesis / torch import here: it only reads the attributes of a `sim` object (its excavator
 `sim.exc` is a `site_unit.SiteUnit`), so a stand-in object works in tests. Truck columns read from
@@ -34,9 +34,9 @@ import numpy as np
 from coaria.terrain.resistance import PART_COLUMNS, part_values
 
 FORCE_NOTE = ("computed by the COARIA T0 terrain model (provisional, uncalibrated coefficients); "
-              "NOT applied to the machine (kinematic); the magnitude is what the model computes for "
-              "the commanded kinematic motion, which the force never slows, so it is not a "
-              "breakout force")
+              "NOT applied to the machine in the kinematic motion model, where the magnitude is what "
+              "the model computes for the commanded motion, which the force never slows, so it is "
+              "not a breakout force")
 PARTS_NOTE = ("cut / passive / weight are magnitudes of vectors in different directions: they do "
               "not add up to |F|")
 GENESIS_NOTE = "read from Genesis (rigid solver output, not validated)"
@@ -59,8 +59,10 @@ COLUMNS: dict[str, tuple[str, str]] = {
                          "frame storage / video encoding, telemetry sampling and logging")),
     "dt_physics_s": ("s", ("delta sim.timing['machines']: trucks (Genesis scene.step) + excavator "
                           "+ loader + terrain + on_tick telemetry")),
-    "dt_trucks_s": ("s", "delta sim.timing['trucks'] (truck tick, scene.step, pose read)"),
-    "dt_exc_terrain_s": ("s", "delta sim.exc.timing['terrain'] (excavator terrain interaction)"),
+    "dt_trucks_s": ("s", ("delta sim.timing['trucks'] (Genesis scene.step of all simulated bodies and the "
+                          "read of their state)")),
+    "dt_exc_terrain_s": ("s", ("delta sim.exc.timing['terrain'] (terrain: excavator tool, slopes, truck "
+                               "loads, plates and boxes under the machines)")),
     "dt_vis_s": ("s", "delta sim.timing['vis'] (posing and mesh updates before rendering)"),
     "dt_render_s": ("s", "delta sim.timing['render'] (camera renders)"),
     "telemetry_tick_s": ("s", "time in FleetTelemetry.on_tick during the step (inside wall_step_s)"),
@@ -88,7 +90,7 @@ COLUMNS: dict[str, tuple[str, str]] = {
                             f"{JOINT_SIGN['wl_lift_deg']})")),
     "wl_tilt_deg": ("deg", ("loader.q[spec.bucket_joint] (tilt, URDF joint coordinate; "
                             f"{JOINT_SIGN['wl_tilt_deg']})")),
-    "wl_speed_mps": ("m/s", "loader.v (rear axle speed, kinematic)"),
+    "wl_speed_mps": ("m/s", "loader.v (rear axle speed)"),
     "wl_payload_m3": ("m3", "bucket payload volume (loader.slot.payload_volume)"),
 }
 for _m in ("exc", "wl"):
@@ -108,15 +110,15 @@ for _m in ("exc", "wl"):
     })
 for _k, _tr in (("truck_a", "A"), ("truck_b", "B")):
     COLUMNS.update({
-        f"{_k}_phase": ("-", "DumpTruck.phase (approach / parked / leave / gone)"),
-        f"{_k}_v_cmd_mps": ("m/s", "COARIA wheel-speed controller command (DumpTruck.v_cmd)"),
+        f"{_k}_phase": ("-", "RouteDriver.phase (approach / parked / leave / gone)"),
+        f"{_k}_v_cmd_mps": ("m/s", "speed command of the route driver (RouteDriver.v_cmd)"),
         f"{_k}_v_mps": ("m/s", f"base velocity projected on the heading; {GENESIS_NOTE}"),
         f"{_k}_pitch_deg": ("deg", "chassis pitch from the Genesis pose (ZYX, + = nose down)"),
         f"{_k}_roll_deg": ("deg", "chassis roll from the Genesis pose (ZYX, + = left side up)"),
         f"{_k}_load_m3": ("m3", "bed load volume (VesselLoad ledger)"),
         f"{_k}_rim_overflow_m3": ("m3", ("cumulative volume that fell over this truck's bed walls "
                                         "(VesselLoad.spill_over_rim, sim.stats), moved to the T0 "
-                                        "terrain: display / ledger only, not a collider")),
+                                        "terrain")),
         f"{_k}_payload_t": ("t", "bed load volume x bulk density"),
         f"{_k}_payload_link_kg": ("kg", "mass set on the Genesis payload link (50 kg hysteresis)"),
         **{f"{_k}_tyre_Fz_axle{a}_kN": ("kN", (f"z contact force, left + right wheel of axle {a} "
@@ -319,17 +321,19 @@ class FleetTelemetry:
             "rows": len(self.rows), "control_period_s": self.period,
             "columns": {c: {"unit": u, "source": s} for c, (u, s) in self.columns.items()},
             "notes": [
-                ("excavator and wheel loader: kinematic (poses set, no dynamics); bucket forces are "
-                "computed by the COARIA T0 terrain model and NOT applied to the machine"),
+                ("bucket forces are computed by the COARIA T0 terrain model; they act on the "
+                 "excavator and the wheel loader in the dynamic motion model and are NOT applied in "
+                 "the kinematic one (poses set)"),
                 ("dump trucks: Genesis rigid bodies; tyre contact force, drive torque and "
                 "suspension travel are Genesis solver outputs (not validated)"),
                 ("joint angles: URDF joint coordinates, not the maker's angle conventions; signs "
                  "in the column sources (checked at the median pose of one run)"),
-                ("bucket force magnitude: what the T0 model computes for the commanded kinematic "
-                 "motion; the machine is not slowed by it, so it is not a breakout force; "
+                ("bucket force magnitude in the kinematic motion model: what the T0 model computes "
+                 "for the commanded motion; the machine is not slowed by it, so it is not a "
+                 "breakout force; "
                  + PARTS_NOTE),
                 ("rim overflow: material above a bed wall top (+ repose slope) is moved to the T0 "
-                 "terrain beside the truck; display / ledger only, not a collider for the trucks"),
+                 "terrain beside the truck"),
                 "real-time factors of one run; the first step includes warm-up",
             ],
             "truck_genesis_reads": self.truck_genesis,

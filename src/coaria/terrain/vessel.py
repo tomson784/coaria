@@ -17,8 +17,8 @@ from coaria.terrain.heightfield import HeightfieldTerrain, Material
 
 # Base radius (m) of the cone in which material that fell over a bed wall is put on the terrain
 # (HeightfieldTerrain.deposit_cone); callers centre it this far outside the outer board face, so
-# the cone starts at the board. Display / ledger only: the terrain is not a collider for the
-# trucks (genesis_fleet) and the pile is not a rigid body.
+# the cone starts at the board. The pile is not a rigid body: a truck drives over it on the
+# boxes under its wheels (`wheel_support`).
 RIM_SPILL_RADIUS = 0.5
 
 
