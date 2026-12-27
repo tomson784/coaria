@@ -15,7 +15,7 @@ demo  = { cycles = 3 }       # dig cycles of the built-in demo
 [method]
 motion = "dynamic"           # dynamic | kinematic
 cell   = 0.1                 # m, terrain grid
-# resistance = "wedge"       # simple | wedge (digging force; logged only in motion "kinematic")
+# resistance = "simple"      # auto | simple | wedge (digging force; logged only in motion "kinematic")
 # grains = 60                # rigid grains; 0 = heightfield only; omitted = automatic
 
 [render]

@@ -230,7 +230,7 @@ step_wall = np.array([r[cols.index("wall_step_s")] for r in rows])
 report = {
     "scene": "truck_loading",  # demo scene (scripts/demo_manifest.py scene_of_report)
     "cell": cfg.cell,  # T0 heightfield cell (m)
-    "resistance": cfg.resistance,  # digging resistance model
+    "resistance": be.cfg.resistance,  # digging resistance model
     "relaxation": cfg.relaxation,
     "renderer": args.renderer, "quality": args.quality, "quality_set": args.quality_set,
     "field": args.field,

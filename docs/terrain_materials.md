@@ -193,7 +193,7 @@ When not buried and $V_\text{payload} > \text{capacity}$, $\min(\text{excess}, 4
 
 ### 2.7 Angle-of-repose relaxation (`relax`, `relax_local`)
 
-The part of the height step between 4-neighbor cells that exceeds $\tan\varphi\cdot\Delta$ is moved gradually to the lower side. This is `--relaxation axis`. The default `isotropic` compares the length of the whole gradient instead, so the slope is the same in every direction ([algorithms.md](algorithms.md) §1.8).
+The part of the height step between 4-neighbor cells that exceeds $\tan\varphi\cdot\Delta$ is moved gradually to the lower side. This is `--relaxation axis`. The default `isotropic` compares the length of the whole gradient instead, so the slope is the same in every direction ([algorithms.md](algorithms.md) §1.9.8).
 
 $$
 \text{flux} = \operatorname{sign}(\Delta h)\cdot\max(|\Delta h| - \tan\varphi\,\Delta,\ 0)\cdot\text{rate}
@@ -211,7 +211,7 @@ $$
 
 ### 2.8 Reaction force (`_reaction`)
 
-A provisional force is produced from the cutting-edge velocity $\mathbf v$ and the cutting depth $d_f$ after a low-pass filter (τ = 0.1 s, depth limit 1.5 m).
+A provisional force is produced from the cutting-edge velocity $\mathbf v$ and the cutting depth $d_f$ after a low-pass filter (τ = 0.1 s, depth limit 1.5 m). These are the formulas of the model `simple`; the model `wedge` is in [algorithms.md](algorithms.md) §1.9.
 
 - Cutting resistance (when $d_f > 10^{-4}$):
   $\mathbf F_\text{cut} = -(c_\text{cut} W d_f + c_\text{fill} V_\text{payload})\,\mathbf v/\sqrt{|\mathbf v|^2 + 0.05^2}$
@@ -239,7 +239,7 @@ The T0 height field is a NumPy array and **not a Genesis collider**. The mechani
 | Rigid grains | Default for all materials, up to 60 (none with `grain_pool=0`) | Default in `run_site.py` for all materials, up to 60 (the library default `SiteConfig.grain_pool` is 0). Grains hit the ground Plane and the tool proxies (§4) | Default for all materials, up to 60 shared by the two tools (none with `grain_pool=0`, 0 with particles). The tools hit the grains through hidden proxies (`ToolProxy`). In the dynamic motion model the loader has no proxy; its own hollow bucket hits them |
 
 - **Wheel support** (`parts/loader_dynamics.py:LoaderBody.support`, called by `genesis_wl.py:_update_support` every physics tick): there are 4 hidden fixed boxes (2.0 × 0.8 × 1.0 m) (`_build`). For each wheel, heights are sampled at ±0.9 m fore-aft (9 points) × ±0.25 m lateral (3 points); the lateral maximum is taken, a least-squares line is fitted, and it is raised until the highest column fits below it (the slope is limited by arctan(±0.9)). That plane becomes the top face of the box; when there is no pile (h_max ≤ base mean + 0.03), the box is moved away to (−120 − 3k, 30, −2). Ground contact and friction are solved by Genesis. `HeightfieldTerrain.support_plane` does the same processing, but genesis_wl uses its own version that handles all 4 wheels together.
-- **Applying the reaction force** (`genesis_wl.py:_terrain_tick`): if |F| exceeds 250 kN, the whole force is scaled down by the same ratio; the cutting part is placed at the cutting edge and the weight at the mean of the profile vertices (not the area centroid), and the force and torque are applied to the bucket link.
+- **Applying the reaction force** (`simple`, `genesis_wl.py:_terrain_tick`): if |F| exceeds 250 kN, the whole force is scaled down by the same ratio; the cutting part is placed at the cutting edge and the weight at the mean of the profile vertices (not the area centroid), and the force and torque are applied to the bucket link.
 - **Shared terrain** (fleet): one height field is shared by the excavator and the loader, and `_ToolSlot` swaps the payload, filters, blocked and pushing state (sweep_dir, shove_hold, shove_blocked, blade_v) per tool (the shove_blocked of the other tool is excluded by the global relax as `other_blocked`) (`parts/tool.py:_ToolSlot.swap_in/swap_out`).
 
 ![Support boxes under the wheels](images/algorithms/wheel_support_boxes.jpg)

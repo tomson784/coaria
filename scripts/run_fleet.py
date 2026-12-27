@@ -265,7 +265,7 @@ report = {
     # rigid bodies), timeouts of the demo policies that fired
     "motion": cfg.motion, "terrain_reaction_fed_back": cfg.motion == "dynamic",
     "cell": cfg.cell,  # T0 heightfield cell (m)
-    "resistance": cfg.resistance,  # digging resistance model
+    "resistance": sim.cfg.resistance,  # digging resistance model
     "relaxation": cfg.relaxation,
     # dynamic: actuator limits / peaks / time at the limits, reactions (None when kinematic;
     # key `physical` before contract 0.4.0)

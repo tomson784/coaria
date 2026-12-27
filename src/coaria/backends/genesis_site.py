@@ -92,6 +92,7 @@ from coaria.core.naming import (
     normalize_motion,
     renamed_fields,
     render_fields,
+    resolve_resistance,
     warn_renamed,
 )
 from coaria.rendering.ego_camera import ego_pose
@@ -273,7 +274,8 @@ class SiteConfig:
     # digging resistance model of the terrain (coaria.terrain.resistance): "simple" | "wedge"
     # (kinematic motion model: its force is only logged; dynamic: cad_backhoe,
     # cad_backhoe20 and cad_dozer only, it acts on the machine)
-    resistance: str = "simple"
+    # "auto": "wedge" where it acts on the machine, else "simple" (naming.resolve_resistance)
+    resistance: str = "auto"
     # how the slopes of the terrain and of truck loads slump: "axis" | "isotropic"
     # (HeightfieldTerrain.relax)
     relaxation: str = "isotropic"
@@ -397,6 +399,7 @@ class SiteSimulator:
     def reset(self) -> SiteState:
         c = self.cfg
         # the configuration can have changed since the motion model was taken from it
+        c = self._resolve_resistance()
         check_resistance(c.resistance, "dynamic" if self.physical else "kinematic",
                          "SiteConfig.resistance", c.machine)
         if self.physical and self._built and c.resistance != self._built_resistance:
@@ -586,6 +589,15 @@ class SiteSimulator:
         self.timing["terrain"] += t2 - t1  # the unit added its own part
 
     # ------------------------------------------------------------------ physical
+    def _resolve_resistance(self) -> SiteConfig:
+        """`cfg` with the resistance that "auto" stands for (a truck has no tool: "simple")."""
+        c = self.cfg
+        if c.resistance == "auto":
+            self.cfg = c = replace(c, resistance=resolve_resistance(
+                c.resistance, "dynamic" if self.physical else "kinematic", (c.machine,),
+                particles=c.granular != "t0" and c.granular_scheme == "region"))
+        return c
+
     def _init_physical(self) -> None:
         """Validate `motion` (no Genesis import). Dynamic: cad_truck, cad_backhoe,
         cad_dozer, cad_backhoe20 (PHYSICAL_SITE_MACHINES)."""
@@ -599,6 +611,7 @@ class SiteSimulator:
         if motion != c.motion:
             self.cfg = c = replace(c, motion=motion)
         self.physical = motion == "dynamic"
+        c = self._resolve_resistance()
         check_resistance(c.resistance, motion, "SiteConfig.resistance", c.machine)
         self._crawler = self.physical and is_physical_crawler(c.machine)
         if not self.physical:

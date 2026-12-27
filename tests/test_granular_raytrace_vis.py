@@ -108,7 +108,7 @@ def test_fleet_particles_under_the_ray_tracer():
                                           "machines": {"loader": {"tool": "cut"}}})
         r, q = ("raytracer", "camera") if q == "raytracer" else ("rasterizer", q)
         cfg = FleetConfig(granular=prof, device="gpu", renderer=r, render_quality=q,
-                          motion="kinematic")
+                          motion="kinematic", resistance="simple")
         sim = FleetSimulator.__new__(FleetSimulator)
         sim.cfg, sim.quality, sim.dt = cfg, quality_of(cfg), 1.0 / cfg.physics_hz
         sim.trucks = [SimpleNamespace(name="truck_a"), SimpleNamespace(name="truck_b")]

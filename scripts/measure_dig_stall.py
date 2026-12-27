@@ -72,7 +72,8 @@ if args.bucket_rate is None:
     args.bucket_rate = -0.5 if args.case == "ground" else 0.5
 
 cfg = GenesisWLConfig(model="cad_wl", device="cpu", control_mode="machine", cameras=(),
-                      show_viewer=False, **CASES[args.case])
+                      show_viewer=False, resistance="simple", relaxation="axis",
+                      **CASES[args.case])
 g = GenesisWheelLoaderBackend(cfg)
 prof, suite = load_bound("wl_joint_rate_example")
 io = MachineIoBackend(g, prof, suite)

@@ -233,10 +233,11 @@ def add_relaxation_option(parser_or_group) -> argparse.Action:
 def add_resistance_option(parser_or_group) -> argparse.Action:
     """`--resistance` (`coaria.core.naming.check_resistance` has the motion models it takes)."""
     return parser_or_group.add_argument(
-        "--resistance", default="simple", choices=list(DIGGING_RESISTANCES),
-        help="digging resistance model of the terrain: simple (default) or wedge (a soil wedge "
-             "in front of the tool; kinematic motion model: its force is only logged; dynamic: "
-             "cad_wl, cad_backhoe, cad_backhoe20 and cad_dozer only, it acts on the machine)")
+        "--resistance", default="auto", choices=["auto", *DIGGING_RESISTANCES],
+        help="digging resistance model of the terrain: wedge (a soil wedge in front of the "
+             "tool; kinematic motion model: its force is only logged; dynamic: cad_wl, "
+             "cad_backhoe, cad_backhoe20 and cad_dozer only, it acts on the machine), simple, or "
+             "auto (default: wedge where it acts on the machine, else simple)")
 
 
 def _resolve_render(parser: argparse.ArgumentParser, ns: argparse.Namespace,

@@ -211,7 +211,7 @@ $$
 
 ### 2.8 反力（`_reaction`）
 
-刃先の速度 $\mathbf v$ と、低域フィルタ（τ = 0.1 s、深さの上限 1.5 m）をかけた切削深さ $d_f$ から、暫定の力を出します。
+刃先の速度 $\mathbf v$ と、低域フィルタ（τ = 0.1 s、深さの上限 1.5 m）をかけた切削深さ $d_f$ から、暫定の力を出します。これはモデル `simple` の式です。モデル `wedge` は [algorithms.ja.md](algorithms.ja.md) §1.9 にあります。
 
 - 切削抵抗（$d_f > 10^{-4}$ のとき）:
   $\mathbf F_\text{cut} = -(c_\text{cut} W d_f + c_\text{fill} V_\text{payload})\,\mathbf v/\sqrt{|\mathbf v|^2 + 0.05^2}$
@@ -239,7 +239,7 @@ T0 高さ場は NumPy の配列で、**Genesis の衝突体ではありません
 | 剛体粒 | 全材料で既定 最大 60 個（`grain_pool=0` でなし） | `run_site.py` では全材料で既定 最大 60 個（ライブラリの既定の `SiteConfig.grain_pool` は 0）。粒は地面の Plane と道具の代理に当たる（§4） | 全材料で既定 最大 60 個を 2 つの道具で共有（`grain_pool=0` でなし、粒子のときは 0）。道具は非表示の代理（`ToolProxy`）で粒に当たる。動力学的な型のローダーは代理を使わず、中空のバケット自身が当たる |
 
 - **車輪の支持**（`parts/loader_dynamics.py:LoaderBody.support`。`genesis_wl.py:_update_support` が物理の毎 tick に呼ぶ）: 非表示の固定の箱（2.0 × 0.8 × 1.0 m）が 4 個あります（`_build`）。車輪ごとに前後 ±0.9 m（9 点）× 横 ±0.25 m（3 点）の高さを取り、横方向の最大を取ってから最小二乗の直線を当て、最も高い列が下に収まるまで持ち上げます（傾きは arctan(±0.9) で制限）。その面を箱の上面にし、山がないとき（h_max ≤ base 平均 + 0.03）は箱を (−120 − 3k, 30, −2) へ退避します。接地と摩擦は Genesis が解きます。`HeightfieldTerrain.support_plane` に同じ処理がありますが、genesis_wl は 4 輪まとめた自前の版を使います。
-- **反力の作用**（`genesis_wl.py:_terrain_tick`）: |F| が 250 kN を超えたら全体を同じ比率で縮め、切削の分は刃先に、重さは profile の頂点の平均（面積の重心ではない）に置いて、力とトルクをバケットのリンクに加えます。
+- **反力の作用**（`simple`、`genesis_wl.py:_terrain_tick`）: |F| が 250 kN を超えたら全体を同じ比率で縮め、切削の分は刃先に、重さは profile の頂点の平均（面積の重心ではない）に置いて、力とトルクをバケットのリンクに加えます。
 - **共有の地形**（fleet）: 1 つの高さ場を掘削機とローダーで共有し、`_ToolSlot` が道具ごとに payload・フィルタ・blocked と押し出しの状態（sweep_dir・shove_hold・shove_blocked・blade_v）を入れ替えます（ほかの道具の shove_blocked は `other_blocked` として全体の relax が外します）（`parts/tool.py:_ToolSlot.swap_in/swap_out`）。
 
 ![車輪の下の支持の箱](images/algorithms/wheel_support_boxes.jpg)

@@ -179,7 +179,7 @@ sim_s, steps = scene.stamp().ns / 1e9, np.array(wall_steps)
 report = {
     "scene": "free", "policy": args.policy, "motion": motions[0] if len(motions) == 1 else "mixed",
     "material": cfg.material,
-    "cell": cfg.cell, "resistance": cfg.resistance,
+    "cell": cfg.cell, "resistance": scene.cfg.resistance,
     "relaxation": cfg.relaxation, "terrain_origin": cfg.terrain_origin, "terrain_size": cfg.terrain_size,
     "machines": {n: {"model": m.model, "motion": m.motion, "pose_start": start_pose[n],
                      "pose_end": last[n], "travel_m": travel[n], "payload_max_m3": load_max[n],

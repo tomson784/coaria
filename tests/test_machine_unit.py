@@ -464,7 +464,8 @@ def test_dynamic_wheel_loader_scene_shares_its_state_with_the_unit(tmp_path):
     from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfig
     be = GenesisWheelLoaderBackend(GenesisWLConfig(
         motion="dynamic", control_mode="machine", grain_pool=0, scenery=False,
-        pile_center=(8.0, 0.0), out_dir=str(tmp_path)))
+        pile_center=(8.0, 0.0), resistance="simple",  # "wedge" stops the wheels at the pile
+        out_dir=str(tmp_path)))
     u = be.unit
 
     def shared():

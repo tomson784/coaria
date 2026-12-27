@@ -271,7 +271,7 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
                  depth_cameras: tuple[str, ...] = (),
                  grain_pool: int | None = None,
                  control_mode: str = "machine",
-                 motion: str | None = None, resistance: str = "simple",
+                 motion: str | None = None, resistance: str = "auto",
                  relaxation: str = "isotropic",
                  lidars: tuple[str, ...] = (), lidar_hz: int = 10,
                  lidar_pattern: str = "generic16",
@@ -301,10 +301,10 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
     deprecated old names (DeprecationWarning; more than one of them given: TypeError); as
     before, they apply to the site machines only: for the wheel loader their value is ignored
     (it stays "dynamic"; one UserWarning, `old_motion_ignored`).
-    `resistance` (Genesis): digging resistance model, "simple" (default) or "wedge" (in the
+    `resistance` (Genesis): digging resistance model, "simple", "wedge" (in the
     dynamic motion model for cad_wl, cad_backhoe, cad_backhoe20 and cad_dozer only,
-    ValueError otherwise). `relaxation` (Genesis): how slopes slump, "isotropic" (default)
-    or "axis".
+    ValueError otherwise) or "auto" (default: "wedge" where it acts on the machine, else
+    "simple"). `relaxation` (Genesis): how slopes slump, "isotropic" (default) or "axis".
     A site machine (`SITE_JOINT_MODELS`) is hosted as a
     `coaria.backends.site_joint.SiteJointBackend` (its site scenario: terrain, piles, material
     crushed stone; `scenario` does not apply, `material` only with `apply_material`): control
@@ -385,7 +385,7 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
         if lidars and lidar_objects != "off":  # the keys only when asked for (opt-in)
             lkw["lidar_objects"] = lidar_objects
         scene: dict[str, Any] = {} if scenery else {"scenery": False}
-        if resistance != "simple":
+        if resistance != "auto":
             scene["resistance"] = resistance
         if relaxation != "isotropic":
             scene["relaxation"] = relaxation

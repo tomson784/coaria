@@ -166,8 +166,7 @@ def describe(a: argparse.Namespace, scene: SceneBackend) -> list[str]:
     lines = [f"not used by the scene bridge: {', '.join(a.skipped)}"] if a.skipped else []
     if a.backend == "genesis":
         lines.append(f"material={a.material} cell={a.cell:g} grains={a.grains}"
-                     + ("" if a.resistance == "simple" else f" resistance={a.resistance}")
-                     + ("" if a.relaxation == "isotropic" else f" relaxation={a.relaxation}"))
+                     f" resistance={scene.cfg.resistance} relaxation={scene.cfg.relaxation}")
     elif a.cameras or any(m.get("lidars") or m.get("sensor_suite") for m in a.machines):
         lines.append("the mock has no sensors")
     machines: Mapping[str, Any] = scene.machines
