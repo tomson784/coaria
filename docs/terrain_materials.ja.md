@@ -193,7 +193,7 @@ $$
 
 ### 2.7 安息角の緩和（`relax`、`relax_local`）
 
-隣り合う 4 近傍のセルの段差が $\tan\varphi\cdot\Delta$ を超えた分を、少しずつ低い方へ流します。これは既定の `--relaxation axis` です。`isotropic` は勾配の大きさを比べるので、どの向きでも同じ角度になります（[algorithms.ja.md](algorithms.ja.md) §1.8）。
+隣り合う 4 近傍のセルの段差が $\tan\varphi\cdot\Delta$ を超えた分を、少しずつ低い方へ流します。これは `--relaxation axis` です。既定の `isotropic` は、代わりに勾配の大きさを比べるので、どの向きでも同じ角度になります（[algorithms.ja.md](algorithms.ja.md) §1.8）。
 
 $$
 \text{flux} = \operatorname{sign}(\Delta h)\cdot\max(|\Delta h| - \tan\varphi\,\Delta,\ 0)\cdot\text{rate}
@@ -446,7 +446,7 @@ genesis_wl の列は、既定の動力学的な型です。site と fleet の列
 **高さ場の構造からくる限界**
 - 1 列に高さ 1 つなので、オーバーハングやトンネルは表せません。外形の上端より上の材料も列ごと取り除きます（図 2-3）。
 - ロールは小さいと仮定しています。
-- 既定の緩和は 4 近傍を軸ごとに処理するので、対角方向は約 √2 倍急になり、山の平面形はひし形になります（図 2-4）。`--relaxation isotropic` には、この限界はありません。
+- `--relaxation axis` の緩和は 4 近傍を軸ごとに処理するので、対角方向は約 √2 倍急になり、山の平面形はひし形になります（図 2-4）。既定の `isotropic` には、この限界はありません。
 - 積載はスカラー 1 つで、バケットの中の分布は持ちません。
 
 **結合の限界**

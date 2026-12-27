@@ -201,7 +201,7 @@ $$
 
 ### 1.8 安息角の緩和
 
-`relax`: 4近傍の高さの差が $\Delta h_\text{max} = \Delta\tan\varphi$ を超えた分を、率 $r$ で低い方へ流します。何を $\Delta h_\text{max}$ と比べるかは `--relaxation` で選びます。`axis`（既定）と `isotropic`（この節の終わり）があります。
+`relax`: 4近傍の高さの差が $\Delta h_\text{max} = \Delta\tan\varphi$ を超えた分を、率 $r$ で低い方へ流します。何を $\Delta h_\text{max}$ と比べるかは `--relaxation` で選びます。`isotropic`（既定。この節の終わり）と `axis`（すぐ下の式）があります。
 
 出典: 安息角を超えた高さの差の一部を低い方へ移すのは、熱侵食の方法 [8] に倣います。AGX Terrain の雪崩（[1] のセルオートマトン）と OperaSim-PhysX の斜面の崩し（[6]、Unity Terrain Tools の熱侵食、8 近傍）も同じ種類の方法です。COARIA の実装は 4 近傍の独自のもので、率・回数・窓は暫定の値です。
 

@@ -193,7 +193,7 @@ When not buried and $V_\text{payload} > \text{capacity}$, $\min(\text{excess}, 4
 
 ### 2.7 Angle-of-repose relaxation (`relax`, `relax_local`)
 
-The part of the height step between 4-neighbor cells that exceeds $\tan\varphi\cdot\Delta$ is moved gradually to the lower side. This is the default `--relaxation axis`. `isotropic` compares the length of the whole gradient, so the slope is the same in every direction ([algorithms.md](algorithms.md) §1.8).
+The part of the height step between 4-neighbor cells that exceeds $\tan\varphi\cdot\Delta$ is moved gradually to the lower side. This is `--relaxation axis`. The default `isotropic` compares the length of the whole gradient instead, so the slope is the same in every direction ([algorithms.md](algorithms.md) §1.8).
 
 $$
 \text{flux} = \operatorname{sign}(\Delta h)\cdot\max(|\Delta h| - \tan\varphi\,\Delta,\ 0)\cdot\text{rate}
@@ -446,7 +446,7 @@ Source: `genesis_wl.py:GenesisWheelLoaderBackend.step`, `genesis_site.py:SiteSim
 **Limits from the height-field structure**
 - One height per column, so overhangs and tunnels cannot be represented. Material above the top of the outline is also removed with the whole column (Figure 2-3).
 - Roll is assumed to be small.
-- The default relaxation processes the 4 neighbors per axis, so the diagonal is about √2 times steeper and the plan shape of a pile becomes a diamond (Figure 2-4). `--relaxation isotropic` does not have this limit.
+- `--relaxation axis` processes the 4 neighbors per axis, so the diagonal is about √2 times steeper and the plan shape of a pile becomes a diamond (Figure 2-4). The default `isotropic` does not have this limit.
 - The load is a single scalar, and the distribution inside the bucket is not held.
 
 **Coupling limits**

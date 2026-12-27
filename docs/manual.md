@@ -326,7 +326,7 @@ Keys of the file:
 | `[[piles]]` | `name`, `x`, `y`, `radius`, `height`, `top_radius`, `length` | Only in `free`. A pile (m): cone with `radius` at the ground; `top_radius` makes its top flat, `length` stretches it along y. The last two may be omitted (0) | – |
 | `[method]` | `motion` | `dynamic`, `kinematic` | `--motion` |
 | | `resistance` | Digging resistance model of the terrain: `simple`, `wedge`. In the kinematic motion model the force of `wedge` is only logged. In the dynamic motion model `wedge` is available for `cad_wl`, `cad_backhoe`, `cad_backhoe20` and `cad_dozer`, and acts on the machine | `--resistance` |
-| | `relaxation` | How slopes steeper than the angle of repose collapse: `axis`, `isotropic` (the same angle in every direction) | `--relaxation` |
+| | `relaxation` | How slopes steeper than the angle of repose collapse: `isotropic` (the same angle in every direction), `axis` | `--relaxation` |
 | | `cell` | Terrain grid (m) | `--cell` |
 | | `grains` | Number of rigid grains. 0 = heightfield only. Omitted = automatic (none in `free`) | `--grains` |
 | | `particles` | Path of a particle profile (experimental, §6.4). Not in `truck_loading` and `free` | `--granular-config` |
@@ -431,7 +431,7 @@ PYTHONPATH=src python scripts/run_dig.py --cameras side,front,chase,closeup --qu
 | `--log-contacts` | none | Records the number of rigid-body contacts (for measurement) |
 | `--motion` | `dynamic` | Motion model: `dynamic` (Genesis rigid bodies), `kinematic` (pose set directly from the same command; terrain reaction force is not fed back). Table in §4 |
 | `--resistance` | `simple` | Digging resistance model: `simple`, or `wedge` (soil wedge in front of the tool, uncalibrated soil values). In the kinematic motion model the force of `wedge` is only logged. In the dynamic motion model `wedge` is available for `cad_wl`, `cad_backhoe`, `cad_backhoe20` and `cad_dozer`, and acts on the machine. `log.csv` then has the parts of the force (§9.6) |
-| `--relaxation` | `axis` | How slopes steeper than the angle of repose collapse: `axis` or `isotropic`. With `axis` a slope diagonal to the grid can stay steeper; with `isotropic` the angle is the same in every direction ([algorithms.md](algorithms.md) §1.8). It also holds for the loads of truck beds |
+| `--relaxation` | `isotropic` | How slopes steeper than the angle of repose collapse: `isotropic` or `axis`. With `isotropic` the angle is the same in every direction; with `axis` a slope diagonal to the grid can stay steeper ([algorithms.md](algorithms.md) §1.8). It also holds for the loads of truck beds |
 | `--cell` | scene default | Grid of the T0 height field (m). Default 0.1 m. A coarser grid means fewer cells to dig, collapse and draw, so it runs faster, and the terrain appearance and dig marks become coarser ("T0 grid size" in GALLERY.md). Tried: 0.1, 0.2 and 0.3 m |
 | `--no-plots` | none | Does not create plots |
 | `--out`, `--tag` | `outputs/dig`, none | Output goes to `<out>/<machine>_<material>[_<tag>]/` |
@@ -463,7 +463,7 @@ Differences from `run_dig.py`:
 | `--cameras` | none | Fixed `truck_side`, `bed`, `overview`, and `side,front,chase,closeup,cab,ego` |
 | `--motion` | `dynamic` | Same as `run_dig.py`. With `kinematic`, the dead-reckoning yaw-rate correction `yaw_rate_scale` is set to 1.0 (no slip, same as fleet) |
 | `--resistance` | `simple` | Same as `run_dig.py`. This script logs no digging force |
-| `--relaxation` | `axis` | How slopes steeper than the angle of repose collapse: `axis` or `isotropic`. With `axis` a slope diagonal to the grid can stay steeper; with `isotropic` the angle is the same in every direction ([algorithms.md](algorithms.md) §1.8). It also holds for the loads of truck beds |
+| `--relaxation` | `isotropic` | How slopes steeper than the angle of repose collapse: `isotropic` or `axis`. With `isotropic` the angle is the same in every direction; with `axis` a slope diagonal to the grid can stay steeper ([algorithms.md](algorithms.md) §1.8). It also holds for the loads of truck beds |
 | `--cell` | scene default | Grid of the T0 height field (m). Default 0.1 m. A coarser grid means fewer cells to dig, collapse and draw, so it runs faster, and the terrain appearance and dig marks become coarser ("T0 grid size" in GALLERY.md). Tried: 0.1, 0.2 and 0.3 m |
 | `--no-truck-walls` | none | Does not place the 4 bed walls as collision shapes (`truck_wall_colliders` in §9.2, [contacts.md](contacts.md)) |
 | `--out` | `outputs/truck` | |
@@ -514,7 +514,7 @@ The output goes to `outputs/site/<machine>[_<tag>]/`. It contains `site_grid.mp4
 | `--cameras` | none | `side,front,chase,closeup,overview,cab,orbit,ego` |
 | `--motion` | `dynamic` | Motion model: `dynamic`, `kinematic` (below the table in §4). Can be combined with `--granular mpm` and `--granular-config` (below the table in §4) |
 | `--resistance` | `simple` | Digging resistance model: `simple`, or `wedge` (soil wedge in front of the tool, uncalibrated soil values). In the kinematic motion model the force of `wedge` is only logged. In the dynamic motion model `wedge` is available for `cad_wl`, `cad_backhoe`, `cad_backhoe20` and `cad_dozer`, and acts on the machine. `wedge` with `cad_dozer` in the dynamic motion model is slow on the GPU. Use `--device cpu` (the default). `log.csv` then has the parts of the force (§9.6) |
-| `--relaxation` | `axis` | How slopes steeper than the angle of repose collapse: `axis` or `isotropic`. With `axis` a slope diagonal to the grid can stay steeper; with `isotropic` the angle is the same in every direction ([algorithms.md](algorithms.md) §1.8). It also holds for the loads of truck beds |
+| `--relaxation` | `isotropic` | How slopes steeper than the angle of repose collapse: `isotropic` or `axis`. With `isotropic` the angle is the same in every direction; with `axis` a slope diagonal to the grid can stay steeper ([algorithms.md](algorithms.md) §1.8). It also holds for the loads of truck beds |
 | `--grains`, `--grain-cohesion` | auto, 1.0 | Rigid grain pool. Auto = 60 when the material has a grain setting and `--granular` is `t0`, otherwise 0. `--grains 0` for the height field (T0) only |
 | `--cell` | scene default | Grid of the T0 height field (m). Default 0.1 m. A coarser grid means fewer cells to dig, collapse and draw, so it runs faster, and the terrain appearance and dig marks become coarser ("T0 grid size" in GALLERY.md). Tried: 0.1, 0.2 and 0.3 m |
 | `--device` | `cpu` | Genesis backend. The particles (`--granular mpm`) need `gpu` |
@@ -552,7 +552,7 @@ PYTHONPATH=src python scripts/run_fleet.py --cameras overview,excavator,loader,f
 | `--passes` | 2 | Number of passes the wheel loader puts into dump truck B |
 | `--motion` | `dynamic` | Motion model of the excavator and the wheel loader. Below the table in §4. Can be combined with `--granular-config` |
 | `--resistance` | `simple` | Digging resistance model of the excavator and the wheel loader: `simple`, or `wedge`. In the kinematic motion model the force of `wedge` is only logged; in the dynamic one it acts on both machines. Not together with particles of a tool `region`. With `--telemetry`, `telemetry.csv` also has the parts of the force (`exc_R_*`, `wl_R_*`) |
-| `--relaxation` | `axis` | How slopes steeper than the angle of repose collapse: `axis` or `isotropic`. With `axis` a slope diagonal to the grid can stay steeper; with `isotropic` the angle is the same in every direction ([algorithms.md](algorithms.md) §1.8). It also holds for the loads of truck beds |
+| `--relaxation` | `isotropic` | How slopes steeper than the angle of repose collapse: `isotropic` or `axis`. With `isotropic` the angle is the same in every direction; with `axis` a slope diagonal to the grid can stay steeper ([algorithms.md](algorithms.md) §1.8). It also holds for the loads of truck beds |
 | `--cell` | scene default | Grid of the T0 height field (m). Default 0.2 m (`FleetConfig.cell`). A coarser grid means fewer cells to dig, collapse and draw, so it runs faster, and the terrain appearance and dig marks become coarser ("T0 grid size" in GALLERY.md). Tried: 0.1, 0.2 and 0.3 m |
 | `--material` | `crushed_stone` | Terrain material (§6) |
 | `--grains`, `--grain-cohesion` | auto, 1.0 | Same as `run_dig.py` (rigid grain pool) |
@@ -643,7 +643,7 @@ print(digger.schema.named(obs["digger_1"].machine.values, outputs=True))
 | `--lidar-pattern` | `generic16` | `generic16`, `generic32` |
 | `--lidar-fields` | `xyzi` | `xyzi`; `xyzirt` adds ring and time |
 | `--lidar-objects` | `off` | What a LiDAR sees besides the terrain: `off`, `scene` (the other machines, loads of truck beds, grains), `all` (also its own machine) |
-| `--resistance`, `--relaxation` | `simple`, `axis` | As for `run_site.py` (§4.3). `--resistance wedge` holds for every machine with a tool; a model that does not take it stops the run with a message |
+| `--resistance`, `--relaxation` | `simple`, `isotropic` | As for `run_site.py` (§4.3). `--resistance wedge` holds for every machine with a tool; a model that does not take it stops the run with a message |
 | `--viewer`, `--realtime` | None | Interactive window; not faster than the wall clock |
 | `--render` | `deferred` (`sync` with `--viewer`) | `sync`, `deferred` (§5.3) |
 | `--material`, `--cell`, `--field`, `--no-scenery`, `--res`, `--camera-hz`, `--renderer`, `--quality`, `--quality-set`, `--randomize-camera`, `--machine-file`, `--out`, `--tag` | | As above. `--cell` is 0.2 m; `--camera-hz` must divide 20. `--machine` and `--truck` are refused: the machines come from the file |
@@ -1133,7 +1133,7 @@ Run with `cad_wl`, this example prints `camera_chase rgb8 (180, 320, 3) 2.0`.
 |---|---|
 | Machine and material | `model="cad_wl"`, `material="soil"` |
 | Rates | `physics_hz=100`, `substeps=2`, `terrain_hz=20`, `camera_hz=20` |
-| Terrain | `terrain_origin=(-4,-10)`, `terrain_size=(24,20)`, `cell=0.1`, pile shape `pile_center`, `pile_radius`, `pile_height`, `pile_top_radius`, `pile_length`, `resistance="simple"`\|`"wedge"` (digging resistance model; `"wedge"` with `motion="dynamic"` is available for `cad_wl`, `cad_backhoe`, `cad_backhoe20` and `cad_dozer`, ValueError otherwise, at creation and at each reset. Once the scene of a dynamic `cad_backhoe20` or `cad_dozer` is built, a reset with another `resistance` is also a ValueError: make a new simulator. With a dynamic `cad_wl`, `max_terrain_force` limits only the resistance of `"wedge"`, not the payload weight, and `"wedge"` with the particle scheme `region` is a ValueError), `relaxation="axis"`\|`"isotropic"` (how slopes collapse) |
+| Terrain | `terrain_origin=(-4,-10)`, `terrain_size=(24,20)`, `cell=0.1`, pile shape `pile_center`, `pile_radius`, `pile_height`, `pile_top_radius`, `pile_length`, `resistance="simple"`\|`"wedge"` (digging resistance model; `"wedge"` with `motion="dynamic"` is available for `cad_wl`, `cad_backhoe`, `cad_backhoe20` and `cad_dozer`, ValueError otherwise, at creation and at each reset. Once the scene of a dynamic `cad_backhoe20` or `cad_dozer` is built, a reset with another `resistance` is also a ValueError: make a new simulator. With a dynamic `cad_wl`, `max_terrain_force` limits only the resistance of `"wedge"`, not the payload weight, and `"wedge"` with the particle scheme `region` is a ValueError), `relaxation="isotropic"`\|`"axis"` (how slopes collapse) |
 | Grains | `grain_pool=None` (auto: 60 / 0), `grain_cohesion=1.0`, `hide_parked_grains=True`, `grain_spawn_rate=60`, `grain_cut_fraction=0.5`, `grain_settle_time=0.8`, `grain_bucket_max=12` |
 | Cameras | `cameras=()`, `camera_res=(640,360)`, `camera_fixed={}` |
 | Rendering | `render_mode="sync"\|"async"\|"deferred"`, `render_wait=True` (False for async-drop), `shadow=True`, `scenery=True` |
@@ -1202,7 +1202,7 @@ ta, tb = sim.trucks                            # DumpTruck: phase, load.volume, 
 | `volume_rel_error` | Relative error of the volume balance |
 | `motion`, `terrain_reaction_fed_back` | Motion model (`dynamic` or `kinematic`) and whether the terrain reaction force was fed back to the machine. The kinematic genesis_wl also writes `proxy` (tracking error of the bucket proxy, pose jumps) |
 | `resistance` | Digging resistance model (`simple` or `wedge`) |
-| `relaxation` | How slopes collapse (`axis` or `isotropic`) |
+| `relaxation` | How slopes collapse (`isotropic` or `axis`) |
 | `phase_timeouts` | Phases of the work sequence that ended by timeout (time and phase). Empty means none fired |
 | `machine_contacts` | `run_fleet.py`, `run_truck_loading.py`: contact monitor between the machines' work tools and the dump trucks (report only, [contacts.md](contacts.md) §3). Per pair: `contact_ticks`, `max_depth_m` (depth to which points of the work tool collision shape entered the box of a dump truck part), `worst`, `box_overlap_ticks` (conservative box overlap; not contact). The dynamic variant of multi-machine has `physics` (number of ticks with contact forces that the physics engine produced on the excavator work tool collision shape, and the maximum force) |
 | `truck_wall_colliders` | `run_truck_loading.py`: whether the 4 walls of the bed were placed as fixed collision shapes (`GenesisWLConfig.truck_walls`; removed with `--no-truck-walls`). The kinematic loader does not hit the walls (the grains and the dynamic loader do) |
