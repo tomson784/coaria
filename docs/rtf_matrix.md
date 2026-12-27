@@ -98,6 +98,7 @@ We measured the RTF (simulation time ÷ wall-clock time) while changing the numb
 | Time of day | The two sweeps ran at different times of day (the start time of each run is `run_local` in the CSV) |
 | Rates | Physics 100 Hz, control and terrain 20 Hz, camera 20 Hz (except 10 Hz in §4.2) |
 | Method | 1 condition = 1 process. `scripts/rtf_sweep.py` ran them one at a time (MPM last). No two measurements used the GPU at the same time (waiting is outside the measurement). ROS 2 is not used (the bridge is in §9) |
+| Terrain models | Digging resistance `simple`, relaxation `axis`. With the current defaults (`auto`, `isotropic`), the RTF of the dynamic fleet and `cad_backhoe20` is about 6% lower (no camera, median of 4 runs, 2026-12-27) |
 | Number of runs | **One run per condition**. Only 10 representative conditions of the 221-run sweep were repeated 3 times (§5). All of the 58 optional runs are one run |
 | Length | `cad_wl` 15 seconds (raytrace 8 seconds), the `run_site.py` machines and fleet 20 seconds requested, loading 30 seconds (`seconds_scale` is 1.0 for all) |
 | Excluded | Scene build (`build_s`) and reset are not included in the RTF. `build_s` is listed separately in §6. numba preparation (warm-up) is done inside the scene build, so it is in `build_s` and not in the RTF |

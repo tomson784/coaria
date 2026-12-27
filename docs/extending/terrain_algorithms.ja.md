@@ -185,7 +185,7 @@ def sink(volume: float, geom: BucketGeometry, pose: BucketPose) -> float:
 1. **`HeightfieldTerrain` を継承して、一部を差し替える**（緩和のやり方、切削の計算など）。一番簡単です。NumPy のテストで確かめてから、バックエンドの作るところを変えます。
 2. **`TerrainModel` を満たす新しいクラスを作る。** バックエンドを変えて、そのクラスを作るようにします。
 
-掘削抵抗だけなら、地形のクラスを新しく作らずに交換できます。設定の `resistance` が `coaria.terrain.resistance` のモデルの名前で、各バックエンドが `HeightfieldTerrain(..., resistance=...)` に渡します。新しいモデルは `RESISTANCE_MODELS` に加え、名前を `coaria.core.naming.DIGGING_RESISTANCES` に加えます。`simple` 以外のモデルは、動力学的な型では `check_resistance` が拒否します。`DYNAMIC_RESISTANCE_MACHINES` の機械は例外です。
+掘削抵抗だけなら、地形のクラスを新しく作らずに交換できます。設定の `resistance` が `coaria.terrain.resistance` のモデルの名前で（既定の `auto` は `resolve_resistance` が `wedge` か `simple` に決める）、各バックエンドが `HeightfieldTerrain(..., resistance=...)` に渡します。新しいモデルは `RESISTANCE_MODELS` に加え、名前を `coaria.core.naming.DIGGING_RESISTANCES` に加えます。`simple` 以外のモデルは、動力学的な型では `check_resistance` が拒否します。`DYNAMIC_RESISTANCE_MACHINES` の機械は例外です。
 
 緩和のやり方は `isotropic`（既定）と `axis` の 2 つがあり、設定の `relaxation` で選びます（[algorithms.ja.md](../algorithms.ja.md) §1.8）。自分で書く方法は、次の節にあります。
 
