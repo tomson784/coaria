@@ -32,6 +32,7 @@ from coaria.terrain.resistance import (
     SoilStrength,
     resistance_model,
 )
+from coaria.terrain.resistance import warm_up as warm_up_resistance
 
 GRAIN_SHAPES = ("angular", "clod")
 # Smallest rigid grain diameter (m): the hollow-bucket plates are 5 cm thick and a substep is
@@ -468,6 +469,7 @@ def warm_up() -> None:
     sq = np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]])
     sq_ro = sq.copy()  # interact passes _profile_array (read-only)
     sq_ro.setflags(write=False)
+    warm_up_resistance()
     k.clip_below_nb(sq, 0.5)
     k.plane_fill(sq, np.array([0.0, 1.0]), 1.0, 0.5)
     for prof in (sq, sq_ro):

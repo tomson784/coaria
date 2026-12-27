@@ -33,6 +33,13 @@ class ToolWrench:
     clamped: bool  # `clamp` limits the resistance in this tick
 
 
+def _cross(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """np.cross of two vectors, the same bits in a fraction of its time."""
+    ax, ay, az = a.tolist()
+    bx, by, bz = b.tolist()
+    return np.array([ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx])
+
+
 def resisting_force(full: float, speed: float, speed_last: float, last: float, mass: float,
                     dt: float) -> float:
     """The resistance full * v / sqrt(v^2 + V_SMOOTH^2) (N) at the speed v that a body of `mass`
@@ -78,6 +85,6 @@ def tool_wrench(parts: ResistanceParts | None, weight: np.ndarray, edge: np.ndar
         applied = min(resisting_force(full, along, float(np.asarray(velocity_last, float) @ u),
                                       last, mass, dt), limit, last + rise)
         pull = -applied * u
-    torque = np.cross(edge - origin, pull) + np.cross(centroid - origin, weight)
+    torque = _cross(edge - origin, pull) + _cross(centroid - origin, weight)
     return ToolWrench(pull + weight, torque, [(edge, pull), (centroid, weight)], applied,
                       applied >= limit)
