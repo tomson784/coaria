@@ -40,6 +40,7 @@ from coaria.core.naming import (
     BRIDGE_RENDER_MODE_LEGACY,
     BRIDGE_RENDER_MODES,
     LEGACY_MOTION,
+    check_relaxation,
     check_resistance,
     renamed_fields,
     render_fields,
@@ -175,6 +176,8 @@ class BridgeConfig:
     # digging resistance model (Genesis): "simple" | "wedge" (in the dynamic motion model for
     # cad_wl, cad_backhoe, cad_backhoe20 and cad_dozer only; its force is not published)
     resistance: str = "simple"
+    # how slopes slump (Genesis): "axis" | "isotropic"
+    relaxation: str = "axis"
     # cameras: opt-in; none by default (the no-sensor bridge is unchanged)
     cameras: tuple[str, ...] = ()  # e.g. ("ego",); Genesis: CAMERA_PRESETS; Mock: synthetic
     camera_res: tuple[int, int] = (640, 360)  # (width, height)
@@ -281,6 +284,7 @@ class BridgeConfig:
         # every backend: the Mock computes no force, but takes what the Genesis backend takes
         check_resistance(self.resistance, self.motion or resolve_motion(self.model, None),
                          machine=self.model)
+        check_relaxation(self.relaxation)
         if is_site_joint_model(self.model) and self.backend == "genesis" \
                 and not self.joint_converter:
             raise ValueError(f"model {self.model!r} (site machine) needs joint_converter "
@@ -519,7 +523,7 @@ def config_from_mapping(values: Mapping[str, object]) -> BridgeConfig:
                    "joint_converter", "motion", "lidar_pattern", "lidar_fields",
                    "lidar_objects", "truck", "topic_map", "camera_transport",
                    "camera_encoder", "camera_preset", "camera_timing_log",
-                   "scenery_field", "plant", "resistance"):
+                   "scenery_field", "plant", "resistance", "relaxation"):
             kw[k] = str(v)
         else:
             raise ValueError(f"unknown bridge option {k!r}")
@@ -556,6 +560,7 @@ def config_file_lines(sim: SimFile, given: Mapping[str, object], cfg: BridgeConf
     truck = f" truck={cfg.resolved_truck}" if cfg.resolved_truck else ""
     scenario = "" if site else f" scenario={cfg.scenario}"
     resistance = "" if c.resistance == "simple" else f" resistance={c.resistance}"
+    resistance += "" if c.relaxation == "axis" else f" relaxation={c.relaxation}"
     lines.append(f"model={cfg.model} namespace=/{cfg.machine}{scenario}{truck} "
                  f"motion={c.motion}{resistance} material={c.material} field={c.scenery_field} "
                  f"scenery={'on' if c.scenery else 'off'}{plant} cell={c.cell:g} "

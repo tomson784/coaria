@@ -26,6 +26,7 @@ import numpy as np
 from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, dynamic_layer
 from coaria.backends.truck_scenario import make_policy, truck_loading_config
 from coaria.cli_compat import (
+    add_relaxation_option,
     add_renamed_option,
     add_render_options,
     add_resistance_option,
@@ -104,6 +105,7 @@ add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION, default="dynamic
                         "(default); kinematic = pose set directly from the same commands, terrain "
                         "reaction not fed back (formerly --dynamics physical|kinematic)")
 add_resistance_option(ap)
+add_relaxation_option(ap)
 add_config_options(ap)
 args = parse_with_config(ap, "run_truck_loading.py")
 check_renamed(ap, args)
@@ -133,7 +135,7 @@ cfg, params = truck_loading_config(
     grain_pool=args.grains, grain_cohesion=args.grain_cohesion, camera_hz=args.camera_hz,
     render_mode=(args.render if args.render in ("sync", "deferred") else "async"),
     render_wait=args.render != "async-drop", motion=args.motion,
-    resistance=args.resistance,
+    resistance=args.resistance, relaxation=args.relaxation,
     **({"cell": args.cell} if args.cell else {}))
 if args.no_truck_walls:
     cfg = dataclasses.replace(cfg, truck_walls=False)
@@ -229,6 +231,7 @@ report = {
     "scene": "truck_loading",  # demo scene (scripts/demo_manifest.py scene_of_report)
     "cell": cfg.cell,  # T0 heightfield cell (m)
     "resistance": cfg.resistance,  # digging resistance model
+    "relaxation": cfg.relaxation,
     "renderer": args.renderer, "quality": args.quality, "quality_set": args.quality_set,
     "field": args.field,
     "plant": args.plant,

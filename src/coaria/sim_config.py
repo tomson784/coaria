@@ -121,6 +121,7 @@ KEYS: tuple[Key, ...] = (
     Key("demo", "passes", "integer", "--passes", (TRUCK, FLEET), minimum=0, bridge=SKIPPED),
     Key("method", "motion", "string", "--motion"),
     Key("method", "resistance", "string", "--resistance", DEMOS),
+    Key("method", "relaxation", "string", "--relaxation"),
     Key("method", "cell", "number", "--cell", minimum=0),
     Key("method", "grains", "integer", "--grains", minimum=0),
     Key("method", "particles", "path", "--granular-config", (DIG, SITE, FLEET), bridge=REFUSED),

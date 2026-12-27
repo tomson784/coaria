@@ -54,9 +54,11 @@ class DumpTruck:
     blocked_time = 3.0
 
     def __init__(self, name: str, spec: DumpTruckSpec, route: TruckRoute, material,
-                 suspension: Suspension | None = DEFAULT_SUSPENSION) -> None:
+                 suspension: Suspension | None = DEFAULT_SUSPENSION,
+                 relaxation: str = "axis") -> None:
         self.name, self.spec, self.route, self.material = name, spec, route, material
         self.suspension = suspension
+        self.relaxation = relaxation  # of the load (HeightfieldTerrain.relax)
         self.entity = None
         self.reset()
 
@@ -70,7 +72,8 @@ class DumpTruck:
         self.v_cmd = 0.0
         self.phase = "approach"
         self.load = VesselLoad(self.spec.bed_box, self.material,
-                               wall_heights=self.spec.wall_heights)
+                               wall_heights=self.spec.wall_heights,
+                               relaxation=self.relaxation)
         self.log: list[tuple[float, str]] = []
         self._stuck = 0.0
         self._stuck_ref = None  # (t, s) where the last 0.5 m of progress started

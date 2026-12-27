@@ -284,6 +284,9 @@ class GenesisWLConfig:
     # cad_wl, `max_terrain_force` then limits the resistance without the payload weight, and the
     # granular scheme "region" is refused)
     resistance: str = "simple"
+    # how the slopes of the terrain and of truck loads slump: "axis" | "isotropic"
+    # (HeightfieldTerrain.relax)
+    relaxation: str = "axis"
     out_dir: str = "outputs"
     seed: int = 0
     # EXPERIMENTAL entity versions (docs/granular_entities.md). Opt-in; T0 stays the
@@ -681,7 +684,7 @@ class GenesisWheelLoaderBackend:
         spec = GranularPatchSpec(c.granular, tuple(c.granular_region), 0.0, c.granular_z_hi,
                                  c.granular_psize, c.particle_budget)
         t = HeightfieldTerrain(c.terrain_size[0], c.terrain_size[1], c.cell, c.terrain_origin,
-                               self.material, resistance=c.resistance)
+                               self.material, resistance=c.resistance, relaxation=c.relaxation)
         t.add_pile(c.pile_center, c.pile_radius, c.pile_height, c.pile_top_radius, c.pile_length)
         spec.validate(t)
         need = spec.required(t) if c.granular_scheme == "region" else 0
@@ -948,7 +951,7 @@ class GenesisWheelLoaderBackend:
         if self.clash is not None:
             self.clash.reset()
         t = HeightfieldTerrain(c.terrain_size[0], c.terrain_size[1], c.cell, c.terrain_origin,
-                               self.material, resistance=c.resistance)
+                               self.material, resistance=c.resistance, relaxation=c.relaxation)
         t.add_pile(c.pile_center, c.pile_radius, c.pile_height, c.pile_top_radius, c.pile_length)
         if self.grains is not None:
             g = self.grains
@@ -958,7 +961,8 @@ class GenesisWheelLoaderBackend:
                         vessel_sink=None, payload_sink=None)  # a truck's sinks: below
         if c.truck is not None:
             self.truck_load = VesselLoad(c.truck.bed_box, self.material,
-                                         wall_heights=c.truck.wall_heights)
+                                         wall_heights=c.truck.wall_heights,
+                                         relaxation=c.relaxation)
             t.spill_sink = self._spill_sink
             if self.grains is not None:
                 self.grains.vessel_sink = self._grain_to_bed

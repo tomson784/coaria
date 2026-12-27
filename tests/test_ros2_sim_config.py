@@ -150,6 +150,7 @@ MAPPED = {
     "world.material": ('"coarse_rock"', "material", "coarse_rock"),
     "method.motion": ('"dynamic"', "motion", "dynamic"),
     "method.resistance": ('"wedge"', "resistance", "wedge"),
+    "method.relaxation": ('"isotropic"', "relaxation", "isotropic"),
     "method.cell": ("0.2", "cell", 0.2),
     "method.grains": ("7", "grain_pool", 7),
     "render.cameras": ('["ego", "side"]', "cameras", ("ego", "side")),

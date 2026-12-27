@@ -36,6 +36,7 @@ import numpy as np
 from coaria.backends.genesis_site import SiteSimulator
 from coaria.backends.site_scenarios import build_scenario
 from coaria.cli_compat import (
+    add_relaxation_option,
     add_renamed_option,
     add_render_options,
     add_resistance_option,
@@ -147,6 +148,7 @@ add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION, default=None,
                         "machine package without a dynamic model). Combines with --granular mpm (cad_backhoe / "
                         "cad_dozer / cad_truck). Formerly --dynamics physical|kinematic")
 add_resistance_option(ap)
+add_relaxation_option(ap)
 add_config_options(ap)
 args = parse_with_config(ap, "run_site.py")
 check_renamed(ap, args)
@@ -172,7 +174,7 @@ spec = site_machine(args.machine)
 gkw = {"material": args.material, "grain_pool": args.grains,
        "grain_cohesion": args.grain_cohesion, "granular": args.granular, "particle_budget": args.particle_budget,
        "granular_psize": args.granular_psize, "granular_grid_density": args.granular_grid_density,
-       "motion": args.motion, "resistance": args.resistance,
+       "motion": args.motion, "resistance": args.resistance, "relaxation": args.relaxation,
        **({"cell": args.cell} if args.cell else {})}
 _pkg_kind = None if builtin_kind(args.machine) else spec.kind  # machine package
 if args.machine == "cad_backhoe" or _pkg_kind == "excavator":
@@ -323,6 +325,7 @@ report = {
     # motion model (key `motion`), timeouts of the demo policy that fired
     "motion": cfg.motion, "terrain_reaction_fed_back": physical, "cell": cfg.cell,
     "resistance": cfg.resistance,  # digging resistance model
+    "relaxation": cfg.relaxation,
     "phase_timeouts": policy.timeouts,
 }
 if crawler:

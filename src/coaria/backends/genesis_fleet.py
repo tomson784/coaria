@@ -262,6 +262,9 @@ class FleetConfig:
     # digging resistance model of the terrain (coaria.terrain.resistance): "simple" | "wedge"
     # (kinematic motion model only: its force is logged, it does not act on the machines)
     resistance: str = "simple"
+    # how the slopes of the terrain and of truck loads slump: "axis" | "isotropic"
+    # (HeightfieldTerrain.relax)
+    relaxation: str = "axis"
     # "demo" (default): the loading demo (dig cycles, passes, trucks drive in and out); "idle":
     # every machine stands still (coaria.policies.idle: excavator and loader travel 0, joints
     # held; both trucks start parked at their loading spots and stay; `finished()` stays False)
@@ -372,10 +375,10 @@ class FleetSimulator:
             DumpTruck("truck_a", spec, TruckRoute(park_a[:2], park_a[2],
                                                   approach=0.0 if idle else 26.0,
                                                   reverse_in=grp.get("reverse_in", False)),
-                      self.material),
+                      self.material, relaxation=cfg.relaxation),
             DumpTruck("truck_b", spec, TruckRoute(TRUCK_B_PARK[:2], TRUCK_B_PARK[2],
                                                   approach=0.0 if idle else 22.0),
-                      self.material)]
+                      self.material, relaxation=cfg.relaxation)]
         # excavator: a SiteUnit on the shared terrain. Its planner knows truck A of the site plan
         # (park pose + spec, like the dump point) and keeps the work links clear of it
         # (docs/contacts.md)
@@ -387,6 +390,7 @@ class FleetSimulator:
                                   piles=(grp["pile"],), init_joints=dict(grp["init"]),
                                   physics_hz=cfg.physics_hz, out_dir=str(self.out / "exc"),
                                   motion=cfg.motion, resistance=cfg.resistance,
+                                  relaxation=cfg.relaxation,
                                   physical_params=cfg.physical_params.get("excavator"))
         exc_spec = site_machine(cfg.excavator)
         self.exc = make_site_unit(self.exc_cfg, exc_spec, exc_spec.kinematics(), self.material,
@@ -490,7 +494,7 @@ class FleetSimulator:
         check_resistance(c.resistance, "dynamic" if self.physical else "kinematic",
                          "FleetConfig.resistance")
         t = HeightfieldTerrain(c.terrain_size[0], c.terrain_size[1], c.cell, c.terrain_origin,
-                               self.material, resistance=c.resistance)
+                               self.material, resistance=c.resistance, relaxation=c.relaxation)
         self.stats.clear()  # side_spill / rim_overflow of a previous episode
         if hasattr(self, "clash"):
             self.clash.reset()
@@ -1542,7 +1546,8 @@ def default_granular_region(cfg: FleetConfig, machine: str) -> tuple[float, floa
 def _fleet_terrain(cfg: FleetConfig) -> HeightfieldTerrain:
     """The terrain of `FleetSimulator.reset` (both piles), for sizing (no Genesis)."""
     t = HeightfieldTerrain(cfg.terrain_size[0], cfg.terrain_size[1], cfg.cell, cfg.terrain_origin,
-                           MATERIALS[cfg.material], resistance=cfg.resistance)
+                           MATERIALS[cfg.material], resistance=cfg.resistance,
+                           relaxation=cfg.relaxation)
     for p in (EXC_PILE, LOADER_PILE):
         t.add_pile(p.center, p.radius, p.height, p.top_radius, p.length)
     return t

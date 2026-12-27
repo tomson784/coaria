@@ -274,6 +274,9 @@ class SiteConfig:
     # (kinematic motion model: its force is only logged; dynamic: cad_backhoe,
     # cad_backhoe20 and cad_dozer only, it acts on the machine)
     resistance: str = "simple"
+    # how the slopes of the terrain and of truck loads slump: "axis" | "isotropic"
+    # (HeightfieldTerrain.relax)
+    relaxation: str = "axis"
     # LiDAR: mount names of coaria.robots.lidar_mounts (e.g. ("roof",)),
     # scan rate (divides physics_hz), pattern preset (coaria.rendering.lidar_model.PRESETS) and
     # lidar_wait (True = lockstep: scanned inline on the physics thread, none lost; False =
@@ -403,7 +406,7 @@ class SiteSimulator:
                                  f"{self._built_resistance!r}; {c.resistance!r} needs a new "
                                  "simulator")
         t = HeightfieldTerrain(c.terrain_size[0], c.terrain_size[1], c.cell, c.terrain_origin,
-                               self.material, resistance=c.resistance)
+                               self.material, resistance=c.resistance, relaxation=c.relaxation)
         for p in c.piles:
             t.add_pile(p.center, p.radius, p.height, p.top_radius, p.length)
         self.terrain = t
@@ -412,7 +415,8 @@ class SiteSimulator:
         self.gt = self.unit.gt
         self.vessel = None
         if self.spec.kind == "dump_truck":
-            self.vessel = VesselLoad(self.spec.extra["vessel_box"], self.material)
+            self.vessel = VesselLoad(self.spec.extra["vessel_box"], self.material,
+                                     relaxation=c.relaxation)
         self.unit.vessel = self.vessel
         self.conveyor_on = False
         self._tick = 0

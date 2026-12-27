@@ -14,6 +14,7 @@ from typing import Any
 
 from coaria.cli_compat import (
     add_lidar_options,
+    add_relaxation_option,
     add_render_options,
     camera_resolution,
     check_renamed,
@@ -105,6 +106,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--grains", type=int, default=0,
                    help="number of rigid grains that all machines share (default 0)")
     p.add_argument("--cell", type=float, default=0.2, help="terrain grid cell [m]")
+    add_relaxation_option(p)
     add_machine_file_option(p)
     add_lidar_options(p)
     p.add_argument("--cameras", default="",
@@ -146,7 +148,7 @@ def scene_from_args(a: argparse.Namespace) -> SceneBackend:
     realtime = BridgeMode(a.mode) is BridgeMode.REALTIME
     area = {k: tuple(v) for k in ("terrain_origin", "terrain_size") if (v := getattr(a, k))}
     return make_scene(a.backend, a.machines, a.piles, motion=a.motion, material=a.material,
-                      cell=a.cell, grain_pool=a.grains, contacts=False,
+                      cell=a.cell, relaxation=a.relaxation, grain_pool=a.grains, contacts=False,
                       out_dir="outputs/scene_bridge", **area,
                       lidar_hz=a.lidar_hz, lidar_pattern=a.lidar_pattern,
                       lidar_fields=a.lidar_fields, lidar_objects=a.lidar_objects,
@@ -161,7 +163,8 @@ def describe(a: argparse.Namespace, scene: SceneBackend) -> list[str]:
     """What the bridge prints about its settings."""
     lines = [f"not used by the scene bridge: {', '.join(a.skipped)}"] if a.skipped else []
     if a.backend == "genesis":
-        lines.append(f"material={a.material} cell={a.cell:g} grains={a.grains}")
+        lines.append(f"material={a.material} cell={a.cell:g} grains={a.grains}"
+                     + ("" if a.relaxation == "axis" else f" relaxation={a.relaxation}"))
     elif a.cameras or any(m.get("lidars") or m.get("sensor_suite") for m in a.machines):
         lines.append("the mock has no sensors")
     machines: Mapping[str, Any] = scene.machines

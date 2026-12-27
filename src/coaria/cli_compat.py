@@ -32,6 +32,7 @@ from typing import Any
 
 from coaria.core.naming import (
     DIGGING_RESISTANCES,
+    RELAXATIONS,
     RENDER_QUALITIES,
     RENDER_QUALITY_LEGACY,
     RENDERER_QUALITIES,
@@ -43,6 +44,7 @@ __all__ = [
     "RENAMED_FLAGS",
     "RENAMED_VALUE_EXPANSIONS",
     "SCRIPT_RENAMED_FLAGS",
+    "add_relaxation_option",
     "add_renamed_option",
     "add_render_options",
     "add_resistance_option",
@@ -217,6 +219,15 @@ def add_lidar_options(parser_or_group) -> None:
     add("--lidar-objects", default="off", choices=["off", "scene", "all"],
         help="what a LiDAR sees besides the terrain: off (default) | scene (the other machines, "
              "loads of truck beds, rigid grains) | all (also its own machine)")
+
+
+def add_relaxation_option(parser_or_group) -> argparse.Action:
+    """`--relaxation` (`HeightfieldTerrain.relax`)."""
+    return parser_or_group.add_argument(
+        "--relaxation", default="axis", choices=list(RELAXATIONS),
+        help="how slopes steeper than the repose angle slump: axis (default; along the axes of "
+             "the grid, a slope diagonal to them can stay steeper) or isotropic (the same angle "
+             "in every direction)")
 
 
 def add_resistance_option(parser_or_group) -> argparse.Action:

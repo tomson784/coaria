@@ -32,6 +32,7 @@ from coaria.core.naming import (
     BRIDGE_RENDER_MODE_LEGACY,
     LEGACY_MOTION,
     MOTION_MODELS,
+    check_relaxation,
     check_resistance,
     warn_renamed,
 )
@@ -271,6 +272,7 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
                  grain_pool: int | None = None,
                  control_mode: str = "machine",
                  motion: str | None = None, resistance: str = "simple",
+                 relaxation: str = "axis",
                  lidars: tuple[str, ...] = (), lidar_hz: int = 10,
                  lidar_pattern: str = "generic16",
                  lidar_wait: bool = True, truck: str = "",
@@ -301,7 +303,8 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
     (it stays "dynamic"; one UserWarning, `old_motion_ignored`).
     `resistance` (Genesis): digging resistance model, "simple" (default) or "wedge" (in the
     dynamic motion model for cad_wl, cad_backhoe, cad_backhoe20 and cad_dozer only,
-    ValueError otherwise).
+    ValueError otherwise). `relaxation` (Genesis): how slopes slump, "axis" (default) or
+    "isotropic".
     A site machine (`SITE_JOINT_MODELS`) is hosted as a
     `coaria.backends.site_joint.SiteJointBackend` (its site scenario: terrain, piles, material
     crushed stone; `scenario` does not apply, `material` only with `apply_material`): control
@@ -356,6 +359,7 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
         raise ValueError("show_viewer is not supported together with cameras (the camera "
                          "render modes of the bridge render offscreen)")
     vkw = {"show_viewer": True, "viewer_realtime_factor": None} if show_viewer else {}
+    check_relaxation(relaxation, "make_backend: relaxation")
     if name == "mock":
         # it computes no force, but takes what the Genesis backend takes
         check_resistance(resistance, LEGACY_MOTION.get(motion, motion) if motion
@@ -383,6 +387,8 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
         scene: dict[str, Any] = {} if scenery else {"scenery": False}
         if resistance != "simple":
             scene["resistance"] = resistance
+        if relaxation != "axis":
+            scene["relaxation"] = relaxation
         scene |= {k: v for k, v in (("scenery_field", scenery_field), ("plant", plant),
                                     ("cell", cell)) if v is not None}
         if is_site_joint_model(model):
@@ -467,7 +473,7 @@ def _site_backend(model: str, control_mode: str, motion: str, device: str, seed:
     """`sensors`: SiteConfig camera / LiDAR fields (cameras, camera_res, camera_hz,
     render_quality, renderer, render_mode, lidars, lidar_hz, lidar_pattern, lidar_wait, lidar_fields,
     lidar_objects; show_viewer, viewer_realtime_factor) and scene fields (material, cell,
-    scenery, scenery_field, resistance),
+    scenery, scenery_field, resistance, relaxation),
     only those
     asked for."""
     if control_mode != "joint":

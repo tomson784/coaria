@@ -108,6 +108,9 @@ class MachineSceneConfig:
     terrain_origin: tuple[float, float] = (-10.0, -15.0)
     terrain_size: tuple[float, float] = (40.0, 30.0)
     cell: float = 0.2  # m
+    # how the slopes of the terrain and of truck loads slump: "axis" | "isotropic"
+    # (HeightfieldTerrain.relax)
+    relaxation: str = "axis"
     physics_hz: int = 100
     out_dir: str = "outputs"
     contacts: bool = True  # `machine_contacts`
@@ -196,7 +199,7 @@ class SceneMachine(MachineLink):
             self.unit = make_site_unit(sc, spec, kin, material, timing)
             self.unit.check_joint_modes()
             if spec.kind == DUMP_TRUCK:
-                self.bed = HingedBed(self.unit, material)
+                self.bed = HingedBed(self.unit, material, cfg.relaxation)
             schema = site_joint_schema(entry.model)
             self.layout = drive_layout(entry.model)
             self.work_joints = tuple(spec.joints.values())
@@ -475,7 +478,7 @@ class MachineScene:
     def _new_episode(self) -> None:
         c = self.cfg
         t = HeightfieldTerrain(c.terrain_size[0], c.terrain_size[1], c.cell, c.terrain_origin,
-                               self.material)
+                               self.material, relaxation=c.relaxation)
         for p in c.piles:
             t.add_pile(p.center, p.radius, p.height, p.top_radius, p.length)
         if self._beds or self.n_grains:
