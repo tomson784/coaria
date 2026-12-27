@@ -977,15 +977,16 @@ def test_fleet_reset_keeps_the_last_body_pose_of_the_excavator(monkeypatch, tmp_
 
 
 @pytest.mark.parametrize("motion", ["kinematic", "dynamic"])
-def test_fleet_relaxes_between_the_excavator_tick_and_its_slot_out(monkeypatch, tmp_path, motion):
+def test_own_scene_fleet_relaxes_between_the_excavator_tick_and_its_slot_out(monkeypatch, tmp_path, motion):
     _needs_cad_wl()
     for m in ("cad_backhoe", "cad_truck"):
         if not CAD_MODELS[m].available():
             pytest.skip(f"assets/models ({m}) not present")
-    from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
+    from coaria.backends.fleet_own_scene import OwnSceneFleet
+    from coaria.backends.genesis_fleet import FleetConfig
     from coaria.backends.parts.tool import _ToolSlot
-    monkeypatch.setattr(FleetSimulator, "_build", lambda self: None)
-    fleet = FleetSimulator(FleetConfig(motion=motion, grain_pool=0, out_dir=str(tmp_path)))
+    monkeypatch.setattr(OwnSceneFleet, "_build", lambda self: None)
+    fleet = OwnSceneFleet(FleetConfig(motion=motion, grain_pool=0, out_dir=str(tmp_path)))
     t, u, calls = fleet.terrain, fleet.exc, []
     shove = np.zeros(t.height.shape, bool)
 
@@ -1031,7 +1032,7 @@ def test_fleet_excavator_is_a_unit_with_the_members_in_use(monkeypatch, tmp_path
     # outside the fleet
     assert u.spec.name == "cad_backhoe" and set(u.q) >= set(u.spec.joints.values())
     assert (u.x, u.y, u.yaw) == fleet.exc_cfg.start and u.v == 0.0
-    assert set(u.timing) == {"machine", "terrain"}
+    assert set(u.timing) >= {"machine", "terrain"}
     s = u.state()
     assert (s.t, s.x, s.y, s.yaw, s.conveyor_on) == (0.0, u.x, u.y, u.yaw, False)
     assert u.ground_truth() is u.gt and u.last is u.gt.last

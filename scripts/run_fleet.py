@@ -8,9 +8,9 @@ Outputs in outputs/fleet[/<tag>]: config.toml (settings of the run, for scripts/
 report.json, log.csv, fleet_<view>.mp4, fleet_grid.mp4, frame_<t>.png; with --telemetry also
 telemetry.csv / telemetry_meta.json (joint angles, bucket forces of the T0 terrain model, truck
 states, step time split; coaria.backends.fleet_telemetry), the input of
-scripts/make_fleet_telemetry_video.py. The excavator and the wheel loader are kinematic by default
-(`--motion dynamic`, CAD models: Genesis rigid bodies in the same scene); the dump trucks are
-Genesis rigid bodies with wheel suspension driven by wheel speed (coaria.backends.genesis_fleet).
+scripts/make_fleet_telemetry_video.py. The excavator and the wheel loader are simulated bodies
+(`--motion kinematic`: they follow their commands without a body); the dump trucks are always
+simulated bodies with wheel suspension, driven by wheel speed (coaria.backends.genesis_fleet).
 Trucks are cad_truck (not a product model).
 Rigid grain pool: 60 grains shared by both tools by default for materials with a
 GrainSpec (`--grains 0`: T0 heightfield only, the layer before 2026-12-09).

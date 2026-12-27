@@ -375,7 +375,7 @@ def footer_lines(meta: dict, rep: dict, cam_res, src_res) -> list[str]:
         "provisional coefficients, NOT applied to the machine; computed for the commanded motion, "
         "which it never slows (not a breakout force); cut/passive/weight are vector magnitudes, "
         "not summing to |F|. Trucks: Genesis 1.5 rigid bodies (CPU). Joint angles: URDF. "
-        "Over-rim stone: T0 terrain only (not a truck collider)." + up,
+        "Over-rim stone: moved to the T0 terrain." + up,
         (f"RTF = sim time / sum of wall_step_s, incl. in-loop rendering of {len(cams)} cameras "
         f"{res[0]}x{res[1]} {q}, excl. video encoding. Single run, {date}, {host}. Demo motion, "
         "not site data."),

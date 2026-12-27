@@ -4,8 +4,8 @@ them in the kinematic motion model; in the dynamic one `CrawlerUnit` is an excav
 custom machine and `TruckUnit` a dump truck. `make_site_unit` picks the class.
 
 The host (`machine_scene.MachineScene`; `site_own_scene.OwnSceneSite` for particles, GPU, ray tracer
-and Nyx; `genesis_fleet.FleetSimulator` for its excavator) owns the rest: terrain, bed load, conveyor, grains, particles, cameras, `scene.step`, the tick. No Genesis
-import at module level."""
+and Nyx; `fleet_own_scene.OwnSceneFleet` for its excavator) owns the rest: terrain, bed load,
+conveyor, grains, particles, cameras, `scene.step`, the tick. No Genesis import at module level."""
 from __future__ import annotations
 
 import time

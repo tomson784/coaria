@@ -41,10 +41,10 @@ class _Scene:
 
 
 def _fake_fleet():
-    from coaria.backends.genesis_fleet import FleetSimulator
+    from coaria.backends.fleet_own_scene import OwnSceneFleet
     f = SimpleNamespace(mirror=None, _dbg={}, _dbg_sig={}, _dbg_T={}, scene=_Scene())
-    f._replace = FleetSimulator._replace.__get__(f)
-    f._place = FleetSimulator._place.__get__(f)
+    f._replace = OwnSceneFleet._replace.__get__(f)
+    f._place = OwnSceneFleet._place.__get__(f)
     return f
 
 

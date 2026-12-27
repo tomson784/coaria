@@ -79,7 +79,7 @@ assert isinstance(my_terrain, TerrainModel)  # members exist (signatures are not
 | `bucket_capacity` | Used inside `interact`. Backends do not call it directly (they receive the capacity in `StepReport.capacity`) | — |
 | `cut_sink`, `spill_sink` | Hooks through which the T1 layer or a truck bed receives part of the cut and spilled volume | From inside `interact` |
 | `blocked`, `depth_filtered`, `surcharge_filtered`, `payload_volume`, `sweep_dir`, `shove_hold`, `shove_blocked`, `blade_v` | Per-tool state. In multi-machine, it is swapped per tool (`_ToolSlot` in `backends/parts/tool.py`). On ticks where a tool is stopped (no pose, and so on), `blocked`, `shove_blocked`, `shove_hold`, and `blade_v` are cleared | Every tool tick |
-| `other_blocked` | Cells that other tools using the same terrain are pushing. The global `relax()` excludes them. The backend sets the other tools' `shove_blocked` and resets it to None after the tick (`genesis_fleet`) | Every tool tick |
+| `other_blocked` | Cells that other tools using the same terrain are pushing. The global `relax()` excludes them. The backend sets the other tools' `shove_blocked` and resets it to None after the tick (`machine_scene`) | Every tool tick |
 
 `StepReport` (return value of `interact`):
 
@@ -175,10 +175,10 @@ The rigid grain layer (`GrainPool`) lives with the Genesis backends (`backends/p
 
 | Backend | Where it is created |
 |---|---|
-| `machine_scene.MachineScene._new_episode` (also `genesis_wl` and `genesis_site`) | `HeightfieldTerrain(c.terrain_size[0], ...)` (one shared by all machines) |
+| `machine_scene.MachineScene._new_episode` (also `genesis_wl`, `genesis_site` and `genesis_fleet`) | `HeightfieldTerrain(c.terrain_size[0], ...)` (one shared by all machines) |
 | `wl_own_scene.OwnSceneLoader._new_episode` (`genesis_wl` with particles, GPU, ray tracer or Nyx) | Same as above |
 | `site_own_scene.OwnSceneSite._new_episode` (`genesis_site` with particles, the GPU, the ray tracer or Nyx) | Same as above |
-| `genesis_fleet` | Same as above (one shared by all tools) |
+| `fleet_own_scene.OwnSceneFleet` (`genesis_fleet` with particles, the ray tracer or Nyx) | Same as above (one shared by all tools) |
 | Asynchronous rendering worker (`wl_render_worker`) | A copy for display. It only receives `height`, `revision`, and `payload_volume` |
 
 Therefore there are two ways to connect.

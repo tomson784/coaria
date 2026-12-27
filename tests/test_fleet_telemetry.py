@@ -144,7 +144,7 @@ def test_rim_overflow_columns_and_labels():
     assert r["truck_rim_overflow_m3"] == pytest.approx(0.7)
     assert r["truck_b_rim_overflow_m3"] == pytest.approx(0.7)
     assert r["truck_a_rim_overflow_m3"] == 0.0
-    assert "not a collider" in COLUMNS["truck_b_rim_overflow_m3"][1]
+    assert "T0 terrain" in COLUMNS["truck_b_rim_overflow_m3"][1]
     # joint sign conventions and the force-magnitude caveats are in the column sources
     for c, sign in JOINT_SIGN.items():
         assert sign in COLUMNS[c][1]

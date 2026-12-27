@@ -936,7 +936,7 @@ class OwnSceneSite(SiteSimulator):
     def _carry_grains(self, name: str, T_a: np.ndarray, T_b: np.ndarray) -> None:
         """A tool pose jump (faster than POOL_JUMP_SPEED, e.g. the base plane fit stepping onto
         a heap): move the grains inside the tool envelope at T_a rigidly to T_b (the fleet rule,
-        `FleetSimulator._carry_grains`). `drive_proxy` itself puts the proxy at T_b."""
+        `OwnSceneFleet._carry_grains`). `drive_proxy` itself puts the proxy at T_b."""
         lg = self.pool_log
         lg["tool_jumps"] += 1
         lg["carried"] += carry_grains(self.scene.sim.rigid_solver, self.pool,

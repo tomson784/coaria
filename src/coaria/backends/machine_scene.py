@@ -106,7 +106,8 @@ class MachineEntry:
     joints: Mapping[str, float] | None = None  # role -> start value; None: the model's own
     lidars: tuple[str, ...] = ()  # mount names (`robots.lidar_mounts`), e.g. ("roof",)
     sensor_suite: str = ""  # "<id>/<version>" or a path (`machine_io.find_suite`); "": none
-    # of the simulated body: `site_physical` CrawlerParams / PhysicalTruckParams; None: the model's
+    # of the simulated body: `site_physical` CrawlerParams / PhysicalTruckParams, `fleet_physical`
+    # PhysicalLoaderParams; None: the model's
     params: object = None
 
 
@@ -199,7 +200,7 @@ class SceneMachine(MachineLink):
             lc = KinematicLoaderConfig(model=entry.model, start=tuple(entry.pose), **rates)
             if self.dynamic:
                 from coaria.backends.fleet_physical import PhysicalLoader
-                self.unit = PhysicalLoader(lc, material, out)
+                self.unit = PhysicalLoader(lc, material, out, entry.params)
             else:
                 self.unit = KinematicLoader(lc, material, out)
             spec = self.unit.spec

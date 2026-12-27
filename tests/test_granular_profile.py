@@ -150,14 +150,15 @@ def test_fleet_warns_on_raised_substeps():
 
 
 def _fleet_stub(**kw):
-    """FleetSimulator with only what _init_granular reads (no scene, no Genesis)."""
+    """OwnSceneFleet with only what _init_granular reads (no scene, no Genesis)."""
     from types import SimpleNamespace
 
-    from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
+    from coaria.backends.fleet_own_scene import OwnSceneFleet
+    from coaria.backends.genesis_fleet import FleetConfig
     from coaria.backends.render_setup import quality_of
     # "simple": what "auto" stands for in the kinematic motion model (resolved in __init__)
     cfg = FleetConfig(**{"motion": "kinematic", "resistance": "simple", **kw})
-    sim = FleetSimulator.__new__(FleetSimulator)
+    sim = OwnSceneFleet.__new__(OwnSceneFleet)
     sim.cfg, sim.quality, sim.dt = cfg, quality_of(cfg), 1.0 / cfg.physics_hz
     sim.trucks = [SimpleNamespace(name="truck_a"), SimpleNamespace(name="truck_b")]
     return sim

@@ -795,7 +795,7 @@ def fig_tiles():
 def fig_rates():
     """Which work runs on which 100 Hz physics tick (10 ticks = one 0.1 s window).
     From genesis_wl.step, machine_scene.MachineScene.advance and
-    genesis_fleet.FleetSimulator.step (terrain_hz = camera_hz = control 20 Hz defaults)."""
+    genesis_fleet.FleetSimulator.step (its scene is a MachineScene; terrain_hz = camera_hz = control 20 Hz defaults)."""
     n = 10
     every = 5
     rows = {
@@ -817,14 +817,15 @@ def fig_rates():
             ("relax() whole grid", LEDGER, [k for k in range(n) if k % every == 0]),
             ("display meshes + camera render", DISP, [k for k in range(n) if (k + 1) % every == 0]),
         ],
-        "fleet (kinematic, --grains 0; order in step())": [
-            ("trucks: tick + scene.step (Genesis rigid)", PHYS, range(n)),
+        "fleet (kinematic, --grains 0; order in MachineScene.advance)": [
             ("excavator: interact", LEDGER, range(n)),
             ("excavator: relax_local", LEDGER, range(n), "change"),
-            ("excavator: relax() whole grid", LEDGER, [k for k in range(n) if k % every == 0]),
             ("loader: interact", LEDGER, range(n)),
             ("loader: relax_local", LEDGER, range(n), "change"),
             ("truck bed relax", LEDGER, [k for k in range(n) if k % every == 0]),
+            ("relax() whole grid", LEDGER, [k for k in range(n) if k % every == 0]),
+            ("trucks: wheel supports", BRIDGE, range(n)),
+            ("trucks: scene.step (Genesis rigid)", PHYS, range(n)),
             ("display meshes + camera render", DISP, [k for k in range(n) if (k + 1) % every == 0]),
         ],
     }

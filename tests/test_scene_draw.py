@@ -8,7 +8,7 @@ np = pytest.importorskip("numpy")
 pytest.importorskip("trimesh")
 
 from coaria.backends import (
-    genesis_fleet,
+    fleet_own_scene,
     marker_inplace,
     scene_assets,
     site_own_scene,
@@ -59,7 +59,7 @@ def _load(depth=0.6):
 def drawn(monkeypatch):
     """(key, mesh, T) of every debug mesh drawn or removed. The drawn robots stay where they are."""
     log = []
-    monkeypatch.setattr(genesis_fleet, "pose_entities", lambda poses: None)
+    monkeypatch.setattr(fleet_own_scene, "pose_entities", lambda poses: None)
 
     def replace(scene, dbg, poses, key, mesh, T=None):
         log.append((key, mesh, T))
@@ -75,7 +75,7 @@ def drawn(monkeypatch):
 def calls(monkeypatch):
     """What the scenes pass to the shared steps: name -> [(args, kwargs)], the steps still run."""
     out = {}
-    for host in (genesis_fleet, site_own_scene, wl_visuals):
+    for host in (fleet_own_scene, site_own_scene, wl_visuals):
         for name in ("terrain_tile_meshes", "payload_mesh", "payload_heap", "bed_load_mesh"):
             fn = getattr(host, name, None)
             if fn is None:
@@ -235,7 +235,7 @@ class _Entity:
 def _fleet():
     _needs("cad_backhoe", "cad_wl")
     t = _terrain()
-    sim = object.__new__(genesis_fleet.FleetSimulator)
+    sim = object.__new__(fleet_own_scene.OwnSceneFleet)
     exc = _Entity(_T(), _T(1.0), site_machine("cad_backhoe").tool.geometry)
     loader = _Entity(_T(), _T(2.0), MODELS["cad_wl"].bucket)
     slot = lambda v: SimpleNamespace(payload_volume=v)

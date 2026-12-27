@@ -200,7 +200,7 @@ def _trucks():
 
 
 def test_spill_offers_grains_only_away_from_the_trucks():
-    from coaria.backends.genesis_fleet import truck_spill_sink
+    from coaria.backends.fleet_own_scene import truck_spill_sink
     trucks = _trucks()
     calls = []
 
@@ -226,17 +226,17 @@ def test_spill_offers_grains_only_away_from_the_trucks():
 
 
 def test_grain_at_rest_in_a_bed_joins_that_truck():
-    from coaria.backends.genesis_fleet import FleetSimulator, _new_pool_log
+    from coaria.backends.fleet_own_scene import OwnSceneFleet, _new_pool_log
     trucks = _trucks()
     sim = SimpleNamespace(trucks=trucks, pool_log=_new_pool_log())
     sp = trucks[1].spec
     in_b = np.array([0.0, -20.0, sp.floor_z + 0.1])
-    assert FleetSimulator._grain_to_bed(sim, in_b, 2e-3)
+    assert OwnSceneFleet._grain_to_bed(sim, in_b, 2e-3)
     assert trucks[1].load.volume == pytest.approx(2e-3) and trucks[0].load.volume == 0.0
     assert sim.pool_log["to_bed"] == {"truck_b": 1}
-    assert not FleetSimulator._grain_to_bed(sim, np.array([0.0, -12.0, 0.2]), 2e-3)
+    assert not OwnSceneFleet._grain_to_bed(sim, np.array([0.0, -12.0, 0.2]), 2e-3)
     below = np.array([0.0, -20.0, sp.floor_z - 0.5])  # under the floor (fell through)
-    assert not FleetSimulator._grain_to_bed(sim, below, 2e-3)
+    assert not OwnSceneFleet._grain_to_bed(sim, below, 2e-3)
 
 
 # ---------------------------------------------------------------- Genesis (host CPU)
@@ -289,7 +289,7 @@ def test_pose_jump_carries_every_grain_in_that_bucket_whoever_spawned_it():
     """_carry_grains: the jumping tool's proxy is re-posed through whatever its bucket holds,
     so every active grain inside it moves along, the other tool's grains included; grains
     outside the bucket and parked grains stay."""
-    from coaria.backends.genesis_fleet import FleetSimulator, _new_pool_log
+    from coaria.backends.fleet_own_scene import OwnSceneFleet, _new_pool_log
     geom = MODELS["cad_wl"].bucket
     pin = _in_bucket_point(geom)
     pos = np.array([pin, pin + [0.0, 0.1, 0.0], [5.0, 5.0, 3.0], pin])
@@ -304,7 +304,7 @@ def test_pose_jump_carries_every_grain_in_that_bucket_whoever_spawned_it():
                           scene=SimpleNamespace(sim=SimpleNamespace(rigid_solver=solver)))
     T_a, T_b = np.eye(4), np.eye(4)
     T_b[:3, 3] = [0.0, 0.0, 0.13]
-    assert FleetSimulator._carry_grains(sim, "loader", T_a, T_b) is T_b
+    assert OwnSceneFleet._carry_grains(sim, "loader", T_a, T_b) is T_b
     assert sorted(moved) == [0, 1]  # loader grain 0 and excavator grain 1; not 2 (outside), 3
     np.testing.assert_allclose(moved[1], pos[1] + [0.0, 0.0, 0.13])
     assert sim.pool_log["tool_jumps"] == 1 and sim.pool_log["carried"] == 2
@@ -313,7 +313,7 @@ def test_pose_jump_carries_every_grain_in_that_bucket_whoever_spawned_it():
 def test_pool_update_gives_the_cutting_edge_velocity():
     """_pool_update hands update_tools each bucket's cutting-edge velocity (as genesis_wl and
     the terrain's spawn hooks do), not the link origin's: a pure rotation about the origin."""
-    from coaria.backends.genesis_fleet import FleetSimulator, _new_pool_log
+    from coaria.backends.fleet_own_scene import OwnSceneFleet, _new_pool_log
     geom = MODELS["cad_wl"].bucket
     e = np.array([geom.edge_xz[0], 0.0, geom.edge_xz[1]])
 
@@ -328,9 +328,9 @@ def test_pool_update_gives_the_cutting_edge_velocity():
     sim = SimpleNamespace(pool=pool, pool_log=_new_pool_log(), proxies={}, t=0.0,
                           terrain=SimpleNamespace(dynamic_volume=0.0), _tool_prev={},
                           _tool_geom=lambda name: geom, _tool_T=lambda name: cur[0])
-    FleetSimulator._pool_update(sim, 0.05)
+    OwnSceneFleet._pool_update(sim, 0.05)
     cur[0] = rot_y(0.05)
-    FleetSimulator._pool_update(sim, 0.05)
+    OwnSceneFleet._pool_update(sim, 0.05)
     want = (rot_y(0.05)[:3, :3] @ e - e) / 0.05
     for o in (0, 1):
         assert np.all(got[0][o][1].velocity == 0)

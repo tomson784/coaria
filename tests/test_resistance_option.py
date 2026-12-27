@@ -380,15 +380,12 @@ def test_site_wedge_changes_logged_forces_only(tmp_path, machine):
 
 def test_fleet_wedge_changes_logged_forces_only(monkeypatch, tmp_path):
     _needs("cad_wl", "cad_backhoe", "cad_truck")
-    from coaria.backends.genesis_fleet import DumpTruck, FleetSimulator
+    from coaria.backends.genesis_fleet import FleetSimulator
+    from coaria.backends.site_unit import TruckUnit
 
-    def build(sim):
-        sim.scene, sim._built = SimpleNamespace(step=lambda: None), True
-
-    monkeypatch.setattr(FleetSimulator, "_build", build)
+    monkeypatch.setattr(FleetSimulator, "_build", lambda self: None)
     # the trucks are simulated bodies: here they stand at their start
-    monkeypatch.setattr(DumpTruck, "tick", lambda self, dt, t: None)
-    monkeypatch.setattr(DumpTruck, "sync", lambda self: None)
+    monkeypatch.setattr(TruckUnit, "tick", lambda self, *a: None)
     _check_only_forces_differ(lambda r: _run_fleet(tmp_path, r), tools=2)
     head = (tmp_path / "telemetry.csv").read_text().splitlines()[0].split(",")  # of "wedge"
     assert {"exc_R_wedge_kN", "wl_R_rake_deg"} <= set(head)

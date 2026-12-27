@@ -39,7 +39,7 @@ class ScenePhysics:
                 max_collision_pairs=max(PAIRS_MIN, PAIRS_PER_MACHINE * len(self.members))
                 + (PAIRS_PER_GRAIN * grains.n if grains is not None else 0), **cone),
             show_viewer=False)
-        self.scene.add_entity(gs.morphs.Plane(visualization=False))
+        self._add_ground(gs, cfg)
         for m in self.members:
             m.add_body(self.scene, gs, cfg, hollow_bucket=grains is not None)
         if grains is not None:
@@ -55,6 +55,10 @@ class ScenePhysics:
             grains.post_build()
         for m in self.members:
             m.bind_body()
+
+    def _add_ground(self, gs, cfg) -> None:
+        """What the bodies stand on, before the scene is built."""
+        self.scene.add_entity(gs.morphs.Plane(visualization=False))
 
     def restart(self) -> None:
         """Every body at its start pose at rest, after the `reset` of the units."""

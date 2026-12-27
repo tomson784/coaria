@@ -26,7 +26,10 @@ from coaria.terrain.heightfield import BucketPose, HeightfieldTerrain
 class OwnSceneLoader(GenesisWheelLoaderBackend):
     """The wheel loader, its terrain, the parked truck and the pictures in one Genesis scene."""
 
-    _drawn_apart = False
+    @property
+    def _drawn_apart(self) -> bool:
+        """`_advance` does not step the scene: its poses are read again per picture."""
+        return self.kinematic and self.proxy is None
 
     def _draw(self, force: bool = False) -> None:
         if self.cfg.show_viewer:

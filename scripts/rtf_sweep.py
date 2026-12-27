@@ -786,6 +786,7 @@ def validate_inprocess(runs: list[Run]) -> list[tuple[str, str]]:
     import numpy as np
 
     sys.path.insert(0, str(REPO / "src"))
+    from coaria.backends.fleet_own_scene import OwnSceneFleet
     from coaria.backends.genesis_fleet import FleetSimulator
     from coaria.backends.genesis_site import SiteSimulator
     from coaria.backends.genesis_wl import GenesisWheelLoaderBackend
@@ -796,8 +797,8 @@ def validate_inprocess(runs: list[Run]) -> list[tuple[str, str]]:
 
     GenesisWheelLoaderBackend.connect = stop
     SiteSimulator._build = OwnSceneSite._build = stop
-    FleetSimulator._build = stop
-    FleetSimulator._render = stop
+    FleetSimulator._build = OwnSceneFleet._build = stop
+    FleetSimulator._render = OwnSceneFleet._render = stop
     np.save = stop
     errors = []
     cwd = os.getcwd()
@@ -1136,7 +1137,10 @@ def physics_label(kind: str, motion: str, ncam: int, pool: int, granular: str) -
     docs/bench/rtf_matrix_2026-12-09.csv. `motion` "dynamic" | "kinematic" (old "physical" ok)."""
     dyn = LEGACY_MOTION.get(motion, motion) == "dynamic"
     if kind in ("dig", "tl"):
-        return "genesis_rigid" if dyn else "genesis_kinematic"
+        if dyn:
+            return "genesis_rigid"
+        built = ncam or pool or granular != "t0"  # else no Genesis scene
+        return "genesis_kinematic" if built else "kinematic_numpy"
     if kind == "fleet":
         return "genesis_fleet" + ("_physical" if dyn else "")
     if dyn:

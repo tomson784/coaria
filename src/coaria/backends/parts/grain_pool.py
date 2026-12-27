@@ -185,13 +185,13 @@ class GrainPool:
     thresholds are COARIA's).
 
     Host (`backend`): `cfg` (out_dir, seed, physics_hz, grain_* parameters, hide_parked_grains,
-    grain_cohesion), `material`, `scene`, `terrain` and `_tick` (GenesisWheelLoaderBackend,
-    FleetSimulator, or the render worker's _RockShim for display only). `vessel_sink`: optional
+    grain_cohesion), `material`, `scene`, `terrain` and `_tick` (`scene_grains.SceneGrains`, a
+    simulator with a scene of its own, or the render worker's _RockShim for display only). `vessel_sink`: optional
     callable(world pos (3,), bulk volume) -> bool, offered before the terrain every grain that
     came to rest or landed outside the bucket (a truck bed takes the grains that came to rest
     in it).
 
-    Several tools (genesis_fleet): every grain has an owner tool (`owner`: the
+    Several tools: every grain has an owner tool (`owner`: the
     pool's `current_owner` when it spawned; the host calls `set_owner` before each tool's
     terrain tick; always 0 in genesis_wl). The spawn-rate remainder (`_rate_acc`) and the
     in-bucket count (`in_bucket_count`) are those of the current owner (the others wait in
