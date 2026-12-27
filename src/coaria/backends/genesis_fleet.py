@@ -265,7 +265,7 @@ class FleetConfig:
     resistance: str = "simple"
     # how the slopes of the terrain and of truck loads slump: "axis" | "isotropic"
     # (HeightfieldTerrain.relax)
-    relaxation: str = "axis"
+    relaxation: str = "isotropic"
     # "demo" (default): the loading demo (dig cycles, passes, trucks drive in and out); "idle":
     # every machine stands still (coaria.policies.idle: excavator and loader travel 0, joints
     # held; both trucks start parked at their loading spots and stay; `finished()` stays False)

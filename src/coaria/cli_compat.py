@@ -224,10 +224,10 @@ def add_lidar_options(parser_or_group) -> None:
 def add_relaxation_option(parser_or_group) -> argparse.Action:
     """`--relaxation` (`HeightfieldTerrain.relax`)."""
     return parser_or_group.add_argument(
-        "--relaxation", default="axis", choices=list(RELAXATIONS),
-        help="how slopes steeper than the repose angle slump: axis (default; along the axes of "
-             "the grid, a slope diagonal to them can stay steeper) or isotropic (the same angle "
-             "in every direction)")
+        "--relaxation", default="isotropic", choices=list(RELAXATIONS),
+        help="how slopes steeper than the repose angle slump: isotropic (default; the same "
+             "angle in every direction) or axis (along the axes of the grid, a slope diagonal to "
+             "them can stay steeper)")
 
 
 def add_resistance_option(parser_or_group) -> argparse.Action:

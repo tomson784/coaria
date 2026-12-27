@@ -139,7 +139,7 @@ def test_early_stop_when_no_slope_is_too_steep():
 
 def test_a_truck_load():
     box = ((-2.0, 2.0), (-1.0, 1.0), 1.0)
-    assert VesselLoad(box, MATERIALS["soil"]).hf.relaxation == "axis"
+    assert VesselLoad(box, MATERIALS["soil"]).hf.relaxation == "isotropic"
     v = VesselLoad(box, MATERIALS["soil"], relaxation="isotropic")
     v.add(np.array([0.5, 0.2]), 2.0)
     for _ in range(100):
@@ -151,7 +151,7 @@ def test_names():
     for r in RELAXATIONS:
         check_relaxation(r)
         assert HeightfieldTerrain(1.0, 1.0, 0.1, relaxation=r).relaxation == r
-    assert HeightfieldTerrain(1.0, 1.0, 0.1).relaxation == "axis"
+    assert HeightfieldTerrain(1.0, 1.0, 0.1).relaxation == "isotropic"
     with pytest.raises(ValueError, match="here: unknown slope relaxation 'Axis' .*axis, isotropic"):
         check_relaxation("Axis", "here")
     with pytest.raises(ValueError, match="unknown slope relaxation"):

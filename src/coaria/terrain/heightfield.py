@@ -1212,7 +1212,7 @@ class HeightfieldTerrain:
     def __init__(self, size_x: float, size_y: float, cell: float, origin=(0.0, 0.0),
                  material: Material = MATERIALS["soil"], base_height: float = 0.0,
                  resistance: str | DiggingResistance = "simple",
-                 relaxation: str = "axis") -> None:
+                 relaxation: str = "isotropic") -> None:
         check_relaxation(relaxation)
         if cell <= 0 or size_x <= 0 or size_y <= 0:
             raise ValueError("invalid terrain dimensions")

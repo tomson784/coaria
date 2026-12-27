@@ -167,7 +167,7 @@ def describe(a: argparse.Namespace, scene: SceneBackend) -> list[str]:
     if a.backend == "genesis":
         lines.append(f"material={a.material} cell={a.cell:g} grains={a.grains}"
                      + ("" if a.resistance == "simple" else f" resistance={a.resistance}")
-                     + ("" if a.relaxation == "axis" else f" relaxation={a.relaxation}"))
+                     + ("" if a.relaxation == "isotropic" else f" relaxation={a.relaxation}"))
     elif a.cameras or any(m.get("lidars") or m.get("sensor_suite") for m in a.machines):
         lines.append("the mock has no sensors")
     machines: Mapping[str, Any] = scene.machines

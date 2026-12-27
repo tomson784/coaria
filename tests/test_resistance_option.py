@@ -398,12 +398,12 @@ def _refused(monkeypatch, tmp_path, capsys, script, *argv) -> str:
 def test_option_of_the_run_scripts(monkeypatch, tmp_path, capsys, script):
     _needs(*SCRIPTS[script])
     cfg, settings = _script(monkeypatch, tmp_path, script, "--motion", "kinematic",
-                            "--resistance", "wedge", "--relaxation", "isotropic")
+                            "--resistance", "wedge", "--relaxation", "axis")
     assert cfg.resistance == "wedge" and settings["method"]["resistance"] == "wedge"
-    assert cfg.relaxation == settings["method"]["relaxation"] == "isotropic"
+    assert cfg.relaxation == settings["method"]["relaxation"] == "axis"
     cfg, settings = _script(monkeypatch, tmp_path, script)
     assert cfg.resistance == "simple" and "resistance" not in settings["method"]
-    assert cfg.relaxation == "axis" and "relaxation" not in settings["method"]
+    assert cfg.relaxation == "isotropic" and "relaxation" not in settings["method"]
     dynamic = ("--motion", "dynamic", "--resistance", "wedge")
     assert _script(monkeypatch, tmp_path, script, *dynamic)[0].resistance == "wedge"
     if script == S.SITE:
@@ -452,18 +452,18 @@ def test_file_of_a_scene_of_named_machines(monkeypatch, tmp_path):
     _needs("cad_wl")
     path = tmp_path / "a.toml"
     path.write_text(f'format = "{S.FORMAT}"\n[world]\nlayout = "free"\n[method]\n'
-                    'resistance = "wedge"\nrelaxation = "isotropic"\n[[machines]]\nname = "a"\n'
+                    'resistance = "wedge"\nrelaxation = "axis"\n[[machines]]\nname = "a"\n'
                     'model = "cad_wl"\npose = { x = 0, y = 0 }\n')
     script, args = S.script_for(str(path), [])
     cfg, _ = _script(monkeypatch, tmp_path, script, *args)
-    assert (cfg.resistance, cfg.relaxation) == ("wedge", "isotropic")
+    assert (cfg.resistance, cfg.relaxation) == ("wedge", "axis")
     from coaria.adapters.ros2.scene_config import describe, parse_args, scene_from_args
     a = parse_args(["--config", str(path)])
     scene = scene_from_args(a)
-    assert (scene.cfg.resistance, scene.cfg.relaxation) == ("wedge", "isotropic")
-    assert "resistance=wedge relaxation=isotropic" in describe(a, scene)[0]
-    a = parse_args(["--config", str(path), "--resistance", "simple", "--relaxation", "axis"])
-    assert (a.resistance, a.relaxation) == ("simple", "axis")
+    assert (scene.cfg.resistance, scene.cfg.relaxation) == ("wedge", "axis")
+    assert "resistance=wedge relaxation=axis" in describe(a, scene)[0]
+    a = parse_args(["--config", str(path), "--resistance", "simple", "--relaxation", "isotropic"])
+    assert (a.resistance, a.relaxation) == ("simple", "isotropic")
 
 
 # ------------------------------------------------------------------------------- ROS bridge
