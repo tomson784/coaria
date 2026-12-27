@@ -201,7 +201,7 @@ $$
 
 ### 1.8 Angle-of-repose relaxation
 
-`relax`: the part of the height difference between 4-neighbors that exceeds $\Delta h_\text{max} = \Delta\tan\varphi$ flows to the lower side at rate $r$. `--relaxation` selects what is compared with $\Delta h_\text{max}$: `axis` (default) or `isotropic` (end of this section).
+`relax`: the part of the height difference between 4-neighbors that exceeds $\Delta h_\text{max} = \Delta\tan\varphi$ flows to the lower side at rate $r$. `--relaxation` selects what is compared with $\Delta h_\text{max}$: `isotropic` (default, end of this section) or `axis` (the equations that follow).
 
 Source: moving part of the height difference above the angle of repose to the lower side follows the thermal erosion method [8]. The avalanche of AGX Terrain (the cellular automaton of [1]) and the slope collapse of OperaSim-PhysX ([6], thermal erosion of Unity Terrain Tools, 8-neighbor) are methods of the same kind. The COARIA implementation is its own 4-neighbor version, and the rate, iteration count and window are provisional values.
 

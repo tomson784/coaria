@@ -187,7 +187,7 @@ Therefore there are two ways to connect.
 
 The digging resistance alone can be exchanged without a new terrain class: the configuration field `resistance` names a model of `coaria.terrain.resistance` and every backend passes it to `HeightfieldTerrain(..., resistance=...)`. A new model needs an entry in `RESISTANCE_MODELS` and its name in `coaria.core.naming.DIGGING_RESISTANCES`. `check_resistance` refuses models other than `simple` with the dynamic motion model, except for the machines in `DYNAMIC_RESISTANCE_MACHINES`.
 
-COARIA has two relaxation methods, `axis` and `isotropic`. The configuration field `relaxation` selects one ([algorithms.md](../algorithms.md) §1.8). The next section shows how to write your own.
+COARIA has two relaxation methods, `isotropic` (default) and `axis`. The configuration field `relaxation` selects one ([algorithms.md](../algorithms.md) §1.8). The next section shows how to write your own.
 
 ### 5.2 Example: changing the relaxation method
 

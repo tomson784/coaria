@@ -38,7 +38,7 @@ class HingedBed:
     """Tipping bed of a dump truck (`unit`: a `site_unit.SiteUnit` of that kind) with its load in
     the frame of the bed link, so the load tips with it."""
 
-    def __init__(self, unit, material: Material, relaxation: str = "axis") -> None:
+    def __init__(self, unit, material: Material, relaxation: str = "isotropic") -> None:
         self.unit, self.material, self.relaxation = unit, material, relaxation
         self.spec = truck_spec(unit.spec.name)
         self.clear()

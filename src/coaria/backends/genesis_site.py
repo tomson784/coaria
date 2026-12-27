@@ -276,7 +276,7 @@ class SiteConfig:
     resistance: str = "simple"
     # how the slopes of the terrain and of truck loads slump: "axis" | "isotropic"
     # (HeightfieldTerrain.relax)
-    relaxation: str = "axis"
+    relaxation: str = "isotropic"
     # LiDAR: mount names of coaria.robots.lidar_mounts (e.g. ("roof",)),
     # scan rate (divides physics_hz), pattern preset (coaria.rendering.lidar_model.PRESETS) and
     # lidar_wait (True = lockstep: scanned inline on the physics thread, none lost; False =

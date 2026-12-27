@@ -25,7 +25,7 @@ RIM_SPILL_RADIUS = 0.5
 class VesselLoad:
     def __init__(self, box, material: Material, cell: float = 0.1,
                  wall_heights: tuple[float, float, float, float] | None = None,
-                 relaxation: str = "axis") -> None:
+                 relaxation: str = "isotropic") -> None:
         """box = ((x0, x1), (y0, y1), floor_z) of the inner floor in the vessel frame.
         wall_heights = heights above the floor of the walls at x0, x1, y0, y1 (None: walls of
         unlimited height, no rim spill). relaxation: as in `HeightfieldTerrain`."""

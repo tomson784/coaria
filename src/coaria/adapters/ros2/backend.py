@@ -272,7 +272,7 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
                  grain_pool: int | None = None,
                  control_mode: str = "machine",
                  motion: str | None = None, resistance: str = "simple",
-                 relaxation: str = "axis",
+                 relaxation: str = "isotropic",
                  lidars: tuple[str, ...] = (), lidar_hz: int = 10,
                  lidar_pattern: str = "generic16",
                  lidar_wait: bool = True, truck: str = "",
@@ -303,8 +303,8 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
     (it stays "dynamic"; one UserWarning, `old_motion_ignored`).
     `resistance` (Genesis): digging resistance model, "simple" (default) or "wedge" (in the
     dynamic motion model for cad_wl, cad_backhoe, cad_backhoe20 and cad_dozer only,
-    ValueError otherwise). `relaxation` (Genesis): how slopes slump, "axis" (default) or
-    "isotropic".
+    ValueError otherwise). `relaxation` (Genesis): how slopes slump, "isotropic" (default)
+    or "axis".
     A site machine (`SITE_JOINT_MODELS`) is hosted as a
     `coaria.backends.site_joint.SiteJointBackend` (its site scenario: terrain, piles, material
     crushed stone; `scenario` does not apply, `material` only with `apply_material`): control
@@ -387,7 +387,7 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
         scene: dict[str, Any] = {} if scenery else {"scenery": False}
         if resistance != "simple":
             scene["resistance"] = resistance
-        if relaxation != "axis":
+        if relaxation != "isotropic":
             scene["relaxation"] = relaxation
         scene |= {k: v for k, v in (("scenery_field", scenery_field), ("plant", plant),
                                     ("cell", cell)) if v is not None}

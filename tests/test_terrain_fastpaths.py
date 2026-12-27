@@ -1,13 +1,17 @@
 """NumPy fast paths of the T0 terrain (active-window relax, ...) against reference copies of
 the earlier whole-grid implementations. Pure NumPy: no Genesis."""
 import copy
+from functools import partial
 
 import pytest
 
 np = pytest.importorskip("numpy")
 
 import coaria.terrain.heightfield as hfm
-from coaria.terrain.heightfield import HeightfieldTerrain
+from coaria.terrain.heightfield import HeightfieldTerrain as Terrain
+
+# the references are those of the relaxation "axis" ("isotropic": test_relaxation.py)
+HeightfieldTerrain = partial(Terrain, relaxation="axis")
 
 
 # ------------------------------------------------------------------ reference implementations
@@ -403,7 +407,7 @@ def test_pickle_drops_work_buffers_and_reads_legacy_state():
     # state of a terrain pickled before `base` became a property
     state = {k: v for k, v in t.__dict__.items() if k not in ("_base", "_base_mean", "_buffers")}
     state["base"] = np.array(t.base)
-    old = HeightfieldTerrain.__new__(HeightfieldTerrain)
+    old = Terrain.__new__(Terrain)
     old.__setstate__(state)
     assert old.base_mean == t.base_mean and not old.base.flags.writeable
     assert np.array_equal(old.base, t.base)

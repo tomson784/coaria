@@ -177,7 +177,7 @@ class BridgeConfig:
     # cad_wl, cad_backhoe, cad_backhoe20 and cad_dozer only; its force is not published)
     resistance: str = "simple"
     # how slopes slump (Genesis): "axis" | "isotropic"
-    relaxation: str = "axis"
+    relaxation: str = "isotropic"
     # cameras: opt-in; none by default (the no-sensor bridge is unchanged)
     cameras: tuple[str, ...] = ()  # e.g. ("ego",); Genesis: CAMERA_PRESETS; Mock: synthetic
     camera_res: tuple[int, int] = (640, 360)  # (width, height)
@@ -560,7 +560,7 @@ def config_file_lines(sim: SimFile, given: Mapping[str, object], cfg: BridgeConf
     truck = f" truck={cfg.resolved_truck}" if cfg.resolved_truck else ""
     scenario = "" if site else f" scenario={cfg.scenario}"
     resistance = "" if c.resistance == "simple" else f" resistance={c.resistance}"
-    resistance += "" if c.relaxation == "axis" else f" relaxation={c.relaxation}"
+    resistance += "" if c.relaxation == "isotropic" else f" relaxation={c.relaxation}"
     lines.append(f"model={cfg.model} namespace=/{cfg.machine}{scenario}{truck} "
                  f"motion={c.motion}{resistance} material={c.material} field={c.scenery_field} "
                  f"scenery={'on' if c.scenery else 'off'}{plant} cell={c.cell:g} "

@@ -406,7 +406,8 @@ def fig_relax():
     from coaria.terrain.heightfield import MATERIALS, HeightfieldTerrain
 
     def column():
-        t = HeightfieldTerrain(6.0, 6.0, 0.1, (-3.0, -3.0), MATERIALS["soil"])
+        t = HeightfieldTerrain(6.0, 6.0, 0.1, (-3.0, -3.0), MATERIALS["soil"],
+                               relaxation="axis")
         c = t.nx // 2
         t.height[c - 5:c + 5, c - 5:c + 5] = 1.0  # 1 m x 1 m column, 1 m high
         return t

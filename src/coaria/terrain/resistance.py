@@ -11,10 +11,11 @@ depend on it. The payload weight is added by the terrain, the same for every mod
   of the cutting edge or the teeth, the friction of the soil in a part-filled bucket and the
   shear of soil lifted by an edge moving up.
 
-All soil and edge values are uncalibrated. NumPy only.
+All soil and edge values are uncalibrated. NumPy, and numba where it can be imported (the same bits).
 """
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -314,6 +315,12 @@ def solve_wedge(x: np.ndarray, h: np.ndarray, rake: float, phi: float, delta: fl
     hi = min(np.pi - a - TRIAL_GAP, TRIAL_MAX)
     b = np.linspace(min(TRIAL_MIN, hi / 2), hi, n_angles)
     tan_b = np.tan(b)
+    k = _nb()
+    if k is not None and side_width <= 0 and len(x) <= 128:
+        # the trigonometry stays NumPy: that of numba can differ in the last bit
+        return k[1](x, h, b, tan_b, np.sin(a + b), np.sin(phi + b), np.cos(b),
+                    np.cos(rake + phi + b), float(np.tan(rake)), float(np.sin(rake)),
+                    float(np.cos(phi)), float(c), float(ca), float(gamma), float(plate_area))
     g = h[:, None, :] - x[None, None, :] * tan_b[None, :, None]  # slices, angles, points
     above = np.logical_and.accumulate(g > 0, axis=2)  # until the plane leaves the soil
     dx = np.diff(x)
@@ -374,6 +381,12 @@ class WedgeResistance:
         fwd = forward_direction(geom, R)
         y = ((np.arange(SLICES) + 0.5) / SLICES - 0.5) * geom.width
         x0, y0 = ex + y * R[0, 1], ey + y * R[1, 1]
+        k = _nb()
+        if k is not None:
+            got = k[0](t.height, t.base, x0, y0, float(fwd[0]), float(fwd[1]), float(ez), t.x0,
+                       t.y0, t.cell)
+            if got[2]:
+                return SoilAhead(got[0], got[1], fwd)
 
         def surface(dist: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
             """Soil above the edge (linear between the cell centres), and inside the grid."""
@@ -498,6 +511,196 @@ class WedgeResistance:
         out.forward = np.array([*ahead.forward, 0.0])
         out.cut = out.low_speed * out.against(v)
         return out
+
+
+# ---------------------------------------------------------------------------- numba kernels
+# The profile ahead (`WedgeResistance.observe`) and the trial wedges (`solve_wedge`) compiled:
+# the same operations in the same order as the NumPy code above, so the same bits. The switches are
+# those of the terrain (heightfield.py): COARIA_TERRAIN_KERNEL=numpy, or no numba.
+_NB: dict = {}
+
+
+def _nb():
+    """(profile, wedge), or None: NumPy is forced or numba is missing."""
+    if os.environ.get("COARIA_TERRAIN_KERNEL", "").lower() == "numpy":
+        return None
+    if "k" not in _NB:
+        _NB["k"] = _compile()
+    return _NB["k"]
+
+
+def warm_up() -> None:
+    """Compile the kernels, or load them from the cache, now instead of at the first dig."""
+    k = _nb()
+    if k is None:
+        return
+    base = np.zeros((8, 8))
+    base.flags.writeable = False  # as `HeightfieldTerrain.base`
+    row = np.zeros(SLICES)
+    k[0](np.ones((8, 8)), base, row, row, 1.0, 0.0, 0.0, 0.0, 0.0, 0.1)
+    solve_wedge(np.arange(3.0), np.ones((2, 3)), 0.5, 0.5, 0.3, 0.0, 0.0, 1.0)
+
+
+def _compile():
+    try:
+        from numba import njit
+    except ImportError:  # optional: the NumPy code
+        return None
+    from coaria.numba_cache import cache_ok
+    opts = {"cache": cache_ok(warm_up, __name__), "nogil": True, "error_model": "numpy"}
+    n0, n1 = NEAR_SAMPLES
+    n_near, n_far = n0 + n1, SAMPLES - n0 - n1
+
+    @njit(**opts)
+    def lin(out, at, start, stop, n, skip):  # pragma: no cover - compiled
+        """np.linspace(start, stop, n)[skip:] into out[at:]."""
+        step = (stop - start) / (n - 1)
+        for i in range(skip, n):
+            out[at + i - skip] = stop if i == n - 1 else i * step + start
+
+    @njit(**opts)
+    def soil(height, base, ez, i, j):  # pragma: no cover - compiled
+        b = base[i, j]
+        return height[i, j] - (max(b, ez))
+
+    @njit(**opts)
+    def surface(height, base, ox, oy, fx, fy, ez, tx, ty, cell, dist):  # pragma: no cover
+        """(soil above the edge, inside the grid) of `observe`, at one point."""
+        nx, ny = height.shape
+        u = (ox + dist * fx - tx) / cell
+        w = (oy + dist * fy - ty) / cell
+        if not (u >= 0 and u < nx and w >= 0 and w < ny):
+            return 0.0, False
+        i, j = np.floor(u - 0.5), np.floor(w - 0.5)
+        fi, fj = u - 0.5 - i, w - 0.5 - j
+        i0, i1 = max(int(i), 0), min(int(i) + 1, nx - 1)
+        j0, j1 = max(int(j), 0), min(int(j) + 1, ny - 1)
+        return ((1 - fi) * ((1 - fj) * soil(height, base, ez, i0, j0)
+                            + fj * soil(height, base, ez, i0, j1))
+                + fi * ((1 - fj) * soil(height, base, ez, i1, j0)
+                        + fj * soil(height, base, ez, i1, j1))), True
+
+    @njit(**opts)
+    def profile(height, base, x0, y0, fx, fy, ez, tx, ty, cell):  # pragma: no cover - compiled
+        """`observe` after the points of the edge: (x, h, done); done is False where the line of
+        `undo_slump` needs the NumPy code (very coarse cells)."""
+        ns = len(x0)
+        step = 1.01 * cell
+        top = -np.inf
+        for s in range(ns):
+            top = max(top, surface(height, base, x0[s], y0[s], fx, fy, ez, tx, ty, cell, step)[0])
+        reach = min(max(5.0 * top, LOOK_AHEAD[0]), LOOK_AHEAD[1])
+        x = np.zeros(SAMPLES)
+        if step < SLUMP_X:
+            lin(x, 1, step, SLUMP_X, n0, 0)
+            lin(x, 1 + n0, SLUMP_X, SLUMP_FIT_X, n1 + 1, 1)
+        else:
+            lin(x, 1, step, 3.0 * step, n_near, 0)
+        end = x[n_near]
+        lin(x, 1 + n_near, end, max(reach, end + cell), n_far, 1)
+        h = np.empty((ns, SAMPLES))
+        near = x <= SLUMP_X
+        near[1] = True
+        fit = (x > SLUMP_X) & (x <= SLUMP_FIT_X)
+        nf = fit.sum()
+        if nf < 2 or nf >= 8:
+            return x, h, False
+        xm = 0.0
+        for i in range(SAMPLES):
+            if fit[i]:
+                xm += x[i]
+        xm = xm / nf
+        sq = 0.0
+        for i in range(SAMPLES):
+            if fit[i]:
+                sq += (x[i] - xm) * (x[i] - xm)
+        for s in range(ns):
+            inside = True
+            for i in range(SAMPLES):
+                v, ok = surface(height, base, x0[s], y0[s], fx, fy, ez, tx, ty, cell, x[i])
+                inside = inside and (ok or i == 0)
+                # outside: the last height goes on level; a slice that starts outside is empty
+                h[s, i] = v if inside else (h[s, i - 1] if i > 1 else 0.0)
+            top, mean, slope = -np.inf, 0.0, 0.0
+            for i in range(SAMPLES):
+                if near[i] and i > 0:
+                    top = max(top, h[s, i])
+                if fit[i]:
+                    mean += h[s, i]
+                    slope += h[s, i] * (x[i] - xm)
+            slope = slope / sq
+            mean = mean / nf - slope * xm
+            for i in range(SAMPLES):
+                if near[i]:
+                    read = h[s, i] if x[i] > 0 else 0.0
+                    h[s, i] = max(min(mean + slope * x[i], top), read)
+                h[s, i] = max(h[s, i], 0.0)
+        return x, h, True
+
+    @njit(**opts)
+    def total(a, n):  # pragma: no cover - compiled
+        """a[:n].sum() in the order of NumPy (n <= 128)."""
+        if n < 8:
+            r = 0.0
+            for i in range(n):
+                r += a[i]
+            return r
+        r0, r1, r2, r3, r4, r5, r6, r7 = a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]
+        i = 8
+        while i < n - n % 8:
+            r0 += a[i]
+            r1 += a[i + 1]
+            r2 += a[i + 2]
+            r3 += a[i + 3]
+            r4 += a[i + 4]
+            r5 += a[i + 5]
+            r6 += a[i + 6]
+            r7 += a[i + 7]
+            i += 8
+        r = ((r0 + r1) + (r2 + r3)) + ((r4 + r5) + (r6 + r7))
+        while i < n:
+            r += a[i]
+            i += 1
+        return r
+
+    @njit(**opts)
+    def wedge(x, h, b, tan_b, sin_ab, sin_pb, cos_b, cos_rpb, tan_rake, sin_rake, cos_phi,
+              c, ca, gamma, plate_area):  # pragma: no cover - compiled
+        """`solve_wedge` without side faces, from the angles b and the sines and cosines."""
+        ns, n = h.shape
+        force, angle = np.empty(ns), np.empty(ns)
+        da, de = np.empty(n - 1), np.empty(n - 1)
+        for s in range(ns):
+            d = h[s, 0]
+            plate = min(max(0.5 * d * d / tan_rake, 0.0), plate_area)
+            best, best_p = 0, np.inf
+            for k in range(len(b)):
+                g0 = d - x[0] * tan_b[k]
+                above = g0 > 0
+                for i in range(n - 1):
+                    g1 = h[s, i + 1] - x[i + 1] * tan_b[k]
+                    dx = x[i + 1] - x[i]
+                    if above and g1 > 0:
+                        da[i], de[i] = 0.5 * (g0 + g1) * dx, dx
+                    elif above:  # the plane leaves the soil here
+                        frac = g0 / (g0 - g1)
+                        da[i], de[i] = 0.5 * g0 * frac * dx, frac * dx
+                        above = False
+                    else:
+                        da[i], de[i] = 0.0, 0.0
+                    g0 = g1
+                rest = g0 if above else 0.0
+                area = total(da, n - 1) + 0.5 * rest * rest / tan_b[k]
+                exit_x = total(de, n - 1) + rest / tan_b[k]
+                area += plate
+                p = (gamma * area * sin_pb[k] + c * exit_x / cos_b[k] * cos_phi
+                     - ca * d * cos_rpb[k] / sin_rake) / sin_ab[k]
+                if p < best_p:
+                    best, best_p = k, p
+            force[s], angle[s] = best_p, b[best]
+        return force, angle
+
+    return profile, wedge
 
 
 RESISTANCE_MODELS: dict[str, Callable[[], DiggingResistance]] = {

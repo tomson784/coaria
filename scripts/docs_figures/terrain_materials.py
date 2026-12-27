@@ -306,7 +306,8 @@ def fig_relax():
     from coaria.terrain.heightfield import MATERIALS, HeightfieldTerrain
     res = {}
     for name, mat in MATERIALS.items():
-        t = HeightfieldTerrain(6.0, 6.0, 0.1, (-3.0, -3.0), mat)
+        t = HeightfieldTerrain(6.0, 6.0, 0.1, (-3.0, -3.0), mat,
+                               relaxation="axis")
         c = t.nx // 2
         t.height[c - 4:c + 4, c - 4:c + 4] = 1.5  # 0.8 m x 0.8 m column, 1.5 m high
         v0 = t.total_volume()

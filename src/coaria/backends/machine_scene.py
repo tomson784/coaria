@@ -114,7 +114,7 @@ class MachineSceneConfig:
     resistance: str = "simple"
     # how the slopes of the terrain and of truck loads slump: "axis" | "isotropic"
     # (HeightfieldTerrain.relax)
-    relaxation: str = "axis"
+    relaxation: str = "isotropic"
     physics_hz: int = 100
     out_dir: str = "outputs"
     contacts: bool = True  # `machine_contacts`

@@ -55,7 +55,7 @@ class DumpTruck:
 
     def __init__(self, name: str, spec: DumpTruckSpec, route: TruckRoute, material,
                  suspension: Suspension | None = DEFAULT_SUSPENSION,
-                 relaxation: str = "axis") -> None:
+                 relaxation: str = "isotropic") -> None:
         self.name, self.spec, self.route, self.material = name, spec, route, material
         self.suspension = suspension
         self.relaxation = relaxation  # of the load (HeightfieldTerrain.relax)

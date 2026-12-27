@@ -286,7 +286,7 @@ class GenesisWLConfig:
     resistance: str = "simple"
     # how the slopes of the terrain and of truck loads slump: "axis" | "isotropic"
     # (HeightfieldTerrain.relax)
-    relaxation: str = "axis"
+    relaxation: str = "isotropic"
     out_dir: str = "outputs"
     seed: int = 0
     # EXPERIMENTAL entity versions (docs/granular_entities.md). Opt-in; T0 stays the

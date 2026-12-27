@@ -227,3 +227,10 @@ def test_edge_mass_of_the_wheel_loader():
     assert unit._edge_mass(pose, edge, X) == pytest.approx(2e4)
     assert unit._edge_mass(pose, edge, Z) == pytest.approx(1 / (1 / 2e4 + 4 / 400.0))
     assert seen[0][0] == "bucket" and seen[0][1] == pytest.approx(EDGE)
+
+
+def test_cross_has_the_bits_of_numpy():
+    from coaria.backends.parts.tool_wrench import _cross
+    rng = np.random.default_rng(0)
+    for a, b in rng.normal(size=(500, 2, 3)) * 10.0 ** rng.integers(-3, 6, (500, 2, 1)):
+        assert np.array_equal(_cross(a, b), np.cross(a, b))
