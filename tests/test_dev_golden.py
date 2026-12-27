@@ -284,8 +284,12 @@ def test_telemetry_wall_columns_are_left_out():
 def test_new_scenarios_cover_the_states_added_for():
     S = {n: kw for n, (_, kw, _, _) in dg.SCENARIOS.items()}
     resets = {n for n, kw in S.items() if kw.get("episodes", 1) > 1}
-    assert resets == {n for n in S if n.endswith("_reset")} and len(resets) == 13
+    # the joint command backend, each with a second episode
+    joint = {n for n in S if "_joint_" in n and not n.endswith("_taps")}
+    assert len(joint) == 6
+    assert resets - joint == {n for n in S if n.endswith("_reset") or "_backhoe_depth_" in n}
+    assert joint <= resets and len(resets) == 22
     assert [n for n, kw in S.items() if kw.get("prepare")] == ["wl_dynamic_machine_prepared"]
     assert {n for n in S if "taps" in S[n].get("record", ())} == {
-        n for n in S if n.endswith("_taps")}
+        n for n in S if n.endswith("_taps")} | {n for n in joint if n.startswith("draw_")}
     assert S["fleet_dynamic_no_pool"]["grains"] == 0
