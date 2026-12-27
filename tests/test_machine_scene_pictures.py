@@ -5,8 +5,9 @@ np = pytest.importorskip("numpy")
 pytest.importorskip("trimesh")
 pytest.importorskip("genesis")
 
-from coaria.backends.genesis_site import Pile
+from coaria.backends.genesis_site import Pile, SiteConfig, needs_own_scene
 from coaria.backends.machine_scene import MachineEntry, MachineScene, MachineSceneConfig
+from coaria.backends.parts.conveyor import ConveyorConfig
 from coaria.robots.cad_models import CAD_MODELS
 
 MACHINES = (MachineEntry("a", "cad_wl", (0.0, 0.0, 0.0), motion="kinematic"),
@@ -136,3 +137,58 @@ def test_a_bed_load_is_drawn_until_the_reset(tmp_path):
     assert (np.abs(full.astype(int) - empty).max(axis=2) > 20).mean() > 0.02
     scene.reset()
     assert np.array_equal(scene.frames["above"], empty)
+
+
+def test_split_pictures_and_depths_with_a_conveyor(tmp_path):
+    """The images of a run in split mode, their depth and the running conveyor are those drawn at
+    once, and an observation has the depth after the image of its camera."""
+    if not CAD_MODELS["cad_truck"].available():
+        pytest.skip("assets/models not present")
+
+    def run(mode):
+        scene = MachineScene(MachineSceneConfig(
+            machines=(MachineEntry("t", "cad_truck", motion="kinematic"),),
+            out_dir=str(tmp_path / mode), cameras=("ego_t", "top"), depth_cameras=("ego_t",),
+            camera_res=(96, 64), scenery=False, render_mode=mode, conveyor=ConveyorConfig()))
+        scene.connect()
+        scene.conveyor.on = True
+        got = {}
+        for _ in range(20):
+            obs = scene.step(1)
+            for c, st in scene.frame_stamps.items():
+                got[c, st] = scene.frames[c].copy()
+            got["depth", scene.frame_stamps["ego_t"]] = scene.depths["ego_t"].copy()
+        scene.flush_render()
+        got["top", scene.frame_stamps["top"]] = scene.frames["top"].copy()
+        return scene, obs["t"].sensors, got
+    (scene, frames, now), (_, _, split) = run("sync"), run("split")
+    assert scene.conveyor.fed == pytest.approx(0.2 * scene.conveyor.cfg.flow)
+    assert {st for _, st in split} == {0, *(50_000_000 * k for k in range(1, 5))}
+    assert set(split) <= set(now)
+    assert all(np.array_equal(split[k], now[k]) for k in split)
+    assert not np.array_equal(now["top", 0], now["top", 200_000_000])  # stones on the belt
+    assert [f.encoding for f in frames] == ["rgb8", "32FC1"]
+    assert frames[1].payload is scene.depths["ego_t"] and frames[0].stamp == frames[1].stamp
+
+
+def test_the_flush_of_a_split_scene_keeps_every_image(tmp_path):
+    """With a camera tick every tick one image is drawn and one state waits: both arrive."""
+    if not CAD_MODELS["cad_dozer"].available():
+        pytest.skip("assets/models not present")
+    scene = MachineScene(MachineSceneConfig(
+        machines=(MachineEntry("d", "cad_dozer", motion="kinematic"),), out_dir=str(tmp_path),
+        cameras=("ego_d",), camera_res=(96, 64), camera_hz=100, scenery=False,
+        render_mode="split", all_images=True))
+    scene.connect()
+    scene.observe()
+    got = [f.stamp.ns for f in scene.step(3)["d"].sensors]
+    assert scene.flush_render() == 2
+    got += [f.stamp.ns for f in scene.observe()["d"].sensors]
+    assert got == [10_000_000, 20_000_000, 30_000_000]
+
+
+@pytest.mark.parametrize("kw, own", [
+    ({}, False), ({"motion": "dynamic"}, False), ({"grain_pool": 5}, False),
+    ({"device": "gpu"}, True), ({"renderer": "nyx"}, True), ({"renderer": "raytracer"}, True)])
+def test_the_scene_a_site_simulator_needs(kw, own):
+    assert needs_own_scene(SiteConfig(**kw)) is own

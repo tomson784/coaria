@@ -64,13 +64,13 @@ class EntityVisibility:
     """
 
     def __init__(self, scene, entities) -> None:
-        self.scene = scene
+        self.scene, self.solver = scene, entities[0].solver
         self.vgeoms = [[g.idx for g in e.vgeoms] for e in entities]
         self.shown: np.ndarray | None = None  # last applied mask, None = all drawn (Genesis default)
         self.disabled = False
 
     def _nodes(self):
-        solver = self.scene.sim.rigid_solver
+        solver = self.solver
         n = len(solver.vgeoms)
         for shape, sn in self.scene.visualizer.context._shapes_nodes.items():
             if (type(shape).__name__ == "StaticMeshBatch" and solver in shape.invalidated_by
@@ -335,10 +335,10 @@ class GrainPool:
             st = self.owner_stats.setdefault(owner, {"spawned": 0, "to_payload": 0})
             st[key] += k
 
-    def show_active(self) -> None:
-        """Before a camera render: draw only the active (flying / in-bucket) rocks."""
-        if self.visibility is not None:
-            self.visibility.apply(self.active)
+    def show_active(self) -> bool:
+        """Before a camera render: draw only the active (flying / in-bucket) rocks. Whether the
+        others are hidden now."""
+        return self.visibility is not None and self.visibility.apply(self.active)
 
     def _set(self, idx, pos, vel) -> None:
         """Place grains `idx` at `pos` with linear velocity `vel` (random orientation and spin,

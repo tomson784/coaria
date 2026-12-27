@@ -55,9 +55,9 @@ class SceneGrains:
         self._warmup_xy = x - WARMUP_MARGIN, y - WARMUP_MARGIN
         self.cfg = SimpleNamespace(
             out_dir=cfg.out_dir, seed=cfg.seed, physics_hz=cfg.physics_hz,
-            grain_cohesion=cfg.grain_cohesion, hide_parked_grains=True,
-            grain_spawn_rate=60.0,  # grains/s of one machine
-            grain_cut_fraction=0.5, grain_settle_time=0.8, grain_bucket_max=12)
+            grain_cohesion=cfg.grain_cohesion, hide_parked_grains=cfg.hide_parked_grains,
+            grain_spawn_rate=cfg.grain_spawn_rate, grain_cut_fraction=cfg.grain_cut_fraction,
+            grain_settle_time=cfg.grain_settle_time, grain_bucket_max=cfg.grain_bucket_max)
         self.dt = 1.0 / cfg.physics_hz
         self.every = cfg.physics_hz // UPDATE_HZ
         self.scene = self.terrain = self.pool = None
@@ -157,7 +157,10 @@ class SceneGrains:
             tools = {}
             for k, m in enumerate(self.members):
                 if m.kind in BUCKETS:
-                    T, g = m.unit.tool_T(), m.unit.tool_geometry
+                    # what the grains touched: the proxy ended the step at `_T_prev`
+                    T, g = self._T_prev.get(m.name), m.unit.tool_geometry
+                    if T is None:  # a hollow bucket: the simulated one
+                        T = m.unit.tool_T()
                     pose, self._tool_prev[k] = tool_pose(g, T[:3, 3], T[:3, :3],
                                                          self._tool_prev.get(k), dt)
                     tools[k] = g, pose
@@ -175,11 +178,10 @@ class SceneGrains:
         return grain_into_bed(self.beds, p, vol) is not None
 
     # ------------------------------------------------------------------ results
-    def poses(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Positions, quaternions and which grains are active, for drawing."""
+    def poses(self) -> tuple[np.ndarray, np.ndarray]:
+        """Positions and quaternions of the grains, for drawing."""
         solver, links = self.scene.sim.rigid_solver, self.pool.links
-        return _np(solver.get_links_pos(links)), _np(solver.get_links_quat(links)), \
-            self.pool.active.copy()
+        return _np(solver.get_links_pos(links)), _np(solver.get_links_quat(links))
 
     def summary(self) -> dict:
         """Counts since the reset, for a report."""

@@ -747,18 +747,21 @@ def test_site_physical_truck_mesh_wheels_follow_the_drawn_suspension(tmp_path):
     """Physical site cad_truck, lidar_objects "all": the LiDAR builds its link meshes from
     the same suspension URDF the renderer draws and takes the simulated wheel spin and
     suspension travel (`cad_truck_wheel_q`), so every mesh vertex sits where the drawn Genesis
-    entity puts it (`_pose_scene`), wheels included."""
+    entity puts it (`SceneView.pose_scene`), wheels included."""
     _genesis()
     be = _site("cad_truck", tmp_path, lidar_wait=True, motion="dynamic",
-               lidar_objects="all")
+               lidar_objects="all", cameras=("ego",), camera_res=(64, 48), camera_hz=1,
+               scenery=False)
     be.connect()
     try:
         be.step(100)
         sim = be.sim
         g = sim.lidar_objects().meshes[0]
         assert any("_susp" in j for j in sim._lidar_meshes.joints)
-        sim._pose_scene()  # the drawn entity at this tick
-        d, name = _mesh_vs_genesis_links(g, sim._lidar_meshes, sim.robot)
+        view = sim._host._view
+        view.pose_scene()  # the drawn entity at this tick
+        (_, drawn), = view._robots
+        d, name = _mesh_vs_genesis_links(g, sim._lidar_meshes, drawn)
         print(f"physical cad_truck mesh vs drawn links: worst {d:.5f} m ({name})")
         assert d < 2e-3, (d, name)
     finally:

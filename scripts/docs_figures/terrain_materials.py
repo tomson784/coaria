@@ -547,8 +547,8 @@ def fig_conveyor():
     head, tail = np.asarray(cv.head), np.asarray(cv.tail)
     L = float(np.linalg.norm(head - tail))
     u = (head - tail) / L
-    # display rocks on the belt at the snapshot time: _draw_conveyor_flow with the random
-    # data of SiteSimulator._build (rng(seed + 3): terrain noise first, then the rock table)
+    # display rocks on the belt at the snapshot time: ConveyorFlow with the random
+    # data of SceneView.build (rng(seed + 3): terrain noise first, then the rock table)
     rng = np.random.default_rng(cfg.seed + 3)
     rng.normal(0, 1, (sim.terrain.nx, sim.terrain.ny))
     m = 600
@@ -794,7 +794,7 @@ def fig_tiles():
 # ---------------------------------------------------------------------------- 10 rates
 def fig_rates():
     """Which work runs on which 100 Hz physics tick (10 ticks = one 0.1 s window).
-    From genesis_wl.step, genesis_site.SiteSimulator.step/_tick_once/_dump_truck_tick and
+    From genesis_wl.step, machine_scene.MachineScene.advance and
     genesis_fleet.FleetSimulator.step (terrain_hz = camera_hz = control 20 Hz defaults)."""
     n = 10
     every = 5
@@ -809,7 +809,7 @@ def fig_rates():
             ("scene.step (Genesis rigid, 2 substeps)", PHYS, range(n)),
             ("display meshes + camera render", DISP, [k for k in range(n) if (k + 1) % every == 0]),
         ],
-        "site (kinematic, --grains 0; order in _tick_once)": [
+        "site (kinematic, --grains 0; order in MachineScene.advance)": [
             ("machine kinematics (no Genesis step)", DISP, range(n)),
             ("interact", LEDGER, range(n)),
             ("relax_local (change only)", LEDGER, range(n), "change"),

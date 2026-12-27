@@ -48,18 +48,18 @@ def _backend(tmp_path, machine="cad_backhoe", **kw):
 # ---------------------------------------------------------------- no Genesis
 def _stand_in_stages(sim):
     """Replace the three split stages by recorders (no Genesis); the scene counts as built."""
-    log, drawn = [], []
+    log, drawn, ticks = [], [], sim.cameras
     sim._built = True
 
-    def vis():
+    def vis(stamp):
         log.append(("vis", sim._tick))
-        sim._split_vis = sim._tick * 10 * MS
+        ticks.synced = stamp
 
     def draw(stamp):
         # as deferred_readback: a camera is never drawn again before its image was read
         assert not drawn, "drawn again before the previous image was read"
         log.append(("draw", sim._tick, stamp))
-        sim._split_vis = None
+        ticks.synced = None
         drawn.append(stamp)
 
     def readback():
@@ -74,8 +74,8 @@ def _stand_in_stages(sim):
         drawn.clear()
         return n
 
-    sim._render_vis, sim._render_draw, sim._render_readback = vis, draw, readback
-    sim._cam_frames.has_pending = lambda: bool(drawn)
+    ticks.vis, ticks.draw, ticks.readback = vis, draw, readback
+    ticks.io.has_pending = lambda: bool(drawn)
     return log
 
 
@@ -113,9 +113,9 @@ def test_split_schedule_vis_draw_readback_on_separate_steps(tmp_path):
     be.drain_frames()
     # a frame synced (not drawn) at the reset is dropped and counted, as a deferred one
     be.step(4)  # tick 25: vis
-    assert sim._split_vis == 250 * MS
+    assert sim.cameras.synced == 250 * MS
     be.reset()
-    assert sim._split_vis is None and be.reset_dropped == 2
+    assert sim.cameras.synced is None and be.reset_dropped == 2
     assert [(f.stamp.ns, f.stamp.epoch) for f, _ in be.drain_frames()] == [(0, 2), (0, 2)]
 
 
@@ -164,7 +164,7 @@ def test_split_depth_prefetch_step(tmp_path):
         kw = {"depth_cameras": ("ego",)} if depth else {}
         be = _backend(tmp_path, cameras=("ego",), render_mode="split", camera_hz=camera_hz, **kw)
         log = _stand_in_stages(be.sim)
-        be.sim._render_prefetch_depth = lambda: log.append(("depth", be.sim._tick)) or 1
+        be.sim.cameras._prefetch_depth = lambda: log.append(("depth", be.sim._tick)) or 1
         be.reset()
         log.clear()
         be.step(steps)
@@ -293,8 +293,8 @@ def test_split_depth_prefetch_flush_and_reset(tmp_path):
         try:
             be.send_command(_cmd(be, (0.3,) + (0,) * (len(be.schema.inputs) - 1), 0))
             n = []
-            orig = be.sim._cam_frames.prefetch_depth
-            be.sim._cam_frames.prefetch_depth = lambda pipe: n.append(be.sim._tick) or orig(pipe)
+            orig = be.sim.cameras.io.prefetch_depth
+            be.sim.cameras.io.prefetch_depth = lambda pipe: n.append(be.sim._tick) or orig(pipe)
             be.step(stop)
             if mode == "split":
                 assert n == [8]
@@ -334,16 +334,18 @@ def test_split_draw_ignores_scene_changes_after_vis(tmp_path, monkeypatch):
         sim = be.sim
         try:
             sim.step(5)  # tick 5: vis
-            assert sim._split_vis == 50 * MS
-            vals = np.array([0.8 if "swing" in n or "boom" in n else 0.0
-                             for n in sim._dof_names])
-            sim.robot.set_dofs_position(vals, sim._dof_idx)
+            assert sim.cameras.synced == 50 * MS
+            (_, drawn), = sim._host._view._robots
+            joints = [j for j in drawn.joints if j.n_dofs]
+            vals = np.array([0.8 if "swing" in j.name or "boom" in j.name else 0.0
+                             for j in joints])
+            drawn.set_dofs_position(vals, [j.dofs_idx_local[0] for j in joints])
             sim.scene.step()
             if not freeze:
                 monkeypatch.setattr(split_render, "frozen", contextlib.nullcontext)
-            sim._render_draw(sim._split_vis)
+            sim.cameras.draw(sim.cameras.synced)
             monkeypatch.undo()
-            sim._render_readback()
+            sim.cameras.readback()
             return sim.frame_stamps["side"], sim.frames["side"].copy()
         finally:
             be.disconnect()
@@ -381,16 +383,16 @@ def test_split_flush_and_reset_in_the_edge_states(tmp_path, machine, camera_hz):
         be.step(3 * every)
         got = [f.stamp.ns for f, _ in be.drain_frames()]
         if every == 1:  # drawn 20 ms (not read), synced 30 ms
-            assert got == [10 * MS] and be.sim._cam_frames.has_pending()
-            assert be.sim._split_vis == 30 * MS
+            assert got == [10 * MS] and be.sim.cameras.io.has_pending()
+            assert be.sim.cameras.synced == 30 * MS
         assert be.flush_render() >= 1  # no RuntimeError (drawn again before read)
         got += [f.stamp.ns for f, _ in be.drain_frames()]
         assert got == [10 * MS * every * k for k in range(1, 4)]
         assert be.flush_render() == 0
         be.step(every)  # synced, not drawn
-        assert be.sim._split_vis is not None
+        assert be.sim.cameras.synced is not None
         be.reset()
-        assert be.reset_dropped == 1 and be.sim._split_vis is None
+        assert be.reset_dropped == 1 and be.sim.cameras.synced is None
         assert [(f.stamp.ns, f.stamp.epoch) for f, _ in be.drain_frames()] == [(0, 2)]
         be.step(2 * every)
         be.flush_render()  # the bridge in lockstep: flush and take, then reset

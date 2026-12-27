@@ -8,8 +8,8 @@ np = pytest.importorskip("numpy")
 pytest.importorskip("trimesh")
 
 from coaria.backends.genesis_fleet import KinematicLoader, KinematicLoaderConfig
-from coaria.backends.genesis_site import SiteSimulator
 from coaria.backends.genesis_wl import GenesisWheelLoaderBackend
+from coaria.backends.site_own_scene import OwnSceneSite
 from coaria.backends.site_scenarios import build_scenario
 from coaria.robots.cad_models import CAD_MODELS
 from coaria.terrain.heightfield import MATERIALS, BucketPose, HeightfieldTerrain, StepReport
@@ -22,7 +22,7 @@ def _needs(machine):
 
 def _site(machine, **kw):
     _needs(machine)
-    return SiteSimulator(build_scenario(machine, grain_pool=0, **{"motion": "kinematic", **kw})[0])
+    return OwnSceneSite(build_scenario(machine, grain_pool=0, **{"motion": "kinematic", **kw})[0])
 
 
 def _edge(T, g):

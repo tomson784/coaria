@@ -36,7 +36,10 @@ class Bed(NamedTuple):
 
 class HingedBed:
     """Tipping bed of a dump truck (`unit`: a `site_unit.SiteUnit` of that kind) with its load in
-    the frame of the bed link, so the load tips with it."""
+    the frame of the bed link, so the load tips with it. `rim`: what is heaped above a board falls
+    over it (from the next `clear` on); without it the load has no limit."""
+
+    rim = True
 
     def __init__(self, unit, material: Material, relaxation: str = "isotropic") -> None:
         self.unit, self.material, self.relaxation = unit, material, relaxation
@@ -47,7 +50,8 @@ class HingedBed:
         """An empty bed; the unit carries the mass of this load from now on."""
         self.load = self.unit.vessel = VesselLoad(
             self.unit.spec.extra["vessel_box"], self.material,
-            wall_heights=self.spec.wall_heights, relaxation=self.relaxation)
+            wall_heights=self.spec.wall_heights if self.rim else None,
+            relaxation=self.relaxation)
 
     @property
     def T(self) -> np.ndarray:

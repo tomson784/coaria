@@ -392,8 +392,10 @@ def test_sample_policy_holds_and_swings_position_joints_around_their_start(tmp_p
     ({"cameras": ("side",)}, r"unknown cameras \['side'\].*overview, top, follow_m, ego_m, gate"),
     ({"cameras": ("top", "top")}, "named twice"),
     ({"cameras": ("top",), "camera_hz": 30}, "camera_hz must divide physics_hz"),
-    ({"cameras": ("top",), "render_mode": "split"}, "render_mode must be one of"),
+    ({"cameras": ("top",), "render_mode": "async"}, "render_mode must be one of"),
     ({"cameras": ("top",), "render_mode": "deferred", "show_viewer": True}, "no show_viewer"),
+    ({"cameras": ("top",), "render_mode": "split", "show_viewer": True}, "no show_viewer"),
+    ({"cameras": ("top",), "depth_cameras": ("ego_m",)}, "depth_cameras"),
     ({"cameras": ("top",), "renderer": "nyx"}, "rasterizer only, not by 'nyx'"),
     ({"cameras": ("top",), "terrain_size": (70.0, 50.0)}, "does not fit on the floor.*'pit'"),
 ])
