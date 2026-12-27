@@ -98,6 +98,7 @@ numba は CPU の重い所のカーネルにも使います。numba が import �
 | `COARIA_KINEMATICS_KERNEL` | 順運動学（`URDFKinematics.link_transform` / `link_transforms` / `link_twist`）、`run_site.py` の動力学的なクローラーと荷台の保持トルク（`site_physical.holding_torques`） | 相対 1e-12 以内（試験の許容差） |
 | `COARIA_CAMERA_KERNEL` | カメラ画像の後処理（`CameraModel.process`、identity でないプリセット）。スレッド数は `COARIA_CAMERA_THREADS`（既定 min(8, 使える CPU 数)） | uint8 の出力で 1 以内 |
 | `COARIA_PAYLOAD_HEAP_KERNEL` | バケットの積荷の山の形（表示だけ、`payload_heap.heap_surface`） | 丸めの範囲 |
+| `COARIA_LIDAR_TERRAIN_KERNEL` | LiDAR の光線と地形の交点の計算（`terrain/raycast.py`） | 距離はビット単位で同じ |
 | `COARIA_LIDAR_MESH_KERNEL` | LiDAR のメッシュのレイキャスト（`numpy` は警告つき、10 Hz に届かない）。スレッド数は `COARIA_LIDAR_MESH_THREADS` | 当たりは同じ（丸めの範囲） |
 
 カーネルは最初の使用でコンパイルされ、numba のキャッシュ（`src/coaria/**/__pycache__`、gitignore 済み）に残ります。書き込めるキャッシュの場所がない（読み取り専用のインストールで `NUMBA_CACHE_DIR` も書き込めるホームもない）ときは、モジュールごとに RuntimeWarning を 1 回出して、プロセスごとにコンパイルします（`coaria.numba_cache`）。地形・運動学・車輪の支持・カメラ・積荷の山は、Backend の組み立てのときに読み込みます（最初の tick で待たない）。
@@ -319,6 +320,8 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 | | `model` | 必須。組み込みのモデルか機械パッケージ | `--machine`、`--truck` |
 | | `pose` | `free` だけ、そこでは必須。`{ x = 0.0, y = 8.0, yaw_deg = 90.0 }`（m、度。0 は +x の向き）。履帯や車輪の真ん中の点。ホイールローダーは後軸の中心 | – |
 | | `motion` | `free` だけ。`dynamic`、`kinematic`。書かなければ `method.motion` | – |
+| | `lidars` | `free` だけ。モデルにある LiDAR の取付位置のリスト。例: `["roof"]`（4.5節） | – |
+| | `sensor_suite` | `free` だけ。センサーセット。`cad_wl_basic/0.1` のような ID か、`.yaml` ファイルのパス（[machine_io.ja.md](machine_io.ja.md) §5） | – |
 | | `demo` | バックホウは `{ cycles = 3 }`、トラックに積むホイールローダーは `{ passes = 2 }`。`free` では使えない | `--cycles`、`--passes` |
 | `[[piles]]` | `name`、`x`、`y`、`radius`、`height`、`top_radius`、`length` | `free` だけ。山（m）: 地面での半径が `radius` の円錐。`top_radius` で上を平らにし、`length` で y の向きに伸ばす。この 2 つは省ける（0） | – |
 | `[method]` | `motion` | `dynamic`（動力学的な型）、`kinematic`（運動学的な型） | `--motion` |
@@ -329,6 +332,8 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 | `[render]` | `cameras`、`resolution` | カメラ名のリスト、`[幅, 高さ]`（px） | `--cameras`、`--res` |
 | | `camera_hz` | 描画の周期（Hz）。`fleet` では使えない | `--camera-hz` |
 | | `renderer`、`quality` | 5.4節。`free` ではラスタライザだけ | `--renderer`、`--quality` |
+| `[lidar]` | `hz`、`pattern` | `free` だけ。場面のすべての LiDAR に効く。1 秒あたりのスキャン数（10 まで）。`generic16`、`generic32` | `--lidar-hz`、`--lidar-pattern` |
+| | `fields`、`objects` | `xyzi`、`xyzirt`。`off`、`scene`、`all`（4.5節） | `--lidar-fields`、`--lidar-objects` |
 | `[run]` | `policy`、`seconds` | `demo` か `idle`（`free` では `sample` か `idle`）、長さ（s） | `--policy`、`--seconds` |
 | | `device` | `cpu`、`gpu`。`truck_loading` と `free` では使えない | `--device` |
 
@@ -618,7 +623,8 @@ print(digger.schema.named(obs["digger_1"].machine.values, outputs=True))
 - `--grains N` か、ファイルの `grains` で、すべての機械が共有する剛体粒を足せます（6.3節）。粒は、バケットとブレードが削った分、バケットがこぼした分、傾けた荷台が流した分から出ます。止まると、地形、バケット、荷台のどれかに戻ります。既定は 0 個です。作業中の 4 台では、60 個で RTF が 1.3 から 0.95 に下がりました（動力学的な型、カメラなし、10 s、2 回の平均、2026-12-27）。
 - 運動学的な型の機械で粒が当たるのは、バケットとブレードだけです。車体と荷台はすり抜けます。種類 `custom` の機械からは粒が出ません。
 - 山か機械の一部が地形の外にある、機械が山の上に立っている、機械どうしが重なっている、のどれかなら、理由を表示して、始める前に止まります。
-- ここでは使えないもの: `--resistance wedge`、粒子、LiDAR、レイトレーサー、Nyx。ROS 2 では場面のブリッジ（[ros2.ja.md](ros2.ja.md) §20）を使います。
+- 機械ごとに LiDAR とセンサーセットを付けられます（下の「機械のセンサー」）。
+- ここでは使えないもの: `--resistance wedge`、粒子、深度画像、レイトレーサー、Nyx。ROS 2 では場面のブリッジ（[ros2.ja.md](ros2.ja.md) §20）を使います。
 
 | オプション | 既定 | 説明 |
 |---|---|---|
@@ -627,6 +633,10 @@ print(digger.schema.named(obs["digger_1"].machine.values, outputs=True))
 | `--seconds` | 20（`--policy idle` では 30） | 実行の長さ |
 | `--grains` | 0 | すべての機械が共有する剛体粒の数（6.3節） |
 | `--cameras` | なし | `overview`・`top`（固定）、`follow_<名前>`（機械の後ろから）、`ego_<名前>`（機械に固定、5.1節） |
+| `--lidar-hz` | 10 | LiDAR の 1 秒あたりのスキャン数。10 まで |
+| `--lidar-pattern` | `generic16` | `generic16`、`generic32` |
+| `--lidar-fields` | `xyzi` | `xyzi`。`xyzirt` は ring と time も付ける |
+| `--lidar-objects` | `off` | 地形のほかに LiDAR に写すもの: `off`、`scene`（ほかの機械、荷台の荷、粒）、`all`（自分の機械も） |
 | `--viewer`, `--realtime` | なし | 対話ウィンドウ。実時間より速く進めない |
 | `--render` | `deferred`（`--viewer` では `sync`） | `sync`・`deferred`（5.3節） |
 | `--material`, `--cell`, `--field`, `--no-scenery`, `--res`, `--camera-hz`, `--renderer`, `--quality`, `--quality-set`, `--randomize-camera`, `--machine-file`, `--out`, `--tag` | | 上と同じ。`--cell` は 0.2 m。`--camera-hz` は 20 を割り切る値だけ。`--machine` と `--truck` は使えない（機械はファイルに書く） |
@@ -640,7 +650,36 @@ print(digger.schema.named(obs["digger_1"].machine.values, outputs=True))
 | 3 | 1.96 | 1.29 | 7.5 | 2.7 |
 | 4 | 1.57 | 1.10 | 5.0 | 2.1 |
 
-出力は `outputs/scene/`（`--tag` があればその下のフォルダ）に出ます。中身は `scene_<カメラ>.mp4`、`frame_last_<カメラ>.png`、`config.toml`、`report.json`（機械の名前ごとに、初めと終わりの位置と向き、走った距離、道具の中の量、フィードバック。ほかに体積の収支と `machine_contacts`）、`log.csv` です。
+出力は `outputs/scene/`（`--tag` があればその下のフォルダ）に出ます。中身は `scene_<カメラ>.mp4`、`frame_last_<カメラ>.png`、`config.toml`、`report.json`（機械の名前ごとに、初めと終わりの位置と向き、走った距離、道具の中の量、フィードバック。ほかに体積の収支、`machine_contacts`、`sensors` にセンサーごとの出力の数）、`log.csv` です。
+
+**機械のセンサー。** ファイルの機械ごとに書きます。
+
+```toml
+[[machines]]
+name = "loader_1"
+model = "cad_wl"
+pose = { x = 0.0, y = 0.0 }
+lidars = ["roof", "rear"]
+sensor_suite = "cad_wl_basic/0.1"   # GNSS、IMU、エンコーダ
+
+[lidar]                             # 場面のすべての LiDAR に効く
+hz = 10
+objects = "scene"
+```
+
+Python では、`MachineEntry(lidars=..., sensor_suite=...)` と `MachineSceneConfig(lidar_hz=..., lidar_objects=...)` が同じ設定です。値は `obs["loader_1"].sensors` に `SensorFrame` で入ります。
+
+```python
+obs = scene.step(5)
+for f in obs["loader_1"].sensors:
+    print(f.name, f.stamp.ns, f.encoding)    # camera_ego, imu_rear, lidar_roof, ...
+```
+
+- 取付位置 `roof` はどのモデルにもあります。`cad_wl` には `rear` もあります。機械パッケージでは、`[lidars.<名前>]` に書いたものが使えます。
+- 1 回の観測には、前の観測のあとにその機械のセンサーが出した値が入ります。次の `step` や `observe` には、もう入りません。
+- `stamp` は測った時刻です。GNSS のように遅れのあるセンサーの値は、`stamp` より後に届きます。
+- センサーセットを付けた機械では、`Observation.state` は空です。上位の制御に渡るのはセンサーの値とフィードバックで、正確な位置と姿勢は渡りません。
+- 機械のカメラは、カメラに `ego_<名前>` を足すと付きます。観測に入るのは最新の画像です。設定で `all_images=True` にすると、前の観測のあとの画像がすべて入ります。
 
 ---
 

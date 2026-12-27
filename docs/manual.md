@@ -98,6 +98,7 @@ numba is also used for kernels in the CPU-heavy parts. When numba cannot be impo
 | `COARIA_KINEMATICS_KERNEL` | Forward kinematics (`URDFKinematics.link_transform` / `link_transforms` / `link_twist`), holding torques of the dynamic crawlers and truck bed of `run_site.py` (`site_physical.holding_torques`) | Within 1e-12 relative (the test tolerance) |
 | `COARIA_CAMERA_KERNEL` | Camera image post-processing (`CameraModel.process`, presets other than identity). Number of threads: `COARIA_CAMERA_THREADS` (default min(8, available CPUs)) | Within 1 in the uint8 output |
 | `COARIA_PAYLOAD_HEAP_KERNEL` | Shape of the payload heap in the bucket (display only, `payload_heap.heap_surface`) | Within rounding |
+| `COARIA_LIDAR_TERRAIN_KERNEL` | Ray casting of the LiDAR against the terrain (`terrain/raycast.py`) | Distances are identical bit for bit |
 | `COARIA_LIDAR_MESH_KERNEL` | Ray casting against the LiDAR meshes (`numpy` gives a warning and does not reach 10 Hz). Number of threads: `COARIA_LIDAR_MESH_THREADS` | Same hits (within rounding) |
 
 The kernels are compiled on first use and kept in the numba cache (`src/coaria/**/__pycache__`, gitignored). When there is no writable cache location (a read-only install with neither a writable `NUMBA_CACHE_DIR` nor a writable home), each module issues one RuntimeWarning and compiles in every process (`coaria.numba_cache`). The terrain, kinematics, wheel support, camera and payload heap kernels are loaded when the backend is built (the first tick does not wait for them).
@@ -319,6 +320,8 @@ Keys of the file:
 | | `model` | Required. Built-in model or machine package | `--machine`, `--truck` |
 | | `pose` | Only in `free`, required there. `{ x = 0.0, y = 8.0, yaw_deg = 90.0 }` (m, degrees; 0 looks along +x). Point between the tracks or wheels; for a wheel loader the middle of the rear axle | – |
 | | `motion` | Only in `free`. `dynamic`, `kinematic`; omitted = `method.motion` | – |
+| | `lidars` | Only in `free`. List of LiDAR mounts of the model, e.g. `["roof"]` (§4.5) | – |
+| | `sensor_suite` | Only in `free`. Sensor suite: an id such as `cad_wl_basic/0.1`, or the path of a `.yaml` file ([machine_io.md](machine_io.md) §5) | – |
 | | `demo` | `{ cycles = 3 }` for an excavator, `{ passes = 2 }` for a wheel loader that loads a truck. Not in `free` | `--cycles`, `--passes` |
 | `[[piles]]` | `name`, `x`, `y`, `radius`, `height`, `top_radius`, `length` | Only in `free`. A pile (m): cone with `radius` at the ground; `top_radius` makes its top flat, `length` stretches it along y. The last two may be omitted (0) | – |
 | `[method]` | `motion` | `dynamic`, `kinematic` | `--motion` |
@@ -329,6 +332,8 @@ Keys of the file:
 | `[render]` | `cameras`, `resolution` | List of camera names, `[width, height]` (px) | `--cameras`, `--res` |
 | | `camera_hz` | Rendering rate (Hz). Not in `fleet` | `--camera-hz` |
 | | `renderer`, `quality` | §5.4. `free`: only the rasterizer | `--renderer`, `--quality` |
+| `[lidar]` | `hz`, `pattern` | Only in `free`, for all LiDARs of the scene. Scans per second (at most 10); `generic16`, `generic32` | `--lidar-hz`, `--lidar-pattern` |
+| | `fields`, `objects` | `xyzi`, `xyzirt`; `off`, `scene`, `all` (§4.5) | `--lidar-fields`, `--lidar-objects` |
 | `[run]` | `policy`, `seconds` | `demo` or `idle` (`free`: `sample` or `idle`), episode length (s) | `--policy`, `--seconds` |
 | | `device` | `cpu`, `gpu`. Not in `truck_loading` and `free` | `--device` |
 
@@ -618,7 +623,8 @@ print(digger.schema.named(obs["digger_1"].machine.values, outputs=True))
 - `--grains N`, or `grains` in the file, adds rigid grains that all machines share (§6.3). They come out of what the buckets and blades cut, what the buckets spill and what a tipped bed pours, and go back into the terrain, a bucket or a truck bed when they come to rest. The default is 0: with 60 grains, four working machines ran at RTF 0.95 instead of 1.3 (dynamic, no camera, 10 s, mean of two runs, 2026-12-27).
 - The bodies and beds of kinematic machines do not stop the grains, only their buckets and blades do. A machine of kind `custom` gives no grains.
 - The run stops at the start with a message if a pile or a machine is not completely on the terrain, or if a machine stands on a pile or overlaps another machine.
-- Not available here: `--resistance wedge`, particles, LiDAR, the ray tracer, and Nyx. For ROS 2 use the scene bridge ([ros2.md](ros2.md) §20).
+- Each machine can have LiDARs and a sensor suite (below).
+- Not available here: `--resistance wedge`, particles, depth images, the ray tracer, and Nyx. For ROS 2 use the scene bridge ([ros2.md](ros2.md) §20).
 
 | Option | Default | Description |
 |---|---|---|
@@ -627,6 +633,10 @@ print(digger.schema.named(obs["digger_1"].machine.values, outputs=True))
 | `--seconds` | 20 (30 with `--policy idle`) | Length of the run |
 | `--grains` | 0 | Number of rigid grains that all machines share (§6.3) |
 | `--cameras` | None | `overview`, `top` (they stand still), `follow_<name>` (behind a machine), `ego_<name>` (fixed to its body, §5.1) |
+| `--lidar-hz` | 10 | Scans per second of the LiDARs, at most 10 |
+| `--lidar-pattern` | `generic16` | `generic16`, `generic32` |
+| `--lidar-fields` | `xyzi` | `xyzi`; `xyzirt` adds ring and time |
+| `--lidar-objects` | `off` | What a LiDAR sees besides the terrain: `off`, `scene` (the other machines, loads of truck beds, grains), `all` (also its own machine) |
 | `--viewer`, `--realtime` | None | Interactive window; not faster than the wall clock |
 | `--render` | `deferred` (`sync` with `--viewer`) | `sync`, `deferred` (§5.3) |
 | `--material`, `--cell`, `--field`, `--no-scenery`, `--res`, `--camera-hz`, `--renderer`, `--quality`, `--quality-set`, `--randomize-camera`, `--machine-file`, `--out`, `--tag` | | As above. `--cell` is 0.2 m; `--camera-hz` must divide 20. `--machine` and `--truck` are refused: the machines come from the file |
@@ -640,7 +650,36 @@ RTF of 1 to 4 machines (`cad_wl`, `cad_backhoe`, `cad_dozer`, `cad_backhoe`) who
 | 3 | 1.96 | 1.29 | 7.5 | 2.7 |
 | 4 | 1.57 | 1.10 | 5.0 | 2.1 |
 
-Output goes to `outputs/scene/` (to a folder below it with `--tag`): `scene_<camera>.mp4`, `frame_last_<camera>.png`, `config.toml`, `report.json` (by machine name: start and end pose, distance, load in the tool, feedback; also the volume balance and `machine_contacts`) and `log.csv`.
+Output goes to `outputs/scene/` (to a folder below it with `--tag`): `scene_<camera>.mp4`, `frame_last_<camera>.png`, `config.toml`, `report.json` (by machine name: start and end pose, distance, load in the tool, feedback; also the volume balance, `machine_contacts`, and under `sensors` the number of frames of each sensor) and `log.csv`.
+
+**Sensors of a machine.** They are set for each machine in the file:
+
+```toml
+[[machines]]
+name = "loader_1"
+model = "cad_wl"
+pose = { x = 0.0, y = 0.0 }
+lidars = ["roof", "rear"]
+sensor_suite = "cad_wl_basic/0.1"   # GNSS, IMU, encoders
+
+[lidar]                             # for all LiDARs of the scene
+hz = 10
+objects = "scene"
+```
+
+In Python the same settings are `MachineEntry(lidars=..., sensor_suite=...)` and `MachineSceneConfig(lidar_hz=..., lidar_objects=...)`. The values arrive in `obs["loader_1"].sensors` as `SensorFrame`s:
+
+```python
+obs = scene.step(5)
+for f in obs["loader_1"].sensors:
+    print(f.name, f.stamp.ns, f.encoding)    # camera_ego, imu_rear, lidar_roof, ...
+```
+
+- Every model has the mount `roof`; `cad_wl` also has `rear`. A machine package lists its own mounts under `[lidars.<name>]`.
+- An observation holds what the sensors of this machine gave since the previous observation. The next `step` or `observe` no longer has it.
+- `stamp` is the time of the measurement. A sensor with a delay, such as GNSS, comes later than its `stamp`.
+- With a sensor suite, `Observation.state` of that machine is empty: the policy gets the sensor values and the feedback, not the exact pose.
+- For the camera of a machine add `ego_<name>` to the cameras. The observation holds the latest image; `all_images=True` in the configuration gives every image since the previous observation.
 
 ---
 

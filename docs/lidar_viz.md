@@ -164,6 +164,8 @@ The maximum for the mesh is 18.0 ms (cad_backhoe20, generic32), within 100 ms.
 
 The NumPy implementation takes 85 to 485 ms and does not fit 10 Hz. This is why computing with NumPy when numba is missing shows a warning (§5.1).
 
+**Terrain only** (2026-12-27, a 200 x 150 grid of 0.2 m cells, median of 30 scans, one measurement): with the numba kernel for the terrain 1.6 ms (generic16) and 3.7 ms (generic32), with `COARIA_LIDAR_TERRAIN_KERNEL=numpy` 6.6 and 20.5 ms. The clouds are the same. The other times of this section were measured with the NumPy kernel for the terrain.
+
 **Inside the visualization runs (the runs of §3)**: same process as Genesis rendering, lockstep inline, `scan_ms` in `report.json`. Time per scan, mean / p95 / max, ms.
 
 | Run | Mean / p95 / max |
