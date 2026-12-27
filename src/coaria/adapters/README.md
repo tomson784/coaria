@@ -21,7 +21,8 @@ Adapters connect COARIA to third-party frameworks. Core (`coaria.core`, `machine
   are logged and reported, never silent. No ground truth on any topic.
 - `scene_bridge.py`, `scene_config.py` (ROS-free): SIM bridge of a scene with several machines,
   `python3 -m coaria.adapters.ros2.scene_bridge --config FILE`. Topics by machine name, `/sim/step`
-  and `/sim/reset` for the whole scene (docs/ros2.md §20).
+  and `/sim/reset` for the whole scene (docs/ros2.md §20). `scene_sensors.py`: cameras, LiDARs and
+  sensor suites of its machines.
 - `tracker.py`: `TrackerNode`, `python3 -m coaria.adapters.ros2.tracker`. Target (`/<machine>/target`,
   schema `wheel_loader_target/0.1`) -> `coaria.control.TargetTracker` -> `/<machine>/command`.
   Realtime (topic or in-process policy) or lockstep (drives the bridge `step` service).

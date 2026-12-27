@@ -30,6 +30,11 @@ class CommandSlot:
         self.state = CommandState.NO_COMMAND
         self.applied = self.schema.fallback_inputs()
 
+    @property
+    def pending(self) -> bool:
+        """A command is kept that no tick has found expired yet."""
+        return self._cmd is not None
+
     def clear(self) -> None:
         """Forget the command; sequence, state and inputs stay as last reported."""
         self._cmd = None

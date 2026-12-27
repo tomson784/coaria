@@ -24,13 +24,12 @@ from __future__ import annotations
 import random
 from collections import deque
 
+from coaria.core.command_slot import CommandSlot
 from coaria.core.contracts import Capabilities, Observation, RobotState, SensorFrame, Stamp
 from coaria.core.machine import (
-    CommandState,
     MachineCommand,
     MachineFeedback,
     MachineSchema,
-    validate_command,
 )
 from coaria.core.machine_io import ActuationProfile, PlantView
 from coaria.core.sensors import SensorSuite
@@ -56,6 +55,7 @@ class MachineIoBackend:
             bind(profile, suite)
         self.inner, self.profile, self.suite = inner, profile, suite
         self.schema: MachineSchema = profile.raw
+        self._commands = CommandSlot(profile.raw)
         self.tick_ns = inner.tick_ns
         self.ticks_per_command = 100 // profile.command_hz
         self.capabilities = Capabilities(f"machine_io:{profile.schema_id}", simulation=True,
@@ -83,10 +83,7 @@ class MachineIoBackend:
     def _local_reset(self, obs: Observation | None) -> None:
         self._obs = obs
         self._tick = 0
-        self._cmd: MachineCommand | None = None
-        self._last_sequence = -1
-        self._state = CommandState.NO_COMMAND
-        self._applied = self.profile.raw.fallback_inputs()
+        self._commands.reset()
         self._act_state = self.actuator.init()
         self._frames: list[SensorFrame] = []
         self._q_prev: tuple[float, float, float] | None = None
@@ -140,7 +137,7 @@ class MachineIoBackend:
         self._local_reset(self.inner.observe())
 
     def disconnect(self) -> None:
-        self._cmd = None
+        self._commands.clear()
         self._connected = False
         self.inner.disconnect()
 
@@ -162,14 +159,12 @@ class MachineIoBackend:
 
     def send_command(self, cmd: MachineCommand) -> None:
         try:
-            validate_command(cmd, self.schema, self.now, self._last_sequence)
+            self._commands.send(cmd, self.now)
         except ValueError as e:
             self.counters["rejected"] += 1
             self.last_reject = str(e)
             raise
         self.counters["accepted"] += 1
-        self._last_sequence = cmd.sequence
-        self._cmd = cmd
 
     def send_action(self, action) -> None:
         raise TypeError("MachineIoBackend takes RAW machine commands: use send_command")
@@ -188,22 +183,16 @@ class MachineIoBackend:
         obs = self._require()
         if type(ticks) is not int or ticks < 1:
             raise ValueError("ticks must be a positive integer")
-        cs = self.profile.canonical
+        cs, slot = self.profile.canonical, self._commands
         for _ in range(ticks):
             now = obs.stamp
-            cmd = self._cmd
-            if cmd is not None and cmd.valid_at(now):
-                self._applied, self._state = cmd.values, CommandState.ACTIVE
-            else:
-                if cmd is not None:
-                    self._state = CommandState.EXPIRED
-                    self.counters["expired"] += 1
-                    self._cmd = None
-                self._applied = self.profile.raw.fallback_inputs()
+            had = slot.pending
+            if not slot.take(now) and had:
+                self.counters["expired"] += 1
             plant = self._plant(obs)
             self._q_prev = plant.joint_q
-            self._act_state, canon = self.actuator.step(self._act_state, self._applied,
-                                                        self._state, self.tick_ns, plant)
+            self._act_state, canon = self.actuator.step(self._act_state, slot.applied,
+                                                        slot.state, self.tick_ns, plant)
             self._inner_seq += 1
             self.inner.send_command(MachineCommand(now, now.ns + self.tick_ns, self._inner_seq,
                                                    cs.id, canon, cs))
@@ -228,8 +217,9 @@ class MachineIoBackend:
 
     def observe(self) -> Observation:
         obs = self._require()
-        mfb = MachineFeedback(obs.stamp, self.schema.id, self._reported, self._state,
-                              self._last_sequence, tuple(self._applied))
+        c = self._commands
+        mfb = MachineFeedback(obs.stamp, self.schema.id, self._reported, c.state,
+                              c.last_sequence, tuple(c.applied))
         frames, self._frames = tuple(self._frames), []
         return Observation(obs.stamp, RobotState(), sensors=frames, machine=mfb)
 

@@ -1,4 +1,4 @@
-"""Ray casting against the T0 height field (pure NumPy).
+"""Ray casting against the T0 height field.
 
 The surface is the bilinear interpolation of the heights at the cell centres (the surface of
 the display mesh): cell [i, j] has its centre at (x0 + (i + 0.5) * cell, y0 + (j + 0.5) * cell),
@@ -8,7 +8,7 @@ the surface is extended flat (indices clamped). Nothing exists outside the grid'
 `base_mean` plane of `heights_at` is not ray cast). The terrain is a solid block below the
 surface, so a ray that enters the grid's side below the surface hits the side at its entry.
 
-Method (`raycast_heightfield`), vectorised over the rays:
+Method (`raycast_heightfield`):
 
 1. Each ray is clipped to the grid's xy box, to the z slab [min(height), max(height)] and to
    [0, rmax].
@@ -24,8 +24,16 @@ The first crossing is reported. A crossing closer than `rmin` (including a ray t
 below the surface) gives no return (`inf`), as a real LiDAR whose beam is blocked inside its
 minimum range. Like any marcher with a finite step, a ray that dips below the surface for less
 than the fine step between two samples (a grazing ray over a crest) can be missed.
+
+Kernel: numba when it can be imported (`sim` extra; imported by the first ray cast or by
+`warm_up`), otherwise NumPy, vectorised over the rays. `COARIA_LIDAR_TERRAIN_KERNEL=numpy` forces
+NumPy. Both do the same floating-point operations in the same order, so the distances are the
+same bits. The numba kernel runs on the calling thread only and does not hold the interpreter
+lock: a scan in a worker thread does not slow the physics thread down.
 """
 from __future__ import annotations
+
+import os
 
 import numpy as np
 
@@ -50,6 +58,8 @@ def dilate_max(height: np.ndarray, radius_cells: int) -> np.ndarray:
     r = int(radius_cells)
     if r < 0:
         raise ValueError("radius_cells must be >= 0")
+    if (nb := _nb()) is not None:
+        return nb[1](np.ascontiguousarray(h), r)
     out = h.copy()
     for axis in (0, 1):
         src = out
@@ -169,6 +179,12 @@ def raycast_heightfield(height: np.ndarray, x0: float, y0: float, cell: float,
     elif np.shape(hmax_grid) != h.shape:
         raise ValueError(f"hmax_grid shape {np.shape(hmax_grid)} != height shape {h.shape}")
     hc = np.asarray(hmax_grid, dtype=float)
+    nfine = int(np.ceil(coarse_step / fs - 1e-9))  # fine steps of a segment
+    if (nb := _nb()) is not None:
+        nb[0](np.ascontiguousarray(h), np.ascontiguousarray(hc), float(x0), float(y0), cell,
+              np.ascontiguousarray(o), np.ascontiguousarray(d), float(rmin), float(rmax),
+              coarse_step, fs, nfine, out)
+        return out
 
     # 1. clip to the grid box, the z slab and [0, rmax]
     xt0, xt1 = _slab(o[0], d[:, 0], x0, x0 + nx * cell)
@@ -206,7 +222,6 @@ def raycast_heightfield(height: np.ndarray, x0: float, y0: float, cell: float,
     segs = np.argsort(~flag, axis=1, kind="stable")[:, :max(int(nflag.max()), 1)]
 
     # 3. fine march of the candidate segments, `chunk` segments per ray and pass
-    nfine = int(np.ceil(coarse_step / fs - 1e-9))
     steps = np.arange(nfine + 1) * fs
     rows = np.arange(len(act))
     res = np.full(len(act), np.inf)
@@ -247,5 +262,154 @@ def raycast_heightfield(height: np.ndarray, x0: float, y0: float, cell: float,
     return out
 
 
+# ---------------------------------------------------------------------------- numba kernels
+_NB: dict = {}
+
+
+def kernel_name() -> str:
+    """"numba" or "numpy": the kernel that the ray casts use now."""
+    return "numpy" if _nb() is None else "numba"
+
+
+def _nb():
+    """(cast, dilate), or None: NumPy is forced or numba is missing."""
+    if os.environ.get("COARIA_LIDAR_TERRAIN_KERNEL", "").lower() == "numpy":
+        return None
+    if "k" not in _NB:
+        _NB["k"] = _compile()
+    return _NB["k"]
+
+
+def warm_up() -> None:
+    """Compile the kernels, or load them from the cache, now instead of at the first scan (with
+    the read-only arrays of a `LidarJob`, which are a type of their own for numba)."""
+    h = np.zeros((3, 3))
+    h.flags.writeable = False
+    grid = dilate_max(h, 1)
+    grid.flags.writeable = False
+    raycast_heightfield(h, 0.0, 0.0, 1.0, (1.5, 1.5, 1.0), [[0.0, 0.0, -1.0]], 0.0, 2.0,
+                        coarse_step=1.0, hmax_grid=grid)
+
+
+def _compile():
+    try:
+        from numba import njit
+    except ImportError:
+        return None
+    from coaria.numba_cache import cache_ok
+    opts = {"cache": cache_ok(kernel_name, __name__), "nogil": True, "error_model": "numpy"}
+
+    @njit(**opts)
+    def cell_of(p, p0, cell, n):  # pragma: no cover - compiled
+        return min(max(int(np.floor((p - p0) / cell)), 0), n - 1)
+
+    @njit(**opts)
+    def above(h, x0, y0, cell, o, dx, dy, dz, t):  # pragma: no cover - compiled
+        """Height of the ray point at t above the surface (`heightfield_surface`)."""
+        nx, ny = h.shape
+        u = (o[0] + t * dx - x0) / cell - 0.5
+        v = (o[1] + t * dy - y0) / cell - 0.5
+        fi = np.floor(u)
+        fj = np.floor(v)
+        fu = min(max(u - fi, 0.0), 1.0)
+        fv = min(max(v - fj, 0.0), 1.0)
+        i = int(fi)
+        j = int(fj)
+        i0 = min(max(i, 0), nx - 1)
+        i1 = min(max(i + 1, 0), nx - 1)
+        j0 = min(max(j, 0), ny - 1)
+        j1 = min(max(j + 1, 0), ny - 1)
+        if i0 == i1:
+            fu = 0.0
+        if j0 == j1:
+            fv = 0.0
+        return o[2] + t * dz - (h[i0, j0] * (1 - fu) * (1 - fv) + h[i1, j0] * fu * (1 - fv)
+                                + h[i0, j1] * (1 - fu) * fv + h[i1, j1] * fu * fv)
+
+    @njit(**opts)
+    def slab(o, d, lo, hi):  # pragma: no cover - compiled
+        if abs(d) < 1e-12:
+            return (-np.inf, np.inf) if lo <= o <= hi else (np.inf, -np.inf)
+        a = (lo - o) / d
+        b = (hi - o) / d
+        return min(a, b), max(a, b)
+
+    @njit(**opts)
+    def z_bounds(oz, dz, hmin, hmax):  # pragma: no cover - compiled
+        """`_z_bounds` of one ray."""
+        t0 = -np.inf
+        if oz > hmax:
+            t0 = (hmax - oz) / dz if dz < 0 else np.inf
+        if dz < 0:
+            return t0, (hmin - oz) / dz if oz >= hmin else np.inf
+        if dz > 0:
+            return t0, (hmax - oz) / dz
+        return t0, np.inf if oz <= hmax else -np.inf
+
+    @njit(**opts)
+    def cast(h, hc, x0, y0, cell, o, d, rmin, rmax, coarse, fs, nfine, out
+             ):  # pragma: no cover - compiled
+        nx, ny = h.shape
+        hmin = h.min()
+        hmax = h.max()
+        for n in range(d.shape[0]):
+            dx, dy, dz = d[n, 0], d[n, 1], d[n, 2]
+            xt0, xt1 = slab(o[0], dx, x0, x0 + nx * cell)
+            yt0, yt1 = slab(o[1], dy, y0, y0 + ny * cell)
+            zt0, zt1 = z_bounds(o[2], dz, hmin, hmax)
+            entry = max(xt0, yt0, 0.0)
+            t0 = max(entry, zt0)
+            t1 = min(xt1, yt1, max(zt1, entry), rmax)
+            if not t1 >= t0:
+                continue
+            for k in range(max(int(np.ceil((t1 - t0) / coarse - 1e-12)), 1)):
+                ta = t0 + k * coarse
+                tb = min(ta + coarse, t1)
+                low = min(o[2] + ta * dz, o[2] + tb * dz)
+                if not low <= hc[cell_of(o[0] + ta * dx, x0, cell, nx),
+                                 cell_of(o[1] + ta * dy, y0, cell, ny)]:
+                    continue
+                hit = -1
+                a = b = ta
+                for m in range(nfine + 1):
+                    b = min(ta + m * fs, tb)
+                    if above(h, x0, y0, cell, o, dx, dy, dz, b) <= 0:
+                        hit = m
+                        break
+                    a = b
+                if hit < 0:
+                    continue
+                res = b
+                if hit > 0:
+                    for _ in range(BISECTION_STEPS):
+                        mid = 0.5 * (a + b)
+                        if above(h, x0, y0, cell, o, dx, dy, dz, mid) > 0:
+                            a = mid
+                        else:
+                            b = mid
+                    res = 0.5 * (a + b)
+                if not res < rmin:
+                    out[n] = res
+                break
+
+    @njit(**opts)
+    def dilate(h, r):  # pragma: no cover - compiled
+        nx, ny = h.shape
+        mid = h.copy()
+        for i in range(nx):
+            for k in range(max(i - r, 0), min(i + r, nx - 1) + 1):
+                for j in range(ny):
+                    mid[i, j] = max(mid[i, j], h[k, j])
+        out = mid.copy()
+        for i in range(nx):
+            for k in range(1, min(r, ny - 1) + 1):
+                for j in range(ny - k):
+                    out[i, j] = max(out[i, j], mid[i, j + k])
+                    out[i, j + k] = max(out[i, j + k], mid[i, j])
+        return out
+
+    return cast, dilate
+
+
 __all__ = ["BISECTION_STEPS", "coarse_radius_cells", "dilate_max", "heightfield_normals",
-           "heightfield_surface", "raycast_heightfield"]
+           "heightfield_surface", "kernel_name", "raycast_heightfield", "warm_up"]

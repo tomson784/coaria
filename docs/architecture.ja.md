@@ -87,7 +87,7 @@ flowchart LR
 | `coaria.policies` | スクリプトの上位の制御（掘削、トラック積込み、バックホウ・ブルドーザー・ダンプトラック） | NumPy |
 | `coaria.rendering` | 描画の設定（レンダラー × 品質）、カメラ画像の後処理、地形の表示色、LiDAR | NumPy（numba は遅延 import。なければ NumPy。JPEG のときだけ PIL） |
 | `coaria.backends` | Mock と Genesis の Backend、描画の組み立て、描画ワーカー | NumPy、trimesh。Genesis・numba と、粒子のパッチの torch は遅延 import |
-| `coaria.backends.parts` | Genesis の Backend が共通に使う部品: `util`（小さな補助関数）、`unit`（機械のユニットのプロトコル、§4）、`tool`（道具 1 つと T0 地形のやりとり）、`grain_pool`（剛体粒プール）、`pool_scene`（シーンの中の粒プールと道具の代理）、`grain_sources`（ブレードと傾けた荷台から出る粒）、`scene_draw`（表示用のメッシュ）、`wheel_support`（車輪支持の箱）、`loader_dynamics` / `loader_kinematics`（動力学的な型 / 運動学的な型のホイールローダー）、`truck_body`（ダンプトラックの剛体）、`truck_bed`（荷台の材料の出入り） | NumPy、trimesh。Genesis・numba は遅延 import |
+| `coaria.backends.parts` | Genesis の Backend が共通に使う部品: `util`（小さな補助関数）、`unit`（機械のユニットのプロトコル、§4）、`tool`（道具 1 つと T0 地形のやりとり）、`grain_pool`（剛体粒プール）、`pool_scene`（シーンの中の粒プールと道具の代理）、`grain_sources`（ブレードと傾けた荷台から出る粒）、`scene_draw`（表示用のメッシュ）、`wheel_support`（車輪支持の箱）、`loader_dynamics` / `loader_kinematics`（動力学的な型 / 運動学的な型のホイールローダー）、`truck_body`（ダンプトラックの剛体）、`truck_bed`（荷台の材料の出入り）、`taps`（センサーセットのセンサーが機械で測る量） | NumPy、trimesh。Genesis・numba は遅延 import |
 | `coaria.control` | 目標値の追従（`TargetTracker`: `Action` の4値 → `wheel_loader/0.1` の入力）、短いルール列（`RaiseLowerPolicy`）、作業装置の手順（`FrontSequencer` / `make_sequencer`）、経路の追従（`PurePursuit` / `PathFollowerParams`）。§11.3 | 標準ライブラリのみ |
 | `coaria.adapters` | 外部との接続。ROS 2 の SIM ブリッジと各ノード（`adapters/ros2`、§11.2）。LeRobot は未着手 | ROS なし: `config`、`scene_config`、`buffers`、`backend`、`convert`、`camera_encode` / `camera_out`、`topic_map`、`tick_profile`、`shm` / `shm_host`。rclpy と `coaria_msgs`: `mapping` とノード（`bridge`、`scene_bridge`、`tracker`、`planner`、`machine_io/`、`samples/`、`ext_topics/`） |
 | `scripts/` | 実行・計測・校正・動画化の入口 | 各種 |
@@ -202,7 +202,7 @@ flowchart TD
 | `genesis_wl` | `backends/genesis_wl.py` | 既定の動力学的な型（`motion="dynamic"`）は Genesis の剛体（ホイールローダー、車輪支持の箱、剛体粒プール、トラックの箱）。運動学的な型（`motion="kinematic"`）は車体と関節の姿勢を指令から直接置く。実験的な粒子のパッチ（`granular`、[granular_entities.ja.md](granular_entities.ja.md)）もある | `Action`、`MachineCommand`（`control_mode="machine"`、§11.1）、関節の指令（`control_mode="joint"`） | T0 | sync / async（ワーカー） / deferred |
 | `genesis_site` | `backends/genesis_site.py` | 既定の動力学的な型（`motion="dynamic"`）は Genesis の剛体（`backends/site_physical.py`）。運動学的な型（`motion="kinematic"`）では、機械の物理はなし（Genesis は描画に使い、剛体粒プールか粒子があるときだけ step する） | 暫定の `SiteDriveCommand`（`robots/site_commands.py`）。関節ごとの指令（`SiteJointCommand`）は `backends/site_joint.py` | T0＋剛体粒（`run_site.py` の既定。`--grains 0` で T0 だけ） | sync / deferred / split |
 | `genesis_fleet` | `backends/genesis_fleet.py` | Genesis の剛体: ダンプトラックと、既定の剛体粒プール、両方の道具の非表示の代理（粒とだけ当たる。動力学的な型のホイールローダーは代理を使わず、バケット自身が粒に当たる）。バックホウ（油圧ショベル）とホイールローダーも、既定の動力学的な型（`motion="dynamic"`）では Genesis の剛体（バックホウは `backends/site_physical.py`、ホイールローダーは `backends/fleet_physical.py`）。`motion="kinematic"` では運動学的な型 | バックホウ: 暫定の `SiteDriveCommand`。ホイールローダー: `Action` | T0（共有）＋剛体粒（`--grains 0` で T0 だけ） | sync / deferred |
-| `machine_scene` | `backends/machine_scene.py` | 名前を付けた機械を何台でも動かす。運動モデルは機械ごと。既定の動力学的な型の機械は Genesis の剛体で、物理だけのシーンに入る（`backends/scene_physics.py`、CPU）。描画は別のシーン（`backends/scene_view.py`）。剛体粒は任意で、すべての機械が共有する（`backends/scene_grains.py`）。全機械が運動学的な型で、粒もカメラもビューアもなければ、Genesis を読み込まない | 機械ごとに、関節ごとの `MachineCommand` | T0（共有） | sync / deferred |
+| `machine_scene` | `backends/machine_scene.py` | 名前を付けた機械を何台でも動かす。運動モデルは機械ごと。既定の動力学的な型の機械は Genesis の剛体で、物理だけのシーンに入る（`backends/scene_physics.py`、CPU）。描画は別のシーン（`backends/scene_view.py`）。剛体粒は任意で、すべての機械が共有する（`backends/scene_grains.py`）。機械ごとに LiDAR とセンサーセットを付けられる（`backends/scene_sensors.py`）。全機械が運動学的な型で、粒もカメラもビューアもなければ、Genesis を読み込まない | 機械ごとに、関節ごとの `MachineCommand` | T0（共有） | sync / deferred |
 
 補足:
 
@@ -278,7 +278,7 @@ flowchart TD
   - 運動学的な型: トラックの車輪指令 → `scene.step` → トラックの姿勢を読む → バックホウの tick → ホイールローダーの tick → 5 tick ごとに荷台の緩和。
   - 動力学的な型: トラックの車輪指令 → バックホウの tick → ホイールローダーの tick → `scene.step` → トラック・バックホウ・ホイールローダーの状態を読む → 5 tick ごとに荷台の緩和。
   - 1枚の地形を複数の道具で共有します。`HeightfieldTerrain` が持つ道具1つ分の状態（積載、フィルタ、塞いだセル、押し出しの状態）を、道具ごとの `_ToolSlot` に入れ替えます。
-- `machine_scene`（`MachineScene._tick`）: 全機械の指令 → 設定に書いた順に 1 台ずつ、動きと、道具と地形の計算（荷台の上でこぼした分は荷台へ） → 荷台の荷: 放土と緩和 → 20 Hz で全体の緩和（どの道具が塞いでいるセルも除く） → 動力学的な型の機械か粒があれば、履帯の下の板、車輪の下の箱、道具の代理を動かし、粒に粘着の力を加えて `scene.step`、姿勢を読む。止まった粒は 20 Hz で戻す → 時計 → 10 Hz で機械どうしの距離 → カメラの周期で描画。時計（`SimClock`）と指令の規則（`CommandSlot`）は `coaria.core` にあります。機械と場面の形は `MachinePort` と `SceneBackend`（`core/interfaces.py`）です。
+- `machine_scene`（`MachineScene._tick`）: 全機械の指令 → 設定に書いた順に 1 台ずつ、動きと、道具と地形の計算（荷台の上でこぼした分は荷台へ） → 荷台の荷: 放土と緩和 → 20 Hz で全体の緩和（どの道具が塞いでいるセルも除く） → 動力学的な型の機械か粒があれば、履帯の下の板、車輪の下の箱、道具の代理を動かし、粒に粘着の力を加えて `scene.step`、姿勢を読む。止まった粒は 20 Hz で戻す → 時計 → 10 Hz で機械どうしの距離 → カメラの周期で描画 → 周期の来たセンサーセットと LiDAR。時計（`SimClock`）と指令の規則（`CommandSlot`）は `coaria.core` にあります。機械と場面の形は `MachinePort` と `SceneBackend`（`core/interfaces.py`）です。
 
 ## 6. プロセスとスレッド
 
@@ -583,6 +583,7 @@ flowchart TD
 | `bridge.py` | `SimBridge` ノード。`python3 -m coaria.adapters.ros2.bridge` | あり |
 | `scene_config.py` | 場面のブリッジの設定とコマンドライン。`make_scene`: 載せる `SceneBackend`（`MachineScene` か `MockScene`）を作る | なし |
 | `scene_bridge.py` | `SceneBridge` ノード。複数の機械の場面を載せ、トピックは機械の名前ごと。`python3 -m coaria.adapters.ros2.scene_bridge` | あり |
+| `scene_sensors.py` | `MachineSensorTopics`: その場面の機械 1 台のカメラ・LiDAR・センサーセットのトピック | あり |
 | `tracker.py` | `TrackerNode`（目標値 → 指令）。`python3 -m coaria.adapters.ros2.tracker` | あり |
 | `planner.py` | `PlannerNode`（feedback → ルール → 目標値） | あり |
 | `machine_io/`、`machine_io_demo.py`、`machine_io_eval.py` | 機械 I/O のアルゴリズム側のノードと、デモ・評価 | あり |

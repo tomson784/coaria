@@ -361,6 +361,7 @@ The bridge does not start (exit code 2) unless all of the following hold.
 | `tests/test_ros2_cpp_frontend.py` | Container (skipped on the host) | Experimental C++ frontend and shared memory (§13) |
 | `tests/test_ros2_scene_config.py` | Host and container | Command line and settings of the scene bridge (§20) |
 | `tests/test_ros2_scene_bridge.py` | Container (skipped on the host) | Scene bridge (§20): topics per machine, the same result as the scene stepped directly, waiting for several machines, refusals, reset, failures |
+| `tests/test_ros2_scene_sensors.py` | Container with `coaria_io_msgs` (skipped elsewhere) | Sensors of the scene bridge (§20.3): images, clouds and suite values compared with the scene stepped directly, realtime, reset |
 | `tests/test_ros2_convert.py` | Host and container | Command conversion without ROS (range of `sequence`), NUL marker of the shared memory slot (§13) |
 | `tests/test_target_tracking.py` | Host and container | Tracking control (Mock): vehicle speed, forward/reverse switching and stopping, articulation angle, boom / bucket angular velocity, hold on expiry, dig and raise_lower cycles, no new dependencies added to the core. The Genesis cad_wl test runs only when Genesis is present (skipped in the container) |
 
@@ -1493,7 +1494,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_wl --mode r
 
 ### 17.3 When and where to fire
 
-- Scans are fired on ticks where `tick % (physics_hz / lidar_hz) == 0`. Ray marching is NumPy (`LidarWorker`).
+- Scans are fired on ticks where `tick % (physics_hz / lidar_hz) == 0`. The rays are marched by a numba kernel, which gives the same distances as the NumPy one that is used without numba (`terrain/raycast.py`).
 - lockstep: the scan is done **in the physics thread within that tick** (`LidarWorker(inline=True)`, no separate thread). No scan is dropped. The point cloud is handed over in that tick's `step`, so the scan on the last tick of a step is also in that step's sync marker. No LiDAR point clouds remain in the tail on reset or stop (`lidar_tail_published` is 0).
 - realtime: a separate thread. The physics thread only hands over a copy of the heights and the pose (0.07 to 0.15 ms each time). If the worker is busy, that tick is skipped and counted (`lidar_skipped`). Physics does not wait.
 - Reset and stop: wait for the running scan (realtime), publish it with its epoch, and then publish the sync marker. The t = 0 scan right after a reset is not fired.
@@ -1756,7 +1757,7 @@ python3 -m coaria.adapters.ros2.scene_bridge --config configs/sim/free_scene.tom
 
 - `--motion`, `--material`, `--grains`, `--cell` and `--machine-file` override the file. The dynamic motion model is the default.
 - `--backend mock` keeps the names of the machines but has no physics: two joints and two drives each.
-- The bridge has no pictures. `world.field`, `world.scenery`, `[render]`, `[run]` and `args` of the file are skipped with one line.
+- `[run]` and `args` of the file are skipped with one line, without cameras also `world.field`, `world.scenery` and `[render]`.
 - `--rtf`, `--no-clock`, `--no-joint-states` and `--status-period` are as in the bridge of one machine.
 - A machine cannot be called `sim`, and its name cannot contain `__` or end with `_`.
 
@@ -1774,14 +1775,41 @@ python3 -m coaria.adapters.ros2.scene_bridge --config configs/sim/free_scene.tom
 
 The QoS is that of §3. The rules for time, epoch and expiry (§5) hold for every machine separately: a command that is refused or expires concerns its own machine only.
 
-### 20.3 Modes
+### 20.3 Sensors
+
+Cameras, LiDARs and sensor suites are set for each machine. LiDARs (`lidars`) and suites (`sensor_suite`) come from the file ([manual.md](manual.md) §4.5), cameras from `render.cameras` or `--cameras`:
+
+```bash
+scripts/ros2_machine_io.sh build         # image coaria:ros2-mio, on top of coaria:ros2-genesis
+scripts/ros2_machine_io.sh shell
+# inside the container
+python3 -m coaria.adapters.ros2.scene_bridge --config my_scene.toml --cameras ego_loader_1,ego_digger_1
+```
+
+| Name | Type | Content |
+|---|---|---|
+| `/<name>/sensors/camera/ego/image_raw`, `camera_info`, `frame_info` | as in §15 | Camera on the machine |
+| `/<name>/sensors/lidar/<mount>`, `/<name>/sensors/lidar/<mount>/frame_info` | as in §17 | LiDAR |
+| `/<name>/sensors/<kind>/<sensor>` | as in [machine_io.md](machine_io.md) §7 | GNSS, IMU, encoders and speeds of the suite |
+| `/<name>/machine_io/info` | `coaria_io_msgs/msg/MachineIoInfo` | Which suite the machine has |
+| `/<name>/machine_io/sensor_sync`, without a suite `/<name>/sensors/sync` | `coaria_io_msgs/msg/SensorSync` | lockstep only. Number of frames of each sensor so far |
+| `/tf_static` | `tf2_msgs/msg/TFMessage` | With `--publish-tf-static`: the mounts |
+
+- The messages are in `coaria_io_msgs`. The image `coaria:ros2-genesis` does not have it; there the bridge runs only without sensors.
+- `frame_id` starts with the name of the machine, for example `loader_1/lidar_roof`, so that two machines of one model stay apart.
+- Only cameras on the machines (`ego_<name>`) are published. The others in the file (`overview`, `top`, `follow_<name>`) are skipped with one line.
+- `--camera-res`, `--camera-hz`, `--render-quality`, `--field`, `--no-scenery` and the `--lidar-*` options override the file. The background is drawn only for cameras.
+- realtime: the physics waits for no image and no scan. The latest image and scan win, and `bridge_status` counts what was replaced or skipped.
+- lockstep: no frame is lost. A step of a scene with sensors is limited to 100 ticks.
+
+### 20.4 Modes
 
 - realtime: the latest command of every machine wins. The physics does not wait for ROS.
 - lockstep: `/sim/step` takes `ticks` and, if wanted, one command per machine (`machines[i]`, `commands[i]`). The answer has the feedback of every machine. With `wait_machines` and `wait_sequences` it first waits for the topic commands of several machines. If a command of the request is refused, or the wait times out, the scene does not step.
 - `/sim/reset` puts the terrain, the piles and every machine back to the start. The time goes back to 0 and the epoch increases by one.
 - An error of the simulation stops the whole scene: `bridge_status` turns ERROR and the process ends with 1.
 
-### 20.4 RTF
+### 20.5 RTF
 
 `free_scene.toml` (four machines), `SceneSample` commands to all of them at 20 Hz, no grains, 10 s, mean of three runs (2026-12-27, image `coaria:ros2-genesis`, CPU; the RTF is that of the client loop):
 
@@ -1792,7 +1820,19 @@ The QoS is that of §3. The rules for time, epoch and expiry (§5) hold for ever
 
 The joint values at the end were the same with and without ROS. In realtime the RTF was 1.00 in both motion models (dynamic: three runs, 5 to 7 overruns in about 1090 ticks, longest tick about 0.2 s; kinematic: one run without overruns).
 
-### 20.5 Not available
+With sensors (same scene and date, dynamic, 6 s, mean of three runs, image without rendering on the GPU, so no cameras; nobody subscribed to the sensor topics). "Sensors" is one LiDAR `roof` (10 Hz, `lidar_objects` `off`) and the suite `<model>_basic`:
 
-- Cameras, LiDAR, the sensors of machine I/O profiles, `--joint-converter`, the viewer and `--frontend cpp`. They are in the bridge of one machine.
+| Machines with sensors | Without ROS | lockstep | realtime |
+|---|---|---|---|
+| None | 1.86 | 1.72 | 1.00 |
+| 1 of 4 (`loader_1`) | 1.65 | 1.61 | 1.00 |
+| 4 of 4 | 1.40 | 1.25 | 0.96 |
+
+- With one machine with sensors, realtime was late in 15 to 20 of about 680 ticks (without sensors in 4 to 10).
+- With sensors on all four machines, realtime falls just short of real time and almost every tick is late: the bridge then publishes about 2000 messages per second beside the physics.
+- `lidar_hz` 5 and fewer LiDARs reduce the load.
+
+### 20.6 Not available
+
+- Depth images, compressed images, machine I/O profiles (raw commands), `--joint-converter`, the viewer and `--frontend cpp`. They are in the bridge of one machine.
 - The layout `fleet`.

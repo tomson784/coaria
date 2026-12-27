@@ -130,11 +130,15 @@ KEYS: tuple[Key, ...] = (
         minimum=1),
     Key("render", "renderer", "string", "--renderer"),
     Key("render", "quality", "string", "--quality", bridge="--render-quality"),
+    Key("lidar", "hz", "integer", "--lidar-hz", (SCENE,), minimum=1),
+    Key("lidar", "pattern", "string", "--lidar-pattern", (SCENE,)),
+    Key("lidar", "fields", "string", "--lidar-fields", (SCENE,)),
+    Key("lidar", "objects", "string", "--lidar-objects", (SCENE,)),
     Key("run", "policy", "string", "--policy", bridge=SKIPPED),
     Key("run", "seconds", "number", "--seconds", minimum=0.05, bridge=SKIPPED),
     Key("run", "device", "string", "--device", (DIG, SITE, FLEET)),
 )
-SECTIONS = ("world", "method", "render", "run")
+SECTIONS = ("world", "method", "render", "lidar", "run")
 # keys that are not a plain option of a script
 _EXTRA = {"": ("format", "args", "machines", *SECTIONS), "world": ("layout",)}
 # keys of layout free: numbers by name, with the smallest value (None: any; it is excluded for a
@@ -156,7 +160,8 @@ class SimFile:
     """A configuration file after the checks that need no script option."""
     path: str  # as given
     layout: str
-    machines: tuple[dict, ...]  # name, model, demo; layout free: also pose and, if set, motion
+    # name, model, demo; layout free: also pose and, if set, motion, lidars, sensor_suite
+    machines: tuple[dict, ...]
     values: dict[Key, Any]  # without `demo`
     args: tuple[str, ...]
     sha256: str = ""  # of the bytes that were read
@@ -297,8 +302,8 @@ def _machine(i: int, m: Any, base: Path, free: bool) -> dict:
     where = f"machines[{i}]"
     if not isinstance(m, dict):
         raise _Invalid("machines must be written as [[machines]] tables")
-    _check_names(m, ("name", "model", *(("pose", "motion") if free else ("demo",))),
-                 f"in {where}")
+    _check_names(m, ("name", "model", *(("pose", "motion", "lidars", "sensor_suite") if free
+                                        else ("demo",))), f"in {where}")
     for name in ("name", "model"):
         if name not in m:
             raise _Invalid(f"{where}.{name} is required")
@@ -319,6 +324,15 @@ def _machine(i: int, m: Any, base: Path, free: bool) -> dict:
                 raise _Invalid(f"{where}.motion = {_show(m['motion'])}: choose from "
                                f"{', '.join(MOTION_MODELS)}")
             out["motion"] = m["motion"]
+        if "lidars" in m:
+            if not _strings(m["lidars"]):
+                raise _Invalid(f"{where}.lidars must be a list of names (got {_show(m['lidars'])})")
+            out["lidars"] = m["lidars"]
+        if "sensor_suite" in m:
+            v = m["sensor_suite"]
+            if not isinstance(v, str) or not v:
+                raise _Invalid(f"{where}.sensor_suite must be a string (got {_show(v)})")
+            out["sensor_suite"] = str(base / v) if Path(v).suffix in (".yaml", ".yml") else v
         return out
     demo = m.get("demo", {})
     if not isinstance(demo, dict):
@@ -715,14 +729,27 @@ def not_in_bridge(sim: SimFile) -> list[str]:
     return out + ([f"args {_show(list(sim.args))}"] if sim.args else [])
 
 
-def _in_scene_bridge(key: Key) -> bool:
-    """Whether the scene bridge uses the key: it draws nothing and runs no built-in demo."""
-    return key.section in ("", "method") or key.name == "material"
+def _on_machines(cameras: str) -> tuple[str, str]:
+    """(cameras on a machine, the other ones) of a comma list."""
+    names = [c for c in cameras.split(",") if c]
+    return tuple(",".join(c for c in names if c.startswith("ego_") == own)
+                 for own in (True, False))
 
 
-def not_in_scene_bridge(sim: SimFile) -> list[str]:
-    """What the file sets for scripts/run_scene.py only (skipped by the scene bridge)."""
-    out = [k.label for k in sim.values if not _in_scene_bridge(k)]
+def _in_scene_bridge(key: Key, draws: bool) -> bool:
+    """Whether the scene bridge uses the key: it runs no built-in demo and draws (`draws`) only
+    for cameras on the machines."""
+    return (key.section in ("", "method", "lidar") or key.name == "material"
+            or (draws and key.section in ("world", "render")))
+
+
+def not_in_scene_bridge(sim: SimFile, draws: bool) -> list[str]:
+    """What the file sets for scripts/run_scene.py only (skipped by the scene bridge). `draws`:
+    the bridge has cameras."""
+    out = [k.label for k in sim.values if not _in_scene_bridge(k, draws)]
+    other = _on_machines(sim.get("render.cameras") or "")[1]
+    if other and draws:
+        out.append(f"render.cameras {other}")
     return out + ([f"args {_show(list(sim.args))}"] if sim.args else [])
 
 
@@ -734,8 +761,11 @@ def _scene_bridge_values(ap: argparse.ArgumentParser, path: str, typed: dict[str
         if script != SCENE:
             raise _Invalid(f"the scene bridge needs layout free (got: {sim.layout}); the bridge "
                            "of one machine is coaria.adapters.ros2.bridge")
-        used = {k: v for k, v in sim.values.items() if _in_scene_bridge(k)}
-        values = _key_values(ap, replace(sim, values=used), typed)
+        own = _on_machines(sim.get("render.cameras") or "")[0]
+        draws = bool(typed.get("cameras", own))
+        used = {k: own if k.name == "cameras" else v for k, v in sim.values.items()
+                if _in_scene_bridge(k, draws)}
+        values = _key_values(ap, replace(sim, values=used), typed, bridge=True)
     except ValueError as e:
         raise sim.error(str(e)) from e
     return sim, {**values, **models}
@@ -796,9 +826,7 @@ def parse_with_config(ap: argparse.ArgumentParser, script: str,
     for `save_config`."""
     argv = sys.argv[1:] if argv is None else list(argv)
     flags = [a.partition("=")[0] for a in argv]
-    if script != SCENE_BRIDGE and any(
-            f.startswith(_IN_FULL["--config"]) and "--config".startswith(f)
-            for f in flags):
+    if any(f.startswith(_IN_FULL["--config"]) and "--config".startswith(f) for f in flags):
         _add_scenery(ap)
     ns = ap.parse_args(argv)
     _reset(ap)  # the record of old spellings: only the last parse counts

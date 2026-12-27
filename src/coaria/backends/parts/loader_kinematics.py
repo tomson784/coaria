@@ -108,6 +108,10 @@ class KinematicLoader:
         """Measured work-joint velocities: none without a simulated body (as `SiteUnit`)."""
         return {}
 
+    def base_twist(self) -> None:
+        """Measured velocity of the base link: none without a simulated body (as `SiteUnit`)."""
+        return
+
     def drive_velocity(self) -> list[float]:
         """Wheel speeds [rad/s] of the travel speed (no slip), in the order of the spec."""
         return [self.v / self.spec.wheel_radius] * len(self.spec.wheel_joints)

@@ -29,6 +29,32 @@ def test_the_file_gives_the_machines_and_typed_arguments_win():
     assert a.skipped == ["world.field", "render.cameras", "run.policy"]
 
 
+def with_sensors(tmp_path) -> str:
+    text = Path(FREE).read_text(encoding="utf-8")
+    text = text.replace('name  = "digger_1"\n', 'name  = "digger_1"\nlidars = ["roof"]\n', 1)
+    p = tmp_path / "sensors.toml"
+    p.write_text(text + "\n[lidar]\nhz = 5\nobjects = \"all\"\n", encoding="utf-8")
+    assert 'lidars = ["roof"]' in text
+    return str(p)
+
+
+def test_sensors_of_the_file_and_the_command_line(tmp_path, capsys):
+    a = parse_args(["--config", with_sensors(tmp_path), "--cameras", "ego_digger_2,ego_loader_1"])
+    assert [m.get("lidars") or () for m in a.machines] == [(), ["roof"], (), ()]
+    assert (a.lidar_hz, a.lidar_objects) == (5, "all")
+    assert a.cameras == ("ego_digger_2", "ego_loader_1") and a.camera_res == (640, 360)
+    assert not {"world.field", "render.cameras"} & set(a.skipped)
+    for bad in ("overview", "ego_other"):  # only cameras on the machines
+        with pytest.raises(SystemExit) as e:
+            parse_args(["--config", FREE, "--cameras", bad])
+        assert e.value.code == 2 and f"--cameras: {bad}: choose from" in capsys.readouterr().err
+
+
+def test_mock_has_no_sensors(tmp_path):
+    a = parse_args(["--config", with_sensors(tmp_path), "--backend", "mock"])
+    assert "the mock has no sensors" in describe(a, scene_from_args(a))
+
+
 def test_mock_scene_has_the_machines_of_the_file():
     a = parse_args(["--config", FREE, "--backend", "mock"])
     scene = scene_from_args(a)

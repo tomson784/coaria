@@ -826,9 +826,11 @@ def haul_inputs(k: int, scene) -> dict:
 
 
 def run_scene(ticks: int, motion: str, cameras: tuple = (), render: str = "sync",
-              episodes: int = 1, haul: bool = False, grains: int = 0) -> dict:
+              episodes: int = 1, haul: bool = False, grains: int = 0,
+              sensors: bool = False) -> dict:
     """Four machines on one terrain, one model twice (`machine_scene.MachineScene`), with
-    joint-level commands. haul: an excavator loads a dump truck, which carries and tips it."""
+    joint-level commands. haul: an excavator loads a dump truck, which carries and tips it.
+    sensors: LiDARs and sensor suites on two machines, their frames are recorded."""
     from coaria.backends.genesis_site import Pile
     from coaria.backends.machine_scene import MachineEntry, MachineScene, MachineSceneConfig
     log = DrawLog(trace=True) if cameras else None
@@ -844,11 +846,20 @@ def run_scene(ticks: int, motion: str, cameras: tuple = (), render: str = "sync"
     if haul:
         cfg = haul_config(motion, out_dir=cfg.out_dir, cameras=cameras, camera_res=CAMERA_RES,
                           render_mode=render, grain_pool=grains)
+    if sensors:
+        own = {"loader_1": {"lidars": ("roof", "rear"), "sensor_suite": "cad_wl_multi_sensor"},
+               "digger_1": {"lidars": ("roof",), "sensor_suite": "cad_backhoe_basic"}}
+        suites = ROOT / "configs" / "machine_io" / "suites"
+        own = {n: {**kw, "sensor_suite": str(suites / f"{kw['sensor_suite']}.yaml")}
+               for n, kw in own.items()}
+        cfg = dataclasses.replace(cfg, lidar_wait=True, lidar_objects="scene", machines=tuple(
+            dataclasses.replace(m, **own.get(m.name, {})) for m in cfg.machines))
     scene = MachineScene(cfg)
     scene.connect()
 
     def state(obs):
-        return {"machines": {n: {"feedback": ser(o.machine), "state": ser(o.state)}
+        return {"machines": {n: {"feedback": ser(o.machine), "state": ser(o.state),
+                                 **({"sensors": ser(o.sensors)} if sensors else {})}
                              for n, o in obs.items()},
                 "ground_truth": ser(scene.ground_truth()), "terrain": terrain_rec(scene.terrain),
                 "total_volume": scene.total_volume(), "stamp": ser(scene.stamp())}
@@ -1080,6 +1091,8 @@ SCENARIOS = {
     "draw_scene_haul_grains": (run_scene, {"motion": "kinematic", "haul": True, "grains": 40,
                                            "render": "deferred", "cameras": ("overview",)},
                                420, True),
+    "scene_four_machines_sensors_reset": (run_scene, {"motion": "dynamic", "sensors": True,
+                                                      "episodes": 2}, 60, True),
 }
 
 

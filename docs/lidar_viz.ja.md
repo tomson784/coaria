@@ -164,6 +164,8 @@ cad_dozer（運動学的な型、`--camera closeup`、t = 4.6 s）。下向き�
 
 NumPy の実装は 85〜485 ms で、10 Hz に収まらない。numba がないときに NumPy で計算すると警告を出すのはこのため（§5.1）。
 
+**地形だけ**（2026-12-27、0.2 m のセルの 200 x 150 の格子、30 回の中央値、1 回の計測）: 地形の numba のカーネルで 1.6 ms（generic16）と 3.7 ms（generic32）、`COARIA_LIDAR_TERRAIN_KERNEL=numpy` では 6.6 ms と 20.5 ms。点群は同じになる。この節のほかの時間は、地形を NumPy の実装で計算して測った。
+
 **可視化の実行の中（§3 の実行）**: Genesis の描画と同じプロセス、lockstep inline、`report.json` の `scan_ms`。1 スキャンごとの時間、平均 / p95 / 最大、ms。
 
 | 実行 | 平均 / p95 / 最大 |

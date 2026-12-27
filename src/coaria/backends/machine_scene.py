@@ -30,6 +30,12 @@ the beds pour, and go back into the terrain, a payload or a bed (`scene_grains`)
 
 `ground_truth` and `total_volume` are for evaluation only and never part of an observation.
 
+Every machine can have sensors of its own (`MachineEntry.lidars`, `.sensor_suite`;
+`scene_sensors`) and a camera on its body ("ego_<name>" of `cameras`). An observation holds, in
+`sensors`, the point clouds and the suite frames released since the previous observation, and the
+latest image of the machine's camera. With a suite its `state` stays empty: what the machine
+measures comes from its sensors and its feedback.
+
 Pictures are optional (`cameras`, `show_viewer`; `scene_view`). Without them, without grains and
 without a dynamic machine Genesis is not imported."""
 from __future__ import annotations
@@ -61,6 +67,7 @@ from coaria.backends.site_unit import make_site_unit
 from coaria.core.contracts import ClockDomain, Observation, RobotState, SensorFrame, Stamp
 from coaria.core.naming import normalize_motion, render_fields
 from coaria.core.scene import MachineLink, SimClock, check_ticks
+from coaria.core.sensors import SensorSetup
 from coaria.robots.registry import (
     DUMP_TRUCK,
     WHEEL_LOADER,
@@ -88,6 +95,8 @@ class MachineEntry:
     pose: tuple[float, float, float] = (0.0, 0.0, 0.0)
     motion: str | None = None  # "dynamic" | "kinematic"; None: `registry.default_motion`
     joints: Mapping[str, float] | None = None  # role -> start value; None: the model's own
+    lidars: tuple[str, ...] = ()  # mount names (`robots.lidar_mounts`), e.g. ("roof",)
+    sensor_suite: str = ""  # "<id>/<version>" or a path (`machine_io.find_suite`); "": none
 
 
 @render_fields()
@@ -118,6 +127,14 @@ class MachineSceneConfig:
     scenery_field: str = "pit"
     show_viewer: bool = False
     seed: int = 0  # of the pictures (camera model, ground texture, scenery)
+    all_images: bool = False  # an observation holds every new image of the ego camera, not the last
+    # LiDARs of all machines (`lidar_producer`)
+    lidar_hz: int = 10
+    lidar_pattern: str = "generic16"
+    lidar_fields: str = "xyzi"  # xyzi | xyzirt
+    lidar_objects: str = "off"  # seen besides the terrain: off | scene (other machines, loads,
+    # grains) | all (also the own machine)
+    lidar_wait: bool = True  # scan in the step, none lost; False: worker threads, a busy one skips
 
 
 class SceneMachine(MachineLink):
@@ -135,6 +152,7 @@ class SceneMachine(MachineLink):
         self._timing = timing
         self.slot: _ToolSlot
         self.bed: HingedBed | None = None  # of a dump truck
+        self.layout = None  # drives of a machine that is not a wheel loader (`drive_layout`)
         self.motion = normalize_motion(entry.motion or default_motion(entry.model),
                                        "MachineEntry.motion")
         self.dynamic = self.motion == "dynamic"
@@ -180,9 +198,9 @@ class SceneMachine(MachineLink):
             if spec.kind == DUMP_TRUCK:
                 self.bed = HingedBed(self.unit, material)
             schema = site_joint_schema(entry.model)
-            self._layout = drive_layout(entry.model)
+            self.layout = drive_layout(entry.model)
             self.work_joints = tuple(spec.joints.values())
-            self.drives = self._layout.names
+            self.drives = self.layout.names
         super().__init__(entry.name, entry.model, schema, clock)
 
     # ------------------------------------------------------------------ episode
@@ -234,15 +252,22 @@ class SceneMachine(MachineLink):
         return self.slot.payload_volume if self.bed is None else self.bed.load.volume
 
     # ------------------------------------------------------------------ measurements
+    def joint_velocity(self) -> dict[str, float]:
+        """Velocities [rad/s] of the work joints: measured on a simulated body, else over the
+        last tick."""
+        return {**self._dq, **self.unit.joint_velocity()}
+
     def observe(self, sensors: tuple[SensorFrame, ...] = ()) -> Observation:
         u = self.unit
         if self.kind == WHEEL_LOADER:
             speeds, robot = u.drive_velocity(), u.observe(self.clock.stamp()).state
         else:
-            speeds = u.drive_velocity(self._layout)
+            speeds = u.drive_velocity(self.layout)
             robot = RobotState(vehicle_velocity=float(u.v))
-        values = joint_feedback(self.schema, self.work_joints, u.q,
-                                {**self._dq, **u.joint_velocity()}, self.drives, speeds)
+        if self.entry.sensor_suite:
+            robot = RobotState()
+        values = joint_feedback(self.schema, self.work_joints, u.q, self.joint_velocity(),
+                                self.drives, speeds)
         return Observation(self.clock.stamp(), robot, sensors, machine=self.feedback(values))
 
 
@@ -292,6 +317,13 @@ class MachineScene:
             self.timing.update(vis=0.0, render=0.0)
             self._view = SceneView(cfg, self._members, self.material, self.timing,
                                    self._grains)
+        self._images: dict[str, list[SensorFrame]] = {}  # by machine, with `all_images`
+        self._image_ns: dict[str, int] = {}
+        self._sensors = None
+        if any(e.lidars or e.sensor_suite for e in cfg.machines):
+            from coaria.backends.scene_sensors import SceneSensors
+            self._sensors = SceneSensors(cfg, self._members, self._grains)
+            self.timing["sensors"] = 0.0
         self._connected = False
         self._new_episode()
         check_start(self._members, self.terrain, cfg.piles)
@@ -302,12 +334,16 @@ class MachineScene:
             from coaria.backends.scene_physics import ScenePhysics
             self._new_episode()  # the bodies are built where the machines start
             self._physics = ScenePhysics(self.cfg, self._dynamic, self._grains)
+        if self._sensors is not None:
+            self._sensors.connect()
         self._connected = True
-        self.reset()
+        self._restart()
 
     def disconnect(self) -> None:
         for m in self._members:
             m.commands.clear()
+        if self._sensors is not None:
+            self._sensors.close()
         self._connected = False
 
     def stamp(self) -> Stamp:
@@ -317,11 +353,15 @@ class MachineScene:
         """New episode: terrain, piles and machines at their start. Nothing in the scene is
         random, `seed` has no effect."""
         self._require()
+        self._restart()
+        return self.observe()
+
+    def _restart(self) -> None:
         self.clock.restart()
         self._new_episode()
         if self._view is not None:
             self._view.render(self.terrain, 0)
-        return self.observe()
+            self._keep_images()
 
     def step(self, ticks: int = 1) -> dict[str, Observation]:
         self._require()
@@ -332,16 +372,50 @@ class MachineScene:
 
     def observe(self) -> dict[str, Observation]:
         """The observation of every machine by name. The image of its own camera ("ego_<name>")
-        is in its `sensors` as "camera_ego"."""
-        return {m.name: m.observe(self._ego_frames(m.name)) for m in self._members}
+        is in its `sensors` as "camera_ego", before the suite frames and the clouds
+        ("lidar_<mount>"), which are handed out once."""
+        own = self._sensors.by_name if self._sensors is not None else {}
+        return {m.name: m.observe(self._ego_frames(m.name)
+                                  + (own[m.name].take() if m.name in own else ()))
+                for m in self._members}
 
     def _ego_frames(self, name: str) -> tuple[SensorFrame, ...]:
-        img = self.frames.get(f"ego_{name}")
-        if img is None:
-            return ()
+        if self.cfg.all_images:
+            return tuple(self._images.pop(name, ()))
+        return (self._ego_frame(name),) if f"ego_{name}" in self.frames else ()
+
+    def _ego_frame(self, name: str, copy: bool = False) -> SensorFrame:
+        img = self.frames[f"ego_{name}"]
         st = Stamp(self.frame_stamps[f"ego_{name}"], ClockDomain.SIM, self.clock.epoch)
-        return (SensorFrame("camera_ego", st, "camera_ego_optical", "rgb8", img.shape, "uint8",
-                            "cpu", img),)
+        return SensorFrame("camera_ego", st, "camera_ego_optical", "rgb8", img.shape, "uint8",
+                           "cpu", img.copy() if copy else img)
+
+    def _keep_images(self) -> None:
+        """`all_images`: the images that are new since the last call, for the observations."""
+        if self.cfg.all_images:
+            for m in self._members:
+                ns = self.frame_stamps.get(f"ego_{m.name}")
+                if ns != self._image_ns.get(m.name):
+                    self._image_ns[m.name] = ns
+                    self._images.setdefault(m.name, []).append(self._ego_frame(m.name, True))
+
+    # ------------------------------------------------------------------ sensors
+    def sensor_setups(self) -> dict[str, SensorSetup]:
+        """Mounts, calibration and rates of the sensors of every machine by name. ValueError if a
+        pinhole camera does not describe the images (`rendering.quality.pinhole_refusal`)."""
+        own = self._sensors.by_name if self._sensors is not None else {}
+        c, out = self.cfg, {}
+        for m in self._members:
+            cams = {}
+            if f"ego_{m.name}" in c.cameras:
+                cams["ego"] = self._view.ego_calibration(m)
+            out[m.name] = (own[m.name].setup(cams, c.camera_hz, c.lidar_hz) if m.name in own
+                           else SensorSetup(cameras=cams, camera_hz=c.camera_hz))
+        return out
+
+    def sensor_stats(self) -> dict[str, dict]:
+        """Counters of the LiDARs and suites by machine."""
+        return {n: s.stats() for n, s in self._sensors.by_name.items()} if self._sensors else {}
 
     # ------------------------------------------------------------------ pictures
     @property
@@ -357,7 +431,9 @@ class MachineScene:
     def flush_render(self) -> int:
         """Read the images still pending (render_mode "deferred", end of a run) into `frames`;
         the number read."""
-        return self._view.flush() if self._view is not None else 0
+        n = self._view.flush() if self._view is not None else 0
+        self._keep_images()
+        return n
 
     def _require(self) -> None:
         if not self._connected:
@@ -415,6 +491,10 @@ class MachineScene:
             self._monitor.reset()
         if self._view is not None:
             self._view.reset(t)
+        self._images.clear()
+        self._image_ns.clear()
+        if self._sensors is not None:
+            self._sensors.reset(self.clock.epoch)
 
     def _tool_cells(self, but: SceneMachine | None = None) -> np.ndarray | None:
         """Cells that the tools occupy, without that of `but`: no material flows into them."""
@@ -474,6 +554,11 @@ class MachineScene:
             self.timing["contacts"] += time.perf_counter() - t0
         if self._view is not None and self.clock.tick % self._view.every == 0:
             self._view.render(t, self.clock.tick * self.tick_ns)
+            self._keep_images()
+        if self._sensors is not None:
+            t0 = time.perf_counter()
+            self._sensors.after_tick(self.clock.tick, self.clock.stamp(), t)
+            self.timing["sensors"] += time.perf_counter() - t0
 
 
 def machine_entries(machines, motion: str | None = None) -> tuple[MachineEntry, ...]:
@@ -482,7 +567,8 @@ def machine_entries(machines, motion: str | None = None) -> tuple[MachineEntry, 
     return tuple(MachineEntry(m["name"], m["model"],
                               (m["pose"]["x"], m["pose"]["y"],
                                math.radians(m["pose"].get("yaw_deg", 0.0))),
-                              m.get("motion", motion)) for m in machines)
+                              m.get("motion", motion), lidars=tuple(m.get("lidars", ())),
+                              sensor_suite=m.get("sensor_suite", "")) for m in machines)
 
 
 def pile_entries(piles) -> tuple[Pile, ...]:

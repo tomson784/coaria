@@ -1742,12 +1742,8 @@ class GenesisWheelLoaderBackend:
                                  "(the mount is not static in rear_body)")
             return np.asarray(t["rear_offset"], dtype=float)
         if self._lidar_rear_off is None:
-            kin = self.unit.kin
-            pos = [kin.link_transform(kin.joints[j].child, {})[:3, 3]
-                   for j in self.spec.wheel_joints[:2]]
-            off = np.mean(pos, axis=0)
-            off[2] -= self.spec.wheel_radius
-            self._lidar_rear_off = off
+            from coaria.backends.parts.taps import rear_offset
+            self._lidar_rear_off = rear_offset(self.unit.kin, self.spec)
         return self._lidar_rear_off
 
     def lidar_extrinsics(self) -> dict[str, dict]:

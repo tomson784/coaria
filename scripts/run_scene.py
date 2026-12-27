@@ -10,7 +10,8 @@ simulated bodies that collide with each other; a kinematic machine has no collis
 through the others. The report lists the pairs that came close (`machine_contacts`).
 
 Outputs in outputs/scene[/<tag>]: config.toml (settings of the run, for scripts/simulate.py),
-report.json (results by machine name), log.csv (one row per control step), scene_<camera>.mp4 and
+report.json (results by machine name; `sensors`: how many frames each LiDAR and each sensor of a
+suite gave), log.csv (one row per control step), scene_<camera>.mp4 and
 frame_last_<camera>.png.
 """
 import argparse
@@ -18,6 +19,7 @@ import csv
 import json
 import math
 import time
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -28,7 +30,12 @@ from coaria.backends.machine_scene import (
     machine_entries,
     pile_entries,
 )
-from coaria.cli_compat import add_render_options, camera_resolution, check_renamed
+from coaria.cli_compat import (
+    add_lidar_options,
+    add_render_options,
+    camera_resolution,
+    check_renamed,
+)
 from coaria.machines.package import add_machine_file_option
 from coaria.policies.scene_sample import SceneSample
 from coaria.provenance import run_provenance
@@ -73,6 +80,7 @@ ap.add_argument("--grains", type=int, default=0,
                 help="number of rigid grains that all machines share (0, default: height field "
                      "only)")
 ap.add_argument("--cell", type=float, default=0.2, help="T0 heightfield cell (m)")
+add_lidar_options(ap)
 ap.add_argument("--out", default="outputs/scene")
 ap.add_argument("--tag", default="")
 add_config_options(ap)
@@ -99,7 +107,9 @@ cfg = MachineSceneConfig(
     cameras=cams, camera_res=res, camera_hz=args.camera_hz,
     render_mode=args.render, renderer=args.renderer, render_quality=args.quality,
     render_overrides=args.quality_set, render_randomize=args.randomize_camera,
-    scenery=not args.no_scenery, scenery_field=args.field, show_viewer=args.viewer)
+    scenery=not args.no_scenery, scenery_field=args.field, show_viewer=args.viewer,
+    lidar_hz=args.lidar_hz, lidar_pattern=args.lidar_pattern, lidar_fields=args.lidar_fields,
+    lidar_objects=args.lidar_objects)
 t_build = time.perf_counter()
 with file_errors(args):
     if cams and CONTROL_HZ % args.camera_hz:  # one image per control step at most is recorded
@@ -125,6 +135,7 @@ timing0 = dict(scene.timing)
 travel, load_max = dict.fromkeys(names, 0.0), dict.fromkeys(names, 0.0)
 last = start_pose
 rows, wall_steps, ledger_err, written = [], [], 0.0, {}
+frames = {n: Counter() for n in names}  # of the LiDARs and suites
 obs = scene.observe()
 start = time.perf_counter()
 for k in range(max(1, round(args.seconds * CONTROL_HZ))):
@@ -133,6 +144,8 @@ for k in range(max(1, round(args.seconds * CONTROL_HZ))):
         scene.machines[name].send_command(cmd)
     obs = scene.step(cfg.physics_hz // CONTROL_HZ)
     wall_steps.append(time.perf_counter() - t0)
+    for n in names:
+        frames[n].update(f.name for f in obs[n].sensors if f.name != "camera_ego")
     # for the report only, never an input of the policy
     gt = scene.ground_truth()
     ledger_err = max(ledger_err, abs(scene.total_volume() - v0))
@@ -169,6 +182,7 @@ report = {
                      "feedback": m.schema.named(obs[n].machine.values, outputs=True)}
                  for n, m in scene.machines.items()},
     "machine_contacts": scene.machine_contacts(), "grains": scene.grain_summary(),
+    "sensors": {n: dict(c) for n, c in frames.items() if c},
     "cameras": list(cams), "camera_res": cfg.camera_res, "camera_hz": cfg.camera_hz,
     "render": args.render, "renderer": args.renderer, "quality": args.quality,
     "field": args.field, "scenery": cfg.scenery,

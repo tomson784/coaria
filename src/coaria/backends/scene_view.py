@@ -178,6 +178,20 @@ class SceneView:
             return base - 11.0 * fwd - 6.0 * left + 6.0 * up, base + 2.0 * fwd + 0.8 * up, up
         return self._overview[name]
 
+    def ego_calibration(self, member) -> dict:
+        """Entry of `core.sensors.SensorSetup.cameras` for the camera on `member`."""
+        from coaria.backends.scene_sensors import mount_frame
+        from coaria.rendering.ego_camera import optical_T, pinhole_K
+        from coaria.rendering.quality import pinhole_refusal
+        reason = pinhole_refusal(self.quality)
+        if reason is not None:
+            raise ValueError(f"camera ego_{member.name}: {reason}")
+        name = f"ego_{member.name}"
+        mount, res = self._mounts[name][1], tuple(self.cfg.camera_res)
+        parent, T = mount_frame(member, mount.parent)
+        return {"parent": parent, "T": T @ optical_T(mount), "res": res,
+                "K": pinhole_K(self.camera_fov(name), res)}
+
     # ------------------------------------------------------------------ Genesis scene
     def _build(self, terrain) -> None:
         import genesis as gs

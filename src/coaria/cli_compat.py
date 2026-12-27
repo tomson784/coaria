@@ -205,6 +205,20 @@ def add_render_options(parser_or_group, quality_flag: str = "--quality",
     return act_r, act_q
 
 
+def add_lidar_options(parser_or_group) -> None:
+    """Settings of the LiDARs of a scene with several machines (`MachineSceneConfig.lidar_*`)."""
+    add = parser_or_group.add_argument
+    add("--lidar-hz", type=int, default=10,
+        help="scans per second of the LiDARs, at most 10; must divide the physics rate")
+    add("--lidar-pattern", default="generic16", choices=["generic16", "generic32"],
+        help="scan pattern")
+    add("--lidar-fields", default="xyzi", choices=["xyzi", "xyzirt"],
+        help="values of a point; xyzirt: also ring and time")
+    add("--lidar-objects", default="off", choices=["off", "scene", "all"],
+        help="what a LiDAR sees besides the terrain: off (default) | scene (the other machines, "
+             "loads of truck beds, rigid grains) | all (also its own machine)")
+
+
 def add_resistance_option(parser_or_group) -> argparse.Action:
     """`--resistance` (`coaria.core.naming.check_resistance` has the motion models it takes)."""
     return parser_or_group.add_argument(

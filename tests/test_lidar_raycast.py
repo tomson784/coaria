@@ -5,13 +5,16 @@ import pytest
 
 np = pytest.importorskip("numpy")
 
+from coaria.terrain import raycast
 from coaria.terrain.heightfield import HeightfieldTerrain
 from coaria.terrain.raycast import (
     coarse_radius_cells,
     dilate_max,
     heightfield_normals,
     heightfield_surface,
+    kernel_name,
     raycast_heightfield,
+    warm_up,
 )
 
 BRUTE_STEP = 0.005
@@ -237,3 +240,48 @@ def test_normals():
     n = heightfield_normals(h, 0.0, 0.0, 0.1, np.array([1.0, 2.2]), np.array([1.0, 0.5]))
     np.testing.assert_allclose(n, np.tile(np.array([-0.5, 0, 1]) / np.sqrt(1.25), (2, 1)),
                                atol=1e-12)
+
+
+def test_numba_and_numpy_kernels_give_the_same_bits(monkeypatch):
+    pytest.importorskip("numba")
+    rng = np.random.default_rng(3)
+    hits = 0
+    for case in range(60):
+        nx, ny = rng.integers(1, 120, 2)
+        cell = (0.05, 0.1, 0.2)[case % 3]
+        x0, y0 = rng.uniform(-9.0, 3.0, 2)
+        h = np.cumsum(rng.normal(0.0, 0.05, (nx, ny)), axis=0) + rng.normal(
+            0.0, (0.0, 0.02, 0.5)[case // 3 % 3], (nx, ny))
+        o = np.array([x0 + rng.uniform(-0.3, 1.3) * nx * cell,
+                      y0 + rng.uniform(-0.3, 1.3) * ny * cell,
+                      h.max() + rng.uniform(0.0, 4.0) if case % 2 else rng.uniform(-3.0, 3.0)])
+        d = rng.normal(size=(300, 3))
+        d[:40, case % 3] = 0.0
+        d[40:60], d[60:80] = (0.0, 0.0, -1.0), (1.0, 0.0, 0.0)
+        d /= np.linalg.norm(d, axis=1)[:, None]
+        kw = {"coarse_step": (1.0, 0.37, 2.5)[case // 2 % 3], "fine_step": (1.0, 0.3)[case % 2] * cell}
+        got = []
+        for kernel in ("numpy", "numba"):
+            monkeypatch.setenv("COARIA_LIDAR_TERRAIN_KERNEL", kernel)
+            assert kernel_name() == kernel
+            got.append((raycast_heightfield(h, x0, y0, cell, o, d, 0.5 * (case % 2), 30.0, **kw),
+                        dilate_max(h, case % 7)))
+        assert got[0][0].tobytes() == got[1][0].tobytes()
+        assert np.array_equal(got[0][1], got[1][1])
+        hits += np.isfinite(got[0][0]).sum()
+    assert hits > 1000
+
+
+def test_warm_up_leaves_nothing_to_compile_for_a_scan(monkeypatch):
+    pytest.importorskip("numba")
+    from coaria.rendering.lidar_model import HmaxCache, scan_heightfield
+    monkeypatch.delenv("COARIA_LIDAR_TERRAIN_KERNEL", raising=False)
+    warm_up()
+    cast, dilate = raycast._nb()
+    before = len(cast.signatures), len(dilate.signatures)
+    h = np.zeros((40, 30))
+    h.flags.writeable = False
+    T = np.eye(4)
+    T[:3, 3] = 2.0, 1.5, 2.0
+    scan_heightfield(h, 0.0, 0.0, 0.1, T, "generic16", hmax_grid=HmaxCache().get(1, h, 0.1))
+    assert (len(cast.signatures), len(dilate.signatures)) == before

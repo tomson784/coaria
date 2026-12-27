@@ -68,6 +68,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from coaria.backends.parts.taps import site_taps, twist_fd
 from coaria.core.command_slot import CommandSlot
 from coaria.core.contracts import (
     Capabilities,
@@ -382,7 +383,7 @@ class SiteJointBackend:
             self.sim.step(1)
             self._dq = {j: (self.sim.q[j] - q0[j]) / self.sim.dt for j in self.work_joints}
             if kin:
-                self._base_v, self._base_w = _twist_fd(T0, self.sim.base_T(), self.sim.dt)
+                self._base_v, self._base_w = twist_fd(T0, self.sim.base_T(), self.sim.dt)
             self._tick += 1
             self._after_tick(t0)
         return self.observe()
@@ -431,27 +432,10 @@ class SiteJointBackend:
         """PRIVILEGED link, joint and drive states for the machine I/O sensor models (see
         the module doc): `coaria.machine_io.SensorSuiteBackend` and evaluation only,
         never algorithm inputs. Logical names: `coaria.machines.site_machine_io`."""
-        from coaria.machine_io.sensors.models import LinkState, SensorTaps
-        from coaria.machines.site_machine_io import logical_names
-        sim, lay = self.sim, self.layout
-        logical_links, joints, _ = logical_names(self.machine)
-        T_base = sim.base_T()
-        v_b, w_b = self._base_twist()
-        dq = self._joint_velocity()
-        links = {}
-        for name in logical_links:  # URDF link names
-            T, v, w = sim.kin.link_twist(name, sim.q, dq, T_base, v_b, w_b)
-            links[name] = LinkState(tuple(float(c) for c in T[:3, 3]), _quat_xyzw(T[:3, :3]),
-                                    tuple(float(c) for c in v), tuple(float(c) for c in w))
-        surf = [float(x) * lay.radius for x in self._drive_velocity()]
-        sides = {}
-        if sim.spec.kind != "dump_truck" and lay.steering == "skid":  # left / right drives
-            for n, side, v in zip(lay.names, lay.sides, surf, strict=True):
-                sides.setdefault(side, []).append(v)
-        return SensorTaps(self._stamp(), links, {j: float(sim.q[j]) for j in joints},
-                          {j: float(dq.get(j, 0.0)) for j in joints},
-                          float(sum(surf) / len(surf)) if surf else 0.0,
-                          {k: sum(v) / len(v) for k, v in sides.items()})
+        sim = self.sim
+        return site_taps(self.machine, sim.spec.kind != "dump_truck", sim.kin, self.layout,
+                         self._stamp(), sim.q, self._joint_velocity(), sim.base_T(),
+                         self._base_twist(), self._drive_velocity())
 
     def joint_state(self, obs: Observation) -> tuple[tuple[str, ...], tuple[float, ...],
                                                      tuple[float, ...]]:
@@ -640,37 +624,6 @@ class SiteJointBackend:
 
     def _drive_velocity(self) -> list[float]:
         return self.sim.unit.drive_velocity(self.layout)
-
-
-def _twist_fd(T0: np.ndarray, T1: np.ndarray, dt: float) -> tuple[np.ndarray, np.ndarray]:
-    """Backward finite difference of a pose over dt: (origin velocity, angular velocity), world
-    frame (rotation vector of R1 R0^T / dt)."""
-    v = (T1[:3, 3] - T0[:3, 3]) / dt
-    R = T1[:3, :3] @ T0[:3, :3].T
-    c = float(np.clip((np.trace(R) - 1.0) / 2.0, -1.0, 1.0))
-    a = float(np.arccos(c))
-    axis = np.array([R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1]])
-    k = 0.5 if a < 1e-9 else a / (2.0 * np.sin(a))
-    return v, axis * k / dt
-
-
-def _quat_xyzw(R: np.ndarray) -> tuple[float, float, float, float]:
-    """Unit quaternion (x, y, z, w) of a rotation matrix."""
-    tr = float(np.trace(R))
-    if tr > 0:
-        s = 2.0 * np.sqrt(tr + 1.0)
-        q = ((R[2, 1] - R[1, 2]) / s, (R[0, 2] - R[2, 0]) / s, (R[1, 0] - R[0, 1]) / s, s / 4)
-    elif R[0, 0] > R[1, 1] and R[0, 0] > R[2, 2]:
-        s = 2.0 * np.sqrt(1.0 + R[0, 0] - R[1, 1] - R[2, 2])
-        q = (s / 4, (R[0, 1] + R[1, 0]) / s, (R[0, 2] + R[2, 0]) / s, (R[2, 1] - R[1, 2]) / s)
-    elif R[1, 1] > R[2, 2]:
-        s = 2.0 * np.sqrt(1.0 + R[1, 1] - R[0, 0] - R[2, 2])
-        q = ((R[0, 1] + R[1, 0]) / s, s / 4, (R[1, 2] + R[2, 1]) / s, (R[0, 2] - R[2, 0]) / s)
-    else:
-        s = 2.0 * np.sqrt(1.0 + R[2, 2] - R[0, 0] - R[1, 1])
-        q = ((R[0, 2] + R[2, 0]) / s, (R[1, 2] + R[2, 1]) / s, s / 4, (R[1, 0] - R[0, 1]) / s)
-    n = float(np.sqrt(sum(c * c for c in q)))
-    return tuple(float(c) / n for c in q)  # type: ignore[return-value]
 
 
 def site_machine_info(backend: SiteJointBackend):

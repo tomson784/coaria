@@ -97,6 +97,29 @@ def test_a_machine_gets_only_its_own_camera(runs):
     assert obs["c"].sensors == ()
 
 
+@pytest.mark.parametrize("mode", ["sync", "deferred"])
+def test_every_new_image_of_a_step(tmp_path, mode):
+    if not CAD_MODELS["cad_dozer"].available():
+        pytest.skip("assets/models not present")
+    scene = MachineScene(MachineSceneConfig(
+        machines=(MachineEntry("d", "cad_dozer", motion="kinematic"),), out_dir=str(tmp_path),
+        cameras=("ego_d", "top"), camera_res=(96, 64), scenery=False, render_mode=mode,
+        all_images=True, lidar_objects="all"))
+    scene.connect()
+    late = mode == "deferred"  # one camera tick
+
+    def times(obs):
+        return [f.stamp.ns // 50_000_000 for f in obs["d"].sensors]
+    assert times(scene.observe()) == [0] and times(scene.observe()) == []
+    assert times(scene.step(20)) == ([1, 2, 3] if late else [1, 2, 3, 4])
+    assert times(scene.step(2)) == []
+    assert scene.flush_render() == 2 * late
+    assert times(scene.observe()) == [4] * late
+    assert times(scene.reset()) == [0] and scene.stamp().epoch == 2
+    cam = scene.sensor_setups()["d"].cameras["ego"]
+    assert cam["parent"] == "base_link" and cam["res"] == (96, 64) and cam["K"][0][2] == 48.0
+
+
 def test_a_bed_load_is_drawn_until_the_reset(tmp_path):
     if not CAD_MODELS["cad_truck"].available():
         pytest.skip("assets/models not present")
