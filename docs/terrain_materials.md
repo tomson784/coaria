@@ -47,7 +47,7 @@ The material is not computed as "a collection of grains". Its representation is 
 |---|---|---|---|---|---|
 | **T0 height field** | One height per cell of a 0.1 m grid | Cutting, loading, pushing, spilling, angle-of-repose relaxation, simple reaction force | Not used (NumPy only) | **The single owner** | `terrain/heightfield.py:HeightfieldTerrain` |
 | **T1 rigid grain pool** (default for genesis_wl, fleet and run_site.py) | Convex-polyhedron rigid bodies (up to 60). Soil clods for soil, angular grains for crushed stone, rocks for coarse rock | Falling, rolling, contact between grains / with the bucket / with the ground. For soil, cohesion and viscosity between grains (applied by COARIA as forces) | **Genesis rigid bodies** | Holds volume in `dynamic_volume` only while airborne | `backends/parts/grain_pool.py:GrainPool`, `terrain/grain_cohesion.py` |
-| **Display only** | Rocks on the ground surface and in the load, rocks on the conveyor and in the falling stream, background piles, quarry walls (in fleet, a separate height field of the walls and floor becomes the ground for collision, see below) | None (appearance only) | Not used (debug mesh) | Not involved | `backends/wl_visuals.py`, `backends/genesis_site.py:_draw_conveyor_flow`, `backends/scene_assets.py` |
+| **Display only** | Rocks on the ground surface and in the load, rocks on the conveyor and in the falling stream, background piles, quarry walls (in fleet, a separate height field of the walls and floor becomes the ground for collision, see below) | None (appearance only) | Not used (debug mesh) | Not involved | `backends/wl_visuals.py`, `backends/parts/conveyor.py:ConveyorFlow`, `backends/scene_assets.py` |
 | Bed payload | A small T0 height field in the bed frame | Loading, relaxation, tipping | Not used (in fleet it is reflected in the truck mass) | A ledger separate from the ground | `terrain/vessel.py:VesselLoad` |
 
 **The rigid grain pool is the default for all materials that have `Material.grain` (`GrainSpec`) (soil, crushed_stone, coarse_rock)** (`GenesisWLConfig.grain_pool=None` → 60, `grain_pool=0` / `--grains 0` for T0 only; automatically 0 in particle mode `--granular mpm|pbd`). When there is a pool, the bucket is made hollow (plates) so that grains can get in. **The display stones on the ground surface and in the load are separate, and only for materials with `display_stone_diameter` (coarse_rock)** (`wl_visuals.py:WLVisuals.rocky`). Rigid grains are created by the wheel loader Genesis backend (`genesis_wl`) and by the multi-machine `genesis_fleet.py` (`FleetConfig.grain_pool`, `run_fleet.py --grains`; the two tools share one pool). The excavator (also called backhoe), dozer and dump truck of `genesis_site.py` also have a pool: `run_site.py --grains` defaults to auto (60), while the library default `SiteConfig.grain_pool` is 0 (§4). `MachineScene` (`run_scene.py`) has a pool only when asked for: `--grains` and `MachineSceneConfig.grain_pool` default to 0 (§4).
@@ -301,7 +301,7 @@ For soil and crushed_stone the rigid-body density is bulk density / (1 − poros
 **site (`genesis_site.py`, `run_site.py`)**
 - Only cad_backhoe, cad_backhoe20, cad_dozer and cad_truck. The default of `run_site.py --grains` is auto (60); `--grains 0` gives T0 only; with `--granular mpm` it is 0 automatically. The library default of `SiteConfig.grain_pool` is 0 (for headless use in the external topic bridge, etc.).
 - Only when there is a pool, the scene is built with gravity and substeps 2 and stepped every tick (CPU by default). Grains hit the ground Plane and the tool proxies (excavator bucket, dozer blade; the same MeshSet proxy as fleet), and do not hit the T0 pile.
-- Sources: the excavator from cutting, spilling and dumping (same as fleet); the dozer puts part of what the blade cuts in front of the blade (`_blade_sink`); the dump truck puts part of what flows out of the rear end when the bed is tilted behind the lip (`_pour_grains`). In all cases at most 0.5 (`grain_cut_fraction`) of the amount becomes grains, and the rest stays in the height field. Dozer and dump truck grains do not become load; they only go back to the ground or pile.
+- Sources: the excavator from cutting, spilling and dumping (same as fleet); the dozer puts part of what the blade cuts in front of the blade (`parts/grain_sources.py:blade_grains`); the dump truck puts part of what flows out of the rear end when the bed is tilted behind the lip (`pour_grains`). In all cases at most 0.5 (`grain_cut_fraction`) of the amount becomes grains, and the rest stays in the height field. Dozer and dump truck grains do not become load; they only go back to the ground or pile.
 
 **scene of named machines (`machine_scene.py`, `run_scene.py`)**
 - `scene_grains.py:SceneGrains`. The default is 0 grains (`--grains`, `MachineSceneConfig.grain_pool`; `None` gives 60).
@@ -322,20 +322,20 @@ For soil and crushed_stone the rigid-body density is bulk density / (1 − poros
 
 ## 5. Belt conveyor
 
-The conveyor is in the cad_truck scenario of `backends/genesis_site.py` (`site_scenarios.build_scenario` provides a `ConveyorConfig`). The figures were also made with cad_truck. **fleet has no conveyor flow**; `plant="cad"` only displays the plant mesh (`scene_assets.field_scenery`).
+The conveyor (`backends/parts/conveyor.py`) is in the cad_truck scenario (`site_scenarios.build_scenario` provides a `ConveyorConfig`) and can be placed in a scene of named machines (`MachineSceneConfig.conveyor`; it runs while `MachineScene.conveyor.on` is set). The figures were also made with cad_truck. **fleet has no conveyor flow**; `plant="cad"` only displays the plant mesh (`scene_assets.field_scenery`).
 
 **Settings** (`ConveyorConfig`): belt_speed 2.0 m/s, flow 0.25 m³/s (provisional), width 0.9 m. For cad_truck, tail/head are set from the pose of the CAD conveyor.
 
-**Ledger** (`SiteSimulator._dump_truck_tick`, every tick)
-- While `conveyor_on`, `vol = flow · dt` is counted in `fed_volume` as an inflow (feed from outside the ledger).
+**Ledger** (`backends/parts/conveyor.py:Conveyor.tick`, every tick)
+- While it runs (`conveyor_on` of the command), `vol = flow · dt` is counted in `fed_volume` as an inflow (feed from outside the ledger).
 - Landing point `landing_point`: a parabola with $p_0 = \text{head} + 0.25u$, $v_0 = \text{belt\_speed}\cdot u$ (no air drag). The height of the landing surface (the bed payload surface, or the terrain) is updated 3 times by fixed-point iteration.
 - If the landing point is inside the bed and above floor − 0.5 m, `VesselLoad.add` (radius 0.25 m); otherwise it is `deposit`ed onto the terrain (radius 0.4 m) and counted in `spilled_feed`.
 - **No stock of material on the belt is held**. From the moment the switch is turned on, a constant flow reaches the landing point.
 
-**Display** (`_draw_conveyor_flow`, all appearance only)
+**Display** (`ConveyorFlow`, all appearance only)
 - 260 rocks on the belt: position $s = (kL/260 + \text{belt\_speed}\cdot t) \bmod L$, lateral N(0,1)·0.18 m, 0.08 m above the belt.
 - 160 rocks in the falling stream: `stream_points` (same parabola, phase t·3.1) with added disturbance.
-- Radii are fixed random values of 0.05 to 0.09 m (`SiteSimulator._build`), **unrelated to the material's display_stone_diameter** (only the color is the material color).
+- Radii are fixed random values of 0.05 to 0.09 m (`ConveyorFlow`), **unrelated to the material's display_stone_diameter** (only the color is the material color).
 - All are one debug mesh of `RockInstancer`, **neither rigid bodies nor part of the ledger**. They are drawn only when `conveyor_on`.
 - The conveyor body and the tail pile (`stockpile`, radius 4 m, height 2.4 m) are also display only, and the pile does not shrink.
 
@@ -343,7 +343,7 @@ The conveyor is in the cad_truck scenario of `backends/genesis_site.py` (`site_s
 
 ![Conveyor close-up](images/terrain_materials/conveyor_closeup.jpg)
 
-*Figure 5-1 (Genesis screen, cad_truck, fast, one run): top is a camera looking at the belt (load + 3 s, t = 18 s); bottom is a camera looking at the landing point and the bed (load + 12 s, t ≈ 27 s, bed 3.0 m³). **Rocks on the belt and in the falling stream are display only** (`_draw_conveyor_flow`, neither rigid bodies nor part of the ledger). On the ledger, a scalar flow of 0.25 m³/s is simply added to the bed (VesselLoad) at the parabola's landing point. The conical heap in the bed is the VesselLoad height field (`terrain_materials_shots.py conveyor`).*
+*Figure 5-1 (Genesis screen, cad_truck, fast, one run): top is a camera looking at the belt (load + 3 s, t = 18 s); bottom is a camera looking at the landing point and the bed (load + 12 s, t ≈ 27 s, bed 3.0 m³). **Rocks on the belt and in the falling stream are display only** (`ConveyorFlow`, neither rigid bodies nor part of the ledger). On the ledger, a scalar flow of 0.25 m³/s is simply added to the bed (VesselLoad) at the parabola's landing point. The conical heap in the bed is the VesselLoad height field (`terrain_materials_shots.py conveyor`).*
 
 ![Conveyor ballistics and ledger time series](images/terrain_materials/conveyor_ballistics.png)
 
@@ -385,9 +385,9 @@ The bed shape for each number of loading passes is also in [truck_bed_passes.jpg
 
 Rendering affects neither the ledger nor physics. However, `scene_assets.py` has two functions that are used by physics: `rock_mesh` / `clod_mesh` (`grain_mesh`), which make the rigid grain shapes, and `field_heights` (which uses `quarry_pit_field` / `river_pit_field`, the same field as the display mesh), which returns the heights of the fleet collision ground (the static `gs.morphs.Terrain` of `genesis_fleet.add_quarry_collision`, 1.5 m grid). The scene is not rebuilt; the meshes of `scene.draw_debug_mesh` are replaced.
 
-**Terrain mesh** (`wl_visuals._terrain_meshes`, `genesis_site._draw`, `genesis_fleet._render`)
+**Terrain mesh** (`wl_visuals._terrain_meshes`, `scene_view.SceneView.pose_scene`, `genesis_fleet._render`)
 - `scene_assets.TerrainTiles`: divided into tiles of 32 × 32 cells (3.2 m), and only tiles whose heights changed by more than 1e-4 m are rebuilt. Edge vertices are shared with neighboring tiles (no gaps). There is no LOD.
-- `scene_assets.grid_mesh`: each quad is split into two triangles, and only quads touching a `mask` vertex are kept. The caller (`parts/scene_draw.py:terrain_tile_meshes`, used by `wl_visuals._terrain_meshes`, `genesis_site._draw` and `genesis_fleet._render`) gives mask = dh > 0.005 m and z + 0.02 m (to avoid z-fighting with the floor).
+- `scene_assets.grid_mesh`: each quad is split into two triangles, and only quads touching a `mask` vertex are kept. The caller (`parts/scene_draw.py:terrain_tile_meshes`, used by `wl_visuals._terrain_meshes`, `SceneView` and `genesis_fleet._render`) gives mask = dh > 0.005 m and z + 0.02 m (to avoid z-fighting with the floor).
 - Vertex color `rendering/shading.py:terrain_colors`: material color × (0.78 + 0.3·dh/pile_height + noise·amp). With `terrain_detail` (quality `balanced` or `camera`, either renderer), fractal noise, darkening by slope, shading in hollows and a color for change from the initial height (dig marks) are added. Where dh < 0.05 m, it blends into the floor color.
 
 **Display stones** (only for coarse_rock, which has `display_stone_diameter`; `wl_visuals.py`; display only; separate from whether there is a rigid grain pool)
@@ -422,7 +422,7 @@ The genesis_wl column is its default, the dynamic motion model. The site and fle
 | Bed relaxation | 20 Hz | 100 Hz | 20 Hz |
 | Display mesh and rendering | camera_hz 20 Hz | camera_hz 20 Hz | Control period 20 Hz |
 
-Source: `genesis_wl.py:GenesisWheelLoaderBackend.step`, `genesis_site.py:SiteSimulator._tick_once`, `_tick_dynamic` and `_pool_tick`, `genesis_fleet.py:FleetSimulator.step`.
+Source: `genesis_wl.py:GenesisWheelLoaderBackend.step`, `machine_scene.py:MachineScene.advance`, `genesis_fleet.py:FleetSimulator.step`.
 
 ![Assignment of processes per tick](images/terrain_materials/rates_timeline.png)
 
@@ -481,7 +481,7 @@ Source: `genesis_wl.py:GenesisWheelLoaderBackend.step`, `genesis_site.py:SiteSim
 | Wheel support | `parts/loader_dynamics.py:LoaderBody.support` (`heightfield.py:support_plane` is an equivalent standalone version) |
 | Rigid grains | `parts/grain_pool.py:GrainPool` (`cut_sink`, `spill_sink`, `update`, `_spawn`, `apply_cohesion`), `resolve_grain_pool`, `terrain/heightfield.py:GrainSpec`, `terrain/grain_cohesion.py`, `scene_assets.py:grain_mesh` / `rock_mesh` / `clod_mesh` |
 | Bed | `terrain/vessel.py:VesselLoad`; hooks `genesis_wl.py:_spill_sink`, `genesis_fleet.py:truck_spill_sink`, `machine_scene.py:MachineScene._spill`, `parts/truck_bed.py:spill_into_beds`; tipping `parts/truck_bed.py:pour_tipped`; mass `parts/truck_body.py:DumpTruck.update_payload`, `site_physical.py:PhysicalSiteTruck.update_payload` |
-| Conveyor | `backends/genesis_site.py:ConveyorConfig`, `_dump_truck_tick`, `landing_point`, `stream_points`, `_draw_conveyor_flow` |
+| Conveyor | `backends/parts/conveyor.py`: `ConveyorConfig`, `Conveyor` (`tick`, `landing_point`, `stream_points`), `ConveyorFlow` |
 | Machines in the kinematic motion model | `site_unit.py:KinematicSiteUnit.tick`, `SiteUnit.place_base`, `SiteUnit.track_tool`; `parts/loader_kinematics.py:KinematicLoader.tick`, `place` |
 | Shared terrain | `parts/tool.py:_ToolSlot`, `genesis_fleet.py:FleetSimulator.step` |
 | Ground for collision | `genesis_fleet.py:add_quarry_collision` (fleet), `gs.morphs.Plane` (`_build` of genesis_wl) |

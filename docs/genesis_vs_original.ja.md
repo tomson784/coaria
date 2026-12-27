@@ -95,17 +95,17 @@ Genesis の公開されているクラス・メソッドを、引数を選んで
 
 | API | 使う場所 | 何のため |
 |---|---|---|
-| `gs.init(backend=gs.cpu / gs.gpu, seed=...)` | `backends/genesis_wl.py::GenesisWheelLoaderBackend._build`、`backends/genesis_site.py::SiteSimulator._build`、`backends/genesis_fleet.py::FleetSimulator._build`、`backends/wl_render_worker.py::_worker_main` | Genesis の初期化。`genesis_wl` と `genesis_site` は `device` で CPU / GPU を選ぶ。`genesis_fleet` は粒子のとき GPU、ほかは CPU。描画ワーカーは CPU |
-| `gs.Scene(sim_options=gs.options.SimOptions(dt, substeps), rigid_options=gs.options.RigidOptions(...), viewer_options=gs.options.ViewerOptions(...), show_viewer=...)` | 同上の `_build`（ワーカーは `vis_options` と `renderer` だけ） | 物理 100 Hz（`dt = 1/physics_hz`）、substeps、自己衝突なし、`max_collision_pairs`・`multiplier_collision_broad_phase`（岩の数に合わせる）。重力 0 で `step` しないのは、`genesis_site` の運動学的な型で粒プールも粒子もないときだけ。粒プール・粒子・動力学的な型では重力ありで毎 tick `step` する |
+| `gs.init(backend=gs.cpu / gs.gpu, seed=...)` | `backends/genesis_wl.py::GenesisWheelLoaderBackend._build`、`backends/scene_physics.py::ScenePhysics`、`backends/scene_view.py::SceneView.build`、`backends/site_own_scene.py::OwnSceneSite._build`、`backends/genesis_fleet.py::FleetSimulator._build`、`backends/wl_render_worker.py::_worker_main` | Genesis の初期化。`genesis_wl` と `genesis_site` は `device` で CPU / GPU を選ぶ。`genesis_fleet` は粒子のとき GPU、ほかは CPU。描画ワーカーは CPU |
+| `gs.Scene(sim_options=gs.options.SimOptions(dt, substeps), rigid_options=gs.options.RigidOptions(...), viewer_options=gs.options.ViewerOptions(...), show_viewer=...)` | 同上の `_build`（ワーカーは `vis_options` と `renderer` だけ） | 物理 100 Hz（`dt = 1/physics_hz`）、substeps、自己衝突なし、`max_collision_pairs`・`multiplier_collision_broad_phase`（岩の数に合わせる）。`genesis_site` と `machine_scene` のシーンは最大 2 つ。`ScenePhysics`（動力学的な型の機械か粒プールがあるとき）は重力ありで毎 tick `step` する。描画のシーン（`SceneView`）は重力 0 で `step` しない。`OwnSceneSite`（粒子、GPU、レイトレーサ、Nyx）はシーンが 1 つで、重力 0 で `step` しないのは、運動学的な型で粒プールも粒子もないときだけ |
 | `gs.options.VisOptions`、`gs.options.vis.DirectionalLight` | `backends/render_setup.py::vis_options` | 描画の設定の太陽光・環境光・背景色・影 |
-| `gs.morphs.Plane` | 各 `_build`、`_worker_main` | 地面の衝突平面（土山は衝突体ではない。§3 の車輪支持を参照）。`genesis_site` の運動学的な型（粒プール・粒子なし）は `collision=False`（または平面なし） |
-| `gs.morphs.URDF(file, pos, fixed, collision)` | `GenesisWheelLoaderBackend._build`（ホイールローダー）、`SiteSimulator._build`（cad_backhoe・cad_backhoe20・cad_dozer・cad_truck。運動学的な型は固定・衝突なし。動力学的な型は表示用の URDF を `Kinematic` で置き、剛体を `site_physical.py::PhysicalSiteTruck.add_entities`／`PhysicalSiteCrawler.add_entities` で読む）、`FleetSimulator._build`（機械とダンプトラック）、`backends/fleet_physical.py::PhysicalLoader.add_entities`、`_worker_main` | COARIA が書き出した URDF（§3 の robots）を読む |
+| `gs.morphs.Plane` | 各 `_build`、`_worker_main` | 地面の衝突平面（土山は衝突体ではない。§3 の車輪支持を参照）。描画のシーン（`SceneView`）は `collision=False`（または平面なし）で、衝突する平面は `ScenePhysics` にある。`OwnSceneSite` が `collision=False` にするのは、運動学的な型で粒プールも粒子もないときだけ |
+| `gs.morphs.URDF(file, pos, fixed, collision)` | `GenesisWheelLoaderBackend._build`（ホイールローダー）、`SceneView.build`（すべての機械。描くだけで、`Kinematic` で置く）、`ScenePhysics`（動力学的な型の機械の剛体。`site_physical.py::PhysicalSiteTruck.add_entities`／`PhysicalSiteCrawler.add_entities` で読む）、`OwnSceneSite._build`（両方。運動学的な型は固定で `collision=False`）、`FleetSimulator._build`（機械とダンプトラック）、`backends/fleet_physical.py::PhysicalLoader.add_entities`、`_worker_main` | COARIA が書き出した URDF（§3 の robots）を読む |
 | `gs.morphs.Box(fixed=True, visualization=False)` | `GenesisWheelLoaderBackend._build` | 車輪支持の箱 4 つ、ダンプトラックの車体・運転台の衝突用の箱 |
 | `gs.morphs.Mesh(convexify=True)`、`gs.materials.Rigid(rho, friction)`、`gs.surfaces.Rough(color)` | `backends/parts/grain_pool.py::GrainPool.__init__` | 剛体の粒（全材料の既定。形は COARIA の `scene_assets.grain_mesh`（`rock_mesh` / `clod_mesh`）で作った OBJ、ρ・摩擦は材料の `GrainSpec`） |
 | `gs.morphs.Terrain(height_field, horizontal_scale, vertical_scale, visualization=False)` | `backends/genesis_fleet.py::add_quarry_collision` | 採石場の壁と底の **静的な** 衝突用高さ場（ダンプトラックが壁を抜けないように）。動的には変えない |
-| `gs.materials.Kinematic()` | `GenesisWheelLoaderBackend._build`（`--motion kinematic`）、`SiteSimulator._build`（動力学的な型の表示用の URDF）、`FleetSimulator._build` | COARIA が姿勢を書き、描くだけのもの（運動学的な型の機械、動力学的な型の表示用の URDF、CAD のトラックの表示） |
+| `gs.materials.Kinematic()` | `GenesisWheelLoaderBackend._build`（`--motion kinematic`）、`SceneView.build`（すべての機械）、`OwnSceneSite._build`（動力学的な型の表示用の URDF）、`FleetSimulator._build` | COARIA が姿勢を書き、描くだけのもの（運動学的な型の機械、動力学的な型の表示用の URDF、CAD のトラックの表示） |
 | `gs.materials.Rigid(friction=1.0)` | `FleetSimulator._build` | ダンプトラック（剛体） |
-| `gs.materials.Rigid(coup_friction=...)`、`gs.materials.Rigid(gravity_compensation=1.0)` | `GenesisWheelLoaderBackend._build`、`SiteSimulator._build`、`PhysicalLoader.add_entities`、`backends/genesis_tool_proxy.py::ToolProxy` | 地面・機械・作業具の代わりの剛体を粒子のソルバーと結合する（`--granular mpm`）。姿勢を書く間に落ちてはいけない作業具の代わりの剛体と表示用の URDF |
+| `gs.materials.Rigid(coup_friction=...)`、`gs.materials.Rigid(gravity_compensation=1.0)` | `GenesisWheelLoaderBackend._build`、`OwnSceneSite._build`、`PhysicalLoader.add_entities`、`backends/genesis_tool_proxy.py::ToolProxy` | 地面・機械・作業具の代わりの剛体を粒子のソルバーと結合する（`--granular mpm`）。姿勢を書く間に落ちてはいけない作業具の代わりの剛体と表示用の URDF |
 | `gs.morphs.MJCF`、`gs.morphs.MeshSet` | `ToolProxy` | 自由関節の作業具の代わりの剛体（作業具の板） |
 | `scene.build()`、`scene.step()`、`scene.reset()` | 各 `_build`、`GenesisWheelLoaderBackend.step`、`GenesisWheelLoaderBackend._warmup` | build は 1 回だけ。毎フレームの scene の作り直しはしない |
 
@@ -123,11 +123,11 @@ Genesis の公開されているクラス・メソッドを、引数を選んで
 | `entity.get_links_acc / get_links_acc_ang` | `scripts/measure_imu_accel.py`、`tests/test_imu_genesis.py` | 比較・計測用のみ（センサーモデルの入力ではない）。IMU の差分の加速度を Genesis 自身のリンクの加速度と比べる |
 | `entity.get_pos / get_quat`、`link.get_pos / get_quat` | `parts/loader_dynamics.py::DynamicLoader.base_pose`、`tool_pose` | 車体とバケットの姿勢 |
 | `entity.get_qpos`、`entity.set_qpos` | `GenesisWheelLoaderBackend._snapshot`、`_worker_main` | 非同期描画: 物理側の関節の状態を描画側のシーンに写す |
-| `entity.set_dofs_position`、`entity.set_pos / set_quat` | `SiteSimulator._render`、`FleetSimulator._pose_robot`、`FleetSimulator._pose_cad_truck`、`DumpTruck._place_at_start` | 運動学的な型の機械の姿勢を書き込む |
+| `entity.set_dofs_position`、`entity.set_pos / set_quat` | `SceneView.pose_scene`、`FleetSimulator._pose_robot`、`FleetSimulator._pose_cad_truck`、`DumpTruck._place_at_start` | 運動学的な型の機械の姿勢を書き込む |
 | `entity.set_links_mass / set_links_COM / set_links_inertia` | `DumpTruck.update_payload`、`site_physical.py::PhysicalSiteTruck.update_payload` | 荷台の積荷の質量をトラックの `payload` リンクに載せる |
 | `entity.control_dofs_position_velocity`、`control_dofs_velocity`、`control_dofs_force`、`set_dofs_kp / kv / force_range`、`get_dofs_control_force`、`get_links_net_contact_force` | `site_physical.py`（`PhysicalSiteTruck`、`PhysicalSiteCrawler`）、`fleet_physical.py::PhysicalLoader` | 動力学的な型の現場・複数台の機械: 作業機はトルクの上限つきの PD、車輪と履帯のローラーは速度、report 用の接触力 |
 | `entity.set_qpos(..., zero_velocity=False)`、`entity.set_dofs_velocity` | `ToolProxy.drive`。`set_qpos` は `PhysicalLoader.reset` も | 作業具の代わりの剛体の姿勢を書き、次の姿勢までの速度を与える（粒子との結合はリンクの速度を読む） |
-| `scene.sim.rigid_solver.set_base_links_pos / set_base_links_quat` | `parts/loader_dynamics.py::LoaderBody.support`、`GenesisWheelLoaderBackend._warmup`、`GrainPool._set`、`SiteSimulator._render`、`_worker_main` | 車輪支持の箱・粒・運動学的な型の機械を毎 tick 瞬間移動させる（全体の番号で一括） |
+| `scene.sim.rigid_solver.set_base_links_pos / set_base_links_quat` | `parts/loader_dynamics.py::LoaderBody.support`、`GenesisWheelLoaderBackend._warmup`、`GrainPool._set`、`SceneView.pose_scene`、`_worker_main` | 車輪支持の箱・粒・運動学的な型の機械を毎 tick 瞬間移動させる（全体の番号で一括） |
 | `scene.sim.rigid_solver.set_dofs_velocity`、`get_links_pos / get_links_quat / get_links_vel` | `GrainPool._set`、`GrainPool.update`、`GrainPool.apply_cohesion`、`LoaderBody.support`、`GenesisWheelLoaderBackend._snapshot` | 粒の初速、粒と車輪の位置（一括の読み取り） |
 | `scene.sim.rigid_solver.apply_links_external_wrench(force, torque, links_idx)` | `DynamicLoader.apply_tool_wrench`（バケット）、`GrainPool.apply_cohesion`（粒）、`backends/site_physical.py::PhysicalSiteCrawler.reaction`、`backends/fleet_physical.py::PhysicalLoader._reaction` | T0 地形の切削抵抗と積荷の重さを、作業具のリンクに外力として 1 つ与える（動力学的な型の現場・複数台の機械では動きを妨げる向きだけ）。soil の粒どうしの粘着・粘性減衰の力（COARIA が計算。Genesis 1.5.0 の剛体には粘着のパラメータがない） |
 
@@ -135,13 +135,13 @@ Genesis の公開されているクラス・メソッドを、引数を選んで
 
 | API | 使う場所 | 何のため |
 |---|---|---|
-| `scene.add_camera(res, pos, lookat, fov, far, debug / spp / denoise)` | `backends/wl_visuals.py::WLVisuals.add_cameras`、`SiteSimulator._build`、`FleetSimulator._build` | オフスクリーンのカメラ。引数は `backends/render_setup.py::camera_kwargs` が描画の設定から決める |
-| `camera.set_pose(pos, lookat, up)`、`camera.render(rgb, depth, force_render)` | `WLVisuals.render`、`SiteSimulator._render`、`FleetSimulator._render`、`backends/render_setup.py::CameraPipeline.render` | カメラを動かして RGB（必要なら深度）を得る。後に COARIA のセンサーモデルをかける |
-| `scene.draw_debug_mesh(mesh, T)`、`scene.clear_debug_object` | `WLVisuals._replace`、`SiteSimulator._replace`、`FleetSimulator._replace` | 地形・積荷・背景・コンベヤを Genesis の debug メッシュとして描く（地形の revision が変わったときだけ描き直す。描いたメッシュに収まるときはその場で書き換え（`backends/marker_inplace.py::rewrite`）、収まらなければ置き換える） |
+| `scene.add_camera(res, pos, lookat, fov, far, debug / spp / denoise)` | `backends/wl_visuals.py::WLVisuals.add_cameras`、`SceneView.build`、`FleetSimulator._build` | オフスクリーンのカメラ。引数は `backends/render_setup.py::camera_kwargs` が描画の設定から決める |
+| `camera.set_pose(pos, lookat, up)`、`camera.render(rgb, depth, force_render)` | `WLVisuals.render`、`backends/camera_ticks.py::CameraTicks`、`FleetSimulator._render`、`backends/render_setup.py::CameraPipeline.render` | カメラを動かして RGB（必要なら深度）を得る。後に COARIA のセンサーモデルをかける |
+| `scene.draw_debug_mesh(mesh, T)`、`scene.clear_debug_object` | `WLVisuals._replace`、`SceneView._replace`、`FleetSimulator._replace` | 地形・積荷・背景・コンベヤを Genesis の debug メッシュとして描く（地形の revision が変わったときだけ描き直す。描いたメッシュに収まるときはその場で書き換え（`backends/marker_inplace.py::rewrite`）、収まらなければ置き換える） |
 | `gs.renderers.RayTracer(lights, env_surface, ...)`、`gs.renderers.SphereLight`、`gs.surfaces.Emission` | `backends/render_setup.py::scene_renderer` | `--renderer raytracer` のレイトレーサ（LuisaRender） |
 | `gs.surfaces.Plastic`、`gs.textures.ImageTexture` | `backends/raytrace_mirror.py::RayTraceMirror._create` | レイトレーサ用の表示メッシュの面とパレットのテクスチャ |
 | `gs.renderers.Rasterizer` | `scripts/preview_cad_models.py` | CAD モデルのプレビュー（スクリプトだけ） |
-| ビューア（`show_viewer=True`）、`scene.visualizer.update()` | 各 `_build`、`SiteSimulator._render` | 対話の画面（任意。既定はなし） |
+| ビューア（`show_viewer=True`）、`scene.visualizer.update()` | 各 `_build`、`backends/camera_ticks.py::CameraTicks` | 対話の画面（任意。既定はなし） |
 
 ## 3. COARIA のオリジナル
 
@@ -205,7 +205,7 @@ Genesis の公開されているクラス・メソッドを、引数を選んで
 | `genesis.vis.raytracer.LuisaRenderPy.init(backend=...)` を包んで `cpu` を `cuda` に変える | `backends/render_setup.py::_luisa_on_cuda` | 物理は CPU のまま、レイトレーサを CUDA で動かす。Genesis 1.5.0 はレイトレーサを物理の backend で起動する（`genesis/vis/raytracer.py` の `LuisaRenderPy.init(... backend=backend)` をソースで確認） | 版が変わると起動のしかたが変わるかもしれない（未確認） |
 | `genesis/ext/LuisaRender/build/bin` を `sys.path` に足す | `backends/render_setup.py::raytracer_available` | Genesis 1.5.0 と同じやり方で `LuisaRenderPy` を探す | 見つからなければ `--renderer raytracer` はエラー |
 | `scene.visualizer.raytracer` の `add_surface`、`add_deformable`、`update_deformable` | `backends/raytrace_mirror.py::RayTraceMirror` | Genesis の内部クラスの公開メソッド。拡張用の API として文書化はされていない | 署名が変わると壊れる |
-| `camera.render(force_render=True)` | `WLVisuals.render`（`sync_scene`）、`SiteSimulator._render`、`FleetSimulator._render` | `step` しないシーンでは、Genesis が姿勢を読み直さない（シミュレーションの step の番号が進まないため）。各フレームの最初のカメラで強制する | 振る舞いが変わると、古い姿勢の画像になる |
+| `camera.render(force_render=True)` | `WLVisuals.render`（`sync_scene`）、`backends/camera_ticks.py::CameraTicks`、`FleetSimulator._render` | `step` しないシーンでは、Genesis が姿勢を読み直さない（シミュレーションの step の番号が進まないため）。各フレームの最初のカメラで強制する | 振る舞いが変わると、古い姿勢の画像になる |
 | `camera.set_pose(..., up=(0, 0, 1))` | `WLVisuals.render` | `up` を渡さないと Genesis は前のカメラの y 軸を使い、ロールが姿勢の履歴で変わった | — |
 | `gs._initialized`（モジュールの非公開の旗） | 各 `_build` | 同じプロセスで `gs.init` を 2 回呼ばない | 名前が変わると 2 回目の `gs.init` で失敗する |
 | `scene.sim.rigid_solver.collider.collider_state.n_contacts` | `GenesisWheelLoaderBackend.step`（`log_contacts` のときだけ） | 接触の数を記録する | 計測の機能だけが壊れる |

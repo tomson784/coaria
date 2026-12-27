@@ -116,7 +116,7 @@ GPU runs use `--grains 0 --quality fast --cameras excavator,ego_excavator` (mult
 - Planning cost: about 2.2 ms per control step (20 Hz) (kinematic motion model; `timing_s.machines` is 0.368 s per 1 s of simulation). In the CPU replay, one depth query takes 0.26 to 0.6 ms (pruned first by heading and height; the pruning is a strict necessary condition, and the result matches the computation without pruning).
 - Body shift: how much the standing excavator of the dynamic motion model moves from the swing reaction. The planning follows the own machine's pose (§2).
 - In the multi-machine `--grains 0` runs, neither the excavator's work tool nor the payload touches the collision shapes inside the bed (the work tool stays above the bed by planning, and the payload is not a collision shape). In the run with the grain pool, 2 grains reached truck A's bed (one run).
-- On the site cad_truck, the grains pushed out over the rear edge while tipping (`_pour_grains`) touch the underside shape of the bed (the underside of the floor plate is 0.10 m below the floor height).
+- On the site cad_truck, the grains pushed out over the rear edge while tipping (`pour_grains`) touch the underside shape of the bed (the underside of the floor plate is 0.10 m below the floor height).
 - Body monitor (`bodies`): default settings of `run_fleet.py` and `run_truck_loading.py` (no cameras, default grain pool), GPU. Body, machine-to-machine and truck-to-truck: 0 contact ticks, 0 suspected-contact ticks. Box overlap alone (not a contact): `loader/truck_b` 263 ticks (kinematic motion model) and 332 ticks (dynamic motion model).
 
 | Run | RTF (with body monitor) | RTF (without) | Body monitor |
