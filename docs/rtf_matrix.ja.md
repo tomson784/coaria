@@ -869,7 +869,7 @@ CSV の列の名前は、記録したときのままです。`rtf_sweep.py` は�
 | `step_p50_ms` / `step_p99_ms` / `step_max_ms` / `step_mean_ms` | 1 制御ステップの壁時計時間 |
 | `overrun_pct` | 50 ms を超えたステップの割合 [%] |
 | `phys_ms` / `terrain_ms` / `vis_ms` / `render_ms` | ステップあたりの平均 [ms]（§6 の注を参照） |
-| `rocks_ms` / `granular_ms` | ステップあたりの剛体粒プールの処理 / 粒子の処理 [ms]。site の運動学的な型の粒子モードでは Genesis のシーンの step が `granular_ms` に入る（`rtf_sweep.py` の注。`rocks_ms` は今は `grains_ms` の名前で書く） |
+| `rocks_ms` / `granular_ms` | ステップあたりの剛体粒プールの処理 / 粒子の処理 [ms]。この表では、site の運動学的な型の粒子モードの Genesis のシーンの step は `granular_ms` に入る。新しく測ると `phys_ms` に入る（`rtf_sweep.py` の注。`rocks_ms` は今は `grains_ms` の名前で書く） |
 | `post_ms_per_step` | カメラの後処理（`camera_post_s`）のステップあたり [ms] |
 | `worker_ms_mean` / `worker_ms_p99` / `latency_ms_mean` | 非同期描画のワーカーの描画時間・画像の遅れ |
 | `frames_delivered` / `frames_skipped` / `frames_per_sim_s` | 非同期描画で届いた / 飛ばしたフレーム、シミュレーション 1 秒あたりの枚数 |

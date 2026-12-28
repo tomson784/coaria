@@ -1088,7 +1088,7 @@ def test_a_viewer_opens_before_the_bodies_are_built(monkeypatch, tmp_path):
     from coaria.backends.scene_view import SceneView
     log = []
     monkeypatch.setattr(SceneView, "build", lambda self: log.append("view"))
-    monkeypatch.setattr(scene_physics, "ScenePhysics", lambda *a: log.append("physics"))
+    monkeypatch.setattr(scene_physics, "ScenePhysics", lambda *a, **k: log.append("physics"))
     sim = _site(tmp_path, motion="dynamic", show_viewer=True)
     sim._host.build()
     assert log[:2] == ["view", "physics"]

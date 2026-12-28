@@ -33,7 +33,7 @@ def test_reused_slot_far_away_does_not_push_a_free_body(zerocopy):
     if gs.backend == gs.cpu:
         pytest.skip("Genesis already initialised on the CPU backend in this process")
     spec = GranularPatchSpec("mpm", (-1.0, -1.0, 9.0, 1.0), -1.2, 1.0, 0.05, 256)
-    opts = GranularOptions(kind="mpm", grid_density=10.0, margin=0.3, rigid_collision=False)
+    opts = GranularOptions(kind="mpm", grid_density=10.0, margin=0.3)
     scene = gs.Scene(sim_options=gs.options.SimOptions(dt=0.01, substeps=5),
                      **solver_scene_kwargs(spec, opts), show_viewer=False)
     box = scene.add_entity(gs.morphs.Box(size=(1.0, 1.0, 0.1), pos=(0.0, 0.0, 0.0)),

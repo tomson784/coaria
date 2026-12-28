@@ -1,6 +1,7 @@
 """Granular patch <-> T0 ledger exchange. Pure NumPy: no Genesis, no Torch."""
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -149,12 +150,12 @@ def test_wl_config_validation_without_genesis():
     be = GenesisWheelLoaderBackend(GenesisWLConfig(granular="mpm", device="gpu"))
     c = be.cfg
     assert c.granular_scene == "small_pile" and c.granular_region is not None
-    assert be._patch_spec.budget == 32768
+    assert be.particle_config.spec.budget == 32768
     t = HeightfieldTerrain(c.terrain_size[0], c.terrain_size[1], c.cell, c.terrain_origin)
     t.add_pile(c.pile_center, c.pile_radius, c.pile_height, c.pile_top_radius, c.pile_length)
-    assert 0 < be._patch_spec.required(t) <= 32768
+    assert 0 < be.particle_config.spec.required(t) <= 32768
     # all pile material inside the region (the small pile converts completely)
-    si, sj = be._patch_spec.cells(t)
+    si, sj = be.particle_config.spec.cells(t)
     mask = np.ones_like(t.height, bool)
     mask[si, sj] = False
     assert np.all(t.height[mask] == t.base[mask])
@@ -225,10 +226,10 @@ def test_bucket_hold_mask_counts_heap_above_mouth():
     assert not bucket_hold_mask(np.array([[q[0], 0.0, q[1]]]), g, PS, 35.0, side).any()
 
 
-def test_backend_in_bucket_fn_uses_pose_and_heap():
+def test_what_the_bucket_holds_follows_its_pose_and_heap():
     from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfig
+    from coaria.backends.wl_scene import LoaderScene
     from coaria.terrain.granular import bucket_hold_mask
-    from coaria.terrain.heightfield import BucketPose
     be = GenesisWheelLoaderBackend(GenesisWLConfig(granular="mpm", device="gpu"))
     g, a, b, t_hat, n = _cad_wl_mouth()
     # rotation about the bucket y axis that turns the mouth normal to world up
@@ -237,11 +238,13 @@ def test_backend_in_bucket_fn_uses_pose_and_heap():
     R = np.array([[c_, 0.0, -s_], [0.0, 1.0, 0.0], [s_, 0.0, c_]])
     assert np.allclose(R @ np.array([n[0], 0.0, n[1]]), [0.0, 0.0, 1.0])
     o = np.array([5.0, 0.2, 1.5])
-    pose = BucketPose(o, R)
     mid = a + 0.5 * np.linalg.norm(b - a) * t_hat + 0.1 * n
     pb = np.array([[mid[0], 0.0, mid[1]], [mid[0], 0.0, mid[1] + 5.0]])
     world = pb @ R.T + o
-    got = be._in_bucket_fn(pose)(world)
+    parts = LoaderScene(be).particles
+    T = np.eye(4)
+    T[:3, :3], T[:3, 3] = R, o
+    got = parts._hold(parts.tools[0], {"bucket": T})(world)
     assert got.tolist() == [True, False]
     assert np.array_equal(got, bucket_hold_mask(pb, g, be.cfg.granular_psize,
                                                 be.material.repose_angle_deg, R[2, :]))
@@ -253,16 +256,28 @@ class _FakePatch:
         self.spec = spec
         self.state = "idle"
         self.calls = []
+        self.n_active, self.nonfinite, self.in_bucket_volume = 0, 0, 0.0
+        self.stats = {"release_ms": [0.5], "n_outside": 0}
+
+    def free_slots(self):
+        return self.spec.budget
+
+    def reset(self):
+        self.state = "idle"
+
+    def held_volume(self):
+        return 0.0
 
     def activate(self, t):
         self.state = "active"
         self.calls.append("activate")
         return 1.5
 
-    def release(self, t, fn):
+    def release(self, t, fn, held_sink=None):
         assert callable(fn)
         self.state = "idle"
         self.calls.append("release")
+        return SimpleNamespace(to_payload=0.0, to_ground=0.0, to_outside=0.0)
 
     def update(self, t, fn):
         self.calls.append("update")
@@ -270,14 +285,15 @@ class _FakePatch:
 
 def test_granular_tick_lifecycle():
     from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfig
+    from coaria.backends.wl_scene import LoaderScene
     from coaria.terrain.heightfield import BucketPose
     be = GenesisWheelLoaderBackend(GenesisWLConfig(granular="mpm", device="gpu"))
+    parts = LoaderScene(be).particles
+    pt = parts.patch = _FakePatch(be.particle_config.spec)
+    t = HeightfieldTerrain(40.0, 20.0, 0.1, (-15.0, -10.0), be.material)
     c = be.cfg
-    t = HeightfieldTerrain(c.terrain_size[0], c.terrain_size[1], c.cell, c.terrain_origin,
-                           be.material)
     t.add_pile(c.pile_center, c.pile_radius, c.pile_height, c.pile_top_radius, c.pile_length)
-    be.terrain = t
-    pt = be.patch = _FakePatch(be._patch_spec)
+    parts.terrain, life = t, parts.tools[0].life
     x0, y0, x1, y1 = pt.spec.region
     pose = BucketPose(np.zeros(3), np.eye(3))
     inside = np.array([(x0 + x1) / 2, (y0 + y1) / 2, 0.3])
@@ -287,7 +303,7 @@ def test_granular_tick_lifecycle():
     def tick(e, refresh=False):
         be.gt.edge_pos = np.asarray(e, float)
         before = len(pt.calls)
-        be._granular_tick(pose, dt, refresh)
+        parts.tick(pose, refresh)
         return pt.calls[before:]
 
     assert tick(outside) == [] and pt.state == "idle"
@@ -298,16 +314,16 @@ def test_granular_tick_lifecycle():
     assert tick(inside) == ["activate"] and be.gt.activation_ms == 1.5
     assert tick(inside) == [] and tick(inside, refresh=True) == ["update"]
     # edge leaves the region after having entered it -> release, 2 s cooldown
-    assert tick(outside) == ["release"] and be._patch_life.cooldown == 2.0
+    assert tick(outside) == ["release"] and life.cooldown == 2.0
     assert tick(inside) == []  # cooldown
     for _ in range(int(2.0 / dt) + 1):
         if tick(inside) == ["activate"]:
             break
-    assert pt.state == "active" and be._patch_life.cooldown == 0.0
+    assert pt.state == "active" and life.cooldown == 0.0
     # ceiling: edge near the top of the particle domain -> release even inside the region
     assert tick(inside + [0.0, 0.0, pt.spec.z_hi]) == ["release"]
     # no activation at the ceiling, nor while the region holds no material
-    be._patch_life.cooldown = 0.0
+    life.cooldown = 0.0
     assert tick(inside + [0.0, 0.0, pt.spec.z_hi]) == []
     si, sj = pt.spec.cells(t)
     t.height[si, sj] = t.base[si, sj]

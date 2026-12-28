@@ -869,7 +869,7 @@ The CSVs keep the column names they were recorded with. `rtf_sweep.py` now write
 | `step_p50_ms` / `step_p99_ms` / `step_max_ms` / `step_mean_ms` | Wall-clock time of 1 control step |
 | `overrun_pct` | Fraction of steps over 50 ms [%] |
 | `phys_ms` / `terrain_ms` / `vis_ms` / `render_ms` | Mean per step [ms] (see the notes in §6) |
-| `rocks_ms` / `granular_ms` | Rigid grain pool processing / particle processing per step [ms]. In the site kinematic particle mode, the step of the Genesis scene is included in `granular_ms` (note in `rtf_sweep.py`; `rocks_ms` is written now as `grains_ms`) |
+| `rocks_ms` / `granular_ms` | Rigid grain pool processing / particle processing per step [ms]. In the recorded table, the step of the Genesis scene of the site kinematic particle mode is included in `granular_ms`; new runs count it in `phys_ms` (note in `rtf_sweep.py`; `rocks_ms` is written now as `grains_ms`) |
 | `post_ms_per_step` | Camera post-processing (`camera_post_s`) per step [ms] |
 | `worker_ms_mean` / `worker_ms_p99` / `latency_ms_mean` | Rendering time of the asynchronous rendering worker, image delay |
 | `frames_delivered` / `frames_skipped` / `frames_per_sim_s` | Frames delivered / skipped by asynchronous rendering, frames per second of simulation |

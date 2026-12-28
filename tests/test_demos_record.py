@@ -19,7 +19,8 @@ def test_record_dirs_follow_the_root(tmp_path: Path):
 
 
 def test_record_writes_under_an_other_root(tmp_path: Path, monkeypatch):
-    cell = types.SimpleNamespace(id="cell_a", argv=("scripts/run_dig.py",), scene="dig")
+    cell = types.SimpleNamespace(id="cell_a", argv=("scripts/run_dig.py",), scene="dig",
+                                 machine="cad_wl", method="t0", quality="fast")
     row = types.SimpleNamespace(cell=cell, state="missing", reasons=["no run"], wall_s=None)
     (tmp_path / "demos" / "cell_a").mkdir(parents=True)  # an earlier run: moved aside
     calls = []
@@ -47,3 +48,16 @@ def test_record_writes_under_an_other_root(tmp_path: Path, monkeypatch):
     assert json.loads((out / "demo_cell.json").read_text())["run"] == "run1"
     assert [p.name.startswith("cell_a_") for p in (tmp_path / "previous_demos").iterdir()] == [True]
     assert calls[1][-2:] == ["--root", str(tmp_path)]  # the gallery of the same root
+
+
+def test_record_leaves_a_cell_that_cannot_be_recorded_as_it_is(tmp_path: Path, monkeypatch, capsys):
+    cell = next(c for c in demos.demo_manifest.cells() if c.id == "cad_wl_mpm_cut_raytrace_ego")
+    row = types.SimpleNamespace(cell=cell, state="stale", reasons=["old"], wall_s=None)
+    video = tmp_path / "demos" / cell.id / "a.mp4"
+    video.parent.mkdir(parents=True)
+    video.touch()
+    monkeypatch.setattr(demos, "_status", lambda root, only=None: [row])
+    args = types.SimpleNamespace(root=str(tmp_path), ids=None, force=False, states=["stale"],
+                                 wrapper="", dry_run=False, no_gallery=True)
+    assert demos.cmd_record(args) == 0
+    assert "skipped" in capsys.readouterr().out and video.exists()

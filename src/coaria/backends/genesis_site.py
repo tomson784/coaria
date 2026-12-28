@@ -4,7 +4,8 @@ the simulator (`SiteSimulator`). docs/algorithms.md describes the models.
 `SiteSimulator` is a `machine_scene.MachineScene` of one machine (`site_scene`) under commands of
 its own (`coaria.robots.site_commands`): travel speed, yaw rate and joint rates, or joint-level
 commands through `site_joint.SiteJointBackend`. The scene holds the terrain, the machine
-(`site_unit`), the rigid grains, a belt conveyor that feeds a dump truck, and the pictures.
+(`site_unit`), the rigid grains or the particles (`scene_particles`), a belt conveyor that feeds a
+dump truck, and the pictures.
 
 - "kinematic": the crawler base follows the commanded speeds within its limits and lies on the
   terrain under both tracks; joints are integrated within their speed and position limits. The soil
@@ -12,8 +13,7 @@ commands through `site_joint.SiteJointBackend`. The scene holds the terrain, the
 - "dynamic": a Genesis rigid body (`site_physical`) that gets the reaction of the soil.
 
 What a `MachineScene` does not offer runs in a Genesis scene of its own (`site_own_scene`): the
-particle mode, the GPU backend, the ray tracer and Nyx (`needs_own_scene`). `SiteSimulator(cfg)`
-picks it.
+ray tracer and Nyx (`needs_own_scene`). `SiteSimulator(cfg)` picks it.
 
 The commands of this module are provisional; the agreed contract is docs/interface_contract.md.
 """
@@ -131,7 +131,7 @@ class SiteConfig:
     start: tuple[float, float, float] = (0.0, 0.0, 0.0)  # x, y, yaw
     init_joints: dict = field(default_factory=dict)  # role -> value
     conveyor: ConveyorConfig | None = None
-    physics_hz: int = 100
+    physics_hz: int = 100  # a multiple of 20, the rate of the terrain and the particles
     cameras: tuple[str, ...] = ()
     # opt-in depth image of these cameras (subset of `cameras`; rasterizer, no
     # supersampling): `depths[name]` next to `frames[name]`, same acquisition stamp
@@ -248,9 +248,9 @@ def _of_unit(name: str) -> property:
 
 
 def needs_own_scene(cfg: SiteConfig) -> bool:
-    """Whether `cfg` needs `site_own_scene.OwnSceneSite`: particles, GPU, ray tracer, Nyx."""
-    return (cfg.granular != "t0" or cfg.device == "gpu"
-            or quality_of(cfg).renderer in ("raytracer", "nyx"))
+    """Whether `cfg` needs `site_own_scene.OwnSceneSite`: the ray tracer and Nyx. They draw no
+    particles."""
+    return cfg.granular == "t0" and quality_of(cfg).renderer in ("raytracer", "nyx")
 
 
 class SiteSimulator:
@@ -333,7 +333,7 @@ class SiteSimulator:
         self.unit.tool_off = lambda: off()()
         self.reset()
         if self.particles:
-            self._validate_granular()
+            self._host.particles.check(self.terrain)
 
     def reset(self) -> SiteState:
         c = self.cfg
@@ -433,7 +433,7 @@ class SiteSimulator:
 
     def _display_terrain(self):
         """The terrain as display / sensor consumers see it."""
-        return self.terrain
+        return self._host.display_terrain()
 
     @property
     def gt(self) -> SiteGroundTruth:
@@ -489,6 +489,8 @@ class SiteSimulator:
     def _build(self) -> None:
         self._host.build()
         self._built, self._built_resistance = True, self.cfg.resistance
+        if self.particles:
+            self.v0 = self.total_volume()
         if self.cfg.cameras or self.cfg.show_viewer:
             self._first_picture()
 
@@ -564,7 +566,9 @@ class SiteSimulator:
 
     def _t0_tool_suppressed(self) -> bool:
         """No T0 tool interaction in this tick."""
-        return self.t0_tool_off is not None and bool(self.t0_tool_off())
+        if self.t0_tool_off is not None and self.t0_tool_off():
+            return True
+        return self._host.tool_off()
 
     def dynamic_summary(self) -> dict | None:
         """Actuator / reaction statistics of the dynamic machine (None when kinematic); report
@@ -669,12 +673,7 @@ class SiteSimulator:
         """Validate the particle-mode options (before any build; no Genesis import)."""
         c = self.cfg
         self.particles = c.granular != "t0"
-        self.patch = None  # GenesisParticlePatch of `OwnSceneSite`
-        self.granular_log: dict = {"ledger_checks": 0, "ledger_errors": 0,
-                                   "ledger_first_errors": [], "ledger_rel_err_max": 0.0,
-                                   "nonfinite_max": 0, "held_max_m3": 0.0,
-                                   "t0_suppressed_ticks": 0, "activation_skipped": [],
-                                   "events": [], "gpu_mem_mb": None}
+        self.particle_config = None  # `scene_particles.ParticleConfig` of the scene
         if c.granular not in SITE_GRANULAR_KINDS:
             if c.granular == "pbd":
                 raise ValueError("granular='pbd' is not offered for the site machines: MPM only "
@@ -696,17 +695,97 @@ class SiteSimulator:
         if c.granular_scene and (scenes is None or c.granular_scene not in scenes):
             raise ValueError(f"granular_scene {c.granular_scene!r} is not available for "
                              f"{c.machine} (available: {scenes or 'none'})")
+        if self.particles:
+            self.particle_config = self._resolve_particles(scenes)
+
+    def _resolve_particles(self, scenes):
+        """The particles of the scene. What is automatic is resolved into `cfg`: the report shows
+        the values used."""
+        c, kind = self.cfg, self.spec.kind
+        if scenes is None:
+            raise ValueError(f"granular={c.granular} is available for {tuple(SITE_GRANULAR_SCENES)}"
+                             f" only, not {c.machine!r}")
+        if c.device != "gpu":
+            raise ValueError(f"granular={c.granular} needs device='gpu' (MPM on the CPU backend is "
+                             "far below real time, docs/granular_entities.md §4)")
+        if self.quality.renderer != "rasterizer":
+            raise ValueError(f"granular={c.granular!r} is not offered with the renderer "
+                             f"{self.quality.renderer!r}: use the rasterizer")
+        if self.material.display_stone_diameter is not None:  # the genesis_wl rule
+            raise ValueError(f"granular={c.granular} cannot be combined with a rocky material "
+                             f"({c.material!r}, rock pool); use soil or "
+                             "crushed_stone")
+        if c.granular_region is None:
+            raise ValueError("granular_region is not set: build the config with "
+                             "site_scenarios.build_scenario(..., granular=...)")
+        if c.granular_substeps < 1:
+            raise ValueError("granular_substeps must be >= 1")
+        from coaria.backends.genesis_granular import (
+            GranularOptions,
+            check_tool_width,
+            resolve_budget,
+            resolve_grid_density,
+        )
+        from coaria.backends.scene_particles import ParticleConfig, ParticleTool
+        from coaria.backends.site_scene import NAME
+        from coaria.terrain.granular import GranularPatchSpec
+        from coaria.terrain.granular_profile import resolve_mpm_substeps
+        ps, cut = float(c.granular_psize), c.granular_scheme == "cut"
+        if kind == "excavator" or (kind == "dozer" and cut):  # what holds or pushes particles
+            check_tool_width(c.machine, self.spec.tool.geometry.width, ps, kind)
+        self.cfg = c = replace(c, granular_grid_density=resolve_grid_density(
+            ps, c.granular_grid_density), particle_budget=resolve_budget(
+            ps, c.particle_budget, particle_budget(c.machine)))
+        spec = GranularPatchSpec(c.granular, tuple(c.granular_region), float(c.granular_z[0]),
+                                 float(c.granular_z[1]), ps, int(c.particle_budget))
+        spec.validate()
+        if kind == "dump_truck":
+            tool = ParticleTool("unload")
+        elif cut:
+            tool = ParticleTool("cut", spawn=c.granular_spawn)
+        else:
+            tool = ParticleTool("region", start="reset", cooldown_s=2.0)
+        return ParticleConfig(
+            {NAME: tool}, spec,
+            # the region is the domain of the particles (margin 0)
+            GranularOptions(kind=c.granular, grid_density=c.granular_grid_density,
+                            vis=c.granular_vis, margin=0.0),
+            # raised to the stability bound of the grid
+            substeps=resolve_mpm_substeps(self.dt, c.granular_grid_density, c.granular_substeps,
+                                          "genesis_site"),
+            show_proxy=c.granular_show_proxy, overlay=bool(c.lidars))
+
+    @property
+    def patch(self):
+        """The particles (`genesis_granular.GenesisParticlePatch`); None without them and before
+        the build."""
+        return self._host.particles.patch if self.particles else None
+
+    @property
+    def granular_log(self) -> dict:
+        """What the particles did so far (`scene_particles.SceneParticles.log`)."""
+        return self._host.particles.log if self.particles else {}
 
     def granular_summary(self) -> dict | None:
         """Particle-mode statistics for report.json, None without particles."""
-        return None
+        if not self.particles:
+            return None
+        c, s = self.cfg, self._host.particle_summary()
+        for px, name in zip(s.get("proxies", ()), self.proxies, strict=False):
+            px["name"] = name
+        return {**s, "scene": c.granular_scene, "scheme": c.granular_scheme,
+                "spawn": "front" if "blade" in s else c.granular_spawn,
+                "mpm_substeps_requested": c.granular_substeps,
+                "mpm_substeps_used": s["substeps"]}
 
     def granular_check(self) -> list[str]:
         """Ledger errors of the particles (privileged, measurement): [] when there are none."""
-        return []
+        return self._host.particles.errors() if self.particles else []
 
     def release_patch(self) -> None:
         """Hand the active particles back to T0 now (end of a run, before the final ledger)."""
+        if self.particles:
+            self._host.release_particles()
 
     def _init_pool(self) -> None:
         """Resolve the pool size (no Genesis import): the genesis_wl / fleet rule, for the

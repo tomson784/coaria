@@ -57,7 +57,8 @@ def scene_config(sim) -> MachineSceneConfig:
         piles=(EXC_PILE, LOADER_PILE), material=c.material,
         terrain_origin=tuple(c.terrain_origin), terrain_size=tuple(c.terrain_size), cell=c.cell,
         resistance=c.resistance, relaxation=c.relaxation, physics_hz=c.physics_hz,
-        out_dir=c.out_dir, contacts=False, grain_pool=sim.n_grains,
+        out_dir=c.out_dir, contacts=False, particles=sim.particle_config,
+        device=c.device if sim.particles else "cpu", grain_pool=sim.n_grains,
         grain_cohesion=c.grain_cohesion, grain_spawn_rate=c.grain_spawn_rate,
         grain_cut_fraction=c.grain_cut_fraction, grain_settle_time=c.grain_settle_time,
         grain_bucket_max=c.grain_bucket_max, hide_parked_grains=c.hide_parked_grains,
@@ -84,11 +85,11 @@ class FleetScene(MachineScene):
         return FleetGrains(self.cfg, self.n_grains, self._members, self.material)
 
     def _make_physics(self) -> FleetPhysics:
-        return FleetPhysics(self.cfg, self._dynamic, self._grains)
+        return FleetPhysics(self.cfg, self._dynamic, self._grains, particles=self._particles)
 
     def _make_view(self) -> FleetView:
         return FleetView(self._sim(), self.cfg, self._members, self.material, self.timing,
-                         self._grains)
+                         self._grains, None, self._particles)
 
     def _check_rate(self, hz: int) -> None:
         """The stamps of `FleetSimulator` are whole ns, rounded down."""
@@ -148,7 +149,14 @@ class FleetScene(MachineScene):
         return self._grains.pool if self._grains is not None else None
 
     @property
+    def particles(self):
+        """The `scene_particles.SceneParticles`, None without them."""
+        return self._particles
+
+    @property
     def proxies(self) -> dict:
+        if self._particles is not None:
+            return {t.member.name: px for t in self._particles.tools for px in t.proxies.values()}
         return self._grains.proxies if self._grains is not None else {}
 
     @property
@@ -166,7 +174,8 @@ class FleetPhysics(ScenePhysics):
             return
         ctr = tuple(o + s / 2 for o, s in zip(cfg.terrain_origin, cfg.terrain_size, strict=True))
         add_quarry_collision(self.scene, ctr, cfg.seed, field=cfg.scenery_field)
-        add_pool_shelf(self.scene)
+        if self.particles is None:
+            add_pool_shelf(self.scene)
 
 
 class FleetGrains(SceneGrains):

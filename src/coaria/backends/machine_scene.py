@@ -48,6 +48,7 @@ import re
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 from types import MappingProxyType
 
@@ -154,6 +155,9 @@ class MachineSceneConfig:
     scenery_field: str = "pit"
     show_viewer: bool = False
     viewer_realtime_factor: float | None = None  # pacing by the viewer; None: none
+    # EXPERIMENTAL `scene_particles.ParticleConfig` (device "gpu", grain_pool 0); None: no particles
+    particles: object = None
+    device: str = "cpu"  # that Genesis calculates on: "cpu" | "gpu"
     seed: int = 0  # of the pictures (camera model, ground texture, scenery)
     all_images: bool = False  # an observation holds every new image of the ego camera, not the last
     # LiDARs of all machines (`lidar_producer`)
@@ -292,15 +296,18 @@ class SceneMachine(MachineLink):
         self._timing["terrain"] += time.perf_counter() - t0
 
     # ------------------------------------------------------------------ simulated body
-    def add_body(self, scene, gs, cfg, hollow_bucket: bool) -> None:
-        """The body of a dynamic machine into a Genesis scene that is not built yet."""
+    def add_body(self, scene, gs, cfg, hollow_bucket: bool, couple: bool | None = None) -> None:
+        """The body of a dynamic machine into a Genesis scene that is not built yet. `couple`: whether
+        the particles touch it, None in a scene without particles."""
         from coaria.backends.site_physical import add_tool_affinity
         u = self.unit
         if self.kind == WHEEL_LOADER:
-            u.add_entities(scene, gs, hollow_bucket=hollow_bucket, visible=False)
+            u.add_entities(scene, gs, hollow_bucket=hollow_bucket, visible=False,
+                           particles=couple is not None, couple=bool(couple))
             add_tool_affinity(u.entity)
         else:
-            u.add_entities(scene, gs, Path(cfg.out_dir) / self.name, self.entry.params)
+            u.add_entities(scene, gs, Path(cfg.out_dir) / self.name, self.entry.params,
+                           couple is not None)
             add_tool_affinity(u.phys.entity)
 
     def bind_body(self) -> None:
@@ -349,6 +356,8 @@ class MachineScene:
 
     def __init__(self, cfg: MachineSceneConfig) -> None:
         self.cfg = cfg
+        if cfg.device not in ("cpu", "gpu"):
+            raise ValueError("device must be 'cpu' or 'gpu'")
         self._check_rate(cfg.physics_hz)
         self.tick_ns = 1_000_000_000 // cfg.physics_hz
         if cfg.material not in MATERIALS:
@@ -356,7 +365,8 @@ class MachineScene:
                              f"{', '.join(MATERIALS)})")
         _check_names([e.name for e in cfg.machines])
         if cfg.resistance == "auto":
-            self.cfg = cfg = replace(cfg, resistance=_auto_resistance(cfg.machines))
+            self.cfg = cfg = replace(cfg, resistance=_auto_resistance(
+                cfg.machines, cfg.particles))
         for e in cfg.machines:
             if len(e.pose) != 3 or not all(math.isfinite(v) for v in e.pose):
                 raise ValueError(f"machine {e.name!r}: pose must be finite x, y, yaw")
@@ -379,8 +389,15 @@ class MachineScene:
             self.timing["grains"] = 0.0
         self._pour = tuple(self._grains.pour(m) if self._grains else None
                            for m in self._members if m.bed is not None)
+        self._particles = None
+        if cfg.particles is not None:
+            self._particles = self._make_particles()
+            self.timing["granular"] = 0.0
+            for m in self._members:
+                m.unit.tool_off = partial(self._particles.tool_off, m.name)
+        self._stepped = bool(self._dynamic or self.n_grains or self._particles is not None)
         self._physics = None  # `scene_physics.ScenePhysics`, built by `connect`
-        if self._dynamic or self.n_grains:
+        if self._stepped:
             self.timing["physics"] = 0.0
         self._monitor = _clash_monitor(self._members) if cfg.contacts else None
         self._view = None
@@ -405,14 +422,22 @@ class MachineScene:
         from coaria.backends.scene_grains import SceneGrains
         return SceneGrains(self.cfg, self.n_grains, self._members, self.material)
 
+    def _make_particles(self):
+        from coaria.backends.scene_particles import SceneParticles
+        if self.n_grains:
+            raise ValueError("rigid grains and particles cannot be in one scene")
+        if self.material.display_stone_diameter is not None:
+            raise ValueError(f"particles cannot be of a rocky material ({self.cfg.material!r})")
+        return SceneParticles(self.cfg, self.cfg.particles, self._members, self.material)
+
     def _make_physics(self):
         from coaria.backends.scene_physics import ScenePhysics
-        return ScenePhysics(self.cfg, self._dynamic, self._grains)
+        return ScenePhysics(self.cfg, self._dynamic, self._grains, particles=self._particles)
 
     def _make_view(self):
         from coaria.backends.scene_view import SceneView
         return SceneView(self.cfg, self._members, self.material, self.timing, self._grains,
-                         self.conveyor)
+                         self.conveyor, self._particles)
 
     def _check_rate(self, hz: int) -> None:
         if 1_000_000_000 % hz or hz % RELAX_HZ:
@@ -428,6 +453,8 @@ class MachineScene:
         if self._view is not None and c.scenery:
             check_scenery(c.scenery_field, c.terrain_origin, c.terrain_size, c.seed)
         check_start(self._members, self.terrain, c.piles)
+        if self._particles is not None:
+            self._particles.check(self.terrain)
 
     # ------------------------------------------------------------------ backend
     def build(self) -> None:
@@ -435,10 +462,12 @@ class MachineScene:
         them."""
         if self.cfg.show_viewer:  # Genesis opens a viewer only while no other scene is built
             self._view.build()
-        if (self._dynamic or self.n_grains) and self._physics is None:
+        if self._stepped and self._physics is None:
             self._physics = self._make_physics()
             if self._grains is not None:
                 self._grains.restart(self.terrain)
+            if self._particles is not None:
+                self._particles.restart(self.terrain, self._volumes)
 
     def connect(self) -> None:
         if self._physics is None:
@@ -568,6 +597,13 @@ class MachineScene:
         grains. The conveyor adds to it (`conveyor.fed`)."""
         return self.terrain.total_volume() + sum(m.payload_volume for m in self._members)
 
+    def _volumes(self) -> tuple[float, float]:
+        """Bulk volume [m3] in the tools and beds, and that the conveyor has fed."""
+        return sum(m.payload_volume for m in self._members), self._fed()
+
+    def _fed(self) -> float:
+        return self.conveyor.fed if self.conveyor is not None else 0.0
+
     def ground_truth(self) -> dict[str, dict]:
         """By machine: base pose (x, y, yaw) and bulk volume in the tool or truck bed
         [m3]."""
@@ -578,6 +614,10 @@ class MachineScene:
     def grain_summary(self) -> dict | None:
         """What the rigid grains did since the reset; None without grains."""
         return self._grains.summary() if self._grains is not None else None
+
+    def particle_summary(self) -> dict | None:
+        """Settings and counts of the particles since the scene was made; None without them."""
+        return self._particles.summary() if self._particles is not None else None
 
     def machine_contacts(self) -> dict:
         """Pairs of machines whose collision geometry came closer than `CONTACT_NEAR` since the
@@ -617,6 +657,8 @@ class MachineScene:
             self._monitor.reset()
         if self._view is not None:
             self._view.reset(t)
+        if self._physics is not None and self._particles is not None:  # its columns leave the terrain
+            self._particles.restart(t, self._volumes)
         self._images.clear()
         self._image_ns.clear()
         if self._sensors is not None:
@@ -658,10 +700,17 @@ class MachineScene:
             t.other_blocked = self._tool_cells(m)
             if self._grains is not None:
                 self._grains.source(m)
+            if self._particles is not None:
+                self._particles.source(m)
             m.tick(self.dt, now.ns, t)
         t.other_blocked = None
         if self._grains is not None:
             self._grains.source(None)
+        if self._particles is not None:
+            self._particles.source(None)
+            for m in self._members:
+                if m.bed is not None:
+                    m.bed.pours = self._particles.pours(m)
         if self._beds or self.conveyor is not None:
             t0 = time.perf_counter()
             if self.conveyor is not None:
@@ -684,6 +733,8 @@ class MachineScene:
             t0 = time.perf_counter()
             if self._grains is not None:
                 self._grains.before_step()
+            if self._particles is not None:
+                self._particles.before_step()
             t1 = time.perf_counter()
             self._physics.step()
             t2 = time.perf_counter()
@@ -691,6 +742,9 @@ class MachineScene:
             if self._grains is not None:
                 self._grains.after_step()
                 self.timing["grains"] += t1 - t0 + time.perf_counter() - t2
+            if self._particles is not None:
+                self._particles.after_step(self._volumes)
+                self.timing["granular"] += t1 - t0 + time.perf_counter() - t2
 
     def _tick(self) -> None:
         self.advance()
@@ -706,7 +760,9 @@ class MachineScene:
             self._keep_images()
         if self._sensors is not None:
             t0 = time.perf_counter()
-            self._sensors.after_tick(self.clock.tick, self.clock.stamp(), t)
+            self._sensors.after_tick(self.clock.tick, self.clock.stamp(), (lambda: t)
+                                     if self._particles is None
+                                     else self._particles.display_terrain)
             self.timing["sensors"] += time.perf_counter() - t0
 
 
@@ -726,7 +782,7 @@ def pile_entries(piles) -> tuple[Pile, ...]:
                       p.get("length", 0.0)) for p in piles)
 
 
-def _auto_resistance(machines: tuple[MachineEntry, ...]) -> str:
+def _auto_resistance(machines: tuple[MachineEntry, ...], particles=None) -> str:
     """The resistance that "auto" stands for: the machines share one terrain and so one model."""
     tools = []
     for e in machines:
@@ -735,7 +791,8 @@ def _auto_resistance(machines: tuple[MachineEntry, ...]) -> str:
             motion = normalize_motion(e.motion or default_motion(e.model), "MachineEntry.motion")
             if motion == "dynamic":
                 tools.append(e.model)
-    return resolve_resistance("auto", "dynamic", tools)
+    region = particles is not None and any(t.scheme == "region" for t in particles.tools.values())
+    return resolve_resistance("auto", "dynamic", tools, particles=region)
 
 
 def _check_names(names: list[str]) -> None:

@@ -1,7 +1,7 @@
 """Genesis wheel-loader backend with T0 heightfield terrain (scoop / carry / dump).
 
-The bodies and the pictures are those of a `MachineScene` of one machine (`wl_scene`); particles,
-the GPU, the ray tracer and Nyx take one scene of their own (`wl_own_scene`).
+The bodies and the pictures are those of a `MachineScene` of one machine (`wl_scene`); the ray tracer
+and Nyx take one scene of their own (`wl_own_scene`).
 
 Coupling (see docs/algorithms.md §1-§3):
 - Genesis: rigid vehicle on a fixed collision plane (no per-frame scene rebuild).
@@ -293,7 +293,7 @@ class GenesisWLConfig:
     seed: int = 0
     # EXPERIMENTAL entity versions (docs/granular_entities.md). Opt-in; T0 stays the
     # default. granular: material of a local patch simulated by a Genesis particle solver
-    # ("t0" = none, "mpm" = MPM.Sand, "pbd" = PBD.Liquid; mpm needs device "gpu").
+    # ("t0" = none, "mpm" = MPM.Sand, "pbd" = PBD.Liquid; both need device "gpu").
     # granular_scene: "" = the standard pile, "small_pile" = a pile that fits the particle
     # budget (also usable with t0 for baselines), "face" = the standard pile with the
     # patch at its dig face (seam with T0 unmeasured). granular_region: (x0, y0, x1, y1) or None
@@ -485,10 +485,10 @@ def dynamic_layer(cfg: GenesisWLConfig) -> str:
 
 
 def needs_own_scene(cfg: GenesisWLConfig) -> bool:
-    """Whether `cfg` needs `wl_own_scene.OwnSceneLoader`: particles, GPU, ray tracer, Nyx."""
+    """Whether `cfg` needs `wl_own_scene.OwnSceneLoader`: the ray tracer and Nyx. They draw no
+    particles."""
     from coaria.backends.render_setup import quality_of
-    return (cfg.granular != "t0" or cfg.device != "cpu"
-            or quality_of(cfg).renderer in ("raytracer", "nyx"))
+    return cfg.granular == "t0" and quality_of(cfg).renderer in ("raytracer", "nyx")
 
 
 class GenesisWheelLoaderBackend:
@@ -496,8 +496,7 @@ class GenesisWheelLoaderBackend:
     contract of `core.interfaces`. The simulated bodies and the drawn ones are those of a
     `MachineScene` of one machine (`wl_scene.LoaderScene`)."""
 
-    # a particle patch and what feeds it: `wl_own_scene.OwnSceneLoader` only
-    patch = None
+    patch = None  # the particles (`genesis_granular.GenesisParticlePatch`), from the build on
     _host = None  # LoaderScene, made by `_build`
     _drawn_apart = True  # the drawn scene is never stepped: its poses are read again per picture
 
@@ -647,20 +646,13 @@ class GenesisWheelLoaderBackend:
 
     def _init_granular(self) -> None:
         """Validate the experimental entity-version options before any build."""
-        import warnings
-
         c = self.cfg
+        if c.device not in ("cpu", "gpu"):
+            raise ValueError("device must be 'cpu' or 'gpu'")
         if c.granular not in GRANULAR_KINDS:
             raise ValueError(f"granular must be one of {GRANULAR_KINDS}")
         if c.granular_vis not in ("particle", "levelset"):
             raise ValueError("granular_vis must be 'particle' or 'levelset'")
-        if c.granular in ("mpm", "pbd"):
-            from coaria.backends.genesis_granular import granular_vis_note, vis_for_renderer
-            from coaria.backends.render_setup import quality_of
-            note = granular_vis_note(c.granular_vis, vis_for_renderer(
-                c.granular_vis, quality_of(c).renderer))
-            if note:
-                warnings.warn(note, stacklevel=3)
         if c.granular_scheme not in GRANULAR_SCHEMES:
             raise ValueError(f"granular_scheme must be one of {GRANULAR_SCHEMES}")
         if c.granular_spawn not in ("bucket", "cut"):
@@ -668,8 +660,66 @@ class GenesisWheelLoaderBackend:
         self.cfg = c = granular_scene_config(c, self.spec)
         self.particles = c.granular != "t0"
         self._substeps = c.substeps  # scene substeps
+        self.particle_config = None  # `scene_particles.ParticleConfig` of the scene
         if self.particles:
-            self._init_particles()
+            self.particle_config = self._resolve_particles()
+
+    def _resolve_particles(self):
+        """The particles of the scene. What is automatic is resolved into `cfg`."""
+        from coaria.backends.genesis_granular import (
+            GranularOptions,
+            check_tool_width,
+            resolve_budget,
+            resolve_grid_density,
+        )
+        from coaria.backends.render_setup import quality_of
+        from coaria.backends.scene_particles import ParticleConfig, ParticleTool
+        from coaria.backends.wl_scene import NAME
+        from coaria.terrain.granular import GranularPatchSpec
+        from coaria.terrain.granular_profile import (
+            grid_density_for,
+            is_coarse,
+            resolve_mpm_substeps,
+        )
+        c, renderer = self.cfg, quality_of(self.cfg).renderer
+        if c.device != "gpu":
+            raise ValueError(f"granular={c.granular} needs device='gpu' (CPU measured far below "
+                             "real time, docs/granular_entities.md §4)")
+        if renderer != "rasterizer":
+            raise ValueError(f"granular={c.granular!r} is not offered with the renderer "
+                             f"{renderer!r}: use the rasterizer")
+        if self.rocky:
+            raise ValueError("a particle patch cannot be combined with a rocky material "
+                             "(rock pool)")
+        ps, mpm = c.granular_psize, c.granular == "mpm"
+        check_tool_width(c.model, self.spec.bucket.width, ps, "wheel_loader")
+        # MPM: checked psize * grid_density <= 1; PBD has no grid
+        gd = (resolve_grid_density(ps, c.granular_grid_density) if mpm
+              else (c.granular_grid_density or grid_density_for(ps)))
+        self.cfg = c = replace(c, particle_budget=resolve_budget(ps, c.particle_budget),
+                               granular_grid_density=gd)
+        if mpm and is_coarse(ps, c.cell):
+            # coarse psize only: the substep dt within the MPM stability bound of the grid
+            # (psize <= cell keeps c.substeps, 2 by default)
+            self._substeps = resolve_mpm_substeps(1.0 / c.physics_hz, gd, c.substeps,
+                                                  "genesis_wl")
+        region = c.granular_scheme == "region"
+        spec = GranularPatchSpec(c.granular, tuple(c.granular_region), 0.0, c.granular_z_hi, ps,
+                                 c.particle_budget)
+        t = HeightfieldTerrain(c.terrain_size[0], c.terrain_size[1], c.cell, c.terrain_origin,
+                               self.material, resistance=c.resistance, relaxation=c.relaxation)
+        t.add_pile(c.pile_center, c.pile_radius, c.pile_height, c.pile_top_radius, c.pile_length)
+        spec.validate(t)
+        need = spec.required(t) if region else 0
+        if need > spec.budget:
+            raise ValueError(f"granular region holds {need} particles, budget {spec.budget}: "
+                             "shrink --granular-region or raise --particle-budget")
+        # the whole small pile becomes particles at the reset, else a region when the edge enters
+        start = "both" if region and c.granular_scene == "small_pile" else "edge"
+        return ParticleConfig(
+            {NAME: ParticleTool(c.granular_scheme, start, c.granular_spawn, cooldown_s=2.0)}, spec,
+            GranularOptions(kind=c.granular, grid_density=gd, vis=c.granular_vis),
+            substeps=self._substeps, overlay=bool(self._async or c.lidars))
 
     def _resolve_resistance(self) -> GenesisWLConfig:
         """`cfg` with the resistance that "auto" stands for."""
@@ -734,6 +784,8 @@ class GenesisWheelLoaderBackend:
         self.patches = [] if self.kinematic else self.unit.supports
         self.patch_links = np.array([e.base_link.idx for e in self.patches], dtype=int)
         self.grains, self.proxy = host.pool, host.proxy
+        if self.particles:
+            self.patch = host.particles.patch
         if self.scene is not None:
             self._warmup()
         view = host.view
@@ -854,8 +906,10 @@ class GenesisWheelLoaderBackend:
             if self.proxy is not None:
                 self.proxy.drive(self._T_prev, self._T_prev, 1.0 / c.physics_hz)
         self._prev_edge = None
-        if self.patch is not None:
-            self._reset_particles(t)
+        if self.particles:
+            self.gt.activation_ms = 0.0
+            load = 0.0 if self.truck_load is None else self.truck_load.volume
+            self._host.particles.start(t, lambda: (load, 0.0))
         self.initial_volume = t.total_volume()
         if self.vis is not None:
             self.vis.invalidate()
@@ -1193,6 +1247,9 @@ class GenesisWheelLoaderBackend:
         if self.grains is not None:
             lg["carried"] += carry_grains(self.scene.sim.rigid_solver, self.grains,
                                           self.spec.bucket, T_a, T_b)
+        if self.particles:
+            lg["carried_particles"] = lg.get("carried_particles", 0) \
+                + self._host.particles.carry(T_a, T_b)
 
     def _calm_cut_sink(self, dv: float, geom: BucketGeometry, pose: BucketPose) -> float:
         return self.grains.cut_sink(dv, geom, _calm_pose(pose))
@@ -1267,9 +1324,9 @@ class GenesisWheelLoaderBackend:
     def _terrain_tick(self, dt: float, relax: bool) -> BucketPose:
         t = self.terrain
         pose = self._update_bucket_state()
-        if self.patch is not None:
+        if self.particles:
             t_g = time.perf_counter()
-            self._granular_tick(pose, dt, relax)
+            self._host.particles.tick(pose, relax)
             self.timing["granular"] += time.perf_counter() - t_g
         rep = tool_step(t, self.spec.bucket, pose, self.gt.edge_pos, dt)
         if relax:
@@ -1310,8 +1367,13 @@ class GenesisWheelLoaderBackend:
             g.truck_mass = g.truck_volume * self.material.density
             g.total_volume += g.truck_volume
         g.terrain_revision = t.revision
-        if self.patch is not None:
-            self._particle_truth(g)
+        if self.particles:
+            self._host.particles.note_truth()  # after the bucket has cut
+            p = self._host.particles.truth
+            g.patch_state, g.particles_active = p["patch_state"], p["particles_active"]
+            g.particle_volume = p["particle_volume"]
+            g.particles_in_bucket_volume = p["particle_held_volume"]
+            g.particles_lost = p["particles_lost"]
         g.base_pos, Rb = self.base_pose()
         g.base_yaw = float(np.arctan2(Rb[1, 0], Rb[0, 0]))
         return pose
@@ -1334,7 +1396,7 @@ class GenesisWheelLoaderBackend:
 
     def _display_terrain(self):
         """Terrain as display / sensor consumers see it."""
-        return self.terrain
+        return self._host.particles.display_terrain() if self.particles else self.terrain
 
     def _spill_sink(self, out: float, geom: BucketGeometry, pose: BucketPose) -> float:
         """Terrain spill hook with a truck: a spill over the bed goes into the bed load, the rest

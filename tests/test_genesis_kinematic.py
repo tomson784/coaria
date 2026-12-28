@@ -107,8 +107,13 @@ def test_kinematic_dig_accepts_the_mpm_patch():
     assert cfgs[1].granular_scheme == "cut" and cfgs[2].granular_psize == 0.1
 
 
-def test_kinematic_dig_with_pbd_exits_2():
-    p = subprocess.run([sys.executable, str(REPO / "scripts" / "run_dig.py"), "--motion",
-                        "kinematic", "--granular", "pbd", "--device", "gpu", "--no-plots"],
+@pytest.mark.parametrize("args, msg", [
+    (("--motion", "kinematic", "--granular", "pbd", "--device", "gpu"),
+     "takes the MPM particle patch only"),
+    (("--motion", "dynamic", "--granular", "mpm"), "device"),
+])
+def test_dig_with_invalid_particles_exits_2(args, msg, tmp_path):
+    p = subprocess.run([sys.executable, str(REPO / "scripts" / "run_dig.py"), *args, "--no-plots",
+                        "--out", str(tmp_path)],
                        capture_output=True, text=True, timeout=300, cwd=REPO, check=False)
-    assert p.returncode == 2 and "takes the MPM particle patch only" in p.stderr, p.stderr[-500:]
+    assert p.returncode == 2 and msg in p.stderr.splitlines()[-1], p.stderr[-500:]

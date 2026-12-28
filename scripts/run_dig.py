@@ -106,7 +106,7 @@ ap.add_argument("--tag", default="")
 # EXPERIMENTAL entity versions (docs/granular_entities.md); T0 stays the default
 ap.add_argument("--granular", default="t0", choices=["t0", "mpm", "pbd"],
                 help="EXPERIMENTAL: local patch simulated by Genesis particles (mpm = MPM.Sand, "
-                     "pbd = PBD.Liquid; mpm needs --device gpu)")
+                     "pbd = PBD.Liquid; both need --device gpu)")
 ap.add_argument("--granular-scene", default="", choices=["", "small_pile", "face"],
                 help="small_pile: pile that fits the particle budget (default with a patch; "
                      "also usable with --granular t0 as baseline); face: patch at the dig face "
@@ -191,9 +191,7 @@ if args.granular_config:
 try:
     with file_errors(args):
         be = GenesisWheelLoaderBackend(cfg)
-except ValueError as e:  # e.g. kinematic with particles: a CLI error, not a traceback
-    if args.motion == "dynamic":
-        raise
+except ValueError as e:  # e.g. particles on the CPU: a CLI error, not a traceback
     ap.error(str(e))
 cfg = be.cfg  # the granular scene may replace the pile (small_pile)
 control_hz = 20

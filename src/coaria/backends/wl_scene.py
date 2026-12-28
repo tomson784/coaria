@@ -1,13 +1,12 @@
 """The scenes behind `genesis_wl.GenesisWheelLoaderBackend`: a `MachineScene` of one wheel loader
 (`LoaderScene`) that the backend commands, resets and draws at its own times. The backend also runs
-the bucket on the terrain (`GenesisWheelLoaderBackend._tool_part`) and has the parked truck.
+the bucket and the start and end of the particles on the terrain (`GenesisWheelLoaderBackend._tool_part`) and has the parked truck.
 
 Its parts refer back to the backend weakly, so that the scenes go with it."""
 from __future__ import annotations
 
 import time
 import weakref
-from pathlib import Path
 
 import numpy as np
 
@@ -23,11 +22,13 @@ from coaria.backends.parts.pool_scene import add_proxy_grain_pool, add_tool_prox
 from coaria.backends.parts.tool import _ToolSlot
 from coaria.backends.render_setup import quality_of
 from coaria.backends.scene_grains import SceneGrains
+from coaria.backends.scene_particles import SceneParticles
 from coaria.backends.scene_physics import ScenePhysics
 from coaria.backends.scene_view import SceneView
 from coaria.backends.wl_visuals import WLVisuals, machine_qpos
 from coaria.core.scene import MachineLink
 from coaria.robots.registry import WHEEL_LOADER
+from coaria.terrain.heightfield import BucketPose
 
 NAME = "machine"
 
@@ -36,7 +37,7 @@ def scene_config(be) -> MachineSceneConfig:
     """The scene of `be.cfg`. The cameras of render mode "async" are in another process."""
     c = be.cfg
     here = not be._async
-    stepped = not be.kinematic or c.grain_pool  # else there is nothing to pace
+    stepped = not be.kinematic or c.grain_pool or be.particles  # else there is nothing to pace
     return MachineSceneConfig(
         machines=(MachineEntry(NAME, c.model, motion=c.motion),),
         piles=(Pile(tuple(c.pile_center), c.pile_radius, c.pile_height, c.pile_top_radius,
@@ -48,7 +49,8 @@ def scene_config(be) -> MachineSceneConfig:
         cameras=tuple(c.cameras) if here else (), camera_res=tuple(c.camera_res),
         camera_hz=c.camera_hz, render_mode=c.render_mode if here else "sync", scenery=c.scenery,
         show_viewer=c.show_viewer,
-        viewer_realtime_factor=c.viewer_realtime_factor if stepped else None, seed=c.seed)
+        viewer_realtime_factor=c.viewer_realtime_factor if stepped else None, seed=c.seed,
+        device=c.device, particles=be.particle_config)
 
 
 class LoaderMember(SceneMachine):
@@ -66,14 +68,18 @@ class LoaderMember(SceneMachine):
     def reset(self, terrain) -> None:
         """The backend resets its machine itself."""
 
-    def add_body(self, scene, gs, cfg, hollow_bucket: bool) -> None:
+    def add_body(self, scene, gs, cfg, hollow_bucket: bool, couple: bool | None = None) -> None:
         be = self._be()
         urdf = be._urdf_scene
+
+        def rigid(**kw) -> dict:  # what the particles touch, in a scene that has them
+            return {} if couple is None else {"material": gs.materials.Rigid(**kw)}
         body = scene.add_entity(gs.morphs.URDF(
-            file=str(urdf), pos=(0, 0, be.spec.spawn_height), visualization=False))
+            file=str(urdf), pos=(0, 0, be.spec.spawn_height), visualization=False),
+            **rigid(coup_friction=0.5))
         boxes = [scene.add_entity(gs.morphs.Box(pos=(-120.0 - 3 * k, 30.0, -2.0),
                                                 size=(2.0, 0.8, 1.0), fixed=True,
-                                                visualization=False))
+                                                visualization=False), **rigid(needs_coup=False))
                  for k in range(4 if be.cfg.wheel_support else 0)]
         self.unit.attach(scene, body, urdf, boxes)
 
@@ -114,8 +120,7 @@ class LoaderGrains(SceneGrains):
         be, self.scene = self._be(), scene
         if be.kinematic:
             self.proxies[NAME] = add_tool_proxy(
-                scene, proxy_plates(WHEEL_LOADER, be.spec.bucket), "bucket_proxy",
-                Path(be.cfg.out_dir) / "proxy")
+                scene, proxy_plates(WHEEL_LOADER, be.spec.bucket), "bucket_proxy")
             self.pool = add_proxy_grain_pool(self, self.n, generic_opening=False)
         else:
             self.pool = GrainPool(self, self.n)
@@ -143,6 +148,54 @@ class LoaderGrains(SceneGrains):
         self._tick += 1
 
 
+class LoaderParticles(SceneParticles):
+    """The particles of the backend, which calls `start` at its reset and `tick` before the bucket
+    works on the terrain. The step itself only moves the bucket proxy."""
+
+    def __init__(self, be, *args) -> None:
+        self._be = weakref.ref(be)
+        super().__init__(*args)
+
+    def _proxy_name(self, t, part: str) -> str:
+        return f"{part}_proxy"
+
+    def _edge(self, t) -> np.ndarray:
+        return self._be().gt.edge_pos
+
+    def _event(self, name: str, ms: float) -> None:
+        super()._event(name, ms)
+        self._be().gt.activation_ms = ms
+
+    def post_build(self) -> None:
+        """The backend warms them up together with the wheel support."""
+        for t in self.tools:
+            for px in t.proxies.values():
+                px.post_build()
+        self.patch.post_build()
+
+    def restart(self, terrain, volumes) -> None:
+        """The machine is not at its start yet: the backend calls `start` when it is."""
+
+    def start(self, terrain, volumes) -> None:
+        super().restart(terrain, volumes)
+
+    def tick(self, pose: BucketPose, refresh: bool) -> None:
+        """Start or end, and with `refresh` the settled particles, for a bucket at `pose`."""
+        (t,) = self.tools
+        T = np.eye(4)
+        T[:3, :3], T[:3, 3] = pose.rotation, pose.origin
+        self._life(t, {"bucket": T})
+        if refresh:
+            self._refresh([{"bucket": T}])
+
+    def before_step(self) -> None:
+        if self.tools[0].proxies:
+            self._be()._drive_proxy(self.dt)
+
+    def after_step(self, volumes) -> None:
+        self._tick += 1
+
+
 class LoaderScene(MachineScene):
     """`be`: the backend. Between two ticks the terrain holds the payload, as a terrain with a single
     tool does."""
@@ -158,14 +211,18 @@ class LoaderScene(MachineScene):
     def _make_grains(self) -> LoaderGrains:
         return LoaderGrains(self._be(), self.cfg, self.n_grains, self._members, self.material)
 
+    def _make_particles(self) -> LoaderParticles:
+        return LoaderParticles(self._be(), self.cfg, self.cfg.particles, self._members,
+                               self.material)
+
     def _make_physics(self) -> ScenePhysics:
         be = self._be()
-        return ScenePhysics(self.cfg, self._dynamic, self._grains, substeps=be.cfg.substeps,
-                            fixed_boxes=truck_boxes(be))
+        return ScenePhysics(self.cfg, self._dynamic, self._grains, particles=self._particles,
+                            substeps=be.cfg.substeps, fixed_boxes=truck_boxes(be))
 
     def _make_view(self) -> LoaderView:
         return LoaderView(self._be(), self.cfg, self._members, self.material, self.timing,
-                          self._grains)
+                          self._grains, None, self._particles)
 
     def _check_rate(self, hz: int) -> None:
         """The backend has checked its configuration."""
@@ -193,7 +250,8 @@ class LoaderScene(MachineScene):
     # ------------------------------------------------------------------ what the backend shows
     @property
     def body_scene(self):
-        """The Genesis scene that is stepped; None without a simulated machine and grains."""
+        """The Genesis scene that is stepped; None without a simulated machine, grains and
+        particles."""
         return self._physics.scene if self._physics is not None else None
 
     @property
@@ -205,7 +263,14 @@ class LoaderScene(MachineScene):
         return self._grains.pool if self._grains is not None else None
 
     @property
+    def particles(self) -> LoaderParticles | None:
+        return self._particles
+
+    @property
     def proxy(self):
+        """The bucket plates that the grains or particles of a kinematic machine touch."""
+        if self._particles is not None:
+            return self._particles.tools[0].proxies.get("bucket")
         return self._grains.proxies.get(NAME) if self._grains is not None else None
 
 

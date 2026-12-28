@@ -10,6 +10,7 @@ gets."""
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -165,9 +166,11 @@ class SceneSensors:
         for s in self.by_name.values():
             s.reset(epoch)
 
-    def after_tick(self, tick: int, stamp: Stamp, terrain) -> None:
-        """After a physics tick, `tick` counted from the reset."""
+    def after_tick(self, tick: int, stamp: Stamp, terrain: Callable[[], object]) -> None:
+        """After a physics tick, `tick` counted from the reset. `terrain()`: what LiDARs see of it,
+        read only when one scans."""
         bodies: dict = {}
+        seen = None
         for name, s in self.by_name.items():
             if s.sampler is not None:
                 s.sample(tick, stamp)
@@ -175,8 +178,9 @@ class SceneSensors:
                 continue
             if s.lidar.due(tick):
                 u = s.member.unit
+                seen = terrain() if seen is None else seen
                 s.lidar.capture(
-                    stamp, terrain, lambda p, u=u: u.base_T() if p == "base" else u.link_T(p),
+                    stamp, seen, lambda p, u=u: u.base_T() if p == "base" else u.link_T(p),
                     objects=None if self.cfg.lidar_objects == "off"
                     else lambda name=name: self._objects(name, bodies))
             s.lidar.poll()

@@ -230,7 +230,8 @@ def test_written_settings_repeat_every_manifest_cell(monkeypatch, tmp_path):
     pytest.importorskip("yaml")
     monkeypatch.syspath_prepend(str(ROOT / "scripts"))
     import demo_manifest as dm
-    for i, c in enumerate(dm.cells()):
+    cells = [c for c in dm.cells() if not dm.quality_unsupported(c.machine, c.method, c.quality)]
+    for i, c in enumerate(cells):
         out = tmp_path / str(i)
         args, cfg, entry = _save(monkeypatch, out, Path(c.argv[0]).name, *c.argv[1:])
         got = _repeat(monkeypatch, out)

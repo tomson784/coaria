@@ -1,38 +1,31 @@
-"""Free-joint tool proxies that let kinematically posed site-machine tools touch Genesis particles
-(particle mode of `genesis_site` only).
+"""Free-joint tool proxies: they let the tool of a machine touch Genesis particles, and that of a
+kinematic machine the grains.
 
-The display URDF of a site machine is fixed and collision-free, so the particle
-solver cannot see it. A `ToolProxy` is a separate MJCF body with a free joint whose collision
-geometry is a set of plates (`coaria.terrain.tool_plates`). Every control tick it is driven from
-the kinematic tool pose:
+The machine that is drawn has no collision geometry, so the solver cannot see its tool. A `ToolProxy`
+is a separate body with a free joint whose collision geometry is a set of plates
+(`coaria.terrain.tool_plates`). Every tick it is driven from the tool pose:
 
     set_qpos([p_k, quat_k], zero_velocity=False)
     set_dofs_velocity([v_world, R_k^T w_world])      (free-joint dofs: linear world, angular body)
 
-with (v, w) the twist from pose k to pose k+1 (`tool_plates.proxy_twist`). The particle
-coupling reads the link velocity, so a proxy that is only re-posed (zero velocity) does not push
-the material (probe, plan §1.1). `gravity_compensation=1` keeps it from falling between the
-re-poses; the scene must be built with `RigidOptions(enable_collision=False)` so the proxy does
-not collide with the ground plane (MJCF contype masks only filter pairs inside one entity).
+with (v, w) the twist from pose k to pose k+1 (`tool_plates.proxy_twist`). The coupling reads the link
+velocity, so a proxy that is only re-posed (zero velocity) does not push the material.
+`gravity_compensation=1` keeps it from falling between the re-poses. Contact masks decide which rigid
+bodies it touches (`PROXY_MASK`: none).
 
-The reaction of the particles on the proxy is NOT fed back to the machine; it only
-shows up as a small tracking error, which is measured here (position / angle after the step vs.
-the commanded pose).
+The reaction on the proxy is NOT fed back to the machine; it only shows up as a small tracking error,
+which is measured here (position / angle after the step vs. the commanded pose).
 
-Genesis is imported lazily; the MJCF / STL writing needs only NumPy (+ trimesh for the prism
-plates, a Genesis dependency).
-"""
+Genesis is imported lazily."""
 from __future__ import annotations
 
 import time
-from pathlib import Path
 
 import numpy as np
 
 from coaria.terrain.tool_plates import BoxPlate, PrismPlate, ToolPlates, proxy_twist, quat_wxyz
 
-# contype / conaffinity bit of the proxy geoms (the plane uses bit 0); with
-# RigidOptions(enable_collision=False) rigid contacts are off anyway
+# contype bit of the proxy geoms (the plane uses bit 0)
 PROXY_MASK = 1 << 16
 
 
@@ -60,13 +53,6 @@ def prism_trimesh(plate: PrismPlate):
     return m
 
 
-def prism_stl(plate: PrismPlate, path: Path) -> Path:
-    """Closed STL of a convex x-z polygon extruded over [y0, y1]."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    prism_trimesh(plate).export(path)
-    return path
-
-
 def plate_trimeshes(plates: ToolPlates) -> list:
     """One closed convex trimesh per plate, vertices in the tool frame (for `gs.morphs.MeshSet`)."""
     import trimesh
@@ -82,67 +68,32 @@ def plate_trimeshes(plates: ToolPlates) -> list:
     return out
 
 
-def proxy_mjcf(plates: ToolPlates, name: str, out_dir: Path, density: float = 20000.0,
-               rgba: str = "0.95 0.45 0.1 1") -> Path:
-    """MJCF of one free body carrying the plates (geoms in the body = tool link frame)."""
-    out_dir = Path(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    assets, geoms = [], []
-    common = f'density="{density}" contype="{PROXY_MASK}" conaffinity="{PROXY_MASK}" ' \
-             f'rgba="{rgba}"'
-    for pl in plates:
-        if isinstance(pl, BoxPlate):
-            c, h = np.asarray(pl.center, float), pl.half
-            geoms.append(f'<geom name="{pl.name}" type="box" pos="{c[0]:.6f} {c[1]:.6f} '
-                         f'{c[2]:.6f}" size="{h[0]:.6f} {h[1]:.6f} {h[2]:.6f}" '
-                         f'euler="0 {pl.pitch:.8f} 0" {common}/>')
-        else:
-            f = prism_stl(pl, out_dir / f"{name}_{pl.name}.stl")
-            assets.append(f'<mesh name="{name}_{pl.name}" file="{f.resolve()}"/>')
-            geoms.append(f'<geom name="{pl.name}" type="mesh" mesh="{name}_{pl.name}" '
-                         f'{common}/>')
-    xml = (f'<mujoco model="{name}"><compiler angle="radian"/><asset>{"".join(assets)}</asset>'
-           f'<worldbody><body name="{name}" pos="0 0 0"><freejoint/>{"".join(geoms)}</body>'
-           f'</worldbody></mujoco>')
-    path = out_dir / f"{name}.xml"
-    path.write_text(xml)
-    return path
-
-
 class ToolProxy:
     """One free-joint proxy body. Create before `scene.build()`, call `post_build()` after."""
 
-    BODIES = ("mjcf", "meshset")
-
-    def __init__(self, scene, plates: ToolPlates, name: str, out_dir: Path,
-                 density: float = 20000.0, coup_friction: float = 0.5,
-                 visible: bool = False, body: str = "mjcf") -> None:
-        """body "mjcf": MJCF free body (its contype mask is local to the entity, so the scene needs
-        `RigidOptions(enable_collision=False)`); "meshset": `gs.morphs.MeshSet`, one convex geom per
-        plate with the global contype `PROXY_MASK` and conaffinity 0. A pair collides when
+    def __init__(self, scene, plates: ToolPlates, name: str, density: float = 20000.0,
+                 coup_friction: float = 0.5, visible: bool = False) -> None:
+        """A `gs.morphs.MeshSet`: one convex geom per plate with contype `PROXY_MASK` and
+        conaffinity 0. A pair collides when
         (contype_a & conaffinity_b) | (contype_b & conaffinity_a) != 0, so it skips rigid
         contacts with URDF / Plane / Terrain entities (masks 0xFFFF / 1) and with the other
         proxies; the non-zero contype keeps the geoms as collision geoms, which the particle
-        coupling uses. MJCF entities would still collide with it (their masks are local)."""
+        coupling uses."""
         import genesis as gs
-        if body not in self.BODIES:
-            raise ValueError(f"body {body!r} not in {self.BODIES}")
         self.name = name
         self.plates = plates
-        self.body = body
-        # MJCF: density in the XML (material unchanged from the site version)
-        mat = gs.materials.Rigid(rho=None if body == "mjcf" else density,
-                                 coup_friction=coup_friction, gravity_compensation=1.0)
-        if body == "mjcf":
-            xml = proxy_mjcf(plates, name, Path(out_dir), density)
-            morph = gs.morphs.MJCF(file=str(xml), convexify=True, align=False,
-                                   visualization=visible)  # align=False: body origin = tool frame
-        else:
-            morph = gs.morphs.MeshSet(files=plate_trimeshes(plates), convexify=True, align=False,
-                                      decimate=False, contype=PROXY_MASK, conaffinity=0,
-                                      visualization=visible)
+        mat = gs.materials.Rigid(rho=density, coup_friction=coup_friction,
+                                 gravity_compensation=1.0)
+        morph = gs.morphs.MeshSet(files=plate_trimeshes(plates), convexify=True,
+                                  align=False,  # body origin = tool frame
+                                  decimate=False, contype=PROXY_MASK, conaffinity=0,
+                                  visualization=visible)
         self.entity = scene.add_entity(morph, material=mat)
         self._dofs: list[int] = []
+        self.clear_stats()
+
+    def clear_stats(self) -> None:
+        """Forget the drives and tracking errors so far (a warm-up, an earlier episode)."""
         self._cmd_next: np.ndarray | None = None
         self.stats = {"drives": 0, "drive_ms": 0.0, "checks": 0, "pos_err_max_m": 0.0,
                       "pos_err_sum_m": 0.0, "ang_err_max_deg": 0.0, "pos_err_over_5mm": 0}
@@ -199,4 +150,4 @@ class ToolProxy:
         return s
 
 
-__all__ = ["PROXY_MASK", "ToolProxy", "plate_trimeshes", "prism_stl", "prism_trimesh", "proxy_mjcf"]
+__all__ = ["PROXY_MASK", "ToolProxy", "plate_trimeshes", "prism_trimesh"]

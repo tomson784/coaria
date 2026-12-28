@@ -29,6 +29,7 @@ The demos are for introduction; their motions and parameters are not tuned (only
 | `[motion]` | Motion model: `dynamic`, `kinematic`, their arguments (`--motion ...`) and the cell id suffix (`id_suffix`) |
 | `[[unsupported]]` | Unsupported combinations and the reason (they become footnotes of the GALLERY.md tables) |
 | `[[unsupported_motion]]` | Unsupported motion models (machine × variant; `methods` can also narrow the methods) and the reason |
+| `[[unsupported_quality]]` | Render settings a machine and method cannot be recorded with, and the reason. `demos.py record` skips these cells; their videos stay |
 | `[[matrix]]` / `[[cell]]` | Videos to record (cells: in this document a cell is one recording item, not a T0 grid cell; the T0 grid is "cell size", `--cell`). A matrix is the cross product minus the unsupported combinations |
 | `[[milestone]]` | Implementation stages (each with the time it reached main) and the cells whose appearance changes at that stage (`affects`) |
 

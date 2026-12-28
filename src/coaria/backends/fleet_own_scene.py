@@ -1,18 +1,14 @@
 """`FleetSimulator` with a Genesis scene of its own (`OwnSceneFleet`), for what `machine_scene` does
-not offer: the EXPERIMENTAL particles, the ray tracer and Nyx. One Genesis scene holds the machines,
-the ground, the grains or the particles, and what is drawn. `FleetSimulator(cfg)` picks this class
+not offer: the ray tracer and Nyx. One Genesis scene holds the machines, the ground, the grains, and
+what is drawn; particles are refused. `FleetSimulator(cfg)` picks this class
 (`genesis_fleet.needs_own_scene`).
 
 The trucks (`parts.truck_body.DumpTruck`) are rigid bodies with a fixed bed; excavator and loader
 are kinematic or dynamic as `FleetConfig.motion` says. Kinematic tools move after the scene step,
-dynamic ones get their commands and reactions before it.
-
-Particles (`FleetConfig.granular`, "cut" or "region" by tool): one patch for both tools, on the GPU.
-The hollow bucket of the dynamic loader touches them itself, the other tools by a proxy."""
+dynamic ones get their commands and reactions before it."""
 from __future__ import annotations
 
 import time
-import warnings
 from contextlib import nullcontext
 
 import numpy as np
@@ -27,8 +23,6 @@ from coaria.backends.genesis_fleet import (
     FleetSimulator,
     add_pool_shelf,
     add_quarry_collision,
-    default_granular_region,
-    default_region_patch,
 )
 from coaria.backends.genesis_site import SiteConfig
 from coaria.backends.parts.loader_kinematics import (
@@ -82,7 +76,6 @@ from coaria.robots.dump_truck import (
     truck_urdf,
 )
 from coaria.robots.site_machines import site_machine
-from coaria.robots.wheel_loader import MODELS
 from coaria.robots.wheel_suspension import SUFFIX as SUSP_SUFFIX
 from coaria.robots.wheel_suspension import add_wheel_suspension
 from coaria.terrain.heightfield import BucketGeometry, BucketPose, HeightfieldTerrain
@@ -106,11 +99,6 @@ def _new_pool_log() -> dict:
     largest |dynamic_volume - active grain volume|."""
     return {"proxy_err_max_m": 0.0, "proxy_jumps": [], "to_bed": {}, "tool_jumps": 0,
             "carried": 0, "dynamic_err_max_m3": 0.0}
-
-
-# "region" patches: largest T0 payload (m^3) of the tool that still lets its patch activate
-# (`OwnSceneFleet._region_life`)
-REGION_PAYLOAD_TOL = 1e-6
 
 
 class OwnSceneFleet(FleetSimulator):
@@ -152,7 +140,7 @@ class OwnSceneFleet(FleetSimulator):
                                          c.physical_params.get("loader"))
         else:
             self.loader = KinematicLoader(lcfg, self.material, self.out / "loader")
-        self._init_granular()
+        self.proxies = {}
         self._init_pool()
         self.pool = None
         self.pool_log = _new_pool_log()
@@ -182,11 +170,7 @@ class OwnSceneFleet(FleetSimulator):
         self._tick = 0
         self._drawn_rev = -1
         self._cam_frames.discard()  # an image of the previous episode not read back (deferred)
-        if self.particles:
-            self._gspec.validate(t)
-            if self.patch is not None:
-                self._granular_reset()
-        elif self.pool is not None:  # after the machines' reset (proxy poses)
+        if self.pool is not None:  # after the machines' reset (proxy poses)
             self._pool_attach()
 
     def total_volume(self) -> float:
@@ -211,17 +195,7 @@ class OwnSceneFleet(FleetSimulator):
                 tr.tick(self.dt, self.t)
             if self.physical:  # commands / terrain / reactions before the step
                 self._tools_tick(record_total=False)
-            if self.proxies and self.physical and self.particles:
-                # at the simulated tool pose with the twist of the last tick (the
-                # next pose is the step's), as the physical site machines
-                from coaria.terrain.tool_plates import extrapolate_pose, orthonormalize
-                T_now = self._proxy_targets()
-                for name, px in self.proxies.items():
-                    T = T_now[name].copy()
-                    T[:3, :3] = orthonormalize(T[:3, :3])
-                    px.drive(T, extrapolate_pose(self._T_prev[name], T), self.dt)
-                self._T_prev = T_now
-            elif self.proxies:  # tool proxies: pose of the last tick -> the current one
+            if self.proxies:  # tool proxies: pose of the last tick -> the current one
                 self._drive_proxies()
             if self.pool is not None:
                 tg = time.perf_counter()
@@ -240,15 +214,6 @@ class OwnSceneFleet(FleetSimulator):
             else:
                 self._tools_tick(record_total)
             exc.t += self.dt
-            if "loader" in self._gtools:
-                self.loader.slot.swap_in(self.terrain)
-                self._tool_life("loader", self.loader.edge)
-                self.loader.slot.swap_out(self.terrain)
-            if self.particles and self._tick % 5 == 0:  # terrain rate (20 Hz)
-                tg = time.perf_counter()
-                self._granular_refresh()
-                self.timing["granular"] = self.timing.get("granular", 0.0) \
-                    + time.perf_counter() - tg
             if self.pool is not None and self._tick % 5 == 0:  # terrain rate (20 Hz)
                 tg = time.perf_counter()
                 self._pool_update(5 * self.dt)
@@ -289,8 +254,6 @@ class OwnSceneFleet(FleetSimulator):
         exc.timing["terrain"] += time.perf_counter() - t0  # the unit added its own part
         if record_total:
             exc.gt.total_volume = t.total_volume()
-        if self.particles:  # its cut / region patch
-            self._tool_life("excavator", exc.edge)
         t.other_blocked = None
         self.exc_slot.swap_out(t)
         self._hook("loader")
@@ -306,422 +269,34 @@ class OwnSceneFleet(FleetSimulator):
             for key in ("rim_overflow", f"rim_overflow_{tr.name}"):
                 self.stats[key] = self.stats.get(key, 0.0) + v
 
-    def _init_granular(self) -> None:
-        """Validate the particle options (no Genesis import). Tools with tool "cut" get a
-        `CutFeeder`; all share one particle patch whose domain is the box around their
-        regions."""
-        c = self.cfg
-        self.particles = False
-        self.patch = None
-        self.proxies: dict = {}
-        self.feeders: dict = {}
-        self._lives: dict = {}
-        self._gtools: dict = {}
-        self._rspecs: dict = {}  # "region" tools: the GranularPatchSpec of their patch
-        self._region_active: dict = {}
-        self._gspec = None
-        self.granular_log: dict = {"ledger_checks": 0, "ledger_errors": 0,
-                                   "ledger_rel_err_max": 0.0, "ledger_first_errors": [],
-                                   "held_max_m3": {}, "captured_m3": {}, "events": [],
-                                   "proxy_err_max_m": 0.0, "proxy_jumps": [], "gpu_mem_mb": None,
-                                   "region_activations": {}, "region_skipped": {},
-                                   "region_blocked_payload_ticks": {},
-                                   "region_converted_m3": {}}
-        prof = c.granular
-        if prof is None:
-            return
-        from coaria.terrain.granular_profile import GranularProfile
-        if not isinstance(prof, GranularProfile):
-            raise TypeError("FleetConfig.granular must be a GranularProfile or None")
-        tools = {"excavator": prof.for_machine("excavator", "excavator"),
-                 "loader": prof.for_machine("loader", "wheel_loader")}
-        for tr in self.trucks:
-            if prof.for_machine(tr.name, "dump_truck").bed != "t0":
-                raise ValueError(f"fleet: bed {prof.for_machine(tr.name, 'dump_truck').bed!r} is "
-                                 f"not offered ({tr.name}); the beds stay heightfield loads")
-        self._gtools = {n: m for n, m in tools.items() if m.tool in ("cut", "region")}
-        if not self._gtools:
-            return
-        if c.resistance != "simple" and self.physical \
-                and any(m.tool == "region" for m in self._gtools.values()):
-            raise ValueError(f"FleetConfig.resistance={c.resistance!r} with motion='dynamic' cannot "
-                             "be combined with a tool 'region': the particles of the patch already "
-                             "resist it")
-        if prof.solver != "mpm":
-            raise ValueError(f"fleet particles: solver must be 'mpm', got {prof.solver!r}")
-        if c.device != "gpu":
-            raise ValueError("fleet particles need device='gpu' (MPM on the CPU backend is far "
-                             "below real time, docs/granular_entities.md §4)")
-        from coaria.backends.genesis_granular import granular_vis_note, vis_for_renderer
-        # the ray tracer draws the surface reconstructed from the particles
-        note = granular_vis_note(c.granular_vis, vis_for_renderer(c.granular_vis,
-                                                                  self.quality.renderer))
-        if note:
-            warnings.warn(note, stacklevel=3)
-        if c.granular_vis not in ("particle", "levelset"):
-            raise ValueError("granular_vis must be 'particle' or 'levelset'")
-        if c.granular_substeps < 1:
-            raise ValueError("granular_substeps must be >= 1")
-        from coaria.backends.genesis_granular import (
-            check_tool_width,
-            resolve_budget,
-            resolve_grid_density,
-        )
-        from coaria.terrain.granular_profile import resolve_mpm_substeps
-        for name in self._gtools:  # a bucket narrower than 3 particles cannot hold them
-            model = c.excavator if name == "excavator" else c.loader
-            check_tool_width(model, self._tool_width(name), prof.psize, name)
-        # the profile resolves an omitted grid density (0.5 / psize); checked here again
-        gd = resolve_grid_density(prof.psize, prof.grid_density)
-        # raised to the MPM stability bound of the profile's grid (e.g. 10 at grid_density 20)
-        self._substeps = resolve_mpm_substeps(self.dt, gd, c.granular_substeps, "genesis_fleet")
-        from coaria.terrain.granular import GranularPatchSpec
-        from coaria.terrain.granular_lifecycle import PatchLifecycle, PatchTrigger
-        z0, z1 = c.granular_z
-        # budget 0: 32768 particles of 0.05 m scaled to the same volume at psize
-        budget = resolve_budget(prof.psize, prof.budget)
-        # "region" patches: each sized to an equal share of the budget (the activation also
-        # checks the free slots, the cut tools use the same patch)
-        n_reg = sum(m.tool == "region" for m in self._gtools.values())
-        regs = {}
-        for n, m in self._gtools.items():
-            r = c.granular_regions.get(n)
-            if r is None:
-                r = (default_region_patch(c, n, budget // max(n_reg, 1), prof.psize)
-                     if m.tool == "region" else default_granular_region(c, n))
-            regs[n] = tuple(float(v) for v in r)
-        box = (min(r[0] for r in regs.values()), min(r[1] for r in regs.values()),
-               max(r[2] for r in regs.values()), max(r[3] for r in regs.values()))
-        self._gspec = GranularPatchSpec("mpm", box, float(z0), float(z1), prof.psize, budget)
-        self._gspec.validate()
-        self._gprof = prof
-        self._gregions = regs
-        self._rspecs = {n: GranularPatchSpec("mpm", regs[n], float(z0), float(z1), prof.psize,
-                                             budget)
-                        for n, m in self._gtools.items() if m.tool == "region"}
-        self._region_active = {n: False for n in self._rspecs}
-        # cut: arm the cut while the edge is in the machine's region and below the ceiling;
-        # region: the patch while the edge is in it, 2 s before the next one (as genesis_wl)
-        self._lives = {n: PatchLifecycle(PatchTrigger(
-            r, float(z1) - 0.3, 2.0 if n in self._rspecs else 0.0, "edge_in_region"))
-            for n, r in regs.items()}
-        self.particles = True
-
-    def _granular_opts(self):
-        from coaria.backends.genesis_granular import GranularOptions
-        c = self.cfg
-        # the box IS the particle domain (margin 0); the trucks keep their rigid collision
-        from coaria.backends.genesis_granular import vis_for_renderer
-        return GranularOptions(kind="mpm", grid_density=self._gprof.grid_density,
-                               vis=vis_for_renderer(c.granular_vis, self.quality.renderer),
-                               vis_requested=c.granular_vis, renderer=self.quality.renderer,
-                               margin=0.0, rigid_collision=True)
-
     def _tool_geom(self, name: str):
         return (self.exc if name == "excavator" else self.loader).tool_geometry
 
-    def _tool_width(self, name: str) -> float:
-        """Bucket width of a fleet tool from the config's models (the same specs as
-        `_tool_geom`; usable before the machines exist)."""
-        c = self.cfg
-        if name == "excavator":
-            return float(site_machine(c.excavator).tool.geometry.width)
-        return float(MODELS[c.loader].bucket.width)
-
     def _proxy_targets(self) -> dict:
-        """World pose of every tool that has a proxy (particle tools, or both tools with the
-        grain pool)."""
+        """World pose of every tool that has a proxy."""
         return {name: self._tool_T(name) for name in ("excavator", "loader")
                 if name in self.proxies}
 
     def _drive_proxies(self) -> None:
         """Every proxy from its tool's pose of the last tick to the current one over the coming
-        step; with the grain pool a pose jump carries the grains in the bucket."""
+        step; a pose jump carries the grains in the bucket."""
         T_now = self._proxy_targets()
         drive_proxies(self.proxies, self._T_prev, T_now, self.dt, jump_speed=POOL_JUMP_SPEED,
-                      carry=None if self.pool is None else self._carry_grains)
+                      carry=self._carry_grains)
         self._T_prev = T_now
-
-    def _gtool_targets(self) -> dict:
-        """World pose of every particle tool (with or without a proxy: the physical loader
-        couples itself)."""
-        return {name: self._tool_T(name) for name in ("excavator", "loader")
-                if name in self._gtools}
 
     def _tool_T(self, name: str) -> np.ndarray:
         """World pose of a tool's link (the excavator's bucket, the loader's bucket)."""
         return (self.exc if name == "excavator" else self.loader).tool_T()
 
-    def _add_granular_entities(self) -> None:
-        from coaria.backends.genesis_granular import GenesisParticlePatch, in_domain
-        from coaria.backends.genesis_tool_proxy import ToolProxy
-        from coaria.terrain import tool_plates as TP
-        from coaria.terrain.granular_lifecycle import CutFeeder
-        sp, go = self._gspec, self._granular_opts()
-        self.patch = GenesisParticlePatch(self.scene, sp, go, self.material)
-        self.patch.want_overlay = False  # the sync cameras draw the particles themselves
-        pdir = self.out / "proxy"
-        for name, m in self._gtools.items():
-            geom = self._tool_geom(name)
-            # the physical loader's own hollow bucket couples with the particles (as
-            # genesis_wl's physical dig): no proxy
-            if not (self.physical and name == "loader"):
-                self.proxies[name] = ToolProxy(self.scene, TP.bucket_plates(geom),
-                                               f"{name}_proxy", pdir, visible=False,
-                                               body="meshset")
-            if m.tool == "cut":
-                self.feeders[name] = CutFeeder(
-                    self.patch, geom, m.spawn,
-                    lambda p: in_domain(p, sp, go) & (p[:, 2] < sp.z_hi))
-        if "excavator" in self._rspecs:  # T0 bucket off inside its active patch (as the site)
-            life, exc = self._lives["excavator"], self.exc
-            exc.tool_off = lambda: (self._region_active["excavator"]
-                                    and life.trigger.inside(exc.edge))
-
-    def _granular_post_build(self) -> None:
-        """Proxies / patch after scene.build(); the particle kernels compile now (the trucks
-        are not placed yet: the warm-up ends with a scene reset)."""
-        import subprocess
-        for px in self.proxies.values():
-            px.post_build()
-        self.patch.post_build()
-        T = self._proxy_targets()
-        self.patch.warmup_begin()
-        for _ in range(20):
-            for name, px in self.proxies.items():
-                px.drive(T[name], T[name], self.dt)
-            self.scene.step()
-        self.scene.reset()
-        self.patch.reset()
-        for px in self.proxies.values():
-            px.stats.update(drives=0, drive_ms=0.0)
-            px._cmd_next = None
-        self._granular_reset()
-        try:
-            out = subprocess.run(["nvidia-smi", "--query-gpu=memory.used",
-                                  "--format=csv,noheader,nounits"], capture_output=True,
-                                 text=True, timeout=10, check=False).stdout
-            self.granular_log["gpu_mem_mb"] = float(out.strip().splitlines()[0])
-        except (OSError, ValueError, IndexError, subprocess.SubprocessError) as e:
-            self.granular_log["gpu_mem_mb"] = f"unavailable: {e}"
-
-    def _granular_reset(self) -> None:
-        self.patch.reset()
-        for fd in self.feeders.values():
-            fd.reset(self.terrain)
-        for n in self._region_active:
-            self._region_active[n] = False
-        for life in self._lives.values():
-            life.reset()
-        self._T_prev = self._proxy_targets()
-
     def _hook(self, name: str | None) -> None:
-        """Point the shared terrain's cut sink at this tool's feeder (armed) or at nobody; with
-        the grain pool, at the pool with this tool as the owner of what it spawns."""
-        t = self.terrain
-        if self.pool is not None:
-            t.cut_sink = self._pool_cut if name else None
-            if name:
-                self.pool.set_owner(POOL_OWNERS[name])
+        """Point the shared terrain's cut sink at the grain pool, with this tool as the owner of what
+        it spawns, or at nobody."""
+        if self.pool is None:
             return
-        fd = self.feeders.get(name) if name else None
-        if fd is not None and fd.armed:
-            t.cut_sink, t.cut_exclusive, fd._terrain = fd.sink, True, t
-        else:
-            t.cut_sink, t.cut_exclusive = None, False
-
-    def _hold_fn(self, name: str, T: np.ndarray):
-        from coaria.terrain.granular import bucket_hold_mask
-        from coaria.terrain.granular_profile import hold_tol
-        R, o = T[:3, :3], T[:3, 3]
-        geom, tol = self._tool_geom(name), hold_tol(self._gspec.psize)
-        rep = float(self.material.repose_angle_deg)
-        return lambda p: bucket_hold_mask((p - o) @ R, geom, tol, rep, R[2, :])
-
-    def _tool_life(self, name: str, edge: np.ndarray) -> None:
-        """Arm / disarm one tool's cut, or activate / release its region patch (its tool slot
-        is swapped in: the disarm / release puts the held particles into this tool's T0
-        payload)."""
-        if name in self._rspecs:
-            self._region_life(name, edge)
-            return
-        fd = self.feeders.get(name)
-        if fd is None:
-            return
-        t = self.terrain
-        act = self._lives[name].tick(self.dt, edge, fd.armed,
-                                     gate=lambda: t.payload_volume < 1e-9)
-        if act == "activate":
-            fd.arm(t)
-            self.granular_log["events"].append((round(self.t, 2), name, "arm"))
-        elif act == "release":
-            T = self._tool_T(name)
-            rel = fd.disarm(t, self._hold_fn(name, T))
-            self.granular_log["events"].append((round(self.t, 2), name, "disarm",
-                                                round(rel.to_payload, 4)))
-        t.cut_sink, t.cut_exclusive = None, False
-
-    def _region_life(self, name: str, edge: np.ndarray) -> None:
-        """"region" scheme: when the edge enters the patch (no T0 payload, material in the patch,
-        enough free slots) the T0 columns of the patch become particles at rest; when it leaves
-        (or nears the ceiling) the particles this bucket holds become its T0 payload and the
-        other particles inside the patch go to the cell under them (`release_selected`)."""
-        t, life = self.terrain, self._lives[name]
-        lg = self.granular_log
-
-        def gate() -> bool:
-            # the T0 dump leaves a residue that decays geometrically (3e-8 m^3 after a
-            # backhoe dump, first run 2026-12-09): with the 1e-9 of the cut gate every later
-            # cycle silently stayed T0. 1e-6 m^3 (1 cm^3) still keeps T0 payload and particles
-            # apart in practice; ticks blocked by a payload are counted.
-            if t.payload_volume >= REGION_PAYLOAD_TOL:
-                lg["region_blocked_payload_ticks"][name] = \
-                    lg["region_blocked_payload_ticks"].get(name, 0) + 1
-                return False
-            need = self._rspecs[name].required(t)
-            if need > self.patch.free_slots():
-                lg["region_skipped"][name] = lg["region_skipped"].get(name, 0) + 1
-                return False
-            return need > 0
-        act = life.tick(self.dt, edge, self._region_active[name], gate=gate)
-        if act == "activate":
-            self._region_activate(name)
-        elif act == "release":
-            self._region_release(name)
-
-    def _region_activate(self, name: str) -> None:
-        from coaria.backends.genesis_granular import in_domain
-        from coaria.terrain.granular import columns_to_particles, particles_to_columns
-        t, pt, sp = self.terrain, self.patch, self._rspecs[name]
-        t0 = time.perf_counter()
-        conv = columns_to_particles(t, sp)  # gate: fits the free slots (raises otherwise)
-        ok = in_domain(conv.pos, self._gspec, self._granular_opts()) \
-            & (conv.pos[:, 2] < self._gspec.z_hi)
-        if not ok.all():  # outside the solver box: straight back to their columns
-            particles_to_columns(t, conv.pos[~ok], sp.psize)
-        n = pt.spawn(t, conv.pos[ok], None) if ok.any() else 0
-        self._region_active[name] = True
-        lg = self.granular_log
-        lg["region_activations"][name] = lg["region_activations"].get(name, 0) + 1
-        lg["region_converted_m3"][name] = lg["region_converted_m3"].get(name, 0.0) \
-            + n * sp.psize ** 3
-        lg["events"].append((round(self.t, 2), name, "activate", n,
-                             round((time.perf_counter() - t0) * 1e3, 1)))
-
-    def _region_release(self, name: str) -> None:
-        T = self._gtool_targets()
-        hold = self._hold_fn(name, T[name])
-        others = [self._hold_fn(n, T[n]) for n in self._gtools if n != name]
-        x0, y0, x1, y1 = self._gregions[name]
-
-        def select(p: np.ndarray) -> np.ndarray:
-            m = (p[:, 0] >= x0) & (p[:, 0] <= x1) & (p[:, 1] >= y0) & (p[:, 1] <= y1)
-            for h in others:
-                m &= ~h(p)
-            return m | hold(p)
-        rel = self.patch.release_selected(self.terrain, select, hold)
-        self._region_active[name] = False
-        self.granular_log["events"].append(
-            (round(self.t, 2), name, "release", round(rel.to_payload, 4),
-             round(rel.to_ground, 4), round(rel.to_outside, 4)))
-
-    def _granular_refresh(self) -> None:
-        """Terrain rate: particles in a truck bed join its load, particles that reached the T0
-        surface go back into it, then the in-tool volumes; ledger check."""
-        from coaria.terrain.granular_lifecycle import (
-            particles_to_vessel,
-            to_frame,
-            vessel_hold_mask,
-        )
-        from coaria.terrain.granular_profile import hold_tol
-        pt, t, ps = self.patch, self.terrain, self._gspec.psize
-        tol = hold_tol(ps)
-        T = self._gtool_targets()
-        holds = {n: self._hold_fn(n, T[n]) for n in self._gtools}
-        # the particles of an active "region" patch stay particles while it is active (they
-        # rest on the solver floor, T0 there is only the remainder): not merged
-        boxes = [self._gregions[n] for n, a in self._region_active.items() if a]
-
-        def held(p: np.ndarray) -> np.ndarray:
-            m = np.zeros(len(p), bool)
-            for h in holds.values():
-                m |= h(p)
-            for x0, y0, x1, y1 in boxes:
-                m |= (p[:, 0] >= x0) & (p[:, 0] <= x1) & (p[:, 1] >= y0) & (p[:, 1] <= y1)
-            return m
-        lg = self.granular_log
-        if pt.state == "active":
-            pos = pt.read_positions()
-            for tr in self.trucks:
-                box = (tr.load.box_x, tr.load.box_y, tr.load.floor)
-                Ttr = tr.T
-
-                def in_bed(p, Ttr=Ttr, box=box):
-                    return vessel_hold_mask(p, Ttr, box, height=2.5, tol=tol) & ~held(p)
-
-                def sink(q, tr=tr, Ttr=Ttr):
-                    return particles_to_vessel(tr.load, to_frame(q, Ttr), ps)
-                idx_before = pt.n_active
-                n = pt.capture(t, in_bed, sink, pos=pos)
-                if n:
-                    keep = np.ones(idx_before, bool)
-                    fin = np.isfinite(pos).all(axis=1)
-                    m = np.zeros(idx_before, bool)
-                    m[fin] = in_bed(pos[fin])
-                    keep &= ~m
-                    pos = pos[keep]
-                    lg["captured_m3"][tr.name] = lg["captured_m3"].get(tr.name, 0.0) + n * ps ** 3
-            pt.merge(t, held)
-        if pt.state == "active":
-            pt.update(t, held)
-            pos = pt._pos if pt._pos is not None else np.empty((0, 3))
-            for n_ in self._gtools:
-                v = float(holds[n_](pos).sum()) * ps ** 3 if len(pos) else 0.0
-                if n_ in self.feeders:
-                    self.feeders[n_].held_volume = v
-                lg["held_max_m3"][n_] = max(lg["held_max_m3"].get(n_, 0.0), v)
-            check_proxies(self.proxies, lg, self.t)
-        else:
-            for fd in self.feeders.values():
-                fd.held_volume = 0.0
-        for fd in self.feeders.values():
-            fd.pending = 0.0
-        self._ledger_check()
-
-    def _ledger_check(self) -> None:
-        lg = self.granular_log
-        errs = self.patch.check(self.terrain)
-        tot = self.total_volume()
-        rel = abs(tot - self.v0) / max(self.v0, 1e-12)
-        lg["ledger_checks"] += 1
-        lg["ledger_rel_err_max"] = max(lg["ledger_rel_err_max"], rel)
-        if rel > 1e-9:
-            errs = errs + [f"total {tot:.9g} != initial {self.v0:.9g}"]
-        if errs:
-            lg["ledger_errors"] += 1
-            if len(lg["ledger_first_errors"]) < 5:
-                lg["ledger_first_errors"].append((round(self.t, 2), errs))
-
-    def granular_summary(self) -> dict | None:
-        """Particle statistics for the run report (None without particles)."""
-        if not self.particles:
-            return None
-        from coaria.backends.genesis_granular import particle_domain
-        lo, hi = particle_domain(self._gspec, self._granular_opts())
-        schemes = {n: m.tool for n, m in self._gtools.items()}
-        # the scheme of the run for the demo tables (scripts/video_coverage.py): "region" when
-        # a tool uses a region patch, else "cut"; per tool in "schemes"
-        out = {"kind": "mpm", "psize": self._gspec.psize,
-               "scheme": "region" if "region" in schemes.values() else "cut",
-               "schemes": schemes, "profile": self._gprof.to_dict(), "tools": sorted(self._gtools),
-               "regions": {k: list(v) for k, v in self._gregions.items()},
-               "domain": [list(map(float, lo)), list(map(float, hi))],
-               "substeps": self._substeps, "mpm_substeps_requested": self.cfg.granular_substeps,
-               "mpm_substeps_used": self._substeps, **self.granular_log}
-        if self.patch is not None:
-            out["patch"] = self.patch.summary()
-            out["proxies"] = [px.summary() for px in self.proxies.values()]
-        return out
+        self.terrain.cut_sink = self._pool_cut if name else None
+        if name:
+            self.pool.set_owner(POOL_OWNERS[name])
 
     def _add_pool_entities(self) -> None:
         from coaria.terrain import tool_plates as TP
@@ -729,8 +304,7 @@ class OwnSceneFleet(FleetSimulator):
             if name == "loader" and self.physical:  # the grains hit its hollow bucket itself
                 continue
             self.proxies[name] = add_tool_proxy(
-                self.scene, TP.bucket_plates(self._tool_geom(name)), f"{name}_proxy",
-                self.out / "proxy")
+                self.scene, TP.bucket_plates(self._tool_geom(name)), f"{name}_proxy")
         self.pool = add_proxy_grain_pool(self, self.n_grains, generic_opening=True)
         add_pool_shelf(self.scene)
 
@@ -823,19 +397,12 @@ class OwnSceneFleet(FleetSimulator):
         import genesis as gs
         c = self.cfg
         if not getattr(gs, "_initialized", False):
-            gs.init(backend=gs.gpu if self.particles else gs.cpu, logging_level="warning",
-                    seed=c.seed)
+            gs.init(backend=gs.cpu, logging_level="warning", seed=c.seed)
         _disable_marker_xray()
-        extra = {}
-        if self.particles:
-            from coaria.backends.genesis_granular import solver_scene_kwargs
-            extra = solver_scene_kwargs(self._gspec, self._granular_opts())
         # grains: room for their contacts (genesis_wl's bound); T0 only: Genesis' default
         pairs = {"max_collision_pairs": max(300, 12 * self.n_grains)} if self.n_grains else {}
         self.scene = gs.Scene(
-            sim_options=gs.options.SimOptions(
-                dt=self.dt, substeps=self._substeps if self.particles else 2),
-            **extra,
+            sim_options=gs.options.SimOptions(dt=self.dt, substeps=2),
             # trucks: wheels hang from suspension hubs, never collide with their own chassis
             rigid_options=gs.options.RigidOptions(enable_self_collision=False, **pairs),
             vis_options=vis_options(self.quality),
@@ -863,10 +430,8 @@ class OwnSceneFleet(FleetSimulator):
 
                 from coaria.backends.site_physical import crawler_params
                 pp = replace(crawler_params(self.exc.spec.name), roller_shape="sphere_pair")
-            self.exc.add_entities(self.scene, gs, self.out / "exc", pp, self.particles)
-            lp = "loader" in self._gtools  # its bucket couples with the particles
-            self.loader.add_entities(self.scene, gs, hollow_bucket=bool(self.n_grains) or lp,
-                                     particles=self.particles, couple=lp)
+            self.exc.add_entities(self.scene, gs, self.out / "exc", pp)
+            self.loader.add_entities(self.scene, gs, hollow_bucket=bool(self.n_grains))
             self.wl_robot = None
         else:
             self.wl_robot = self.scene.add_entity(gs.morphs.URDF(file=str(self.loader.urdf),
@@ -875,13 +440,10 @@ class OwnSceneFleet(FleetSimulator):
         truck_urdf_path = self.out / "urdf" / "dump_truck.urdf"
         _write_atomic(truck_urdf_path, truck_urdf(self.trucks[0].spec,
                                                   suspension=self.trucks[0].suspension))
-        # with particles the trucks do not couple with them: what falls into a bed joins its
-        # heightfield load (`_granular_refresh`), the bed geometry is not a particle wall
-        tmat = ({"needs_coup": False} if self.particles else {})
         truck_ents = [self.scene.add_entity(gs.morphs.URDF(file=str(truck_urdf_path),
                                                            visualization=False,
                                                            links_to_keep=["payload"]),
-                                            material=gs.materials.Rigid(friction=1.0, **tmat))
+                                            material=gs.materials.Rigid(friction=1.0))
                       for _ in self.trucks]
         if self.physical:  # the physical excavator's work-link colliders meet the trucks and
             # the loader (contact bit, site_physical.set_tool_masks; docs/contacts.md)
@@ -889,9 +451,7 @@ class OwnSceneFleet(FleetSimulator):
             for ent in truck_ents:
                 add_tool_affinity(ent)
             add_tool_affinity(self.loader.entity)
-        if self.particles:
-            self._add_granular_entities()
-        elif self.n_grains:
+        if self.n_grains:
             self._add_pool_entities()
         # CAD truck bodies (about 1e5 faces): kinematic URDF entities posed every frame; a debug
         # mesh re-drawn on every move leaks renderer memory (2026-12-06: OOM in the 4-camera run)
@@ -931,17 +491,15 @@ class OwnSceneFleet(FleetSimulator):
                          for n in c.cameras}
         with self.mirror.building() if nyx else nullcontext():
             self.scene.build()
-        if self.particles:  # before the trucks are placed: the warm-up resets the scene
-            self._granular_post_build()
-        elif self.pool is not None:
+        if self.pool is not None:
             self._pool_post_build()
         for tr, ent in zip(self.trucks, truck_ents, strict=True):
             tr.attach(ent)
         if self.physical:  # after the pool warm-up's scene reset, as the trucks
             self.exc.post_build()
             self.loader.post_build()
-            if self.pool is not None or self.particles:  # the proxy starts at the simulated
-                self._T_prev = self._proxy_targets()     # excavator's tool
+            if self.pool is not None:  # the proxy starts at the simulated excavator's tool
+                self._T_prev = self._proxy_targets()
         self._dofs = {}
         for key, ent in (("exc", self.exc_robot), ("wl", self.wl_robot)):
             if ent is None:

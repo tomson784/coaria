@@ -107,7 +107,6 @@ def collect() -> None:
             "physics_ms_tick": ms("physics"), "terrain_ms_tick": ms("terrain"),
             "render_ms_tick": ms("render"), "granular_ms_tick": ms("granular"),
             "build_s": round(r["build_s"], 1), "particles_max": max(pa) if pa else 0,
-            # run_dig.py resets twice (connect + reset): converted_cum_m3 sums both activations
             "activations": pp.get("activations", 0),
             "converted_last_m3": round(pp.get("converted_last_m3", 0.0), 4),
             "converted_cum_m3": round(pp.get("converted_m3", 0.0), 4),

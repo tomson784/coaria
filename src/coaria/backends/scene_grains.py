@@ -14,7 +14,6 @@ plates of every bucket and blade, and the hollow bucket itself of a dynamic whee
 and the bed of a kinematic machine do not stop them, and neither do the piles."""
 from __future__ import annotations
 
-from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -73,8 +72,7 @@ class SceneGrains:
             if m.kind == DOZER or (m.kind in BUCKETS
                                    and not (m.kind == WHEEL_LOADER and m.dynamic)):
                 self.proxies[m.name] = add_tool_proxy(
-                    scene, proxy_plates(m.kind, m.unit.tool_geometry), f"{m.name}_tool_proxy",
-                    Path(self.cfg.out_dir) / m.name / "proxy")
+                    scene, proxy_plates(m.kind, m.unit.tool_geometry), f"{m.name}_tool_proxy")
         self.pool = add_proxy_grain_pool(self, self.n, generic_opening=True)
 
     def post_build(self) -> None:

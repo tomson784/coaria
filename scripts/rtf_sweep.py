@@ -1236,11 +1236,9 @@ def collect_row(r: Run, run_dir: Path) -> dict | None:
         # machine_s as in rtf_matrix_2026-12-09.csv (kinematic, no pool, so physics_s and grains_s
         # are 0 there). With the pool or --motion dynamic the scene step is timed in
         # physics_s and the pool overhead in grains_s; both are added (as dig's phys_ms holds
-        # physics_s + support_s + grains_s). Kinematic particle mode steps the scene inside
-        # granular_s (site_own_scene._granular_tick), so physics_s is not added there.
-        phys = col("machine_s") + col("grains_s")
-        if ax["granular"] == "t0" or ax["motion"] == "dynamic":
-            phys += col("physics_s")
+        # physics_s + support_s + grains_s). The step of the particles is in physics_s too; in
+        # rtf_matrix_2026-12-09.csv that of the kinematic machines is in granular_ms.
+        phys = col("machine_s") + col("grains_s") + col("physics_s")
         row["phys_ms"] = _r(phys)
         row["terrain_ms"] = _r(col("terrain_s"))
         row["vis_ms"] = _r(col("vis_s"))

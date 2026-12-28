@@ -4,6 +4,8 @@ particle entity is NumPy arrays (tests/test_granular_hybrid.py)."""
 from __future__ import annotations
 
 import sys
+from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -198,7 +200,7 @@ def test_site_mapping_and_options_for_the_dozer_cut():
         pytest.skip("assets/models machines not present")
     cfg, _ = build_scenario("cad_dozer", device="gpu", **{"motion": "kinematic", **kw})
     sim = SiteSimulator(cfg)  # no Genesis scene in __init__
-    assert sim.cfg.granular_scheme == "cut" and sim._life.trigger.mode == "edge_in_region"
+    assert sim.cfg.granular_scheme == "cut" and sim._host.particles.tools[0].life.trigger.mode == "edge_in_region"
     # the truck has no tool scheme
     with pytest.raises(ValueError, match="excavator .* and the dozer"):
         cfg, _ = build_scenario("cad_truck", device="gpu", granular="mpm", granular_scheme="cut",
@@ -226,15 +228,15 @@ def test_fleet_region_patches_fit_their_share_of_the_budget():
         "loader": {"tool": "region"}, "excavator": {"tool": "region"}}})
     sim = _fleet_stub(granular=p, device="gpu", **CAD)
     sim._init_granular()
-    assert sim.particles and set(sim._rspecs) == {"excavator", "loader"} and not sim.feeders
-    t = _fleet_terrain(sim.cfg)
-    for n, sp in sim._rspecs.items():
-        assert 0 < sp.required(t) <= 65536 // 2
-        b = sim._gspec.region
-        r = sim._gregions[n]
+    pc = sim.particle_config
+    assert sim.particles and set(pc.tools) == {"excavator", "loader"}
+    t, b = _fleet_terrain(sim.cfg), pc.spec.region
+    for tool in pc.tools.values():
+        r = tool.region
+        assert 0 < replace(pc.spec, region=r).required(t) <= 65536 // 2
         assert b[0] <= r[0] and b[1] <= r[1] and b[2] >= r[2] and b[3] >= r[3]
-        assert sim._lives[n].trigger.cooldown_s == 2.0
-    lo = sim._gregions["loader"]
+        assert (tool.scheme, tool.cooldown_s) == ("region", 2.0)
+    lo = pc.tools["loader"].region
     toe = LOADER_PILE.center[0] - LOADER_PILE.radius
     assert lo[0] == pytest.approx(toe - 0.3) and toe < lo[2] <= toe + 3.3
     assert lo[1] < LOADER_Y - 1.2 and lo[3] > LOADER_Y + 1.2  # the three dig lines
@@ -247,72 +249,130 @@ def test_fleet_region_patches_fit_their_share_of_the_budget():
         "loader": {"tool": "region"}, "excavator": {"tool": "cut"}}})
     sim = _fleet_stub(granular=m, device="gpu", **CAD)
     sim._init_granular()
-    assert set(sim._rspecs) == {"loader"} and set(sim._gtools) == {"loader", "excavator"}
+    assert {n: x.scheme for n, x in sim.particle_config.tools.items()} == {
+        "loader": "region", "excavator": "cut"}
 
 
-def _region_fleet(t, budget=60000):
-    """Stub with the particle state of a fleet: a NumPy patch, no Genesis, no machines."""
-    from types import SimpleNamespace
+def _fleet(monkeypatch, tmp_path, budget=0, **tools):
+    """The simulator with a NumPy patch instead of a Genesis scene, and its particles."""
+    from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
+    monkeypatch.setattr(FleetSimulator, "_build", lambda self: None)
     p = GranularProfile.from_dict({"solver": "mpm", "budget": budget, "machines": {
-        "loader": {"tool": "region"}, "excavator": {"tool": "t0"}}})
-    sim = _fleet_stub(granular=p, device="gpu", **CAD)
-    sim._init_granular()
-    sim.terrain = t
-    sim.patch = _np_patch(sim._gspec)
-    sim.t = 0.0
-    sim.v0 = t.total_volume()
-    sim.loader = SimpleNamespace(slot=SimpleNamespace(payload_volume=0.0))
-    sim.exc_slot = SimpleNamespace(payload_volume=0.0)
-    for tr in sim.trucks:
-        tr.load = SimpleNamespace(volume=0.0)
-    return sim
+        n: {"tool": t} for n, t in {"loader": "t0", "excavator": "t0", **tools}.items()}})
+    sim = FleetSimulator(FleetConfig(granular=p, device="gpu", motion="kinematic", grain_pool=0,
+                                     out_dir=str(tmp_path), **CAD))
+    parts = sim._world.particles
+    parts.patch = _np_patch(parts.pc.spec)
+    parts.patch.opts, parts.patch._reset_slots = parts.pc.opts, lambda idx: None
+    for t in parts.tools:
+        if t.spec.scheme == "cut":
+            t.feeder = parts._feeder(t)
+    parts.restart(sim.terrain, sim._world._volumes)
+    return sim, parts
 
 
-def test_fleet_region_activate_release_keeps_the_ledger():
-    from coaria.backends.genesis_fleet import LOADER_Y, _fleet_terrain
-    t = _fleet_terrain(_fleet_stub(**CAD).cfg)
-    sim = _region_fleet(t)
+def _life(parts, name, edge, hold=None):
+    """One tick of the lifecycle of a tool whose cutting edge is at `edge`."""
+    t = next(t for t in parts.tools if t.member.name == name)
+    parts._edge = lambda t: np.asarray(edge, float)
+    if hold is not None:
+        parts._hold = lambda t, T: hold[t.member.name]
+    parts._life(t, t.targets())
+    return t
+
+
+def test_fleet_region_activate_release_keeps_the_ledger(monkeypatch, tmp_path):
+    from coaria.backends.genesis_fleet import LOADER_Y
+    sim, parts = _fleet(monkeypatch, tmp_path, 60000, loader="region")
+    t, pt, log = sim.terrain, sim.patch, sim.granular_log
     total0 = t.total_volume()
-    x0, _y0, x1, _y1 = sim._gregions["loader"]
-    inside = np.array([x0 + 0.5, LOADER_Y, 0.2])
-    # a T0 payload blocks the activation
-    t.payload_volume = 0.1
-    sim._region_life("loader", inside)
-    assert not sim._region_active["loader"]
-    t.payload_volume = 5e-7  # the residue a T0 dump leaves does not block it
+    x0, _y0, x1, _y1 = sim.particle_config.tools["loader"].region
+    inside = (x0 + 0.5, LOADER_Y, 0.2)
+    t.payload_volume = 0.1  # material in the bucket: no start
+    assert not _life(parts, "loader", inside).on
+    t.payload_volume = 5e-7  # the rest that a dump leaves does not matter
     total0 += 5e-7
-    sim._region_life("loader", inside)
-    assert sim._region_active["loader"] and sim.patch.n_active > 0
-    n = sim.patch.n_active
-    assert sim.patch.check(t) == [] and t.total_volume() == pytest.approx(total0, rel=1e-12)
-    assert n * VP == pytest.approx(sim.granular_log["region_converted_m3"]["loader"])
-    # the bucket "holds" the particles above z 1.0 (the NumPy entity does not move them)
-    sim._hold_fn = lambda name, T: (lambda p: p[:, 2] > 1.0)
-    sim._gtool_targets = lambda: {"loader": np.eye(4)}  # the particle tools
-    held = int((sim.patch.entity.pos[sim.patch.entity.active][:, 2] > 1.0).sum())
+    assert _life(parts, "loader", inside).on and pt.n_active > 0
+    n = pt.n_active
+    assert pt.check(t) == [] and t.total_volume() == pytest.approx(total0, rel=1e-12)
+    assert n * VP == pytest.approx(log["region_converted_m3"]["loader"])
+    held = int((pt.entity.pos[pt.entity.active][:, 2] > 1.0).sum())
     assert held > 0
-    sim._region_life("loader", np.array([x1 + 0.5, LOADER_Y, 0.2]))  # the edge leaves
-    assert not sim._region_active["loader"] and sim.patch.n_active == 0
+    out = (x1 + 0.5, LOADER_Y, 0.2)
+    assert not _life(parts, "loader", out, {"loader": lambda p: p[:, 2] > 1.0}).on
+    assert pt.n_active == 0
     assert t.payload_volume == pytest.approx(held * VP + 5e-7)
-    assert sim.granular_log["region_blocked_payload_ticks"]["loader"] == 1
+    assert log["region_blocked_payload_ticks"]["loader"] == 1
     assert t.total_volume() == pytest.approx(total0, rel=1e-12) and t.dynamic_volume == 0.0
-    ev = [e for e in sim.granular_log["events"] if e[1] == "loader"]
-    assert [e[2] for e in ev] == ["activate", "release"]
-    # cooldown: no new patch at once, and not with the payload in the bucket
-    sim._region_life("loader", inside)
-    assert not sim._region_active["loader"]
+    assert [(e[0], e[-1]) for e in log["events"]] == [("activate", "loader"),
+                                                      ("release", "loader")]
+    assert not _life(parts, "loader", inside).on  # not at once again
 
 
-def test_fleet_region_skips_when_slots_are_short():
-    from coaria.backends.genesis_fleet import LOADER_Y, _fleet_terrain
-    t = _fleet_terrain(_fleet_stub(**CAD).cfg)
-    sim = _region_fleet(t)
-    need = sim._rspecs["loader"].required(t)
-    sim.patch.spawn(t.__class__(1.0, 1.0, 0.1, (0.0, 0.0)), np.zeros((sim._gspec.budget - need + 1,
-                                                                       3)) + 9.0)
-    x0 = sim._gregions["loader"][0]
-    sim._region_life("loader", np.array([x0 + 0.5, LOADER_Y, 0.2]))
-    assert not sim._region_active["loader"] and sim.granular_log["region_skipped"]["loader"] == 1
+def test_fleet_region_skips_when_slots_are_short(monkeypatch, tmp_path):
+    from coaria.backends.genesis_fleet import LOADER_Y
+    sim, parts = _fleet(monkeypatch, tmp_path, 60000, loader="region")
+    (tool,) = parts.tools
+    need = tool.patch.required(sim.terrain)
+    sim.patch.spawn(HeightfieldTerrain(1.0, 1.0, 0.1, (0.0, 0.0)),
+                    np.zeros((sim.patch.spec.budget - need + 1, 3)) + 9.0)
+    _life(parts, "loader", (tool.patch.region[0] + 0.5, LOADER_Y, 0.2))
+    assert not tool.on and sim.granular_log["region_skipped"]["loader"] == 1
+
+
+def test_a_tool_that_leaves_its_region_spares_the_particles_of_the_other(monkeypatch, tmp_path):
+    from coaria.backends.genesis_fleet import LOADER_Y
+    sim, parts = _fleet(monkeypatch, tmp_path, 65536, loader="region", excavator="region")
+    pt, t = sim.patch, sim.terrain
+    total0 = t.total_volume()
+    ex, lo = (sim.particle_config.tools[n].region for n in ("excavator", "loader"))
+    none = {n: lambda p: np.zeros(len(p), bool) for n in ("excavator", "loader")}
+    a = _life(parts, "excavator", ((ex[0] + ex[2]) / 2, 0.0, 0.2), none)
+    n_exc = pt.n_active
+    b = _life(parts, "loader", (lo[0] + 0.5, LOADER_Y, 0.2))
+    assert a.on and b.on and pt.n_active > n_exc > 0
+
+    def inside(r):
+        p = pt.entity.pos[pt.entity.active]
+        return int(((p[:, 0] >= r[0]) & (p[:, 0] <= r[2]) & (p[:, 1] >= r[1])
+                    & (p[:, 1] <= r[3])).sum())
+    # settled particles of a region that is still on stay particles
+    n = inside(ex), inside(lo)
+    parts.after_step(sim._world._volumes)
+    assert (inside(ex), inside(lo)) == n and sim.granular_log["ledger_errors"] == 0
+    # one of the loader's lies in the bucket of the excavator
+    held = np.array([lo[0] + 0.5, LOADER_Y, 2.0])
+    p = pt.entity.pos
+    k = np.flatnonzero(pt.entity.active & (p[:, 0] > lo[0]) & (p[:, 0] < lo[2])
+                       & (p[:, 1] < lo[3]))[0]
+    pt.entity.pos[k] = held
+    parts._hold = lambda t, T: ((lambda p: np.linalg.norm(p - held, axis=1) < 1e-3)
+                                if t.member.name == "excavator" else none["loader"])
+    parts._life(b, b.targets())  # inside: nothing happens
+    assert b.on
+    _life(parts, "loader", (lo[2] + 0.5, LOADER_Y, 0.2))
+    assert a.on and not b.on and (inside(ex), inside(lo)) == (n[0], 1)
+    assert t.total_volume() == pytest.approx(total0, rel=1e-12)
+    parts.release_all(sim._world._volumes)
+    assert pt.n_active == 0 and not a.on and sim.granular_log["ledger_errors"] == 0
+    assert sim.total_volume() == pytest.approx(sim.v0, rel=1e-9)
+
+
+def test_what_two_buckets_hold_is_counted_for_each(monkeypatch, tmp_path):
+    sim, parts = _fleet(monkeypatch, tmp_path, loader="cut", excavator="cut")
+    t, pt = sim.terrain, sim.patch
+    pos = np.array([[2.0, 0.0, 3.0]] * 5 + [[9.0, -24.0, 3.0]] * 3)
+    t.height[0, 0] += 8 * VP / t.cell ** 2  # what becomes the 8 particles
+    parts.restart(t, sim._world._volumes)
+    t.height[0, 0] -= 8 * VP / t.cell ** 2
+    pt.spawn(t, pos)
+    parts._hold = lambda t, T: ((lambda p: p[:, 0] < 5.0) if t.member.name == "excavator"
+                                else (lambda p: p[:, 0] > 5.0))
+    parts.after_step(sim._world._volumes)
+    want = {"excavator": 5 * VP, "loader": 3 * VP}
+    assert {x.member.name: x.feeder.held_volume for x in parts.tools} == pytest.approx(want)
+    assert sim.granular_log["held_max_m3"] == pytest.approx(want)
+    assert sim.granular_log["ledger_errors"] == 0
 
 
 def test_release_selected_splits_payload_ground_and_keeps_the_rest():
@@ -332,13 +392,10 @@ def test_release_selected_splits_payload_ground_and_keeps_the_rest():
         == 0
 
 
-def test_fleet_summary_reports_the_region_scheme():
-    p = GranularProfile.from_dict({"solver": "mpm", "machines": {
-        "loader": {"tool": "region"}, "excavator": {"tool": "cut"}}})
-    sim = _fleet_stub(granular=p, device="gpu", **CAD)
-    sim._init_granular()
-    sim.patch = None
+def test_fleet_summary_reports_the_region_scheme(monkeypatch, tmp_path):
+    sim, _ = _fleet(monkeypatch, tmp_path, loader="region", excavator="cut")
     out = sim.granular_summary()
+    assert out["tools"] == ["excavator", "loader"] and set(out["regions"]) == {"excavator", "loader"}
     assert out["scheme"] == "region" and out["schemes"] == {"loader": "region",
                                                              "excavator": "cut"}
     assert out["kind"] == "mpm" and out["psize"] == 0.05
@@ -346,10 +403,7 @@ def test_fleet_summary_reports_the_region_scheme():
     import video_coverage
     rep = {"models": {"excavator": "cad_backhoe", "loader": "cad_wl"}, "particle_mode": out}
     assert video_coverage.classify(rep)[:2] == ("fleet_cad", "mpm_region")
-    c = GranularProfile.from_dict({"solver": "mpm", "machines": {"loader": {"tool": "cut"}}})
-    sim = _fleet_stub(granular=c, device="gpu", **CAD)
-    sim._init_granular()
-    sim.patch = None
+    sim, _ = _fleet(monkeypatch, tmp_path, loader="cut")
     rep["particle_mode"] = sim.granular_summary()
     assert rep["particle_mode"]["scheme"] == "cut"
     assert video_coverage.classify(rep)[1] == "mpm_cut"
@@ -357,3 +411,31 @@ def test_fleet_summary_reports_the_region_scheme():
     site = {"machine": "cad_dozer", "granular": "mpm",
             "particle_mode": {"kind": "mpm", "scheme": "cut", "psize": 0.05}}
     assert video_coverage.classify(site)[:2] == ("cad_dozer", "mpm_cut")
+
+
+def test_a_reset_starts_the_counts_anew(monkeypatch, tmp_path):
+    from coaria.backends.genesis_fleet import LOADER_Y
+    sim, parts = _fleet(monkeypatch, tmp_path, 60000, loader="region", excavator="cut")
+    parts.log["gpu_mem_mb"] = 7.0
+    first = deepcopy(sim.granular_summary())
+    x0 = sim.particle_config.tools["loader"].region[0]
+    assert _life(parts, "loader", (x0 + 0.5, LOADER_Y, 0.2)).on
+    feeder = next(t.feeder for t in parts.tools if t.feeder is not None)
+    feeder.phase = 3  # where in its cell the next cut puts its particles
+    assert sim.granular_log["events"] and sim.patch.stats["converted_m3"] > 0
+    parts.restart(sim.terrain, sim._world._volumes)
+    assert sim.granular_summary() == first and feeder.phase == 0
+
+
+@pytest.mark.parametrize("machine", ["excavator", "loader"])
+def test_every_particle_of_a_region_lies_in_it(monkeypatch, tmp_path, machine):
+    sim, parts = _fleet(monkeypatch, tmp_path, 60000, **{machine: "region"})
+    x0, y0, x1, y1 = sim.particle_config.tools[machine].region
+    before = sim.terrain.height.copy()
+    parts.tools[0].patch.validate(sim.terrain)
+    assert _life(parts, machine, ((x0 + x1) / 2, (y0 + y1) / 2, 0.2)).on
+    p = sim.patch.entity.pos[sim.patch.entity.active]
+    assert x0 < p[:, 0].min() and p[:, 0].max() < x1 and y0 < p[:, 1].min() and p[:, 1].max() < y1
+    n = sim.patch.n_active
+    parts._refresh([t.targets() for t in parts.tools])  # they rest on the ground, and stay
+    assert sim.patch.n_active == n and not np.array_equal(before, sim.terrain.height)

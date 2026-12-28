@@ -115,11 +115,6 @@ class GranularOptions:
     renderer: str = "rasterizer"  # the scene's renderer ("raytracer": surface for LuisaRender)
     cpic: bool = True  # MPM: required for the hollow bucket to hold material (probe)
     margin: float = 1.5  # m, particle domain beyond the region in x / y (bucket body room)
-    # rigid-rigid collision of the whole scene (RigidOptions.enable_collision). The site
-    # machines' particle mode turns it off: their tool proxies are driven kinematically and
-    # must not collide with the ground plane; particle coupling still works.
-    # The wheel loader keeps it on (wheels on the ground).
-    rigid_collision: bool = True
 
 
 MIN_TOOL_PARTICLES = 3  # particles across the bucket width a particle tool needs at least
@@ -174,17 +169,13 @@ def particle_domain(spec: GranularPatchSpec, opts: GranularOptions) -> tuple[tup
 
 
 def solver_scene_kwargs(spec: GranularPatchSpec, opts: GranularOptions) -> dict:
-    """Keyword arguments for gs.Scene that configure the particle solver of the patch (and
-    `rigid_options=RigidOptions(enable_collision=False)` when `opts.rigid_collision` is False;
-    a caller that sets its own rigid options keeps rigid_collision=True)."""
+    """Keyword arguments for gs.Scene that configure the particle solver of the patch."""
     import genesis as gs
     if opts.kind not in PARTICLE_KINDS:
         return {}
     lo, hi = particle_domain(spec, opts)
     recon = "levelset" if opts.vis == "levelset" else "splashsurf"
     out: dict = {}
-    if not opts.rigid_collision:
-        out["rigid_options"] = gs.options.RigidOptions(enable_collision=False)
     if opts.kind == "mpm":
         out["mpm_options"] = gs.options.MPMOptions(
             lower_bound=lo, upper_bound=hi, grid_density=opts.grid_density,
@@ -195,6 +186,23 @@ def solver_scene_kwargs(spec: GranularPatchSpec, opts: GranularOptions) -> dict:
         lower_bound=lo, upper_bound=hi, particle_size=spec.psize,
         vis=gs.options.PBDVisOptions(recon_backend=recon))
     return out
+
+
+def drawing_options(spec: GranularPatchSpec, opts: GranularOptions) -> dict:
+    """Keyword arguments for a `gs.Scene` that only draws the particles of `spec` and is never
+    stepped: a coarse grid without couplings, whose particles have the same bounds."""
+    import genesis as gs
+    kw = solver_scene_kwargs(spec, opts)
+    kw.pop("rigid_options", None)
+    if opts.kind == "mpm":
+        o, coarse = kw["mpm_options"], 1.0  # grid cells per m
+        # Genesis keeps the particles 3 grid cells within the solver bounds
+        pad = 3.0 / coarse - 3.0 / opts.grid_density
+        kw["mpm_options"] = gs.options.MPMOptions(
+            lower_bound=tuple(np.asarray(o.lower_bound) - pad),
+            upper_bound=tuple(np.asarray(o.upper_bound) + pad), grid_density=coarse,
+            particle_size=spec.psize, enable_CPIC=False, vis=o.vis)
+    return kw
 
 
 def in_domain(pos: np.ndarray, spec: GranularPatchSpec, opts: GranularOptions) -> np.ndarray:
@@ -275,11 +283,15 @@ class GenesisParticlePatch:
         # the overlay heightfield is computed only when a consumer reads it (the async renderer;
         # future LiDAR / depth). The sync renderer draws the particles themselves.
         self.want_overlay = True
-        self.stats = {"activations": 0, "releases": 0, "activate_ms": [], "release_ms": [],
-                      "read_ms": 0.0, "reads": 0, "to_payload_m3": 0.0, "to_ground_m3": 0.0,
-                      "to_outside_m3": 0.0, "n_outside": 0, "converted_m3": 0.0,
-                      "converted_last_m3": 0.0,
-                      "remainder_m3": 0.0, "active_mismatch": 0, "to_held_m3": 0.0}
+        self.stats = self._new_stats()
+
+    @staticmethod
+    def _new_stats() -> dict:
+        return {"activations": 0, "releases": 0, "activate_ms": [], "release_ms": [],
+                "read_ms": 0.0, "reads": 0, "to_payload_m3": 0.0, "to_ground_m3": 0.0,
+                "to_outside_m3": 0.0, "n_outside": 0, "converted_m3": 0.0,
+                "converted_last_m3": 0.0,
+                "remainder_m3": 0.0, "active_mismatch": 0, "to_held_m3": 0.0}
 
     # -------------------------------------------------------------- tensors
     def _t(self, a, dtype=None):
@@ -350,7 +362,9 @@ class GenesisParticlePatch:
         self._set_active(k)
 
     def reset(self) -> None:
-        """All particles parked; nothing held (the terrain is rebuilt by the backend)."""
+        """All particles parked, nothing held, counts from zero (the terrain is rebuilt by the
+        backend)."""
+        self.stats = self._new_stats()
         self._set_active(0)
         self.state = "idle"
         self.n_active = 0
@@ -494,9 +508,10 @@ class GenesisParticlePatch:
     def carry(self, select: Callable[[np.ndarray], np.ndarray], T_a: np.ndarray,
               T_b: np.ndarray) -> int:
         """Move the active particles that `select` (world positions -> mask) picks rigidly from
-        the tool pose T_a to T_b (4x4 world; positions only, velocities kept), for a kinematic
-        tool pose jump (the rigid grain pool's `carry_grains`). The ledger does not
-        change (same particles). Returns how many moved."""
+        the tool pose T_a to T_b (4x4 world), for a kinematic tool pose jump (the rigid grain
+        pool's `carry_grains`). They are at rest there: Genesis clears the velocity of the
+        particles it places. The ledger does not change (same particles). Returns how many
+        moved."""
         if self.state != "active" or not self.n_active:
             return 0
         pos = self.read_positions()
@@ -718,7 +733,7 @@ class GenesisParticlePatch:
 
 
 __all__ = ["GPU_ONLY", "GRANULAR_VIS", "MIN_TOOL_PARTICLES", "RAYTRACE_GRANULAR_VIS",
-           "GenesisParticlePatch", "GranularOptions", "check_tool_width", "granular_vis_note",
-           "in_domain", "particle_domain", "particle_surface", "reset_cpic_normals", "resolve_budget",
-           "resolve_grid_density", "solver_scene_kwargs", "srgb_to_linear",
-           "vis_for_renderer"]
+           "GenesisParticlePatch", "GranularOptions", "check_tool_width", "drawing_options",
+           "granular_vis_note", "in_domain", "particle_domain", "particle_surface",
+           "reset_cpic_normals", "resolve_budget", "resolve_grid_density", "solver_scene_kwargs",
+           "srgb_to_linear", "vis_for_renderer"]

@@ -277,6 +277,7 @@ class CutFeeder:
         self.pending = 0.0
         self.held_volume = 0.0
         self.carry = self.carried = 0.0
+        self.phase = 0
         if terrain is not None:
             self._unhook(terrain)
 
@@ -459,16 +460,20 @@ class BladeFeeder:
         self.armed = False
         self.pending = 0.0  # CutFeeder interface (the site refresh resets it)
         self.held_volume = 0.0  # m^3 in front of the blade at the last refresh (set by caller)
-        self.phase = 0
         self.carry = 0.0  # m^3 put back onto the slab cells by the last convert
-        self.carried = 0.0  # totals over the whole run (not cleared by reset)
+        self._terrain: Any = None
+        self.clear_totals()
+
+    def clear_totals(self) -> None:
+        """At the start of an episode."""
+        self.phase = 0
+        self.carried = 0.0
         self.converted = 0.0  # m^3 turned into particles
         self.n_converted = 0
-        self._terrain: Any = None
 
     def reset(self, terrain: Any | None = None) -> None:
-        """Disarm. The totals (`converted`, `n_converted`, `carried`) count over the whole run
-        (the site calls reset before its final ledger, `SiteSimulator.release_patch`)."""
+        """Disarm. The totals (`converted`, `n_converted`, `carried`) stay: the site calls this
+        before its final ledger (`SiteSimulator.release_patch`)."""
         self.armed = False
         self.pending = self.held_volume = self.carry = 0.0
 

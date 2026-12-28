@@ -69,17 +69,13 @@ def test_constant_force_above_friction_does_not_push_back(ratio):
 
 # ---------------------------------------------------------------- options
 def test_physical_truck_takes_the_mpm_dump():
-    """Physical x MPM (dump, 0.05 and 0.1 m) is accepted (constructed only, no
-    build); the particle scene keeps rigid collision for the physical machine."""
+    """Dynamic truck with MPM (dump, 0.05 and 0.1 m): constructed only, no build."""
     for kw in ({}, {"granular_psize": 0.1, "granular_grid_density": 5}):
         cfg, _ = build_scenario("cad_truck", motion="dynamic", granular="mpm", device="gpu",
                                 **kw)
         sim = SiteSimulator(cfg)
         assert sim.physical and sim.particles and not sim._built
         assert cfg.granular_scene == "dump"
-        assert sim._granular_opts().rigid_collision
-    kin, _ = build_scenario("cad_truck", granular="mpm", device="gpu", motion="kinematic")
-    assert not SiteSimulator(kin)._granular_opts().rigid_collision  # unchanged (proxies MJCF)
 
 
 def test_motion_value_is_checked_and_the_default_is_dynamic():

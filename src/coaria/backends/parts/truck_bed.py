@@ -37,10 +37,11 @@ class Bed(NamedTuple):
 class HingedBed:
     """Tipping bed of a dump truck (`unit`: a `site_unit.SiteUnit` of that kind) with its load in
     the frame of the bed link, so the load tips with it. `rim`: what is heaped above a board falls
-    over it (from the next `clear` on); without it the load has no limit. `overflow`: how much did
+    over it (from the next `clear` on); without it the load has no limit. `pours`: a tipped bed pours
+    (not while its load is particles). `overflow`: how much did
     [m3] since the last `clear`. `settle_every`: ticks between two relaxations of the load."""
 
-    rim = True
+    rim = pours = True
     settle_every = 1
 
     def __init__(self, unit, material: Material, relaxation: str = "isotropic") -> None:
@@ -73,8 +74,9 @@ class HingedBed:
         self._ticks += 1
         if self.load.volume <= 0.0:
             return
-        pour_tipped(self.load, self.T, self.unit.spec.extra["vessel_lip"], self.tip, dt, terrain,
-                    grains)
+        if self.pours:
+            pour_tipped(self.load, self.T, self.unit.spec.extra["vessel_lip"], self.tip, dt,
+                        terrain, grains)
         if due:
             self.overflow += settle_bed(self, terrain, iterations=2, rate=0.3)
 

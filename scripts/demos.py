@@ -384,6 +384,10 @@ def cmd_record(args) -> int:
     failed = []
     for i, s in enumerate(rows, 1):
         c = s.cell
+        no = demo_manifest.quality_unsupported(c.machine, c.method, c.quality, m)
+        if no:
+            print(f"[{i}/{len(rows)}] {c.id} skipped: {no}", flush=True)
+            continue
         out = out_root / c.id
         cmd = [*wrapper, sys.executable, *c.argv, "--out", str(out)]
         why = ", ".join(s.reasons) if s.state != "ok" else "--force"

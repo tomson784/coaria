@@ -48,7 +48,7 @@
 |---|---|---|---|---|
 | T0 | `--granular t0`（既定） | 今までと同じ高さ場 | CPU / GPU | 既定 |
 | MPM | `--granular mpm` | 掘削のまわりの局所の土（Drucker-Prager の砂、`MPM.Sand`、未校正） | GPU のみ | 主な実験 |
-| PBD | `--granular pbd` | **液体として振る舞う材料**（泥水・スラリーの見た目と挙動、`PBD.Liquid`）。土ではない | GPU（CPU は警告つきで起動するが未計測） | 比較用（デモには出さない。コードの経路だけ） |
+| PBD | `--granular pbd` | **液体として振る舞う材料**（泥水・スラリーの見た目と挙動、`PBD.Liquid`）。土ではない | GPU のみ | 比較用（デモには出さない。コードの経路だけ） |
 
 提供しないもの: 全山の MPM、MPM の既定化、CPU の MPM、粒子と剛体粒プールの同時使用（粒子モードではプールは自動で 0。`--grains N` の明示と `coarse_rock` は起動時にエラー。fleet ではどちらかの道具が `cut` ならプールは全体で 0、`--grains N` の明示は材料によらずエラー）、PBD.Particle・PBD.Elastic、複数台（`genesis_fleet`）での荷台の粒子（`bed: unload`。道具の粒子は `cut` が §7.3、`region` が §9.2）、cad_dozer・cad_backhoe・cad_truck の PBD、粒子の点群の ROS 2 トピック。理由: 全山の MPM と CPU の MPM は実時間から遠い。粒子とプールを同時に使うと、台帳の欄と結合の設定が重なる。PBD.Particle は粒子どうしが衝突しないので山を作れない。PBD.Elastic は剛体との接触に摩擦がない。cad_dozer・cad_backhoe・cad_truck の MPM 版は §6 にあります。
 
@@ -116,7 +116,7 @@ Python からは `GenesisWLConfig(granular="mpm", device="gpu", ...)` で同じ�
 
 ### 3.4 表示とセンサー
 
-- 同期の描画（`--render sync`）と遅延の描画（`--render deferred`、`run_dig.py` の既定）: 物理の scene の粒子を Genesis が描きます（球か levelset）。遅延の描画も `step()` の中で描き、画像を次のカメラの tick で読み出すだけです。T0 の地形のメッシュは、領域の中では端数だけ（ほぼ平ら）になります。
+- 同期の描画（`--render sync`）と遅延の描画（`--render deferred`、`run_dig.py` の既定）: 粒子の位置を描画用の別の scene（step しない）へ写して描きます（球か levelset）。遅延の描画も `step()` の中で描き、画像を次のカメラの tick で読み出すだけです。T0 の地形のメッシュは、領域の中では端数だけ（ほぼ平ら）になります。
 - 非同期の描画（`--render async`）: 描画のプロセスに粒子のソルバーはありません。粒子の位置から作る**代理の高さ場**を T0 に重ねて送ります。升ごとに、**地面につながった粒子の積み重なり**の一番上 + psize/2 を取り、3×3 で平滑化します。積み重なりは、一番下の粒子が T0 の面から 3·psize 以内にあり、上下の粒子の間が 3·psize 以内のものです。それより上（落ちている・飛んでいる・バケットに乗っているが判定に入らない粒子）は数えません。宙の粒子が升の全体を持ち上げて垂直の壁のように見えるのを避けるためです。**バケットの中の粒子は非同期の画像に出ません**（既知の制約）。
 - 代理の高さ場は、読む側があるときだけ作ります（`GenesisParticlePatch.want_overlay`）。読む側は、非同期の描画（genesis_wl）と、設定した LiDAR（genesis_wl、genesis_site）です。同期・遅延の描画で LiDAR がないときは粒子そのものを描くので作らず、`surface_heights()` は None を返します。複数台のデモでは作りません。将来、深度画像で `display_height` を読むときは、この旗を立てる必要があります。
 - 地表を読むセンサー・表示は、T0 の `height` ではなく代理の高さ場を重ねた地表（`display_height`）を読む決まりです。LiDAR（`backends/lidar_producer.py`）はこれに従い、genesis_wl と genesis_site の `_display_terrain()`（`OverlayTerrainView`。パッチがないときは T0 だけ）を走査します。
@@ -210,10 +210,10 @@ Genesis の粒子のソルバーだけを確かめる小さな計測（probe）�
 - substeps 2 は Genesis の推奨より大きい。計測した速さ（接近 1.5 m/s）では NaN も喪失もなかったが、もっと速いバケットでの余裕は未確認。
 - 粒子と剛体粒プールは同時に使えない。粒子モードではプールが自動で 0 になる（`--grains N` の明示と `coarse_rock` は起動時にエラー）。
 - 非同期の描画では、バケットの中の粒子が見えない。代理の高さ場は台帳ではない。
-- レイトレーサ（`--renderer raytracer`）では、粒子を球ではなく再構成した面（`levelset`）で描く。Genesis 1.5.0 のレイトレーサは粒子（`Points`）を描けない。
+- レイトレーサ（`--renderer raytracer`）と粒子は同時に使えない（`run_dig.py`、`run_site.py`、`run_fleet.py` とも、起動時にエラー）。
 - 粒子は T0 の山を見ない（T0 は Genesis の衝突体ではない）。
 - `face` の継ぎ目での崩れ、ROS 込みの RTF、実時間モード（`--realtime`、`--render async-drop`）での有効化の停止の影響、ばらつき（複数回の計測）は未確認。
-- 有効化はリセットごとに起きる（`run_dig.py` は `connect` と `reset` で 2 回リセットするので、報告の `activations` は 2 になる）。
+- 有効化はリセットごとに起きる。報告の数（`activations` など）は、最後のリセットから数える。
 - Genesis 1.5.0 の内部用・非推奨の機能（`gs.morphs.Nowhere`、`surface.vis_mode="particle"`）と、PBD の ρ の扱いに頼っている（[genesis_vs_original.md §4.2](genesis_vs_original.ja.md)）。版を上げるときに確かめ直す。
 
 ## 6. cad_dozer・cad_backhoe・cad_truck の粒子版（`run_site.py`、実験）
@@ -233,9 +233,9 @@ Genesis の粒子のソルバーだけを確かめる小さな計測（probe）�
 
 しくみ:
 
-- 粒子モードのときだけ、現場の scene を `gs.gpu`・重力あり・`RigidOptions(enable_collision=False)` で作り、毎 tick（100 Hz）`scene.step()` を呼びます。毎フレームの scene の作り直しはしません。
-- 表示用の URDF は固定で、衝突はない。粒子に触れるのは別の**道具の代理物体**（自由関節、`gravity_compensation=1`）だけで、毎 tick `set_qpos(zero_velocity=False)` と `set_dofs_velocity([v_world, Rᵀ ω_world])` で運動学の姿勢と速度を与えます。粒子からの反力は機械に返しません。
-- 動力学的な型（`--motion dynamic`）: scene は剛体の衝突を残し（`RigidOptions(enable_self_collision=False)`）、機械・転輪・支持板・荷台は `needs_coup=False` で粒子と作用しません。粒子に触れるのは同じ代理物体（MeshSet、剛体の接触は持たない）で、前の tick からのねじれで次の姿勢へ外挿して置き、step の後のシミュレーションの道具との差を `proxy_tool_err_max_m` に書きます。代理を使う機械には、動力学的な型でも粒子からの反力は返しません（領域の中では T0 の反力も 0）。掘削の運動学的な型の cad_wl（`run_dig.py --motion kinematic --granular mpm`）も同じバケットの代理で MPM を使えます（PBD はエラー）。複数台の動力学的なホイールローダーは代理なしで、機体のバケットが粒子と連成します（粒子の力がバケットに掛かる）。
+- 粒子モードのときだけ、物理の scene を `gs.gpu`・重力ありで作り、毎 tick（`physics_hz`。20 の倍数で、既定は 100 Hz）`scene.step()` を呼びます。代理物体は接触のマスクで剛体の接触から外します。毎フレームの scene の作り直しはしません。
+- 表示用の URDF は固定で、衝突はない。粒子に触れるのは別の**道具の代理物体**（MeshSet、自由関節、`gravity_compensation=1`、剛体の接触は持たない）だけで、毎 tick `set_qpos(zero_velocity=False)` と `set_dofs_velocity([v_world, Rᵀ ω_world])` で運動学の姿勢と速度を与えます。粒子からの反力は機械に返しません。
+- 動力学的な型（`--motion dynamic`）: 機械・転輪・支持板・荷台は `needs_coup=False` で粒子と作用しません。粒子に触れるのは同じ代理物体で、前の tick からのねじれで次の姿勢へ外挿して置き、step の後のシミュレーションの道具との差を `proxy_tool_err_max_m` に書きます。代理を使う機械には、動力学的な型でも粒子からの反力は返しません（領域の中では T0 の反力も 0）。掘削の運動学的な型の cad_wl（`run_dig.py --motion kinematic --granular mpm`）も同じバケットの代理で MPM を使えます（PBD はエラー）。複数台の動力学的なホイールローダーは代理なしで、機体のバケットが粒子と連成します（粒子の力がバケットに掛かる）。
 - 台帳は §3.1 と同じ部品です。制御周期ごとに検査します。
 - 代理物体の板の寸法（ブレード・あおり）は暫定で、実機とは照合していません。cad_dozer のブレードの代理は描いた排土板の前の面の上にあります。`BucketGeometry.blade_face_xz` は、刃先から上端まで 1 cm ごとに、表示のメッシュの断面（ブレードの幅にわたる 9 断面の中央値）でいちばん前の点を取り、5 mm 以内で 8 本の線分にまとめたものです（`bucket_outline.blade_face_outline`）。板にするときは面を 3 cm 以内でさらにまとめ（3 本の線分。継ぎ目はへこんでいるので、弦は描いた面より最大 2.3 cm 前、CPU）、面の後ろに厚さ 5 cm、継ぎ目で重なるように 5 cm 長くした 3 枚の板を置きます（いちばん下の板は刃先より 2.5 cm 下まで）。端の板は面の凸包で、描いた端板の内側に収まります（`tool_plates.blade_face_plates`）。押している間、粒子の表面は描いた面の 0.03 m 後ろ〜0.00 m にあり、粒子は描いた面に最大で半径ほど重なります（GPU、各 1 回）。T0 の側（外形、刃先、上端、push の方式）は代理とは別で、T0 の外形を使います。`cut` の方式（§9.1）では、刃先の後ろ 0.37 m まで、つまりブレード全体の下にある粒子を押している粒子として数えます（0.05 m + 刃先から後ろのブレードの T0 の外形の奥行き 0.32 m。面は刃先より最大 0.185 m 後ろ）（`BladeFeeder.hold_behind`、`blade_hold_behind`）。
 
@@ -369,7 +369,8 @@ scripts/run_fleet.py --models cad --motion kinematic --device gpu --granular-con
 
 - `tool: cut` の機械が **1 つの MPM の箱**を共有します（Genesis の scene に MPM のソルバーは 1 つ）。箱はそれぞれの領域を囲む最小の直方体です。既定の領域は、バックホウが山とトラック A の荷台を含む範囲、ローダーが山の掘削面のまわりです。2 台とも `cut` だと、箱は約 14 × 33 × 5.3 m になります。
 - 荷台は高さ場のままです（fleet では `bed: t0` だけ）。荷台に落ちた粒子はその荷台の積荷になります。
-- 道具の代理物体は `gs.morphs.MeshSet`（板ごとの凸の形）で、トラック・地面・ほかの代理物体とは剛体として接触しません。fleet のトラックは剛体なので、`run_site.py` のように剛体の衝突をすべて切ることはできません。
+- 粒子を動かすのは、1 台のときと同じ `scene_particles.SceneParticles` です。道具ごとに自分の領域があり、始まりと終わりも別々です。ある道具が終わっても、ほかの道具が持っている粒子と、ほかの道具の有効な `region` のパッチの中の粒子はそのまま残ります。
+- 道具の代理物体は `gs.morphs.MeshSet`（板ごとの凸の形）で、トラック・地面・ほかの代理物体とは剛体として接触しません。
 - MPM の substeps は格子に合わせて自動で増えます（格子 10 で 5、格子 20 で 10）。指定より増やしたときは `SubstepsRaisedWarning` を出し、report.json の `particle_mode` に `mpm_substeps_requested` / `mpm_substeps_used` を残します。
 - 粒子は GPU のみです。`bed: unload` は起動時のエラーになります。`tool: region` も使えます（§9）。
 
@@ -519,7 +520,7 @@ scripts/run_site.py --machine cad_dozer --motion kinematic --granular-config con
 ### 9.2 fleet の `region`
 
 - `tool: region` のローダー・バックホウは、刃先が自分のパッチに入ると、パッチの T0 の柱を静止した粒子にします。刃先が出るとバケットの粒子はその機械の T0 の積荷へ、パッチの中のほかの粒子は下の升へ戻ります（単体のホイールローダーの `region` と同じ）。1 つの MPM の箱を `cut` の機械と共有できます。
-- パッチ（`genesis_fleet.default_region_patch`）: ローダーは山の掘削面（3 本の掘削線を覆う幅、奥行きは上限に合わせて縮める）、バックホウは掘削の範囲。粒子の上限を `region` の機械の数で等分した数に収めます。バックホウはパッチの中で T0 のバケットを止めます（`run_site.py` と同じ）。
+- パッチ（`genesis_fleet.default_region_patch`）: ローダーは山の掘削面（3 本の掘削線を覆う幅、奥行きは上限に合わせて縮める）、バックホウは掘削の範囲。粒子の上限を `region` の機械の数で等分した数に収め、端は地形の升の境にそろえます。バックホウはパッチの中で T0 のバケットを止めます（`run_site.py` と同じ）。
 - report.json の `particle_mode.scheme` は `region`（機械ごとは `schemes`）。
 
 ```bash
@@ -527,18 +528,19 @@ scripts/run_fleet.py --models cad --motion kinematic --device gpu --granular-con
     --cameras overview,ego_excavator,ego_loader,ego_truck_b --stream-video --render sync
 ```
 
-計測（1 回、genesis-world 1.5.0、上のコマンド、カメラ 4 台 640×360・20 Hz・同期の描画、既定の 6 サイクル・2 回の積込み、95.9 s）:
+計測（1 回、genesis-world 1.5.0、上のコマンド、カメラ 4 台 640×360・20 Hz・同期の描画、既定の 6 サイクル・2 回の積込み、106.75 s）:
 
 | 項目 | ローダー | バックホウ |
 |---|---|---|
-| パッチ | x 8.2〜10.0、y −26.875〜−21.125（3.62 m³） | x 1.1〜5.2、y ±1.14（4.04 m³） |
-| 有効化 | 2 回（28,936 個、16,842 個） | 7 回（各 28,887〜32,308 個） |
-| 解放でバケットの積荷へ | 1.138 / 0.181 m³ | 0〜0.026 m³（最大 0.059 m³） |
-| トラックの積荷 | B 8.448 m³（T0 のみ 8.470、`cut` 8.456、§8.2 の別の実行） | A 0.058 m³（§7.4 の T0 0.063・`cut` 0.018 は 2 サイクルの実行で比べられない） |
+| パッチ | x 8.2〜10.0、y −26.8〜−21.2 | x 1.0〜5.0、y ±1.2 |
+| 有効化 | 2 回（28,478 個、17,901 個） | 7 回（各 28,966〜30,181 個） |
+| 解放でバケットの積荷へ | 1.101 / 0.215 m³ | 0〜0.010 m³（解放の前にバケットに入っていた量は最大 0.058 m³） |
+| トラックの積荷 | B 8.132 m³（このほか 1.870 m³ が荷台の壁を越えた） | A 0.031 m³ |
 
-- 台帳の誤差 0 件（1918 回、最大相対誤差 1.2e-15）、NaN・領域の外 0、代理物体の追従誤差の最大 0.90 mm、`proxy_jumps` なし。RTF 0.21（カメラ 4 台、`--stream-video`）、GPU メモリ 2208 MB（report.json）、RSS の最大 3.6 GB。粒子にした量の合計 32.8 m³ のうち 29.5 m³ が地面へ戻った。
+- 台帳の誤差 0 件（2135 回、最大相対誤差 3.5e-16）、NaN・領域の外 0、代理物体の追従誤差の最大 0.23 mm。RTF 0.35（カメラ 4 台、`--stream-video`）、GPU メモリ 2411 MB（report.json）。粒子にした量の合計 31.8 m³ のうち 28.7 m³ が地面へ戻った。
 - ローダー: 刃先がパッチに入ると掘削面が粒子になり、バケットの前に粒子が入る。奥行き 1.5 m を越えると解放され、その先は T0 で掘る（単体の face と同じ）。解放のあと、パッチの縁に T0 の垂直な壁が残る（画像で確認）。
 - バックホウ: パッチの粒子は崩れて掘削面が平らに広がり、バケットにはほとんど入らない。**fleet のバックホウの運搬量の評価には T0 を使ってください**（§7.4 と同じ）。
-- 0.1 m（`fleet_region_0.1.yaml`）は GPU で流していません。
 
-確かめていないこと: 再現性（各 1 回）、RTF のばらつき、パッチの縁の見え方、材料の校正、ROS 込みの RTF。
+- トラックの積荷は、小さな違いで変わります。動力学的な型で、ローダーの出発位置を最大 5 mm ずらして 10 回流すと、トラック B の積荷は 4.8〜7.4 m³（平均 5.6）でした。
+
+確かめていないこと: 材料の校正、ROS 込みの RTF。

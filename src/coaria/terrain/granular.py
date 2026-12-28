@@ -153,6 +153,15 @@ class GranularPatchSpec:
         i1, j1 = min(i1, terrain.nx), min(j1, terrain.ny)
         return slice(i0, max(i0, i1)), slice(j0, max(j0, j1))
 
+    def outline(self, terrain: Any) -> tuple[float, float, float, float]:
+        """The region widened or cut to the edges of its cells: no particle that
+        `columns_to_particles` makes lies outside it."""
+        si, sj = self.cells(terrain)
+        c = terrain.cell
+        return tuple(round(float(v), 9) for v in (
+            terrain.x0 + si.start * c, terrain.y0 + sj.start * c,
+            terrain.x0 + si.stop * c, terrain.y0 + sj.stop * c))
+
     def counts(self, terrain: Any) -> np.ndarray:
         """Particles per region column that `columns_to_particles` would create now, shape of
         the region cells. Coarse particles (psize = k cell, k >= 2): the count of each k x k

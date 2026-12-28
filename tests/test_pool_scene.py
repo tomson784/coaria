@@ -2,7 +2,6 @@
 steps, and what each scene passes to them. Stub scenes; the last test builds a small wheel-loader
 scene in Genesis (host CPU backend; skipped without Genesis)."""
 import sys
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -10,7 +9,7 @@ import pytest
 np = pytest.importorskip("numpy")
 pytest.importorskip("trimesh")
 
-from coaria.backends import fleet_own_scene, genesis_fleet, genesis_wl, wl_own_scene
+from coaria.backends import fleet_own_scene, genesis_fleet, genesis_wl
 from coaria.backends.genesis_tool_proxy import PROXY_MASK
 from coaria.backends.parts import pool_scene as PS
 from coaria.backends.parts.loader_kinematics import POOL_JUMP_SPEED
@@ -191,8 +190,8 @@ def scene_log(monkeypatch):
     """Records what is added to the scene instead of adding it: proxies, pools, other bodies."""
     log = []
 
-    def proxy(scene, plates, name, out_dir, **kw):
-        log.append(("proxy", name, repr(list(plates)), Path(out_dir), kw))
+    def proxy(scene, plates, name):
+        log.append(("proxy", name, repr(list(plates))))
         return _Proxy(name)
 
     def pool(host, n, conaffinity=None):
@@ -203,9 +202,6 @@ def scene_log(monkeypatch):
     gs = SimpleNamespace(morphs=SimpleNamespace(Box=lambda **kw: kw))
     monkeypatch.setitem(sys.modules, "genesis", gs)
     return log
-
-
-PROXY_KW = {"visible": False, "body": "meshset"}
 
 
 @pytest.mark.parametrize("physical", [False, True])
@@ -220,8 +216,7 @@ def test_fleet_adds_its_proxies_then_the_pool_then_the_shelf(scene_log, tmp_path
               "loader": TP.bucket_plates(MODELS["cad_wl"].bucket)}
     tools = ["excavator"] if physical else ["excavator", "loader"]  # its bucket is hollow
     assert list(sim.proxies) == tools
-    assert scene_log[:-2] == [("proxy", f"{n}_proxy", repr(list(plates[n])),
-                               tmp_path / "proxy", PROXY_KW) for n in tools]
+    assert scene_log[:-2] == [("proxy", f"{n}_proxy", repr(list(plates[n]))) for n in tools]
     assert scene_log[-2] == ("pool", sim, 7, 0xFFFF | PROXY_MASK)
     assert sim.pool.generic_opening is True
     assert scene_log[-1][0] == "body" and scene_log[-1][1]["pos"] == genesis_fleet.POOL_SHELF[0]
@@ -235,8 +230,8 @@ def test_site_adds_its_proxies_then_the_pool(scene_log, tmp_path, machine, proxy
     sim._add_pool_entities()
     want = []
     if proxy:
-        plates = repr(list(sim._proxy_plates()[proxy][0]))
-        want = [("proxy", proxy, plates, tmp_path / "proxy" / machine, PROXY_KW)]
+        plates = repr(list(PS.proxy_plates(sim.spec.kind, sim.spec.tool.geometry)))
+        want = [("proxy", proxy, plates)]
     assert list(sim.proxies) == ([proxy] if proxy else [])
     assert scene_log == [*want, ("pool", sim, 9, 0xFFFF | PROXY_MASK)]
     assert sim.pool.generic_opening is True
@@ -338,35 +333,34 @@ def test_site_pool_tick_carries_over_a_jump_and_drives_the_proxy():
     assert pool.log[6][0] is cur["bucket_proxy"] and sim.pool_log["tool_jumps"] == 2
 
 
-@pytest.mark.parametrize("with_pool", [True, False])
-def test_fleet_drives_carry_only_with_the_pool(with_pool):
+def test_fleet_drives_carry_the_grains():
     geoms = {"excavator": site_machine("cad_backhoe").tool.geometry,
              "loader": MODELS["cad_wl"].bucket}
     pool = _Pool(pos=[_inside(geoms["loader"])])
     prev = {"excavator": _T(40.0), "loader": _T()}
     now = {"excavator": _T(40.01), "loader": _T(0.0, 0.0, 0.13)}
-    sim = _fleet(pool=pool if with_pool else None, scene=pool.scene, _T_prev=prev,
+    sim = _fleet(pool=pool, scene=pool.scene, _T_prev=prev,
                  proxies={n: _Proxy() for n in prev}, _tool_T=now.get,
                  _tool_geom=geoms.get, pool_log=fleet_own_scene._new_pool_log())
     sim._drive_proxies()
     (ea, eb, dt), = sim.proxies["excavator"].log
     assert ea is prev["excavator"] and eb is now["excavator"] and dt == DT
     (la, lb, _), = sim.proxies["loader"].log
-    assert la is (now if with_pool else prev)["loader"] and lb is now["loader"]
-    assert sim.pool_log["carried"] == sim.pool_log["tool_jumps"] == int(with_pool)
-    assert pool.pos[0, 2] - _inside(geoms["loader"])[2] == pytest.approx(0.13 * with_pool)
+    assert la is now["loader"] and lb is now["loader"]
+    assert sim.pool_log["carried"] == sim.pool_log["tool_jumps"] == 1
+    assert pool.pos[0, 2] - _inside(geoms["loader"])[2] == pytest.approx(0.13)
     assert sim._T_prev == now
 
 
 @pytest.mark.parametrize("grains, patch", [(True, False), (False, True), (False, False)])
 def test_wheel_loader_carries_the_grains_or_the_particles(grains, patch):
-    be = object.__new__(wl_own_scene.OwnSceneLoader)
+    be = object.__new__(genesis_wl.GenesisWheelLoaderBackend)
     be.spec = MODELS["cad_wl"]
     pool, moved = _Pool(pos=[_inside(be.spec.bucket)]), []
     be.scene, be.grains, be.proxy = pool.scene, pool if grains else None, _Proxy()
-    be.patch = SimpleNamespace(carry=lambda fn, a, b: moved.append((fn, a, b)) or 6) \
-        if patch else None
-    be._in_bucket_fn = lambda pose: pose
+    be.particles = patch
+    be._host = SimpleNamespace(particles=SimpleNamespace(
+        carry=lambda a, b: moved.append((a, b)) or 6))
     be.proxy_log = {"tool_jumps": 0, "carried": 0}
     start, a, b = _T(), _T(0.03), _T(0.03, 0.0, 0.13)
     be._T_prev = start
@@ -382,8 +376,8 @@ def test_wheel_loader_carries_the_grains_or_the_particles(grains, patch):
     want = {"tool_jumps": 1, "carried": int(grains)}
     if patch:
         want["carried_particles"] = 6
-        (pose, T_a, T_b), = moved
-        assert T_a is a and T_b is b and np.array_equal(pose.origin, a[:3, 3])
+        (T_a, T_b), = moved
+        assert T_a is a and T_b is b
     assert be.proxy_log == want
 
 
@@ -405,20 +399,6 @@ def test_pool_updates_log_the_tracking_errors():
     assert sim.pool_log["proxy_jumps"] == [(7.0, "loader", 0.3, 4.0)]
 
 
-def test_fleet_particle_refresh_logs_the_tracking_errors():
-    nothing = lambda *a, **k: None
-    patch = SimpleNamespace(state="active", _pos=None, merge=nothing, update=nothing,
-                            read_positions=lambda: np.empty((0, 3)))
-    sim = SimpleNamespace(patch=patch, terrain=None, _gspec=SimpleNamespace(psize=0.1),
-                          _gtool_targets=dict, _gtools={}, _region_active={}, trucks=[],
-                          feeders={}, t=9.0, _ledger_check=nothing,
-                          proxies={"excavator": _Proxy(errors=[(0.4, 5.0)])},
-                          granular_log={"proxy_err_max_m": 0.1, "proxy_jumps": []})
-    fleet_own_scene.OwnSceneFleet._granular_refresh(sim)
-    assert sim.granular_log == {"proxy_err_max_m": 0.4,
-                                "proxy_jumps": [(9.0, "excavator", 0.4, 5.0)]}
-
-
 # ---------------------------------------------------------------- Genesis (host CPU)
 @pytest.mark.parametrize("motion", ["kinematic", "dynamic"])
 def test_wheel_loader_pool_in_a_scene(motion, tmp_path):
@@ -436,7 +416,7 @@ def test_wheel_loader_pool_in_a_scene(motion, tmp_path):
         if motion == "kinematic":
             assert mask == {0xFFFF | PROXY_MASK}
             assert (t.cut_sink, t.spill_sink) == (be._calm_cut_sink, be._calm_spill_sink)
-            assert be.proxy.name == "bucket_proxy" and be.proxy.body == "meshset"
+            assert be.proxy.name == "bucket_proxy"
             assert be.proxy.stats["drives"] == 1  # the reset's: the warm-up is not counted
         else:  # its own hollow bucket carries the grains
             assert mask == {0xFFFF} and be.proxy is None

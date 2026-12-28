@@ -39,6 +39,13 @@ def test_every_supported_soil_pair_has_an_ego_cell():
             assert ((mk, meth) in have) == (dm.unsupported(mk, meth) is None), (mk, meth)
 
 
+def test_particles_cannot_be_recorded_with_the_ray_tracer():
+    off = {(c.machine, c.method, c.quality) for c in dm.cells()
+           if dm.quality_unsupported(c.machine, c.method, c.quality)}
+    assert ("cad_wl", "mpm_cut", "raytrace") in off and len(off) == 14
+    assert all(m.startswith("mpm") and q == "raytrace" for _, m, q in off)
+
+
 def test_report_of_a_cell_matches_it_and_only_it():
     cell = next(c for c in dm.cells() if c.id == "cad_wl_pool_fast_ego")
     r = {"model": "cad_wl", "material": "soil", "dynamic_layer": "rigid_pool", "rock_pool": 60,
