@@ -24,6 +24,16 @@ def test_ng_and_warnings():
     assert dc.summary(f).startswith("❗ NG 5")
 
 
+def test_particles_that_left_the_terrain_are_reported_once():
+    """`patch.to_outside_m3` counts them all, also those that no release (`events`) had."""
+    events = [["release", 1.0, 2.0, {"outside_m3": 0.2}]]
+    one = [("注意", "粒子が領域の外へ 0.300 m³")]
+    for ev in ([], events):
+        assert dc.check_report({"particle_mode": {"patch": {"to_outside_m3": 0.3},
+                                                  "events": ev}}) == one
+    assert dc.check_report({"particle_mode": {"patch": {"to_outside_m3": 0.0}, "events": []}}) == []
+
+
 def test_fleet_fields_and_limits():
     r = {"truck_a": {"load_m3": 0.5, "rim_overflow_m3": 0.0},
          "truck_b": {"load_m3": 8.0, "rim_overflow_m3": 2.0},

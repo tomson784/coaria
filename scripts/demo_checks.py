@@ -56,10 +56,14 @@ def check_report(r: dict, limits: dict | None = None) -> list[tuple[str, str]]:
         out.append(("NG", f"粒子の台帳の誤差 {pm['ledger_errors']} 件"))
     if (pm.get("nonfinite_max") or 0) > 0:
         out.append(("NG", f"粒子の位置が NaN・無限大（最大 {pm['nonfinite_max']} 個）"))
-    for ev in pm.get("events") or []:
-        if (isinstance(ev, list) and len(ev) >= 4 and isinstance(ev[3], dict)
-                and (_num(ev[3].get("outside_m3")) or 0) > lim["outside_m3"]):
-            out.append(("注意", f"粒子が領域の外へ {ev[3]['outside_m3']:.3f} m³"))
+    patch = pm.get("patch") if isinstance(pm.get("patch"), dict) else {}
+    lost = _num(patch.get("to_outside_m3"))  # of the whole episode
+    lost = [_num(ev[3].get("outside_m3")) or 0.0 for ev in pm.get("events") or []
+            if isinstance(ev, list) and len(ev) >= 4 and isinstance(ev[3], dict)
+            ] if lost is None else [lost]
+    for v in lost:
+        if v > lim["outside_m3"]:
+            out.append(("注意", f"粒子が領域の外へ {v:.3f} m³"))
     # rigid grains (genesis_wl: grain_stats, formerly rock_stats; site / fleet: grain_pool.stats)
     stats = report_value(r, "grain_stats", "rock_stats")
     if not isinstance(stats, dict) and isinstance(r.get("grain_pool"), dict):
