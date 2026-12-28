@@ -91,13 +91,15 @@ STARTS = ("edge", "reset", "both")
 class ParticleTool:
     """How the material of one machine becomes particles (module docstring). `start` of a region:
     "edge" (the cutting edge enters it), "reset" (once, at the reset) or "both". `spawn` of a cut
-    with a bucket: "bucket" (on a lattice in it) or "cut" (where it was cut). `region`
-    (x0, y0, x1, y1) [m]: where the tool works with particles, None: that of the patch."""
+    with a bucket: "bucket" (on a lattice in it) or "cut" (where it was cut). `payload_tol`:
+    the T0 dump of a bucket leaves a rest that dies away geometrically, which must not keep the
+    next particles from starting. `region` (x0, y0, x1, y1) [m]: where the tool works with
+    particles, None: that of the patch."""
     scheme: str
     start: str = "edge"
     spawn: str = "bucket"
     cooldown_s: float = 0.0  # after a release, before the next start
-    payload_tol: float = 1e-9  # m3 of material in the tool with which particles still start
+    payload_tol: float = 1e-6  # m3 of material in the tool with which particles still start
     region: tuple[float, float, float, float] | None = None
 
     def __post_init__(self) -> None:

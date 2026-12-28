@@ -112,6 +112,10 @@ def test_a_region_that_outgrows_the_budget_in_a_run_does_not_start():
     assert not parts.active and parts.log["region_skipped"] == {"digger": 1}
     assert terrain.total_volume() == volume
     terrain.height -= 0.8
+    terrain.payload_volume = 1e-3  # material in the bucket
+    parts._life(tool, tool.targets())
+    assert not parts.active and parts.log["region_blocked_payload_ticks"] == {"digger": 1}
+    terrain.payload_volume = 5e-7  # the rest that a dump leaves does not matter
     parts._life(tool, tool.targets())
     assert parts.active and parts.log["region_skipped"] == {"digger": 1}
 

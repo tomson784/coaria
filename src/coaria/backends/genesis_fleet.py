@@ -250,10 +250,6 @@ POOL_OWNERS = {"excavator": 0, "loader": 1}
 POOL_SHELF = ((-123.3, -7.0, -0.5), (16.0, 4.0, 1.0))
 
 
-# m3 of heightfield material in a tool with which its particle region still starts
-REGION_PAYLOAD_TOL = 1e-6
-
-
 def needs_own_scene(cfg: FleetConfig) -> bool:
     """Whether `cfg` needs `fleet_own_scene.OwnSceneFleet`: the ray tracer and Nyx. They draw no
     particles."""
@@ -628,10 +624,8 @@ class FleetSimulator:
             region = tuple(float(v) for v in region)
             if m.tool == "region":  # else the particles at its edge count as loose ones
                 region = GranularPatchSpec("mpm", region, psize=ps).outline(_fleet_terrain(c))
-            # the T0 dump of a bucket leaves a rest that dies away geometrically (3e-8 m3 after that
-            # of a backhoe), which must not keep the next region from starting
-            entries[n] = (ParticleTool("region", cooldown_s=2.0, payload_tol=REGION_PAYLOAD_TOL,
-                                       region=region) if m.tool == "region"
+            entries[n] = (ParticleTool("region", cooldown_s=2.0, region=region)
+                          if m.tool == "region"
                           else ParticleTool("cut", spawn=m.spawn, region=region))
         regions = [e.region for e in entries.values()]
         box = (*(min(r[i] for r in regions) for i in (0, 1)),
