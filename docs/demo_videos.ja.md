@@ -29,6 +29,7 @@
 | `[motion]` | 機械の運動モデル: `dynamic`、`kinematic` と、その引数（`--motion ...`）、セル id の接尾辞（`id_suffix`） |
 | `[[unsupported]]` | 非対応の組み合わせと理由（GALLERY.md の表の脚注になる） |
 | `[[unsupported_motion]]` | 対応していない運動モデル（建機 × 型、`methods` で手法も絞れる）と理由 |
+| `[[unsupported_quality]]` | 建機と手法の組で撮れない描画設定と理由。`demos.py record` はこのセルを飛ばす。撮影済みの動画は残す |
 | `[[matrix]]` / `[[cell]]` | 撮る動画（セル。この文書のセルは撮影の 1 項目で、T0 の格子のセルではない。T0 の格子は「セルの大きさ」、`--cell`）。matrix は掛け合わせから非対応を除いたもの |
 | `[[milestone]]` | 実装の段階（main に入った日時つき）と、その段階で見た目が変わるセル（`affects`） |
 
