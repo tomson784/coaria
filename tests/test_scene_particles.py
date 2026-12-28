@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-pytest.importorskip("numpy")
+np = pytest.importorskip("numpy")
 pytest.importorskip("trimesh")
 
 from coaria.backends.genesis_granular import GranularOptions
@@ -13,6 +13,7 @@ from coaria.backends.machine_scene import MachineEntry, MachineScene, MachineSce
 from coaria.backends.scene_particles import ParticleConfig, ParticleTool
 from coaria.robots.cad_models import CAD_MODELS
 from coaria.terrain.granular import GranularPatchSpec
+from coaria.terrain.heightfield import HeightfieldTerrain
 
 pytestmark = pytest.mark.skipif(not all(m.available() for m in CAD_MODELS.values()),
                                 reason="assets/models machines not present")
@@ -96,6 +97,23 @@ def test_a_region_must_fit_the_budget_and_hold_material():
         MachineScene(replace(cfg, particles=small))
     with pytest.raises(ValueError, match="holds no material"):
         MachineScene(replace(cfg, piles=()))
+
+
+def test_a_region_that_outgrows_the_budget_in_a_run_does_not_start():
+    from test_site_granular import _np_patch
+    parts = MachineScene(_config(REGION, machines=LOADER))._particles
+    (tool,) = parts.tools
+    terrain = HeightfieldTerrain(10.0, 10.0, 0.1, (0.0, -5.0))
+    parts.terrain, parts.patch = terrain, _np_patch(parts.pc.spec)
+    parts._edge = lambda t: np.array([5.0, 0.0, 0.2])
+    terrain.height += 1.0  # 16 m3 in the region: 128000 particles, budget 40000
+    volume = terrain.total_volume()
+    parts._life(tool, tool.targets())
+    assert not parts.active and parts.log["region_skipped"] == {"digger": 1}
+    assert terrain.total_volume() == volume
+    terrain.height -= 0.8
+    parts._life(tool, tool.targets())
+    assert parts.active and parts.log["region_skipped"] == {"digger": 1}
 
 
 @pytest.mark.parametrize("scheme, resistance", [("region", "simple"), ("cut", "wedge")])

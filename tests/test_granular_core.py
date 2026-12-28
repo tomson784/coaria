@@ -259,6 +259,9 @@ class _FakePatch:
         self.n_active, self.nonfinite, self.in_bucket_volume = 0, 0, 0.0
         self.stats = {"release_ms": [0.5], "n_outside": 0}
 
+    def free_slots(self):
+        return self.spec.budget
+
     def reset(self):
         self.state = "idle"
 

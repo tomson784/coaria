@@ -489,18 +489,18 @@ class SceneParticles:
         return t.member.unit.edge
 
     def _can_start(self, t: _Tool) -> bool:
-        """More material than the budget is an error of `patch.activate`, not silently left out;
-        in a shared patch both reasons not to start are counted."""
+        """Whether the region of a tool that has entered it can become particles. The reasons why
+        not, material in the tool and more particles than are free, are counted by machine."""
         name = t.member.name
 
         def count(key: str) -> bool:
-            if self.shared:
-                self.log[key][name] = self.log[key].get(name, 0) + 1
+            by_machine = self.log.setdefault(key, {})
+            by_machine[name] = by_machine.get(name, 0) + 1
             return False
         if self.terrain.payload_volume >= t.spec.payload_tol:
             return count("region_blocked_payload_ticks")
         need = t.patch.required(self.terrain)
-        if self.shared and need > self.patch.free_slots():
+        if need > self.patch.free_slots():
             return count("region_skipped")
         return need > 0
 
