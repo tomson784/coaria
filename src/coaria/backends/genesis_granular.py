@@ -508,9 +508,10 @@ class GenesisParticlePatch:
     def carry(self, select: Callable[[np.ndarray], np.ndarray], T_a: np.ndarray,
               T_b: np.ndarray) -> int:
         """Move the active particles that `select` (world positions -> mask) picks rigidly from
-        the tool pose T_a to T_b (4x4 world; positions only, velocities kept), for a kinematic
-        tool pose jump (the rigid grain pool's `carry_grains`). The ledger does not
-        change (same particles). Returns how many moved."""
+        the tool pose T_a to T_b (4x4 world), for a kinematic tool pose jump (the rigid grain
+        pool's `carry_grains`). They are at rest there: Genesis clears the velocity of the
+        particles it places. The ledger does not change (same particles). Returns how many
+        moved."""
         if self.state != "active" or not self.n_active:
             return 0
         pos = self.read_positions()
