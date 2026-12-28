@@ -301,7 +301,7 @@ def test_physical_crawler_takes_every_mpm_scheme(machine, profile, kw):
     cfg, _ = build_scenario(machine, motion="dynamic", device="gpu", **gkw)
     sim = SiteSimulator(cfg)
     assert sim.physical and sim.particles and not sim._built
-    assert sim._granular_opts().rigid_collision
+    assert sim.particle_config.opts.rigid_collision
     assert cfg.granular_scheme == ("cut" if profile else "region")
 
 

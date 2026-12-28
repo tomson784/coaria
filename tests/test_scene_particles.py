@@ -1,0 +1,82 @@
+"""Particles of a `MachineScene` (`scene_particles`): what a configuration may ask for. No Genesis
+scene is built."""
+from dataclasses import replace
+
+import pytest
+
+pytest.importorskip("numpy")
+pytest.importorskip("trimesh")
+
+from coaria.backends.genesis_granular import GranularOptions
+from coaria.backends.genesis_site import Pile
+from coaria.backends.machine_scene import MachineEntry, MachineScene, MachineSceneConfig
+from coaria.backends.scene_particles import ParticleConfig, ParticleTool
+from coaria.robots.cad_models import CAD_MODELS
+from coaria.terrain.granular import GranularPatchSpec
+
+pytestmark = pytest.mark.skipif(not all(m.available() for m in CAD_MODELS.values()),
+                                reason="assets/models machines not present")
+
+
+LOADER = (MachineEntry("digger", "cad_wl", (-3.0, 0.0, 0.0)),)
+CUT, REGION = ParticleTool("cut"), ParticleTool("region")
+
+
+def _config(tool=CUT, name="digger", psize=0.05, grid_density=10.0, **kw):
+    pc = ParticleConfig({name: tool}, GranularPatchSpec("mpm", (3.0, -2.0, 7.0, 2.0), 0.0, 3.0,
+                                                        psize, 40000),
+                        GranularOptions(kind="mpm", margin=0.0, grid_density=grid_density))
+    return MachineSceneConfig(**{
+        "machines": (MachineEntry("digger", "cad_backhoe", (0.0, 0.0, 0.0)),
+                     MachineEntry("truck", "cad_truck", (0.0, 8.0, 0.0))),
+        "piles": (Pile((5.0, 0.0), 1.2, 0.8),), "grain_pool": 0, "device": "gpu",
+        "particles": pc, **kw})
+
+
+@pytest.mark.parametrize("cfg, msg", [
+    (_config(device="cpu"), "device='gpu'"),
+    (_config(grain_pool=5), "rigid grains and particles"),
+    (_config(material="coarse_rock"), "rocky"),
+    (_config(name="dozer"), "no machine"),
+    (_config(ParticleTool("unload")), "not for 'digger'"),
+    (_config(name="truck"), "not for 'truck'"),
+    (_config(device="cuda"), "'cpu' or 'gpu'"),
+    (_config(psize=0.2), "cannot hold particles"),
+    (_config(machines=LOADER, psize=0.2), "must not be smaller than a particle"),
+    (_config(machines=LOADER, psize=0.2, grid_density=5.0, physics_hz=20,
+             cell=0.1), "substeps are not"),
+    (_config(REGION, machines=LOADER, resistance="wedge"), "already resist its bucket"),
+], ids=lambda v: v if isinstance(v, str) else "")
+def test_what_a_scene_with_particles_refuses(cfg, msg):
+    with pytest.raises(ValueError, match=msg):
+        MachineScene(cfg)
+
+
+def test_one_machine_has_particles():
+    cfg = _config()
+    pc = replace(cfg.particles, tools={"digger": ParticleTool("cut"),
+                                       "truck": ParticleTool("unload")})
+    with pytest.raises(ValueError, match="exactly one"):
+        MachineScene(replace(cfg, particles=pc))
+
+
+@pytest.mark.parametrize("kw", [{"scheme": "melt"}, {"scheme": "region", "start": "never"}])
+def test_a_tool_names_a_known_scheme(kw):
+    with pytest.raises(ValueError, match="must be one of"):
+        ParticleTool(**kw)
+
+
+def test_a_region_must_fit_the_budget_and_hold_material():
+    tool = ParticleTool("region", start="reset")
+    MachineScene(_config(tool))
+    cfg = _config(tool)
+    small = replace(cfg.particles, spec=replace(cfg.particles.spec, budget=10))
+    with pytest.raises(ValueError, match="budget 10"):
+        MachineScene(replace(cfg, particles=small))
+    with pytest.raises(ValueError, match="holds no material"):
+        MachineScene(replace(cfg, piles=()))
+
+
+@pytest.mark.parametrize("scheme, resistance", [("region", "simple"), ("cut", "wedge")])
+def test_particles_that_resist_leave_the_automatic_resistance_simple(scheme, resistance):
+    assert MachineScene(_config(ParticleTool(scheme))).cfg.resistance == resistance

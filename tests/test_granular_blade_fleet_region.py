@@ -198,7 +198,7 @@ def test_site_mapping_and_options_for_the_dozer_cut():
         pytest.skip("assets/models machines not present")
     cfg, _ = build_scenario("cad_dozer", device="gpu", **{"motion": "kinematic", **kw})
     sim = SiteSimulator(cfg)  # no Genesis scene in __init__
-    assert sim.cfg.granular_scheme == "cut" and sim._life.trigger.mode == "edge_in_region"
+    assert sim.cfg.granular_scheme == "cut" and sim._host.particles.tools[0].life.trigger.mode == "edge_in_region"
     # the truck has no tool scheme
     with pytest.raises(ValueError, match="excavator .* and the dozer"):
         cfg, _ = build_scenario("cad_truck", device="gpu", granular="mpm", granular_scheme="cut",

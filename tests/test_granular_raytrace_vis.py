@@ -3,7 +3,6 @@
 The Genesis 1.5.0 ray tracer has no path for particles drawn as spheres (a `Points` shape); the
 backends draw them as the surface reconstructed from them (`levelset`) there, say so, and keep
 the spheres for the rasterizer presets. No Genesis scene is built (CPU, no GPU needed)."""
-import warnings
 
 import pytest
 
@@ -58,19 +57,15 @@ def test_quality_presets_renderer():
         assert render_quality(q).renderer != "raytracer"
 
 
-def test_wl_warns_under_the_ray_tracer_only():
+def test_the_wheel_loader_refuses_particles_under_the_ray_tracer():
     from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfig
-    with pytest.warns(UserWarning, match="'particle' -> 'levelset'"):
+    with pytest.raises(ValueError, match="use the rasterizer"):
         GenesisWheelLoaderBackend(GenesisWLConfig(granular="mpm", device="gpu",
                                                   renderer="raytracer"))
-    with warnings.catch_warnings():
-        warnings.filterwarnings("error", message="granular_vis")
-        for q in RASTER:
-            GenesisWheelLoaderBackend(GenesisWLConfig(granular="mpm", device="gpu",
-                                                      render_quality=q))
-        GenesisWheelLoaderBackend(GenesisWLConfig(granular="mpm", device="gpu",
-                                                  renderer="raytracer",
-                                                  granular_vis="levelset"))
+    for q in RASTER:
+        be = GenesisWheelLoaderBackend(GenesisWLConfig(granular="mpm", device="gpu",
+                                                       render_quality=q))
+        assert be.particle_config.opts.vis == "particle"
 
 
 @pytest.fixture
@@ -82,18 +77,16 @@ def cad_site():
 
 
 @pytest.mark.parametrize("machine", ["cad_backhoe", "cad_dozer", "cad_truck"])
-def test_site_particles_under_the_ray_tracer(cad_site, machine):
+def test_the_site_machines_refuse_particles_under_the_ray_tracer(cad_site, machine):
     from coaria.backends.genesis_site import SiteSimulator
     from coaria.backends.site_scenarios import build_scenario
     cfg, _ = build_scenario(machine, granular="mpm", device="gpu", renderer="raytracer",
                             motion="kinematic")
-    with pytest.warns(UserWarning, match="'particle' -> 'levelset'"):
-        sim = SiteSimulator(cfg)  # used to raise "not available with the ray-traced preset"
-    o = sim._granular_opts()
-    assert (o.vis, o.vis_requested, o.renderer) == ("levelset", "particle", "raytracer")
+    with pytest.raises(ValueError, match="use the rasterizer"):
+        SiteSimulator(cfg)
     cfg, _ = build_scenario(machine, granular="mpm", device="gpu", render_quality="camera",
                             motion="kinematic")
-    assert SiteSimulator(cfg)._granular_opts().vis == "particle"  # rasterizer: spheres
+    assert SiteSimulator(cfg).particle_config.opts.vis == "particle"
 
 
 def test_fleet_particles_under_the_ray_tracer():

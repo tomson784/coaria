@@ -189,7 +189,7 @@ def test_the_flush_of_a_split_scene_keeps_every_image(tmp_path):
 
 @pytest.mark.parametrize("kw, own", [
     ({}, False), ({"motion": "dynamic"}, False), ({"grain_pool": 5}, False),
-    ({"device": "gpu"}, True), ({"renderer": "nyx"}, True), ({"renderer": "raytracer"}, True)])
+    ({"device": "gpu"}, False), ({"device": "gpu", "granular": "mpm"}, False), ({"renderer": "nyx"}, True), ({"renderer": "raytracer"}, True)])
 def test_the_scene_a_site_simulator_needs(kw, own):
     assert needs_own_scene(SiteConfig(**kw)) is own
 

@@ -18,6 +18,7 @@ import numpy as np
 
 from coaria.backends.camera_ticks import CAMERA_MODES, CameraTicks
 from coaria.backends.parts.conveyor import ConveyorFlow
+from coaria.backends.parts.genesis_start import start_genesis
 from coaria.backends.parts.scene_draw import (
     bed_load_mesh,
     draw_mesh,
@@ -36,6 +37,7 @@ from coaria.backends.render_setup import (
     scene_kwargs,
     vis_options,
 )
+from coaria.backends.scene_particles import ParticlePicture
 from coaria.rendering.ego_camera import ego_pose
 from coaria.rendering.shading import fractal_noise
 from coaria.robots.camera_mounts import ego_mount
@@ -87,14 +89,15 @@ def camera_names(cfg, members, fixed: bool = True) -> list[str]:
 class SceneView:
     """Draws `members` (`machine_scene.SceneMachine`) on a terrain. The images are in `ticks`
     (`camera_ticks.CameraTicks`), whose `Picture` this is. `grains`:
-    `scene_grains.SceneGrains`; `conveyor`: `parts.conveyor.Conveyor`."""
+    `scene_grains.SceneGrains`; `conveyor`: `parts.conveyor.Conveyor`;
+    `particles`: `scene_particles.SceneParticles`."""
 
     keep_loads = True  # a drawn tool content is kept while it changed little (`payload_same`)
 
     def __init__(self, cfg, members, material, timing: dict[str, float], grains=None,
-                 conveyor=None) -> None:
+                 conveyor=None, particles=None) -> None:
         self.check(cfg, members)
-        self.grains, self.conveyor = grains, conveyor
+        self.grains, self.conveyor, self.particles = grains, conveyor, particles
         self._beds = tuple(m.bed for m in members if m.bed is not None)
         self.cfg, self.members, self.material, self.timing = cfg, members, material, timing
         self.quality = quality_of(cfg)
@@ -211,13 +214,13 @@ class SceneView:
         import genesis as gs
 
         c = self.cfg
-        if not getattr(gs, "_initialized", False):
-            gs.init(backend=gs.cpu, logging_level="warning", seed=c.seed)
+        start_genesis(c.device, c.seed)
         _disable_marker_xray()
         pos, look = self.viewer_pose()
         scene = gs.Scene(
             sim_options=gs.options.SimOptions(dt=1.0 / c.physics_hz, gravity=(0.0, 0.0, 0.0)),
             vis_options=vis_options(self.quality), **scene_kwargs(self.quality),
+            **({} if self.particles is None else ParticlePicture.scene_options(self.particles)),
             viewer_options=gs.options.ViewerOptions(camera_pos=tuple(pos),
                                                     camera_lookat=tuple(look),
                                                     realtime_factor=c.viewer_realtime_factor),
@@ -231,6 +234,8 @@ class SceneView:
             g = self.grains
             self._drawn_grains = GrainPool(SimpleNamespace(
                 cfg=g.cfg, material=g.material, scene=scene, _tick=0), g.n)
+        self._drawn_particles = (None if self.particles is None
+                                 else ParticlePicture(scene, self.particles))
         self._add_cameras(scene)
         scene.build()
         self.scene = scene
@@ -312,9 +317,14 @@ class SceneView:
         self._draw_material()
 
     def pose_bodies(self) -> None:
-        """Machines and grains to where they are now."""
+        """Machines, grains and particles to where they are now."""
         self._pose_machines()
         self._pose_grains()
+        if self._drawn_particles is not None:
+            self._drawn_particles.pose()
+            for key, mesh, T in self.particles.shown_proxies():
+                place_mesh(self.scene, None, self._drawn, self._drawn_T, self._drawn_sig, key,
+                           lambda _: True, lambda mesh=mesh: (mesh(), None), T, self._replace)
 
     def _pose_machines(self) -> None:
         pose_entities([(ent, [q.get(n, 0.0) for n in names], idx, m.unit.base_T())

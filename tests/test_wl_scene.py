@@ -36,11 +36,16 @@ def _drive(be, k, v=2.0, boom=0.0):
     ({"cameras": ("side",)}, False), ({"cameras": ("side",), "render_mode": "async"}, False),
     ({"cameras": ("side",), "render_mode": "deferred"}, False), ({"show_viewer": True}, False),
     ({"control_mode": "joint"}, False), ({"lidars": ("roof",)}, False),
-    ({"device": "gpu"}, True), ({"device": "cuda"}, True),
-    ({"granular": "mpm", "granular_scheme": "cut", "device": "gpu"}, True)])
+    ({"device": "gpu"}, False), ({"renderer": "raytracer"}, True), ({"renderer": "nyx"}, True),
+    ({"granular": "mpm", "granular_scheme": "cut", "device": "gpu"}, False)])
 def test_the_class_of_a_configuration(tmp_path, kw, own):
     be = GenesisWheelLoaderBackend(_cfg(tmp_path, **kw))
     assert type(be) is (OwnSceneLoader if own else GenesisWheelLoaderBackend)
+
+
+def test_a_device_is_the_cpu_or_the_gpu(tmp_path):
+    with pytest.raises(ValueError, match="'cpu' or 'gpu'"):
+        GenesisWheelLoaderBackend(_cfg(tmp_path, device="cuda"))
 
 
 def test_without_a_configuration_and_the_own_scene_made_directly(tmp_path):

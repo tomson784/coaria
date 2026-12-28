@@ -1,5 +1,7 @@
 """Tool-agnostic patch lifecycle and vessel <-> particle exchange. Pure NumPy: no
 Genesis, no Torch (the wheel-loader backend is only constructed, never built)."""
+from types import SimpleNamespace
+
 import pytest
 
 np = pytest.importorskip("numpy")
@@ -28,7 +30,11 @@ class _FakePatch:
         self.spec = spec
         self.state = "idle"
         self.calls = []
-        self.n = 0
+        self.n = self.n_active = self.nonfinite = 0
+        self.in_bucket_volume, self.stats = 0.0, {"release_ms": [0.5], "n_outside": 0}
+
+    def held_volume(self):
+        return 0.0
 
     def activate(self, t):
         self.state = "active"
@@ -36,10 +42,11 @@ class _FakePatch:
         self.calls.append("activate")
         return float(self.n)
 
-    def release(self, t, fn):
+    def release(self, t, fn, held_sink=None):
         assert callable(fn)
         self.state = "idle"
         self.calls.append("release")
+        return SimpleNamespace(to_payload=0.0, to_ground=0.0, to_outside=0.0)
 
     def update(self, t, fn):
         self.calls.append("update")
@@ -72,7 +79,7 @@ class _OldWL:
               and pt.spec.required(t) > 0):
             self.activation_ms = pt.activate(t)
             self._patch_entered = True
-        if refresh:
+        if refresh and pt.state == "active":  # an idle patch has nothing to update
             pt.update(t, lambda p: p)
 
 
@@ -120,6 +127,7 @@ def test_wl_lifecycle_timeline_unchanged():
     """The wheel loader re-wired to PatchLifecycle makes the same decisions, tick for tick, as
     the old inline logic (calls, entered flag, cooldown, activation result)."""
     from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfig
+    from coaria.backends.wl_scene import LoaderScene
     from coaria.terrain.heightfield import BucketPose
     be = GenesisWheelLoaderBackend(GenesisWLConfig(granular="mpm", device="gpu"))
     c = be.cfg
@@ -130,13 +138,15 @@ def test_wl_lifecycle_timeline_unchanged():
         t.add_pile(c.pile_center, c.pile_radius, c.pile_height, c.pile_top_radius,
                    c.pile_length)
         return t
-    be.terrain = t_new = terrain()
-    pt_new = be.patch = _FakePatch(be._patch_spec)
-    ref = _OldWL(_FakePatch(be._patch_spec), terrain())
+    parts, spec = LoaderScene(be).particles, be.particle_config.spec
+    parts.terrain = t_new = terrain()
+    pt_new = parts.patch = _FakePatch(spec)
+    life = parts.tools[0].life
+    ref = _OldWL(_FakePatch(spec), terrain())
     pose = BucketPose(np.zeros(3), np.eye(3))
-    edges, payload = _edge_timeline(be._patch_spec)
+    edges, payload = _edge_timeline(spec)
     n = len(edges)
-    si, sj = be._patch_spec.cells(t_new)
+    si, sj = spec.cells(t_new)
     dt = 0.01
     counts = {"activate": 0, "release": 0}
     for k in range(n):
@@ -149,12 +159,12 @@ def test_wl_lifecycle_timeline_unchanged():
         be.gt.edge_pos = edges[k].copy()
         ref.edge_pos = edges[k].copy()
         a0, b0 = len(pt_new.calls), len(ref.patch.calls)
-        be._granular_tick(pose, dt, refresh)
+        parts.tick(pose, refresh)
         ref._granular_tick(dt, refresh)
         got, want = pt_new.calls[a0:], ref.patch.calls[b0:]
         assert got == want, f"tick {k}: {got} != {want}"
-        assert be._patch_life.entered == ref._patch_entered, k
-        assert be._patch_life.cooldown == ref._patch_cooldown, k
+        assert life.entered == ref._patch_entered, k
+        assert life.cooldown == ref._patch_cooldown, k
         assert be.gt.activation_ms == ref.activation_ms, k
         for name in counts:
             counts[name] += want.count(name)

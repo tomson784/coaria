@@ -162,6 +162,17 @@ def patch_rec(patch, terrain) -> dict:
             "mean": pos.mean(axis=0).tolist() if len(pos) else []}
 
 
+def granular_rec(summary: dict | None) -> dict | None:
+    """What a particle summary counted, without the wall-clock measurements."""
+    if summary is None:
+        return None
+    out = {k: v for k, v in ser(summary).items() if k not in ("gpu_mem_mb", "patch", "proxies")}
+    if "events" in out:  # an activation or release has its duration [ms] in the third place
+        out["events"] = [[*e[:2], *e[3:]] if e[0] in ("activate", "release") else e
+                         for e in out["events"]]
+    return out
+
+
 def sensor_frames_rec(be, cameras: bool, scans: bool) -> list[dict]:
     """Images, depth images and point clouds handed over since the last call."""
     got = (be.drain_frames() if cameras else []) + (be.drain_lidar() if scans else [])
@@ -626,6 +637,8 @@ def run_site(ticks: int, machine: str | None, motion: str, grains: int | None = 
     out["built"] = sim._built
     out["final"] = {"pool": ser(sim.pool_summary()) if sim.pool else None,
                     "dynamic": ser(sim.dynamic_summary()) if sim.physical else None}
+    if "patch" in record:
+        out["final"]["granular"] = granular_rec(sim.granular_summary())
     if "summaries" in record:
         out["final"]["work_contacts"] = ser(sim.work_contact_summary())
     if log and render != "sync":
@@ -1227,17 +1240,68 @@ SCENARIOS = {
                          "config": {"depth_cameras": ("ego",)}}, 60, True)
        for render in ("deferred", "split")},
     # particles (GPU)
-    "gpu_wl_mpm_region": (
-        run_wl, {"motion": "kinematic", "material": "soil", "record": ("patch",),
+    **{f"gpu_wl_mpm_{name}": (
+        run_wl, {"motion": motion, "material": "soil", "record": ("patch",),
+                 "config": {"granular": "mpm", "granular_scene": "small_pile", "device": "gpu",
+                            **more}}, ticks, True)
+       for name, motion, ticks, more in (
+           ("region", "kinematic", 200, {}),
+           ("region_dynamic", "dynamic", 240, {}),
+           ("face_region_dynamic", "dynamic", 240, {"granular_scene": "face"}),
+           ("cut", "kinematic", 240, {"granular_scheme": "cut"}),
+           ("cut_dynamic", "dynamic", 240, {"granular_scheme": "cut"}),
+           ("cut_coarse_dynamic", "dynamic", 240, {"granular_scheme": "cut",
+                                                   "granular_psize": 0.2}))},
+    "gpu_wl_pbd_region_dynamic": (
+        run_wl, {"motion": "dynamic", "material": "soil", "record": ("patch",),
+                 "config": {"granular": "pbd", "granular_scene": "small_pile",
+                            "device": "gpu"}}, 200, True),
+    "gpu_wl_mpm_cut_reset": (  # reset with particles in the bucket
+        run_wl, {"motion": "dynamic", "material": "soil", "record": ("patch",), "episodes": 2,
                  "config": {"granular": "mpm", "granular_scene": "small_pile",
-                               "device": "gpu"}}, 200, True),
-    "gpu_site_cad_backhoe_mpm_region": (
-        run_site, {"machine": "cad_backhoe", "motion": "kinematic", "record": ("patch",),
-                   "config": {"granular": "mpm", "device": "gpu"}}, 200, True),
-    "gpu_site_cad_dozer_mpm_cut": (
-        run_site, {"machine": "cad_dozer", "motion": "dynamic", "record": ("patch",),
-                   "config": {"granular": "mpm", "granular_scheme": "cut", "device": "gpu"}},
-        200, True),
+                            "granular_scheme": "cut", "device": "gpu"}}, 140, True),
+    "gpu_wl_mpm_region_scans": (
+        run_wl, {"motion": "kinematic", "material": "soil", "record": ("patch", "scans"),
+                 "config": {"granular": "mpm", "granular_scene": "small_pile",
+                            "device": "gpu"}}, 120, True),
+    **{f"gpu_draw_wl_mpm_{scheme}_{render}": (
+        run_wl, {"motion": "dynamic", "material": "soil", "record": ("patch",),
+                 "cameras": ("ego", "side"), "render": render,
+                 "config": {"granular": "mpm", "granular_scene": "small_pile",
+                            "granular_scheme": scheme, "device": "gpu"}}, 140, True)
+       for scheme, render in (("cut", "sync"), ("region", "sync"), ("region", "async"))},
+    **{f"gpu_site_{machine}_mpm_{scheme}{suffix}": (
+        run_site, {"machine": machine, "motion": motion, "record": ("patch",),
+                   "config": {"granular": "mpm", "granular_scheme": scheme, "device": "gpu"}},
+        ticks, True)
+       for machine, scheme, ticks in (("cad_backhoe", "region", 320), ("cad_backhoe", "cut", 320),
+                                      ("cad_dozer", "region", 200), ("cad_dozer", "cut", 200),
+                                      ("cad_truck", "region", 320))
+       for motion, suffix in (("kinematic", ""), ("dynamic", "_dynamic"))},
+    "gpu_site_cad_backhoe_mpm_region_reset": (
+        run_site, {"machine": "cad_backhoe", "motion": "dynamic", "record": ("patch",),
+                   "episodes": 2, "config": {"granular": "mpm", "device": "gpu"}}, 120, True),
+    "gpu_site_cad_backhoe_mpm_region_scans": (
+        run_site_joint, {"machine": "cad_backhoe", "motion": "dynamic", "record": ("scans",),
+                         "config": {"granular": "mpm", "device": "gpu"}}, 80, True),
+    **{f"gpu_draw_site_{machine}_mpm": (
+        run_site, {"machine": machine, "motion": "dynamic", "record": ("patch",),
+                   "cameras": ("ego", "side"),
+                   "config": {"granular": "mpm", "granular_scheme": scheme, "device": "gpu"}},
+        ticks, True)
+       for machine, scheme, ticks in (("cad_backhoe", "region", 140), ("cad_dozer", "cut", 120),
+                                      ("cad_truck", "region", 320))},
+    # the GPU without particles
+    **{f"gpu_wl_{name}": (
+        run_wl, {"motion": motion, "grains": grains, "config": {"device": "gpu"}}, 100, True)
+       for name, motion, grains in (("dynamic", "dynamic", 0),
+                                    ("dynamic_grains", "dynamic", 20),
+                                    ("grains", "kinematic", 20))},
+    **{f"gpu_site_{machine}_dynamic{suffix}": (
+        run_site, {"machine": machine, "motion": "dynamic", "grains": grains,
+                   "config": {"device": "gpu"}}, 100, True)
+       for machine, suffix, grains in (("cad_backhoe", "_grains", 20), ("cad_dozer", "", 0),
+                                       ("cad_truck", "", 0))},
 }
 
 

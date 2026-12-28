@@ -197,6 +197,23 @@ def solver_scene_kwargs(spec: GranularPatchSpec, opts: GranularOptions) -> dict:
     return out
 
 
+def drawing_options(spec: GranularPatchSpec, opts: GranularOptions) -> dict:
+    """Keyword arguments for a `gs.Scene` that only draws the particles of `spec` and is never
+    stepped: a coarse grid without couplings, whose particles have the same bounds."""
+    import genesis as gs
+    kw = solver_scene_kwargs(spec, opts)
+    kw.pop("rigid_options", None)
+    if opts.kind == "mpm":
+        o, coarse = kw["mpm_options"], 1.0  # grid cells per m
+        # Genesis keeps the particles 3 grid cells within the solver bounds
+        pad = 3.0 / coarse - 3.0 / opts.grid_density
+        kw["mpm_options"] = gs.options.MPMOptions(
+            lower_bound=tuple(np.asarray(o.lower_bound) - pad),
+            upper_bound=tuple(np.asarray(o.upper_bound) + pad), grid_density=coarse,
+            particle_size=spec.psize, enable_CPIC=False, vis=o.vis)
+    return kw
+
+
 def in_domain(pos: np.ndarray, spec: GranularPatchSpec, opts: GranularOptions) -> np.ndarray:
     """Rows of (N, 3) world positions strictly inside the solver bounds (NumPy). Coarse MPM
     particles (psize > the 0.1 m cell): inside the usable box, the bounds shrunk by the
@@ -718,7 +735,7 @@ class GenesisParticlePatch:
 
 
 __all__ = ["GPU_ONLY", "GRANULAR_VIS", "MIN_TOOL_PARTICLES", "RAYTRACE_GRANULAR_VIS",
-           "GenesisParticlePatch", "GranularOptions", "check_tool_width", "granular_vis_note",
-           "in_domain", "particle_domain", "particle_surface", "reset_cpic_normals", "resolve_budget",
-           "resolve_grid_density", "solver_scene_kwargs", "srgb_to_linear",
-           "vis_for_renderer"]
+           "GenesisParticlePatch", "GranularOptions", "check_tool_width", "drawing_options",
+           "granular_vis_note", "in_domain", "particle_domain", "particle_surface",
+           "reset_cpic_normals", "resolve_budget", "resolve_grid_density", "solver_scene_kwargs",
+           "srgb_to_linear", "vis_for_renderer"]

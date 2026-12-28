@@ -40,7 +40,8 @@ def test_mpm_small_pile_activation_release_round_trip():
         assert gt.patch_state == "active" and gt.particles_lost == 0
         pos = pt.read_positions()
         assert np.isfinite(pos).all()
-        rel = pt.release(t, be._in_bucket_fn(be._bucket_pose()))
+        parts = be._host.particles
+        rel = pt.release(t, parts._hold(parts.tools[0], parts.tools[0].targets()))
         assert rel.count == gt.particles_active and rel.n_outside == 0
         assert pt.state == "idle" and t.dynamic_volume == 0.0
         assert ledger_errors(t, v0) == []

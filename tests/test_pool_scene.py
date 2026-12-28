@@ -10,7 +10,7 @@ import pytest
 np = pytest.importorskip("numpy")
 pytest.importorskip("trimesh")
 
-from coaria.backends import fleet_own_scene, genesis_fleet, genesis_wl, wl_own_scene
+from coaria.backends import fleet_own_scene, genesis_fleet, genesis_wl
 from coaria.backends.genesis_tool_proxy import PROXY_MASK
 from coaria.backends.parts import pool_scene as PS
 from coaria.backends.parts.loader_kinematics import POOL_JUMP_SPEED
@@ -235,7 +235,7 @@ def test_site_adds_its_proxies_then_the_pool(scene_log, tmp_path, machine, proxy
     sim._add_pool_entities()
     want = []
     if proxy:
-        plates = repr(list(sim._proxy_plates()[proxy][0]))
+        plates = repr(list(PS.proxy_plates(sim.spec.kind, sim.spec.tool.geometry)))
         want = [("proxy", proxy, plates, tmp_path / "proxy" / machine, PROXY_KW)]
     assert list(sim.proxies) == ([proxy] if proxy else [])
     assert scene_log == [*want, ("pool", sim, 9, 0xFFFF | PROXY_MASK)]
@@ -360,13 +360,13 @@ def test_fleet_drives_carry_only_with_the_pool(with_pool):
 
 @pytest.mark.parametrize("grains, patch", [(True, False), (False, True), (False, False)])
 def test_wheel_loader_carries_the_grains_or_the_particles(grains, patch):
-    be = object.__new__(wl_own_scene.OwnSceneLoader)
+    be = object.__new__(genesis_wl.GenesisWheelLoaderBackend)
     be.spec = MODELS["cad_wl"]
     pool, moved = _Pool(pos=[_inside(be.spec.bucket)]), []
     be.scene, be.grains, be.proxy = pool.scene, pool if grains else None, _Proxy()
-    be.patch = SimpleNamespace(carry=lambda fn, a, b: moved.append((fn, a, b)) or 6) \
-        if patch else None
-    be._in_bucket_fn = lambda pose: pose
+    be.particles = patch
+    be._host = SimpleNamespace(particles=SimpleNamespace(
+        carry=lambda a, b: moved.append((a, b)) or 6))
     be.proxy_log = {"tool_jumps": 0, "carried": 0}
     start, a, b = _T(), _T(0.03), _T(0.03, 0.0, 0.13)
     be._T_prev = start
@@ -382,8 +382,8 @@ def test_wheel_loader_carries_the_grains_or_the_particles(grains, patch):
     want = {"tool_jumps": 1, "carried": int(grains)}
     if patch:
         want["carried_particles"] = 6
-        (pose, T_a, T_b), = moved
-        assert T_a is a and T_b is b and np.array_equal(pose.origin, a[:3, 3])
+        (T_a, T_b), = moved
+        assert T_a is a and T_b is b
     assert be.proxy_log == want
 
 

@@ -104,7 +104,7 @@ def test_wheel_loader_backend_relaxes_around_the_cutting_edge():
     T = np.eye(4)
     T[:3, 3] = [2.0, 0.5, 0.3]
     be = SimpleNamespace(
-        terrain=t, patch=None, truck_load=None, grains=None, kinematic=True,
+        terrain=t, particles=False, truck_load=None, grains=None, kinematic=True,
         spec=SimpleNamespace(bucket=g), gt=SimpleNamespace(edge_pos=None), _prev_edge=None,
         cfg=SimpleNamespace(physics_hz=100, max_terrain_force=1e6),
         _bucket_pose=lambda: BucketPose(T[:3, 3].copy(), T[:3, :3].copy()),

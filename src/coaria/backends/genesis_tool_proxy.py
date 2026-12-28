@@ -1,27 +1,22 @@
-"""Free-joint tool proxies that let kinematically posed site-machine tools touch Genesis particles
-(particle mode of `genesis_site` only).
+"""Free-joint tool proxies: they let the tool of a machine touch Genesis particles, and that of a
+kinematic machine the grains.
 
-The display URDF of a site machine is fixed and collision-free, so the particle
-solver cannot see it. A `ToolProxy` is a separate MJCF body with a free joint whose collision
-geometry is a set of plates (`coaria.terrain.tool_plates`). Every control tick it is driven from
-the kinematic tool pose:
+The machine that is drawn has no collision geometry, so the solver cannot see its tool. A `ToolProxy`
+is a separate body with a free joint whose collision geometry is a set of plates
+(`coaria.terrain.tool_plates`). Every tick it is driven from the tool pose:
 
     set_qpos([p_k, quat_k], zero_velocity=False)
     set_dofs_velocity([v_world, R_k^T w_world])      (free-joint dofs: linear world, angular body)
 
-with (v, w) the twist from pose k to pose k+1 (`tool_plates.proxy_twist`). The particle
-coupling reads the link velocity, so a proxy that is only re-posed (zero velocity) does not push
-the material (probe, plan §1.1). `gravity_compensation=1` keeps it from falling between the
-re-poses; the scene must be built with `RigidOptions(enable_collision=False)` so the proxy does
-not collide with the ground plane (MJCF contype masks only filter pairs inside one entity).
+with (v, w) the twist from pose k to pose k+1 (`tool_plates.proxy_twist`). The coupling reads the link
+velocity, so a proxy that is only re-posed (zero velocity) does not push the material.
+`gravity_compensation=1` keeps it from falling between the re-poses. Contact masks decide which rigid
+bodies it touches (`PROXY_MASK`: none).
 
-The reaction of the particles on the proxy is NOT fed back to the machine; it only
-shows up as a small tracking error, which is measured here (position / angle after the step vs.
-the commanded pose).
+The reaction on the proxy is NOT fed back to the machine; it only shows up as a small tracking error,
+which is measured here (position / angle after the step vs. the commanded pose).
 
-Genesis is imported lazily; the MJCF / STL writing needs only NumPy (+ trimesh for the prism
-plates, a Genesis dependency).
-"""
+Genesis is imported lazily."""
 from __future__ import annotations
 
 import time

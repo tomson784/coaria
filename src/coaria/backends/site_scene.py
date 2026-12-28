@@ -4,6 +4,7 @@ cameras of `SiteConfig`."""
 from __future__ import annotations
 
 import weakref
+from dataclasses import replace
 
 import numpy as np
 
@@ -30,8 +31,8 @@ VIEW_FIELDS = ("cameras", "camera_fixed", "depth_cameras", "camera_res", "camera
 def scene_config(sim) -> MachineSceneConfig:
     """The scene of `sim.cfg`."""
     c = sim.cfg
-    # a kinematic machine without grains has no scene that is stepped, so nothing to pace
-    paced = sim.physical or sim.n_grains
+    # a kinematic machine without grains or particles has no scene that is stepped: nothing to pace
+    paced = sim.physical or sim.n_grains or sim.particles
     return MachineSceneConfig(
         machines=(MachineEntry(NAME, c.machine, tuple(c.start), c.motion,
                                joints=dict(c.init_joints), params=c.physical_params),),
@@ -47,7 +48,8 @@ def scene_config(sim) -> MachineSceneConfig:
         renderer=c.renderer, render_quality=c.render_quality,
         render_randomize=c.render_randomize, render_overrides=c.render_overrides,
         scenery=c.scenery, scenery_field=c.scenery_field, show_viewer=c.show_viewer,
-        viewer_realtime_factor=c.viewer_realtime_factor if paced else None, seed=c.seed)
+        viewer_realtime_factor=c.viewer_realtime_factor if paced else None, seed=c.seed,
+        device=c.device, particles=sim.particle_config)
 
 
 class SiteScene(MachineScene):
@@ -73,7 +75,7 @@ class SiteScene(MachineScene):
 
     def _make_view(self) -> SiteView:
         return SiteView(self._sim(), self.cfg, self._members, self.material, self.timing,
-                        self._grains, self.conveyor)
+                        self._grains, self.conveyor, self._particles)
 
     def _check_rate(self, hz: int) -> None:
         """The stamps of `SiteSimulator` are whole ns, rounded down."""
@@ -93,6 +95,7 @@ class SiteScene(MachineScene):
         super().build()
         if self._view is not None:
             self._view.build()
+        self._note_particles()
 
     def _restart_bodies(self) -> None:
         for m in self._dynamic:
@@ -101,6 +104,12 @@ class SiteScene(MachineScene):
     def _take_config(self) -> None:
         """The configuration of the simulator can have changed since the scene was made."""
         sim, m, old = self._sim(), self.member, self.cfg
+        if self._particles is not None and self._particles.patch is None:
+            c, pc = sim.cfg, sim.particle_config
+            sim.particle_config = replace(
+                pc, show_proxy=c.granular_show_proxy, overlay=bool(c.lidars),
+                opts=replace(pc.opts, vis=c.granular_vis))
+            self._particles.take_look(sim.particle_config)
         self.cfg = scene_config(sim)
         (m.entry,) = self.cfg.machines
         m.unit.cfg = sim.cfg
@@ -137,8 +146,9 @@ class SiteScene(MachineScene):
 
     def set_terrain(self, t) -> None:
         """Go on with the terrain `t`, with what is in the tool there."""
-        if self._grains is not None:
-            raise ValueError("the terrain cannot be replaced while there are rigid grains")
+        if self._grains is not None or self._particles is not None:
+            raise ValueError("the terrain cannot be replaced while there are rigid grains or "
+                             "particles")
         if self._beds:
             self._hook_spill(t)
         self.terrain = t
@@ -152,6 +162,15 @@ class SiteScene(MachineScene):
         self._ledger = {"ledger_checks": 0, "ledger_errors": 0, "ledger_first_errors": [],
                         "ledger_rel_err_max": 0.0}
         self.member.slot.swap_in(self.terrain)
+        self._note_particles()
+
+    def tool_off(self) -> bool:
+        """No interaction of the tool with the terrain in this tick, because of the particles."""
+        return self._particles is not None and self._particles.tool_off(NAME)
+
+    def display_terrain(self):
+        """The terrain as a LiDAR sees it."""
+        return self.terrain if self._particles is None else self._particles.display_terrain()
 
     def advance_site(self, ticks: int) -> None:
         self._sync_conveyor()
@@ -174,13 +193,30 @@ class SiteScene(MachineScene):
             gt.vessel_volume = m.bed.load.volume
         if cv is not None:
             gt.fed_volume, gt.spilled_feed = cv.fed, cv.spilled
+        self._note_particles()
         gt.total_volume = sim.total_volume()
+
+    def _fed(self) -> float:
+        return super()._fed() if self.conveyor is not None else self.member.unit.gt.fed_volume
+
+    def _note_particles(self) -> None:
+        if self._particles is not None:
+            for k, v in self._particles.truth.items():
+                setattr(self.member.unit.gt, k, v)
+
+    def release_particles(self) -> None:
+        """Every particle back to the terrain or into the tool, between two calls."""
+        if self._particles is None or self._particles.patch is None:
+            return
+        self.member.slot.swap_out(self.terrain)
+        self._particles.release_all(self._volumes)
+        self.member.slot.swap_in(self.terrain)
+        self._note_particles()
 
     def _check_ledger(self, sim) -> None:
         """Volumes against those of the start, and the grains against their part of them."""
         t, lg = self.terrain, self._ledger
-        ref = sim.v0 + (self.conveyor.fed if self.conveyor is not None
-                        else self.member.unit.gt.fed_volume)
+        ref = sim.v0 + self._fed()
         bed = self.member.bed.load.volume if self.member.bed is not None else 0.0
         errs = ledger_errors(t, ref, extra_volume=bed)
         active = self._grains.pool.active_volume
@@ -211,7 +247,15 @@ class SiteScene(MachineScene):
         return self._grains.pool if self._grains is not None else None
 
     @property
+    def particles(self):
+        """`scene_particles.SceneParticles`, None without particles."""
+        return self._particles
+
+    @property
     def proxies(self) -> dict:
+        if self._particles is not None:
+            return {f"{part}_proxy": px for t in self._particles.tools
+                    for part, px in t.proxies.items()}
         name = "blade_proxy" if self.member.kind == DOZER else "bucket_proxy"
         px = self._grains.proxies.get(NAME) if self._grains is not None else None
         return {} if px is None else {name: px}

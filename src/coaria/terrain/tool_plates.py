@@ -503,6 +503,27 @@ def proxy_twist(T_a: np.ndarray, T_b: np.ndarray, dt: float) -> tuple[np.ndarray
     return v, T_a[:3, :3].T @ w_world
 
 
+def tailgate_plate(box, height: float = 1.0, t: float = 0.05) -> BoxPlate:
+    """Tailgate of a truck bed (`box`: as in `bed_plates`) in its own frame: the origin on the hinge
+    along its top edge, the plate hanging down."""
+    y0, y1 = box[1]
+    return BoxPlate("tailgate", np.array([0.0, (y0 + y1) / 2, -height / 2]),
+                    np.array([t, y1 - y0 + 2 * t, height]))
+
+
+def tailgate_T(bed_T: np.ndarray, box, height: float = 1.0, t: float = 0.05) -> np.ndarray:
+    """World pose of `tailgate_plate` on a bed at `bed_T`: it hangs plumb, closed on a level bed, and
+    swings open (outwards, never into the bed) as the bed tips."""
+    x0, fz = box[0][0], box[2]
+    d = bed_T[:3, :3].T @ np.array([0.0, 0.0, -1.0])  # world down in the bed frame
+    phi = float(np.clip(np.arctan2(-d[0], -d[2]), 0.0, 1.4))
+    H = np.eye(4)
+    c, s = np.cos(phi), np.sin(phi)
+    H[:3, :3] = np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
+    H[:3, 3] = (x0 - t / 2, 0.0, fz + height)
+    return bed_T @ H
+
+
 def orthonormalize(R: np.ndarray) -> np.ndarray:
     """Nearest rotation matrix (polar decomposition, SVD) of a nearly orthonormal R, e.g. one
     built from a float32 quaternion that is not exactly unit."""
@@ -553,4 +574,5 @@ def quat_wxyz(R: np.ndarray) -> np.ndarray:
 
 __all__ = ["PLATE_THICKNESS", "BoxPlate", "Plate", "PrismPlate", "ToolPlates", "bed_plates",
            "blade_face_plates", "blade_front", "blade_plates", "bucket_plates", "convex_hull",
-           "decimate", "profile_plates", "proxy_twist", "quat_wxyz", "rotvec", "ry", "simplify_open"]
+           "decimate", "extrapolate_pose", "orthonormalize", "profile_plates", "proxy_twist",
+           "quat_wxyz", "rotvec", "ry", "simplify_open", "tailgate_T", "tailgate_plate"]
