@@ -52,12 +52,33 @@ def test_what_a_scene_with_particles_refuses(cfg, msg):
         MachineScene(cfg)
 
 
-def test_one_machine_has_particles():
-    cfg = _config()
-    pc = replace(cfg.particles, tools={"digger": ParticleTool("cut"),
-                                       "truck": ParticleTool("unload")})
-    with pytest.raises(ValueError, match="exactly one"):
-        MachineScene(replace(cfg, particles=pc))
+def _two_tools(a: ParticleTool, b: ParticleTool, second="loader", **kw):
+    cfg = _config(machines=(MachineEntry("digger", "cad_backhoe", (0.0, 0.0, 0.0)),
+                            MachineEntry("loader", "cad_wl", (12.0, 0.0, 180.0)),
+                            MachineEntry("truck", "cad_truck", (0.0, 8.0, 0.0))), **kw)
+    return replace(cfg, particles=replace(cfg.particles, tools={"digger": a, second: b}))
+
+
+@pytest.mark.parametrize("b, second, msg", [
+    (ParticleTool("unload"), "truck", "cannot share"),
+    (ParticleTool("region", region=(4.0, -1.0, 6.0, 1.0)), "loader", "overlap"),
+    (ParticleTool("region", region=(5.0, -1.0, 7.5, 1.0)), "loader", "not inside"),
+])
+def test_what_machines_with_a_common_patch_refuse(b, second, msg):
+    a = ParticleTool("region", region=(3.0, -2.0, 5.0, 2.0))
+    with pytest.raises(ValueError, match=msg):
+        MachineScene(_two_tools(a, b, second))
+
+
+def test_several_machines_share_a_patch():
+    a = ParticleTool("region", region=(3.0, -2.0, 5.0, 2.0))
+    b = ParticleTool("region", region=(5.0, -2.0, 7.0, 2.0))
+    parts = MachineScene(_two_tools(a, b))._particles
+    assert parts.shared and [t.patch.region for t in parts.tools] == [a.region, b.region]
+    assert not MachineScene(_config())._particles.shared
+    with pytest.raises(ValueError, match="no machine has them"):
+        cfg = _config()
+        MachineScene(replace(cfg, particles=replace(cfg.particles, tools={})))
 
 
 @pytest.mark.parametrize("kw", [{"scheme": "melt"}, {"scheme": "region", "start": "never"}])

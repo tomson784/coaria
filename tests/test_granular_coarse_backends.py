@@ -249,16 +249,8 @@ def test_site_hold_tolerance_is_capped(cad_site):
 
 # ---------------------------------------------------------------- fleet
 def _fleet_stub(**kw):
-    from types import SimpleNamespace
-
-    from coaria.backends.fleet_own_scene import OwnSceneFleet
-    from coaria.backends.genesis_fleet import FleetConfig
-    from coaria.backends.render_setup import quality_of
-    cfg = FleetConfig(**{"motion": "kinematic", "resistance": "simple", **kw})
-    sim = OwnSceneFleet.__new__(OwnSceneFleet)
-    sim.cfg, sim.quality, sim.dt = cfg, quality_of(cfg), 1.0 / cfg.physics_hz
-    sim.trucks = [SimpleNamespace(name="truck_a"), SimpleNamespace(name="truck_b")]
-    return sim
+    from test_granular_profile import _fleet_stub as stub
+    return stub(**kw)
 
 
 def _prof(psize, **machines):
@@ -268,15 +260,16 @@ def _prof(psize, **machines):
 def test_fleet_auto_budget_and_substeps():
     sim = _fleet_stub(granular=_prof(0.05, loader={"tool": "cut"}), device="gpu")
     sim._init_granular()
-    assert (sim._gspec.budget, sim._substeps) == (32768, 5)
+    assert (sim.particle_config.spec.budget, sim.particle_config.substeps) == (32768, 5)
     sim = _fleet_stub(granular=_prof(0.2, loader={"tool": "cut"}), device="gpu")
     sim._init_granular()
-    assert (sim._gspec.budget, sim._substeps, sim._gprof.grid_density) == (512, 5, 2.5)
+    pc = sim.particle_config
+    assert (pc.spec.budget, pc.substeps, pc.opts.grid_density) == (512, 5, 2.5)
     p = GranularProfile.from_dict({"solver": "mpm", "psize": 0.2, "budget": 900,
                                    "machines": {"loader": {"tool": "cut"}}})
     sim = _fleet_stub(granular=p, device="gpu")
     sim._init_granular()
-    assert sim._gspec.budget == 900
+    assert sim.particle_config.spec.budget == 900
 
 
 def test_fleet_narrow_excavator_bucket_raises():
@@ -289,33 +282,14 @@ def test_fleet_narrow_excavator_bucket_raises():
                     device="gpu")._init_granular()
 
 
-def test_fleet_hold_tolerance_is_capped():
-    from types import SimpleNamespace
-
-    from coaria.robots.wheel_loader import MODELS
-    from coaria.terrain.granular import bucket_hold_mask
-    sim = _fleet_stub(granular=_prof(0.2, loader={"tool": "cut"}), device="gpu")
-    sim._init_granular()
-    sim.loader = SimpleNamespace(tool_geometry=MODELS[sim.cfg.loader].bucket)
-    sim.material = SimpleNamespace(repose_angle_deg=35.0)
-    a = np.radians(-60.0)  # curled bucket: the heap zone uses the tolerance
-    T = np.eye(4)
-    T[:3, :3] = [[np.cos(a), 0.0, np.sin(a)], [0.0, 1.0, 0.0], [-np.sin(a), 0.0, np.cos(a)]]
-    R = T[:3, :3]
-    p = np.random.default_rng(2).uniform(-2.0, 2.0, (20000, 3))
-    g = sim.loader.tool_geometry
-    got = sim._hold_fn("loader", T)(p)
-    assert np.array_equal(got, bucket_hold_mask(p @ R, g, 0.05, 35.0, R[2, :]))
-    assert not np.array_equal(got, bucket_hold_mask(p @ R, g, 0.2, 35.0, R[2, :]))
-
-
 def test_fleet_coarse_profile():
     pytest.importorskip("yaml")
     p = load_profile(ROOT / "configs/granular/fleet_loader_cut_coarse.yaml")
     assert (p.psize, p.grid_density, p.budget) == (0.2, 2.5, 0)
     sim = _fleet_stub(granular=p, device="gpu")
     sim._init_granular()
-    assert set(sim._gtools) == {"loader"} and sim._gspec.budget == 512
+    assert set(sim.particle_config.tools) == {"loader"}
+    assert sim.particle_config.spec.budget == 512
 
 
 @pytest.mark.parametrize("name", COARSE)

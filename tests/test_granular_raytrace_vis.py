@@ -89,34 +89,18 @@ def test_the_site_machines_refuse_particles_under_the_ray_tracer(cad_site, machi
     assert SiteSimulator(cfg).particle_config.opts.vis == "particle"
 
 
-def test_fleet_particles_under_the_ray_tracer():
-    from types import SimpleNamespace
+def test_fleet_particles_need_the_rasterizer():
+    from test_granular_profile import _fleet_stub
 
-    from coaria.backends.fleet_own_scene import OwnSceneFleet
-    from coaria.backends.genesis_fleet import FleetConfig
-    from coaria.backends.render_setup import quality_of
     from coaria.terrain.granular_profile import GranularProfile
-
-    def stub(q):
-        prof = GranularProfile.from_dict({"solver": "mpm", "psize": 0.05,
-                                          "machines": {"loader": {"tool": "cut"}}})
-        r, q = ("raytracer", "camera") if q == "raytracer" else ("rasterizer", q)
-        cfg = FleetConfig(granular=prof, device="gpu", renderer=r, render_quality=q,
-                          motion="kinematic", resistance="simple")
-        sim = OwnSceneFleet.__new__(OwnSceneFleet)
-        sim.cfg, sim.quality, sim.dt = cfg, quality_of(cfg), 1.0 / cfg.physics_hz
-        sim.trucks = [SimpleNamespace(name="truck_a"), SimpleNamespace(name="truck_b")]
-        return sim
-
-    sim = stub("raytracer")
-    with pytest.warns(UserWarning, match="'particle' -> 'levelset'"):
-        sim._init_granular()  # used to raise "not available with the ray-traced preset"
-    assert sim.particles
-    o = sim._granular_opts()
-    assert (o.vis, o.vis_requested, o.renderer) == ("levelset", "particle", "raytracer")
-    sim = stub("fast")
+    prof = GranularProfile.from_dict({"solver": "mpm", "psize": 0.05,
+                                      "machines": {"loader": {"tool": "cut"}}})
+    with pytest.raises(ValueError, match="use the rasterizer"):
+        _fleet_stub(granular=prof, device="gpu", renderer="raytracer",
+                    render_quality="camera")._init_granular()
+    sim = _fleet_stub(granular=prof, device="gpu", render_quality="fast")
     sim._init_granular()
-    assert sim._granular_opts().vis == "particle"
+    assert sim.particle_config.opts.vis == "particle"
 
 
 def test_empty_particle_surface_is_parked_under_the_ray_tracer():

@@ -789,17 +789,21 @@ def _wall_column(c: str) -> bool:
 
 def run_fleet(ticks: int, motion: str, cameras: tuple = (), render: str = "sync",
               trace: bool = False, episodes: int = 1, grains: int | None = None,
-              telemetry: bool = False, record: tuple = ()) -> dict:
+              telemetry: bool = False, record: tuple = (), particles: str = "") -> dict:
     """episodes: runs of `ticks` steps with a reset in between. telemetry: a `FleetTelemetry`
     is attached (`on_tick`), its row and the excavator's total volume at every physics tick are
-    recorded. record: additional fields ("proxies", "summaries")."""
+    recorded. record: additional fields ("proxies", "summaries", "patch"). particles: a profile of
+    configs/granular, on the GPU."""
     from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
-    _check_record(record, ("proxies", "summaries"))
+    from coaria.terrain.granular_profile import load_profile
+    _check_record(record, ("proxies", "summaries", "patch"))
     work = GOLDEN / "_work" / "fleet"
     log = DrawLog(trace) if cameras else None
     cfg = FleetConfig(cameras=cameras, scenery=True, scenery_field="pit", shadow=True,
                       out_dir=str(work), render_mode=render if cameras else "deferred",
-                      device="cpu", **({"camera_res": CAMERA_RES} if cameras else {}),
+                      device="gpu" if particles else "cpu",
+                      granular=load_profile(str(ROOT / f"configs/granular/{particles}.yaml"))
+                      if particles else None, **({"camera_res": CAMERA_RES} if cameras else {}),
                       grain_pool=grains, material="crushed_stone", motion=motion,
                       policy="demo",
                       cell=0.2, excavator="cad_backhoe", loader="cad_wl", truck="cad_truck",
@@ -817,6 +821,8 @@ def run_fleet(ticks: int, motion: str, cameras: tuple = (), render: str = "sync"
 
     def state():
         extra = {"proxies": proxies_rec(sim.proxies)} if "proxies" in record else {}
+        if "patch" in record:
+            extra["patch_state"] = patch_rec(sim.patch, sim.terrain)
         return {**fleet_record(sim), **extra}
     out = {"config": ser(cfg), "on_tick": sim.on_tick is not None,
            "pool_n": sim.pool.n if sim.pool is not None else 0,
@@ -849,6 +855,8 @@ def run_fleet(ticks: int, motion: str, cameras: tuple = (), render: str = "sync"
     if "summaries" in record:
         out["final"].update(dynamic=ser(sim.dynamic_summary()), pool=ser(sim.pool_summary()),
                             machine_contacts=ser(sim.machine_contacts()))
+    if "patch" in record:
+        out["final"]["granular"] = granular_rec(sim.granular_summary())
     if log and render != "sync":
         out["final"].update(flushed=sim.flush_render(), draw=drawn())
     return out
@@ -1291,6 +1299,17 @@ SCENARIOS = {
         ticks, True)
        for machine, scheme, ticks in (("cad_backhoe", "region", 140), ("cad_dozer", "cut", 120),
                                       ("cad_truck", "region", 320))},
+    **{f"gpu_fleet_mpm_{name}": (
+        run_fleet, {"motion": motion, "grains": 0, "record": ("patch",), "particles": profile,
+                    **more}, ticks, True)
+       for name, motion, profile, ticks, more in (
+           ("region_dynamic", "dynamic", "fleet_region", 280, {}),
+           ("region", "kinematic", "fleet_region_0.1", 280, {}),
+           ("cut_dynamic", "dynamic", "fleet_cut_0.1", 280, {}),
+           ("region_dynamic_reset", "dynamic", "fleet_region_0.1", 90, {"episodes": 2}))},
+    "gpu_draw_fleet_mpm_cut": (
+        run_fleet, {"motion": "dynamic", "grains": 0, "record": ("patch",),
+                    "particles": "fleet_cut_0.1", "cameras": ("overview", "ego_loader")}, 90, True),
     # the GPU without particles
     **{f"gpu_wl_{name}": (
         run_wl, {"motion": motion, "grains": grains, "config": {"device": "gpu"}}, 100, True)

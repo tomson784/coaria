@@ -24,7 +24,10 @@ Machines:
 Rigid grains (T1; default for every material with a `GrainSpec`, `FleetConfig.grain_pool=0`: none):
 `scene_grains`. A grain belongs to the tool that cut or spilled it (`POOL_OWNERS`).
 
-Particles, the ray tracer and Nyx need one Genesis scene for everything:
+Particles (EXPERIMENTAL; `FleetConfig.granular`): `scene_particles`, one patch for the excavator and
+the wheel loader.
+
+The ray tracer and Nyx, which draw no particles, need one Genesis scene for everything:
 `fleet_own_scene.OwnSceneFleet`, which `FleetSimulator(cfg)` picks (`needs_own_scene`)."""
 from __future__ import annotations
 
@@ -143,15 +146,14 @@ class FleetConfig:
     loader: str = "cad_wl"
     truck: str = "cad_truck"
     plant: str | None = None
-    # EXPERIMENTAL particles (hybrid "cut" scheme):
-    # a `coaria.terrain.granular_profile.GranularProfile` with entries for the machines
-    # "excavator" / "loader" (tool "t0" | "cut" | "region") and "truck_a" / "truck_b" (bed
-    # "t0": particles that fall into a bed join its heightfield load). None = T0 only (default).
-    # Particles need device "gpu"; the whole scene (trucks included) then runs on the GPU
-    # backend. tool "region" (2026-12-09): a local patch of the pile becomes particles when the
-    # tool's edge enters it and goes back to T0 when the edge leaves it (as the single wheel
-    # loader's "region"). granular_regions: machine -> (x0, y0, x1, y1), where its cut becomes
-    # particles ("cut", default `default_granular_region`) or the patch ("region", default
+    # EXPERIMENTAL particles: a `coaria.terrain.granular_profile.GranularProfile` with entries for
+    # the machines "excavator" / "loader" (tool "t0" | "cut" | "region") and "truck_a" / "truck_b"
+    # (bed "t0": particles that fall into a bed join its heightfield load). None = T0 only
+    # (default). Particles need device "gpu"; the whole scene (trucks included) then runs on the
+    # GPU backend. tool "region": a local patch of the pile becomes particles when the tool's edge
+    # enters it and goes back to T0 when the edge leaves it (as the single wheel loader's
+    # "region"). granular_regions: machine -> (x0, y0, x1, y1), where its cut becomes particles
+    # ("cut", default `default_granular_region`) or the patch ("region", default
     # `default_region_patch`, sized to the budget); the particle domain is the box around all.
     granular: object = None
     granular_regions: dict = field(default_factory=dict)
@@ -248,9 +250,14 @@ POOL_OWNERS = {"excavator": 0, "loader": 1}
 POOL_SHELF = ((-123.3, -7.0, -0.5), (16.0, 4.0, 1.0))
 
 
+# m3 of heightfield material in a tool with which its particle region still starts
+REGION_PAYLOAD_TOL = 1e-6
+
+
 def needs_own_scene(cfg: FleetConfig) -> bool:
-    """Whether `cfg` needs `fleet_own_scene.OwnSceneFleet`: particles, ray tracer, Nyx."""
-    return cfg.granular is not None or quality_of(cfg).renderer in ("raytracer", "nyx")
+    """Whether `cfg` needs `fleet_own_scene.OwnSceneFleet`: the ray tracer and Nyx. They draw no
+    particles."""
+    return quality_of(cfg).renderer in ("raytracer", "nyx")
 
 
 def add_pool_shelf(scene) -> None:
@@ -265,7 +272,6 @@ class FleetSimulator:
     commands of a `policies.fleet_demo.FleetDirector`."""
 
     mirror = None  # what a renderer other than the rasterizer draws from: `OwnSceneFleet`
-    particles = False
 
     def __new__(cls, cfg: FleetConfig | None = None):
         if cls is FleetSimulator and cfg is not None and needs_own_scene(cfg):
@@ -312,6 +318,7 @@ class FleetSimulator:
                                   reverse_in=grp.get("reverse_in", False)),
             "truck_b": TruckRoute(TRUCK_B_PARK[:2], TRUCK_B_PARK[2],
                                   approach=0.0 if idle else 22.0)}
+        self._init_granular()
         self._make_machines()
         self.director = self._make_director()
         self._init_clash_monitor()
@@ -551,10 +558,107 @@ class FleetSimulator:
         return self.dynamic_summary()
 
     # ------------------------------------------------------------------ grains and particles
+    def _init_granular(self) -> None:
+        """Validate the particle options (no Genesis import). `particles`: whether a tool uses them,
+        `particle_config`: those of the scene."""
+        prof = self.cfg.granular
+        self.particles, self.particle_config = False, None
+        if prof is None:
+            return
+        from coaria.terrain.granular_profile import GranularProfile
+        if not isinstance(prof, GranularProfile):
+            raise TypeError("FleetConfig.granular must be a GranularProfile or None")
+        for name in self.routes:
+            bed = prof.for_machine(name, "dump_truck").bed
+            if bed != "t0":
+                raise ValueError(f"fleet: bed {bed!r} is not offered ({name}); the beds stay "
+                                 "heightfield loads")
+        tools = {n: m for n, m in (("excavator", prof.for_machine("excavator", "excavator")),
+                                   ("loader", prof.for_machine("loader", "wheel_loader")))
+                 if m.tool in ("cut", "region")}
+        if tools:
+            self.particle_config = self._resolve_particles(prof, tools)
+            self.particles = True
+
+    def _resolve_particles(self, prof, tools: dict):
+        """The particles of the scene: one patch for the `tools` (name -> entry of `prof`), whose
+        domain is the box around their regions."""
+        c = self.cfg
+        if c.resistance != "simple" and self.physical \
+                and any(m.tool == "region" for m in tools.values()):
+            raise ValueError(f"FleetConfig.resistance={c.resistance!r} with motion='dynamic' cannot "
+                             "be combined with a tool 'region': the particles of the patch already "
+                             "resist it")
+        if prof.solver != "mpm":
+            raise ValueError(f"fleet particles: solver must be 'mpm', got {prof.solver!r}")
+        if c.device != "gpu":
+            raise ValueError("fleet particles need device='gpu' (MPM on the CPU backend is far "
+                             "below real time, docs/granular_entities.md §4)")
+        if self.quality.renderer != "rasterizer":
+            raise ValueError("fleet particles are not offered with the renderer "
+                             f"{self.quality.renderer!r}: use the rasterizer")
+        if c.granular_vis not in ("particle", "levelset"):
+            raise ValueError("granular_vis must be 'particle' or 'levelset'")
+        if c.granular_substeps < 1:
+            raise ValueError("granular_substeps must be >= 1")
+        from coaria.backends.genesis_granular import (
+            GranularOptions,
+            check_tool_width,
+            resolve_budget,
+            resolve_grid_density,
+        )
+        from coaria.backends.scene_particles import ParticleConfig, ParticleTool
+        from coaria.terrain.granular import GranularPatchSpec
+        from coaria.terrain.granular_profile import resolve_mpm_substeps
+        ps = prof.psize
+        model = {"excavator": c.excavator, "loader": c.loader}
+        width = {"excavator": site_machine(c.excavator).tool.geometry.width,
+                 "loader": MODELS[c.loader].bucket.width}
+        for n in tools:  # a bucket narrower than 3 particles cannot hold them
+            check_tool_width(model[n], float(width[n]), ps, n)
+        gd = resolve_grid_density(ps, prof.grid_density)
+        budget = resolve_budget(ps, prof.budget)
+        # every region gets an equal share of the budget; the cut tools use the same patch
+        share = budget // max(sum(m.tool == "region" for m in tools.values()), 1)
+        entries = {}
+        for n, m in tools.items():
+            region = c.granular_regions.get(n) or (
+                default_region_patch(c, n, share, ps) if m.tool == "region"
+                else default_granular_region(c, n))
+            region = tuple(float(v) for v in region)
+            # the T0 dump of a bucket leaves a rest that dies away geometrically (3e-8 m3 after that
+            # of a backhoe), which must not keep the next region from starting
+            entries[n] = (ParticleTool("region", cooldown_s=2.0, payload_tol=REGION_PAYLOAD_TOL,
+                                       region=region) if m.tool == "region"
+                          else ParticleTool("cut", spawn=m.spawn, region=region))
+        regions = [e.region for e in entries.values()]
+        box = (*(min(r[i] for r in regions) for i in (0, 1)),
+               *(max(r[i] for r in regions) for i in (2, 3)))
+        z0, z1 = c.granular_z
+        spec = GranularPatchSpec("mpm", box, float(z0), float(z1), ps, budget)
+        spec.validate()
+        return ParticleConfig(
+            entries, spec,
+            GranularOptions(kind="mpm", grid_density=gd, vis=c.granular_vis, margin=0.0),
+            substeps=resolve_mpm_substeps(self.dt, gd, c.granular_substeps, "genesis_fleet"),
+            ground_friction=0.1,  # what Genesis gives the ground of the quarry
+            shared=True)
+
     @property
     def dynamic_layer(self) -> str:
         """"rigid_pool", "t0" or "mpm" (a tool cuts into particles)."""
         return "mpm" if self.particles else ("rigid_pool" if self.n_grains else "t0")
+
+    @property
+    def patch(self):
+        """The particles (`genesis_granular.GenesisParticlePatch`); None without them and before
+        the build."""
+        return self._world.particles.patch if self.particles else None
+
+    @property
+    def granular_log(self) -> dict:
+        """What the particles did so far (`scene_particles.SceneParticles.log`)."""
+        return self._world.particles.log if self.particles else {}
 
     @property
     def pool(self):
@@ -581,7 +685,14 @@ class FleetSimulator:
 
     def granular_summary(self) -> dict | None:
         """Particle statistics for the run report (None without particles)."""
-        return None
+        if not self.particles:
+            return None
+        s = self._world.particle_summary()
+        # "scheme" of the run: "region" when a tool uses one, else "cut"
+        return {**s, "scheme": "region" if "region" in s["schemes"].values() else "cut",
+                "tools": sorted(s["schemes"]), "profile": self.cfg.granular.to_dict(),
+                "mpm_substeps_requested": self.cfg.granular_substeps,
+                "mpm_substeps_used": s["substeps"]}
 
     # ------------------------------------------------------------------ pictures
     @property
@@ -611,6 +722,8 @@ class FleetSimulator:
         for k, name in (("physics", "trucks"), ("terrain", "terrain"), ("grains", "grains"),
                         ("vis", "vis"), ("render", "render")):
             self.timing[name] = self._world.timing.get(k, 0.0)
+        if self.particles:
+            self.timing["granular"] = self._world.timing.get("granular", 0.0)
 
     def _render(self) -> None:
         self._world.draw(self.t_ns)

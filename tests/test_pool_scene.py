@@ -338,23 +338,22 @@ def test_site_pool_tick_carries_over_a_jump_and_drives_the_proxy():
     assert pool.log[6][0] is cur["bucket_proxy"] and sim.pool_log["tool_jumps"] == 2
 
 
-@pytest.mark.parametrize("with_pool", [True, False])
-def test_fleet_drives_carry_only_with_the_pool(with_pool):
+def test_fleet_drives_carry_the_grains():
     geoms = {"excavator": site_machine("cad_backhoe").tool.geometry,
              "loader": MODELS["cad_wl"].bucket}
     pool = _Pool(pos=[_inside(geoms["loader"])])
     prev = {"excavator": _T(40.0), "loader": _T()}
     now = {"excavator": _T(40.01), "loader": _T(0.0, 0.0, 0.13)}
-    sim = _fleet(pool=pool if with_pool else None, scene=pool.scene, _T_prev=prev,
+    sim = _fleet(pool=pool, scene=pool.scene, _T_prev=prev,
                  proxies={n: _Proxy() for n in prev}, _tool_T=now.get,
                  _tool_geom=geoms.get, pool_log=fleet_own_scene._new_pool_log())
     sim._drive_proxies()
     (ea, eb, dt), = sim.proxies["excavator"].log
     assert ea is prev["excavator"] and eb is now["excavator"] and dt == DT
     (la, lb, _), = sim.proxies["loader"].log
-    assert la is (now if with_pool else prev)["loader"] and lb is now["loader"]
-    assert sim.pool_log["carried"] == sim.pool_log["tool_jumps"] == int(with_pool)
-    assert pool.pos[0, 2] - _inside(geoms["loader"])[2] == pytest.approx(0.13 * with_pool)
+    assert la is now["loader"] and lb is now["loader"]
+    assert sim.pool_log["carried"] == sim.pool_log["tool_jumps"] == 1
+    assert pool.pos[0, 2] - _inside(geoms["loader"])[2] == pytest.approx(0.13)
     assert sim._T_prev == now
 
 
@@ -403,20 +402,6 @@ def test_pool_updates_log_the_tracking_errors():
     fleet_own_scene.OwnSceneFleet._pool_update(sim, 0.05)
     assert sim.pool_log["proxy_err_max_m"] == 0.3
     assert sim.pool_log["proxy_jumps"] == [(7.0, "loader", 0.3, 4.0)]
-
-
-def test_fleet_particle_refresh_logs_the_tracking_errors():
-    nothing = lambda *a, **k: None
-    patch = SimpleNamespace(state="active", _pos=None, merge=nothing, update=nothing,
-                            read_positions=lambda: np.empty((0, 3)))
-    sim = SimpleNamespace(patch=patch, terrain=None, _gspec=SimpleNamespace(psize=0.1),
-                          _gtool_targets=dict, _gtools={}, _region_active={}, trucks=[],
-                          feeders={}, t=9.0, _ledger_check=nothing,
-                          proxies={"excavator": _Proxy(errors=[(0.4, 5.0)])},
-                          granular_log={"proxy_err_max_m": 0.1, "proxy_jumps": []})
-    fleet_own_scene.OwnSceneFleet._granular_refresh(sim)
-    assert sim.granular_log == {"proxy_err_max_m": 0.4,
-                                "proxy_jumps": [(9.0, "excavator", 0.4, 5.0)]}
 
 
 # ---------------------------------------------------------------- Genesis (host CPU)

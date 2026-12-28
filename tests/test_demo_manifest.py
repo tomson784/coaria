@@ -39,12 +39,11 @@ def test_every_supported_soil_pair_has_an_ego_cell():
             assert ((mk, meth) in have) == (dm.unsupported(mk, meth) is None), (mk, meth)
 
 
-def test_particles_of_a_single_machine_cannot_be_recorded_with_the_ray_tracer():
+def test_particles_cannot_be_recorded_with_the_ray_tracer():
     off = {(c.machine, c.method, c.quality) for c in dm.cells()
            if dm.quality_unsupported(c.machine, c.method, c.quality)}
-    assert ("cad_wl", "mpm_cut", "raytrace") in off and len(off) == 11
-    assert all(m.startswith("mpm") and q == "raytrace" and not k.startswith("fleet")
-               for k, m, q in off)
+    assert ("cad_wl", "mpm_cut", "raytrace") in off and len(off) == 14
+    assert all(m.startswith("mpm") and q == "raytrace" for _, m, q in off)
 
 
 def test_report_of_a_cell_matches_it_and_only_it():

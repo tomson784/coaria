@@ -146,21 +146,18 @@ def test_fleet_warns_on_raised_substeps():
         granular_substeps=3)
     with pytest.warns(SubstepsRaisedWarning, match="genesis_fleet: .*requested 3 to 5"):
         fl._init_granular()
-    assert (fl.cfg.granular_substeps, fl._substeps) == (3, 5)
+    assert (fl.cfg.granular_substeps, fl.particle_config.substeps) == (3, 5)
 
 
 def _fleet_stub(**kw):
-    """OwnSceneFleet with only what _init_granular reads (no scene, no Genesis)."""
-    from types import SimpleNamespace
-
-    from coaria.backends.fleet_own_scene import OwnSceneFleet
-    from coaria.backends.genesis_fleet import FleetConfig
+    """FleetSimulator with only what _init_granular reads (no scene, no Genesis)."""
+    from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
     from coaria.backends.render_setup import quality_of
     # "simple": what "auto" stands for in the kinematic motion model (resolved in __init__)
     cfg = FleetConfig(**{"motion": "kinematic", "resistance": "simple", **kw})
-    sim = OwnSceneFleet.__new__(OwnSceneFleet)
+    sim = FleetSimulator.__new__(FleetSimulator)
     sim.cfg, sim.quality, sim.dt = cfg, quality_of(cfg), 1.0 / cfg.physics_hz
-    sim.trucks = [SimpleNamespace(name="truck_a"), SimpleNamespace(name="truck_b")]
+    sim.physical, sim.routes = cfg.motion == "dynamic", ("truck_a", "truck_b")
     return sim
 
 
@@ -173,13 +170,12 @@ def test_fleet_particle_options_are_validated():
                                           "machines": m})
     sim = _fleet_stub(granular=None)
     sim._init_granular()
-    assert sim.particles is False and sim.proxies == {}
+    assert sim.particles is False and sim.particle_config is None
     # t0 everywhere: no particle tools, nothing to build
     sim = _fleet_stub(granular=prof(excavator={"tool": "t0"}, loader={"tool": "t0"}),
                       device="gpu")
     sim._init_granular()
-    assert sim._gtools == {} and sim.particles is False
-    # tool "region" is offered since 2026-12-09 (tests/test_granular_blade_fleet_region.py)
+    assert sim.particle_config is None and sim.particles is False
     bad = [(prof(excavator={"tool": "region"}), "cpu", ValueError),
            (prof(excavator={"tool": "cut"}, dump_truck={"bed": "unload"}), "gpu", ValueError),
            (prof(excavator={"tool": "cut"}), "cpu", ValueError),
@@ -191,10 +187,11 @@ def test_fleet_particle_options_are_validated():
     sim = _fleet_stub(granular=prof(excavator={"tool": "cut"}, loader={"tool": "cut"}),
                       device="gpu")
     sim._init_granular()
-    assert set(sim._gtools) == {"excavator", "loader"}
-    assert sim._substeps == 10
+    pc = sim.particle_config
+    assert set(pc.tools) == {"excavator", "loader"} and pc.shared
+    assert pc.substeps == 10
     ex, lo = (default_granular_region(sim.cfg, n) for n in ("excavator", "loader"))
-    b = sim._gspec.region
+    b = pc.spec.region
     assert b[0] <= min(ex[0], lo[0]) and b[1] <= min(ex[1], lo[1])
     assert b[2] >= max(ex[2], lo[2]) and b[3] >= max(ex[3], lo[3])
     with pytest.raises(ValueError):

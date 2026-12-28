@@ -188,7 +188,7 @@ class LoaderParticles(SceneParticles):
         T[:3, :3], T[:3, 3] = pose.rotation, pose.origin
         self._life(t, {"bucket": T})
         if refresh:
-            self._refresh(t, {"bucket": T})
+            self._refresh([{"bucket": T}])
 
     def before_step(self) -> None:
         if self.tools[0].proxies:
