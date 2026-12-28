@@ -148,6 +148,9 @@ except ValueError as e:  # invalid particle / pool options: a CLI error, not a t
     if not args.granular_config and args.grains is None:
         raise
     ap.error(str(e))
+device = cfg.device if sim.particles else "cpu"  # the GPU is for particles only
+if device != cfg.device:
+    print(f"--device {cfg.device}: not used, a fleet without particles is calculated on the CPU")
 if cams:
     with file_errors(args):
         sim._render()  # build the scene and warm up (not timed)
@@ -251,7 +254,7 @@ report = {
     "truck_rim_overflow_m3": float(sim.stats.get("rim_overflow", 0.0)),
     "events": sim.events, "excavator_phases": sim.exc_policy.log,
     "loader_phases": sim.loader_policy.log,
-    "device": cfg.device, "material": cfg.material,
+    "device": device, "material": cfg.material,
     # rigid grain pool: resolved size, layer, statistics (None without a pool)
     "grain_pool_size": sim.n_grains, "dynamic_layer": sim.dynamic_layer,
     "grain_cohesion": cfg.grain_cohesion, "grain_pool": sim.pool_summary(),
