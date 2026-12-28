@@ -191,9 +191,7 @@ if args.granular_config:
 try:
     with file_errors(args):
         be = GenesisWheelLoaderBackend(cfg)
-except ValueError as e:  # e.g. kinematic with particles: a CLI error, not a traceback
-    if args.motion == "dynamic":
-        raise
+except ValueError as e:  # e.g. particles on the CPU: a CLI error, not a traceback
     ap.error(str(e))
 cfg = be.cfg  # the granular scene may replace the pile (small_pile)
 control_hz = 20
