@@ -520,7 +520,7 @@ Measurements (one run each, genesis-world 1.5.0, cameras ego and side 640×360 a
 ### 9.2 fleet `region`
 
 - With `tool: region`, when the cutting edge of the loader or excavator enters its own patch, the T0 columns in the patch are turned into particles at rest. When the cutting edge leaves, the particles in the bucket go to that machine's T0 payload and the other particles in the patch go to the cells below (the same as `region` for the wheel loader alone). It can share one MPM box with the `cut` machines.
-- Patches (`genesis_fleet.default_region_patch`): for the loader, the dig face of the pile (width covering the 3 dig lines, depth reduced to fit the limit); for the excavator, the dig range. They fit within the particle limit divided equally by the number of `region` machines. Inside the patch the excavator stops the T0 bucket (the same as in `run_site.py`).
+- Patches (`genesis_fleet.default_region_patch`): for the loader, the dig face of the pile (width covering the 3 dig lines, depth reduced to fit the limit); for the excavator, the dig range. They fit within the particle limit divided equally by the number of `region` machines, and end at the edges of terrain cells. Inside the patch the excavator stops the T0 bucket (the same as in `run_site.py`).
 - `particle_mode.scheme` in report.json is `region` (per machine in `schemes`).
 
 ```bash
@@ -532,15 +532,15 @@ Measurements (one run, genesis-world 1.5.0, the command above, four cameras 640�
 
 | Item | Loader | Excavator |
 |---|---|---|
-| Patch | x 8.2 to 10.0, y −26.875 to −21.125 | x 1.1 to 5.0, y ±1.14 |
-| Activations | 2 (28,478 and 17,838 particles) | 7 (28,966 to 33,209 particles each) |
-| To bucket payload at release | 1.123 / 0.219 m³ | 0 to 0.008 m³ (at most 0.070 m³ in the bucket before release) |
-| Truck payload | B 8.128 m³ (1.866 m³ more went over the bed walls) | A 0.023 m³ |
+| Patch | x 8.2 to 10.0, y −26.8 to −21.2 | x 1.0 to 5.0, y ±1.2 |
+| Activations | 2 (28,478 and 17,901 particles) | 7 (28,966 to 30,181 particles each) |
+| To bucket payload at release | 1.101 / 0.215 m³ | 0 to 0.010 m³ (at most 0.058 m³ in the bucket before release) |
+| Truck payload | B 8.132 m³ (1.870 m³ more went over the bed walls) | A 0.031 m³ |
 
-- Ledger errors 0 (2135 checks, max relative error 5.8e-16), NaN and outside the domain 0, max proxy body tracking error 0.20 mm. RTF 0.34 (four cameras, `--stream-video`), GPU memory 2320 MB (report.json). Of the 33.6 m³ total turned into particles, 30.2 m³ went back to the ground.
+- Ledger errors 0 (2135 checks, max relative error 3.5e-16), NaN and outside the domain 0, max proxy body tracking error 0.23 mm. RTF 0.35 (four cameras, `--stream-video`), GPU memory 2411 MB (report.json). Of the 31.8 m³ total turned into particles, 28.7 m³ went back to the ground.
 - Loader: when the cutting edge enters the patch, the dig face turns into particles and particles enter in front of the bucket. Beyond a depth of 1.5 m it is released and digging continues with T0 (the same as face for the loader alone). After release, a vertical T0 wall remains at the patch edge (checked in images).
 - Excavator: the particles in the patch collapse and the dig face spreads out flat, and almost nothing gets into the bucket. **Use T0 to evaluate the fleet excavator hauled amount** (same as §7.4).
 
-- The truck payload is sensitive to small differences: in the dynamic motion model, ten runs with the loader starting up to 5 mm away put 5.0 to 6.2 m³ in truck B (mean 5.5).
+- The truck payload is sensitive to small differences: in the dynamic motion model, ten runs with the loader starting up to 5 mm away put 4.8 to 7.4 m³ in truck B (mean 5.6).
 
 Not checked: material calibration, RTF including ROS.

@@ -626,6 +626,8 @@ class FleetSimulator:
                 default_region_patch(c, n, share, ps) if m.tool == "region"
                 else default_granular_region(c, n))
             region = tuple(float(v) for v in region)
+            if m.tool == "region":  # else the particles at its edge count as loose ones
+                region = GranularPatchSpec("mpm", region, psize=ps).outline(_fleet_terrain(c))
             # the T0 dump of a bucket leaves a rest that dies away geometrically (3e-8 m3 after that
             # of a backhoe), which must not keep the next region from starting
             entries[n] = (ParticleTool("region", cooldown_s=2.0, payload_tol=REGION_PAYLOAD_TOL,

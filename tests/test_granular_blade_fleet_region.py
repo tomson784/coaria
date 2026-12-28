@@ -425,3 +425,17 @@ def test_a_reset_starts_the_counts_anew(monkeypatch, tmp_path):
     assert sim.granular_log["events"] and sim.patch.stats["converted_m3"] > 0
     parts.restart(sim.terrain, sim._world._volumes)
     assert sim.granular_summary() == first and feeder.phase == 0
+
+
+@pytest.mark.parametrize("machine", ["excavator", "loader"])
+def test_every_particle_of_a_region_lies_in_it(monkeypatch, tmp_path, machine):
+    sim, parts = _fleet(monkeypatch, tmp_path, 60000, **{machine: "region"})
+    x0, y0, x1, y1 = sim.particle_config.tools[machine].region
+    before = sim.terrain.height.copy()
+    parts.tools[0].patch.validate(sim.terrain)
+    assert _life(parts, machine, ((x0 + x1) / 2, (y0 + y1) / 2, 0.2)).on
+    p = sim.patch.entity.pos[sim.patch.entity.active]
+    assert x0 < p[:, 0].min() and p[:, 0].max() < x1 and y0 < p[:, 1].min() and p[:, 1].max() < y1
+    n = sim.patch.n_active
+    parts._refresh([t.targets() for t in parts.tools])  # they rest on the ground, and stay
+    assert sim.patch.n_active == n and not np.array_equal(before, sim.terrain.height)
