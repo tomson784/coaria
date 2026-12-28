@@ -203,7 +203,7 @@ VLA などのポリシーに入れる、機械に固定した前向きのカメ�
 - 周期: `camera_hz`（既定 20 Hz）。`stamp` は描画した時刻（取得時刻）。site のシーン（`SiteSimulator`）と複数台デモ（`FleetSimulator`）は `SensorFrame` を出さず、`frames[name]` と同じ名前の `frame_stamps[name]`（模擬時間の整数 ns）に取得時刻を持つ。非同期の描画では 1 周期前の時刻のまま届く。
 - データ: `rgb8`、HWC、uint8、CPU。
 - Ground Truth を入れない: カメラの世界での姿勢は Observation に入れない。入れるのは静的な外部パラメータだけで、これは実機でも校正で得られる。画像にデバッグ用の印（真値の点・矢印）は描かない。
-- 版: ego カメラは `Observation`・`SensorFrame` の既存の型と名前で表す。`INTERFACE_VERSION` は 0.4.0 のまま。machine_io のセンサー一式（`configs/machine_io/suites/`）には宣言しない（画像は machine_io を通らない。宣言すると「未対応」の数とスイートのハッシュが変わる）。LeRobot へ画像を出す経路はない。
+- 版: ego カメラは `Observation`・`SensorFrame` の既存の型と名前で表す。`INTERFACE_VERSION` は 0.4.0 のまま。machine_io のセンサー一式（`configs/machine_io/suites/`）には宣言しない（画像は machine_io を通らない。宣言すると「未対応」の数とスイートのハッシュが変わる）。LeRobot のデータセットには `coaria.adapters.lerobot` の記録で入る。
 - ROS 2（暫定、opt-in の `--cameras`）: `/<m>/sensors/camera/<cam>/image_raw`（`sensor_msgs/Image`、rgb8）、`camera_info`（`sensor_msgs/CameraInfo`、上の $K$、歪みなし）、`frame_info`（`coaria_io_msgs/SensorFrameInfo`: epoch と、epoch ごとに 0 から数える sequence）。3 つとも header.stamp = 取得時刻、frame_id = `camera_<cam>_optical`。直接経路と同じ `SensorFrame` から作る（lockstep では、同じ時刻の画像は直接経路と画素まで同じ）。画像はゼロコピーではない（ROS のメッセージへ 1 回コピーし、rclpy がシリアライズする）。
   - 機械に固定したカメラ（`ego`）の取付は、`--publish-tf-static` で `/tf_static` に `rear_body` → `camera_ego_optical` として出す（実機でも校正で得られる静的な外部パラメータ。センサー一式の取付と同じ 1 通のメッセージ）。世界に固定・追従するプリセット（`side`、`chase` など）には出さない（その姿勢は Ground Truth になる）ので、その frame_id は解決できない。
   - lockstep では画像を失わない。非同期の描画では画像が 1 回の描画の分遅れて届くので、リセットと停止のときは描画中の画像を待ち、その epoch のまま出してから、同じ時刻の同期の印をもう一度出す。

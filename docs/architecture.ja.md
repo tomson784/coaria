@@ -89,7 +89,7 @@ flowchart LR
 | `coaria.backends` | Mock と Genesis の Backend、描画の組み立て、描画ワーカー | NumPy、trimesh。Genesis・numba と、粒子のパッチの torch は遅延 import |
 | `coaria.backends.parts` | Genesis の Backend が共通に使う部品: `util`（小さな補助関数）、`unit`（機械のユニットのプロトコル、§4）、`tool`（道具 1 つと T0 地形のやりとり）、`grain_pool`（剛体粒プール）、`pool_scene`（シーンの中の粒プールと道具の代理）、`grain_sources`（ブレードと傾けた荷台から出る粒）、`scene_draw`（表示用のメッシュ）、`wheel_support`（車輪支持の箱）、`loader_dynamics` / `loader_kinematics`（動力学的な型 / 運動学的な型のホイールローダー）、`truck_body`（ダンプトラックの剛体）、`truck_bed`（荷台の材料の出入り）、`taps`（センサーセットのセンサーが機械で測る量） | NumPy、trimesh。Genesis・numba は遅延 import |
 | `coaria.control` | 目標値の追従（`TargetTracker`: `Action` の4値 → `wheel_loader/0.1` の入力）、短いルール列（`RaiseLowerPolicy`）、作業装置の手順（`FrontSequencer` / `make_sequencer`）、経路の追従（`PurePursuit` / `PathFollowerParams`）。§11.3 | 標準ライブラリのみ |
-| `coaria.adapters` | 外部との接続。ROS 2 の SIM ブリッジと各ノード（`adapters/ros2`、§11.2）。LeRobot は未着手 | ROS なし: `config`、`scene_config`、`buffers`、`backend`、`convert`、`camera_encode` / `camera_out`、`topic_map`、`tick_profile`、`shm` / `shm_host`。rclpy と `coaria_msgs`: `mapping` とノード（`bridge`、`scene_bridge`、`tracker`、`planner`、`machine_io/`、`samples/`、`ext_topics/`） |
+| `coaria.adapters` | 外部との接続。ROS 2 の SIM ブリッジと各ノード（`adapters/ros2`、§11.2）。LeRobot のデータセット用の記録（`adapters/lerobot`） | ROS なし: `config`、`scene_config`、`buffers`、`backend`、`convert`、`camera_encode` / `camera_out`、`topic_map`、`tick_profile`、`shm` / `shm_host`。rclpy と `coaria_msgs`: `mapping` とノード（`bridge`、`scene_bridge`、`tracker`、`planner`、`machine_io/`、`samples/`、`ext_topics/`） |
 | `scripts/` | 実行・計測・校正・動画化の入口 | 各種 |
 
 ### 2.2 依存の向き

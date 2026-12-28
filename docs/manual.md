@@ -42,7 +42,7 @@ src/coaria/
   robots/      machine dimensions and joint definitions (wheel loader, dump truck and the other CAD machines)
   policies/    scripted policies (digging, truck loading, backhoe / dozer / truck work, idle that does nothing)
   backends/    backends that use Genesis (wheel loader, site scene, multi-machine), render worker, Mock
-  adapters/    external adapters. ROS 2 (ros2/). LeRobot is not implemented
+  adapters/    external adapters. ROS 2 (ros2/), recordings for LeRobot datasets (lerobot/)
 scripts/       scripts for running, measuring and plotting
 tests/         pytest
 docs/          documentation, raw measurement data (docs/bench/), images
@@ -1407,7 +1407,7 @@ class MyPolicy:
 
 ## 14. Limitations and unsupported features
 
-- The LeRobot adapter is not implemented. The ROS 2 adapter has been checked only inside Docker ([ros2.md](ros2.md), `src/coaria/adapters/README.md`).
+- For LeRobot, only recording and conversion to a dataset exist; driving a machine with a trained model is not implemented. The ROS 2 adapter has been checked only inside Docker ([ros2.md](ros2.md), `src/coaria/adapters/README.md`).
 - The contract (meaning, sign, normalization and rate of the Action, sensors, time) is provisional until agreement with the real-machine integrator.
 - Performance numbers are from one measurement each under the stated conditions. RTF ≥ 1 (including sensors and ROS) is a target, and some conditions do not reach it.
 - Soil is T0 (height field) with the rigid grain pool on top by default (local rigid grains; `--grains 0` for T0 only). Local MPM particles (`--granular mpm`, GPU) are experimental ([granular_entities.md](granular_entities.md)). MPM over the whole terrain is not used.

@@ -78,7 +78,7 @@
 | レイトレーサ | `--renderer raytracer`（見た目は `camera`、オフライン用） | 実時間より遅い。LuisaRender のビルドが必要 |
 | Nyx（実験的） | `--renderer nyx`: 実時間に近い速さのパストレース。ホイールローダー、バックホウ、ブルドーザー、ダンプトラック、複数台の場面（[architecture.ja.md §8.5](docs/architecture.ja.md#85-nyx実験的)） | 素の Linux とレイトレーシング対応の GPU、別の venv か Docker のイメージが必要。ラスタライザより遅い。粒子と深度画像は使えない |
 | 計測 | RTF、ステップ時間の分位点、超過の割合、処理の内訳を `report.json` に記録 | 1 台の環境でだけ計測（[必要なもの](#必要なものと確認済みの環境)） |
-| 未実装 | LeRobot / VLA のアダプタ、Replay | |
+| 未実装 | LeRobot / VLA の学習したモデルで動かす経路、Replay | |
 
 任意の拡張: 1 つの外部の ROS 2 トピックの組のための外部トピックブリッジ（SIM 専用）（[docs/ext_topics_bridge.ja.md](docs/ext_topics_bridge.ja.md)）。
 

@@ -146,7 +146,7 @@ be.disconnect()
 - torch などは上位の制御のモジュールの中に閉じ込めます。`core` や `terrain` から import しないでください。
 - 重い import は、上位の制御を作るときに遅延して行うと、テストや Mock で困りません。
 - 観測と行動の時刻をそろえて記録します（`SensorFrame.stamp` は取得の時刻です）。
-- LeRobot / Gymnasium のアダプタはありません（ロードマップ P5）。
+- LeRobot のデータセットは、記録と変換で作れます（[アダプタの README](../../src/coaria/adapters/README.ja.md)）。学習したモデルを LeRobot から動かす経路と、Gymnasium の環境はありません（ロードマップ P5）。
 
 ### 2.6 上位の制御のテスト
 

@@ -42,7 +42,7 @@ src/coaria/
   robots/      機械の寸法・関節の定義（ホイールローダー、ダンプトラックなどの CAD の建機）
   policies/    スクリプト上位の制御（掘削、トラック積込み、バックホウ・ブルドーザー・ダンプの作業、何もしない idle）
   backends/    Genesis を使うバックエンド（ホイールローダー、site の場面、複数台）、描画ワーカー、Mock
-  adapters/    外部アダプタ。ROS 2（ros2/）。LeRobot は未実装
+  adapters/    外部アダプタ。ROS 2（ros2/）、LeRobot のデータセット用の記録（lerobot/）
 scripts/       実行・計測・作図のスクリプト
 tests/         pytest
 docs/          ドキュメント、計測の生データ（docs/bench/）、画像
@@ -1407,7 +1407,7 @@ class MyPolicy:
 
 ## 14. 制限と未対応
 
-- LeRobot のアダプタは未実装です。ROS 2 のアダプタは Docker の中だけで確認しています（[ros2.ja.md](ros2.ja.md)、`src/coaria/adapters/README.ja.md`）。
+- LeRobot は、データセットの記録と変換だけです。学習したモデルで動かす経路は未実装です。ROS 2 のアダプタは Docker の中だけで確認しています（[ros2.ja.md](ros2.ja.md)、`src/coaria/adapters/README.ja.md`）。
 - 契約（Action の意味・符号・正規化・周期、センサー、時刻）は、連携先（実機側）と合意するまで暫定版です。
 - 性能の数値は、記載の条件での各1回の計測です。RTF ≥ 1（センサー・ROS 込み）は目標で、未達の条件があります。
 - 土砂は T0（高さ場）で、既定ではその上に剛体粒プール（局所の剛体の粒。`--grains 0` で T0 だけ）が載ります。局所の MPM の粒子（`--granular mpm`、GPU）は実験的です（[granular_entities.ja.md](granular_entities.ja.md)）。地形全体の MPM は使っていません。
