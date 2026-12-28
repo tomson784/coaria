@@ -13,6 +13,7 @@ import pytest
 pytest.importorskip("numpy")
 
 from coaria.backends.render_setup import raytracer_available
+from coaria.robots.cad_models import CAD_MODELS
 
 SCRIPT = r"""
 import json, numpy as np, trimesh, genesis as gs
@@ -51,6 +52,39 @@ print("RESULT " + json.dumps(out))
 """
 
 
+SCENE = r"""
+import json, sys, numpy as np
+from coaria.backends.genesis_site import Pile
+from coaria.backends.machine_scene import MachineEntry, MachineScene, MachineSceneConfig
+s = MachineScene(MachineSceneConfig(
+    machines=(MachineEntry("digger", "cad_backhoe", (0.0, 0.0, 0.0), "kinematic"),
+              MachineEntry("truck", "cad_truck", (0.0, 9.0, 0.0), "kinematic")),
+    piles=(Pile((7.0, 0.0), 2.0, 1.2),), grain_pool=0, scenery=False, out_dir=sys.argv[1],
+    cameras=("digger", "bed", "pile"), camera_res=(96, 64), renderer="raytracer",
+    camera_fixed={"digger": ((0.1, 0.0, 9.0), (0.0, 0.0, 0.0)),
+                  "bed": ((0.5, 9.1, 9.0), (0.4, 9.0, 1.0)),
+                  "pile": ((7.1, 0.0, 9.0), (7.0, 0.0, 0.0))}, render_overrides="spp=16"))
+s.connect()
+first, out = dict(s.frames), {}
+def changed(name):  # the share of the picture of each camera that differs from the first one
+    s.step(5)
+    out[name] = {c: float((np.abs(s.frames[c].astype(int) - first[c]).max(2) > 40).mean())
+                 for c in first}
+changed("nothing")
+digger = s.machines["digger"]
+digger.unit.yaw += 1.5
+changed("turned")
+digger.unit.yaw -= 1.5
+s.machines["truck"].bed.load.add(np.array([2.3, 0.0]), 1.5)
+changed("loaded")
+s.terrain.deposit(7.0, 0.0, 3.0)
+changed("piled")
+s.reset()
+changed("reset")
+print("RESULT " + json.dumps(out))
+"""
+
+
 def _dominant(rgb):
     r, g, b = rgb
     if r > 150 and g > 150 and b < 100:
@@ -58,16 +92,32 @@ def _dominant(rgb):
     return "RGB"[max(range(3), key=lambda i: rgb[i])] if max(rgb) > 150 else "-"
 
 
-@pytest.mark.skipif(not raytracer_available(), reason="LuisaRender / OptiX not available")
-def test_mirrored_meshes_render_in_place_update_and_hide():
+def _run(script, *args):
     root = Path(__file__).resolve().parents[1]
     env = dict(os.environ, PYTHONPATH=str(root / "src"))
     # the first run in an environment compiles the OptiX shaders (minutes); later runs use the cache
-    p = subprocess.run([sys.executable, "-c", SCRIPT], env=env, capture_output=True, text=True,
-                       timeout=1200, check=False)
+    p = subprocess.run([sys.executable, "-c", script, *args], env=env, capture_output=True,
+                       text=True, timeout=1200, check=False)
     line = [ln for ln in p.stdout.splitlines() if ln.startswith("RESULT ")]
     assert p.returncode == 0 and line, p.stderr[-2000:]
-    out = json.loads(line[0][len("RESULT "):])
+    return json.loads(line[0][len("RESULT "):])
+
+
+@pytest.mark.skipif(not raytracer_available(), reason="LuisaRender / OptiX not available")
+def test_mirrored_meshes_render_in_place_update_and_hide():
+    out = _run(SCRIPT)
     assert [_dominant(c) for c in out["a"]] == ["R", "G", "B", "Y"]
     assert [_dominant(c) for c in out["b"]] == ["Y", "B", "G", "R"]
     assert all(_dominant(c) == "-" for c in out["c"])  # hidden: the dark ground plane
+
+
+@pytest.mark.skipif(not raytracer_available(), reason="LuisaRender / OptiX not available")
+def test_a_scene_of_several_machines_follows_what_changes(tmp_path):
+    pytest.importorskip("trimesh")
+    if not all(CAD_MODELS[m].available() for m in ("cad_backhoe", "cad_truck")):
+        pytest.skip("assets/models not present")
+    out = _run(SCENE, str(tmp_path))
+    print(out)
+    shown = {k: {c for c, share in v.items() if share > 0.01} for k, v in out.items()}
+    assert shown == {"nothing": set(), "turned": {"digger"}, "loaded": {"bed"},
+                     "piled": {"bed", "pile"}, "reset": set()}

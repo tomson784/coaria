@@ -12,8 +12,8 @@ dump truck, and the pictures.
   reaction is computed, not fed back.
 - "dynamic": a Genesis rigid body (`site_physical`) that gets the reaction of the soil.
 
-What a `MachineScene` does not offer runs in a Genesis scene of its own (`site_own_scene`): the
-ray tracer and Nyx (`needs_own_scene`). `SiteSimulator(cfg)` picks it.
+What a `MachineScene` does not offer runs in a Genesis scene of its own (`site_own_scene`):
+Nyx (`needs_own_scene`). `SiteSimulator(cfg)` picks it.
 
 The commands of this module are provisional; the agreed contract is docs/interface_contract.md.
 """
@@ -248,9 +248,8 @@ def _of_unit(name: str) -> property:
 
 
 def needs_own_scene(cfg: SiteConfig) -> bool:
-    """Whether `cfg` needs `site_own_scene.OwnSceneSite`: the ray tracer and Nyx. They draw no
-    particles."""
-    return cfg.granular == "t0" and quality_of(cfg).renderer in ("raytracer", "nyx")
+    """Whether `cfg` needs `site_own_scene.OwnSceneSite`: Nyx, which draws no particles."""
+    return cfg.granular == "t0" and quality_of(cfg).renderer == "nyx"
 
 
 class SiteSimulator:

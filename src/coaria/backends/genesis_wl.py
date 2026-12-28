@@ -1,7 +1,7 @@
 """Genesis wheel-loader backend with T0 heightfield terrain (scoop / carry / dump).
 
-The bodies and the pictures are those of a `MachineScene` of one machine (`wl_scene`); the ray tracer
-and Nyx take one scene of their own (`wl_own_scene`).
+The bodies and the pictures are those of a `MachineScene` of one machine (`wl_scene`); Nyx
+takes one scene of its own (`wl_own_scene`).
 
 Coupling (see docs/algorithms.md §1-§3):
 - Genesis: rigid vehicle on a fixed collision plane (no per-frame scene rebuild).
@@ -485,10 +485,9 @@ def dynamic_layer(cfg: GenesisWLConfig) -> str:
 
 
 def needs_own_scene(cfg: GenesisWLConfig) -> bool:
-    """Whether `cfg` needs `wl_own_scene.OwnSceneLoader`: the ray tracer and Nyx. They draw no
-    particles."""
+    """Whether `cfg` needs `wl_own_scene.OwnSceneLoader`: Nyx, which draws no particles."""
     from coaria.backends.render_setup import quality_of
-    return cfg.granular == "t0" and quality_of(cfg).renderer in ("raytracer", "nyx")
+    return cfg.granular == "t0" and quality_of(cfg).renderer == "nyx"
 
 
 class GenesisWheelLoaderBackend:

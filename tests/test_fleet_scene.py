@@ -29,8 +29,8 @@ def _sim(tmp_path, monkeypatch=None, **kw):
 def test_what_needs_a_scene_of_its_own():
     assert not needs_own_scene(FleetConfig())
     assert not needs_own_scene(FleetConfig(cameras=("overview",), render_quality="balanced"))
-    for kw in ({"renderer": "nyx"}, {"renderer": "raytracer"}):
-        assert needs_own_scene(FleetConfig(**kw))
+    assert not needs_own_scene(FleetConfig(renderer="raytracer"))
+    assert needs_own_scene(FleetConfig(renderer="nyx"))
 
 
 @pytest.mark.parametrize("motion", ["kinematic", "dynamic"])

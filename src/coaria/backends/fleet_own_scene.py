@@ -1,5 +1,5 @@
 """`FleetSimulator` with a Genesis scene of its own (`OwnSceneFleet`), for what `machine_scene` does
-not offer: the ray tracer and Nyx. One Genesis scene holds the machines, the ground, the grains, and
+not offer: Nyx. One Genesis scene holds the machines, the ground, the grains, and
 what is drawn; particles are refused. `FleetSimulator(cfg)` picks this class
 (`genesis_fleet.needs_own_scene`).
 
