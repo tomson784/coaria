@@ -213,7 +213,7 @@ How to read (what this comparison does and does not show):
 - The ray tracer (`--renderer raytracer`) is not offered with particles (`run_dig.py`, `run_site.py`, `run_fleet.py`: an error at startup).
 - Particles do not see the T0 pile (T0 is not a Genesis collider).
 - Collapse at the `face` seam, RTF including ROS, the effect of stalled activation in realtime mode (`--realtime`, `--render async-drop`) and variation (multiple measurements) are not verified.
-- Activation happens at every reset (`run_dig.py` resets twice, at `connect` and `reset`, so `activations` in the report is 2).
+- Activation happens at every reset. The counts in the report (`activations` and others) start at the last reset.
 - It relies on internal / deprecated features of Genesis 1.5.0 (`gs.morphs.Nowhere`, `surface.vis_mode="particle"`) and on how PBD handles ρ ([genesis_vs_original.md §4.2](genesis_vs_original.md)). Check these again when upgrading the version.
 
 ## 6. Particle variants for cad_dozer, cad_backhoe and cad_truck (`run_site.py`; experimental)

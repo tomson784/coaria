@@ -4,6 +4,7 @@ particle entity is NumPy arrays (tests/test_granular_hybrid.py)."""
 from __future__ import annotations
 
 import sys
+from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 
@@ -410,3 +411,17 @@ def test_fleet_summary_reports_the_region_scheme(monkeypatch, tmp_path):
     site = {"machine": "cad_dozer", "granular": "mpm",
             "particle_mode": {"kind": "mpm", "scheme": "cut", "psize": 0.05}}
     assert video_coverage.classify(site)[:2] == ("cad_dozer", "mpm_cut")
+
+
+def test_a_reset_starts_the_counts_anew(monkeypatch, tmp_path):
+    from coaria.backends.genesis_fleet import LOADER_Y
+    sim, parts = _fleet(monkeypatch, tmp_path, 60000, loader="region", excavator="cut")
+    parts.log["gpu_mem_mb"] = 7.0
+    first = deepcopy(sim.granular_summary())
+    x0 = sim.particle_config.tools["loader"].region[0]
+    assert _life(parts, "loader", (x0 + 0.5, LOADER_Y, 0.2)).on
+    feeder = next(t.feeder for t in parts.tools if t.feeder is not None)
+    feeder.phase = 3  # where in its cell the next cut puts its particles
+    assert sim.granular_log["events"] and sim.patch.stats["converted_m3"] > 0
+    parts.restart(sim.terrain, sim._world._volumes)
+    assert sim.granular_summary() == first and feeder.phase == 0

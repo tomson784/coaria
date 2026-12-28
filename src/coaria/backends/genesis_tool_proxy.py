@@ -90,6 +90,10 @@ class ToolProxy:
                                   visualization=visible)
         self.entity = scene.add_entity(morph, material=mat)
         self._dofs: list[int] = []
+        self.clear_stats()
+
+    def clear_stats(self) -> None:
+        """Forget the drives and tracking errors so far (a warm-up, an earlier episode)."""
         self._cmd_next: np.ndarray | None = None
         self.stats = {"drives": 0, "drive_ms": 0.0, "checks": 0, "pos_err_max_m": 0.0,
                       "pos_err_sum_m": 0.0, "ang_err_max_deg": 0.0, "pos_err_over_5mm": 0}

@@ -213,7 +213,7 @@ Genesis の粒子のソルバーだけを確かめる小さな計測（probe）�
 - レイトレーサ（`--renderer raytracer`）と粒子は同時に使えない（`run_dig.py`、`run_site.py`、`run_fleet.py` とも、起動時にエラー）。
 - 粒子は T0 の山を見ない（T0 は Genesis の衝突体ではない）。
 - `face` の継ぎ目での崩れ、ROS 込みの RTF、実時間モード（`--realtime`、`--render async-drop`）での有効化の停止の影響、ばらつき（複数回の計測）は未確認。
-- 有効化はリセットごとに起きる（`run_dig.py` は `connect` と `reset` で 2 回リセットするので、報告の `activations` は 2 になる）。
+- 有効化はリセットごとに起きる。報告の数（`activations` など）は、最後のリセットから数える。
 - Genesis 1.5.0 の内部用・非推奨の機能（`gs.morphs.Nowhere`、`surface.vis_mode="particle"`）と、PBD の ρ の扱いに頼っている（[genesis_vs_original.md §4.2](genesis_vs_original.ja.md)）。版を上げるときに確かめ直す。
 
 ## 6. cad_dozer・cad_backhoe・cad_truck の粒子版（`run_site.py`、実験）

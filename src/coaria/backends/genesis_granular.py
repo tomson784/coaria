@@ -283,11 +283,15 @@ class GenesisParticlePatch:
         # the overlay heightfield is computed only when a consumer reads it (the async renderer;
         # future LiDAR / depth). The sync renderer draws the particles themselves.
         self.want_overlay = True
-        self.stats = {"activations": 0, "releases": 0, "activate_ms": [], "release_ms": [],
-                      "read_ms": 0.0, "reads": 0, "to_payload_m3": 0.0, "to_ground_m3": 0.0,
-                      "to_outside_m3": 0.0, "n_outside": 0, "converted_m3": 0.0,
-                      "converted_last_m3": 0.0,
-                      "remainder_m3": 0.0, "active_mismatch": 0, "to_held_m3": 0.0}
+        self.stats = self._new_stats()
+
+    @staticmethod
+    def _new_stats() -> dict:
+        return {"activations": 0, "releases": 0, "activate_ms": [], "release_ms": [],
+                "read_ms": 0.0, "reads": 0, "to_payload_m3": 0.0, "to_ground_m3": 0.0,
+                "to_outside_m3": 0.0, "n_outside": 0, "converted_m3": 0.0,
+                "converted_last_m3": 0.0,
+                "remainder_m3": 0.0, "active_mismatch": 0, "to_held_m3": 0.0}
 
     # -------------------------------------------------------------- tensors
     def _t(self, a, dtype=None):
@@ -358,7 +362,9 @@ class GenesisParticlePatch:
         self._set_active(k)
 
     def reset(self) -> None:
-        """All particles parked; nothing held (the terrain is rebuilt by the backend)."""
+        """All particles parked, nothing held, counts from zero (the terrain is rebuilt by the
+        backend)."""
+        self.stats = self._new_stats()
         self._set_active(0)
         self.state = "idle"
         self.n_active = 0

@@ -41,7 +41,7 @@ from coaria.backends.genesis_granular import (
 )
 from coaria.backends.genesis_tool_proxy import ToolProxy, plate_trimeshes
 from coaria.backends.parts.loader_kinematics import POOL_JUMP_SPEED, _calm_pose
-from coaria.backends.parts.pool_scene import clear_drives, drive_proxy, proxy_plates
+from coaria.backends.parts.pool_scene import drive_proxy, proxy_plates
 from coaria.robots.registry import DOZER, DUMP_TRUCK, WHEEL_LOADER
 from coaria.terrain.granular import (
     GranularPatchSpec,
@@ -152,7 +152,7 @@ class _Tool:
 
 class SceneParticles:
     """The patch, the proxies and the rules between them and the terrain. `members`:
-    `machine_scene.SceneMachine`s. `log`: counts and events since the scene was made. `truth`: the
+    `machine_scene.SceneMachine`s. `log`: counts and events since the last reset. `truth`: the
     state of the particles as of the last change or update, for evaluation only."""
 
     def __init__(self, cfg, pc: ParticleConfig, members, material) -> None:
@@ -177,15 +177,19 @@ class SceneParticles:
         self.scene = self.terrain = None
         self.patch: GenesisParticlePatch | None = None  # from the build of the scene on
         self._tick = 0
-        self.log: dict = {"ledger_checks": 0, "ledger_errors": 0, "ledger_first_errors": [],
-                          "ledger_rel_err_max": 0.0, "nonfinite_max": 0,
-                          "held_max_m3": {} if self.shared else 0.0,
-                          "t0_suppressed_ticks": 0, "activation_skipped": [], "events": [],
-                          "gpu_mem_mb": None}
-        if self.shared:  # by machine
-            self.log.update(region_activations={}, region_converted_m3={}, region_skipped={},
-                            region_blocked_payload_ticks={})
+        self.log = self._new_log()
         self.truth: dict = {}
+
+    def _new_log(self) -> dict:
+        log = {"ledger_checks": 0, "ledger_errors": 0, "ledger_first_errors": [],
+               "ledger_rel_err_max": 0.0, "nonfinite_max": 0,
+               "held_max_m3": {} if self.shared else 0.0,
+               "t0_suppressed_ticks": 0, "activation_skipped": [], "events": [],
+               "gpu_mem_mb": None}
+        if self.shared:  # by machine
+            log.update(region_activations={}, region_converted_m3={}, region_skipped={},
+                       region_blocked_payload_ticks={})
+        return log
 
     def take_look(self, pc: ParticleConfig) -> None:
         """Before the build: `pc` differs only in what is drawn and in `overlay`."""
@@ -310,7 +314,7 @@ class SceneParticles:
         self.scene.reset()
         self.patch.reset()
         for px, _ in poses:
-            clear_drives(px)
+            px.clear_stats()
         self.log["gpu_mem_mb"] = _gpu_memory()
 
     # ------------------------------------------------------------------ episode
@@ -331,12 +335,17 @@ class SceneParticles:
         """New episode on `terrain`, after the scene and the machines are reset. `volumes`: as in
         `after_step`."""
         self.terrain, self._tick = terrain, 0
+        self.log = {**self._new_log(), "gpu_mem_mb": self.log["gpu_mem_mb"]}
         self.patch.reset()
         for t in self.tools:
             t.life.reset()
             t.failed = t.on = False
+            for px in t.proxies.values():
+                px.clear_stats()
             if t.feeder is not None:
                 t.feeder.reset(terrain)
+                if isinstance(t.feeder, BladeFeeder):
+                    t.feeder.clear_totals()
             t.T_prev = t.targets()
             if t.spec.start != "edge":
                 self._start_region(t)

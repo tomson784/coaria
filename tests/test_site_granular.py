@@ -151,6 +151,9 @@ class _Drives:
     def drive(self, T_a, T_b, dt):
         self.log.append((T_a, T_b))
 
+    def clear_stats(self):
+        pass
+
     def check(self):
         return 0.01, 0.0
 
