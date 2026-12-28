@@ -279,7 +279,7 @@ PYTHONPATH=src python scripts/run_fleet.py --models cad --grains 0   # 剛体粒
    - `loader_policy.truck_ready = ダンプ B が停車中`。ホイールローダーは、放土の停止点（`dump_goal`）まで残り 6 m で止まって待ちます。
    - バックホウが `home` / `done`、ホイールローダーが `park` / `done` になったら、それぞれのダンプに出発（`depart`）を指示します。
 2. バックホウとホイールローダーの上位の制御と、ダンプの `RouteDriver` を呼ぶ（20 Hz）。
-3. 物理の tick ごとに、どちらの型でも、バックホウ → ホイールローダー → ダンプ（動きの指令、道具と地形）→ 荷台の荷と地形の斜面（20 Hz）→ `scene.step` → 姿勢を読む、の順に行う（`MachineScene.advance`。粒子・レイトレーサ・Nyx のとき、運動学的な型のバックホウとホイールローダーは `scene.step` の後に動く。[architecture.ja.md §5.3](architecture.ja.md#53-genesis_site-と-genesis_fleet)）。
+3. 物理の tick ごとに、どちらの型でも、バックホウ → ホイールローダー → ダンプ（動きの指令、道具と地形）→ 荷台の荷と地形の斜面（20 Hz）→ `scene.step` → 姿勢を読む、の順に行う（`MachineScene.advance`。レイトレーサか Nyx のとき、運動学的な型のバックホウとホイールローダーは `scene.step` の後に動く。[architecture.ja.md §5.3](architecture.ja.md#53-genesis_site-と-genesis_fleet)）。
 
 ダンプの段階（`RouteDriver`）:
 
@@ -326,7 +326,7 @@ PYTHONPATH=src python scripts/make_fleet_telemetry_video.py \
 - 関節角の符号（cad_backhoe / cad_wl の URDF。`fleet_telemetry.JOINT_SIGN`）: バックホウ swing + = 左旋回（上から見て反時計回り）、boom + = 上げ、arm + = 押し出し（刃先が機械から離れる）、bucket + = 巻き込み（刃先が機械に近づく）。ホイールローダー artic + = 前フレームが左、lift + = 上げ、tilt + = 後傾（刃先が上がる）、− = ダンプ。
 - ダンプの速度・姿勢・タイヤの接地力・駆動トルク・サスペンションの縮みは Genesis の剛体の値です（接触の解の値で、検証はしていません）。関節角は URDF の関節の座標で、メーカーの角度の定義とは違います。
 - リアルタイム性: `RTF` は「シミュレーション時間 ÷ `sim.step()` の実時間の和」で、ループの中の全カメラの描画を含み、動画の書き出しを含みません（書き出しの時間は `encode_s` 列）。動画の組み立ては後からするので、表示の RTF には影響しません。最初のステップはウォームアップを含みます。表示の値はその 1 回の実行のもので、計測した RTF は [rtf_matrix.ja.md](rtf_matrix.ja.md) にあります。
-- 荷台の壁を越えた量（§1.11 の `spill_over_rim`）: `truck_rim_overflow_m3`（2 台の合計）と `truck_<a|b>_rim_overflow_m3`。truck_b と overview の表とグラフに出ます。壁の外の T0 地形に置くだけなので、ダンプの車体は素通りしますが、車輪は支持の箱に乗って山を踏み越えます（粒子・レイトレーサ・Nyx のときは箱がなく、素通りします）。
+- 荷台の壁を越えた量（§1.11 の `spill_over_rim`）: `truck_rim_overflow_m3`（2 台の合計）と `truck_<a|b>_rim_overflow_m3`。truck_b と overview の表とグラフに出ます。壁の外の T0 地形に置くだけなので、ダンプの車体は素通りしますが、車輪は支持の箱に乗って山を踏み越えます（レイトレーサか Nyx のときは箱がなく、素通りします）。
 - 画面: 左上がカメラ（左上に時刻・RTF・段階）、左下が現在の値の表、右が 4 つのグラフ（カーソルより先は薄く表示、背景の色は段階）。overview の力と体積のグラフは対数（symlog）軸、truck_b の payload リンクの質量は破線です。動画の中の文字は英語です。
 
 ![テレメトリ動画（バックホウ）](images/demo_motion/fleet_telemetry_excavator.jpg)
@@ -360,7 +360,7 @@ PYTHONPATH=src python scripts/make_fleet_telemetry_video.py \
 | ホイールローダー（機械レベルの指令） | Genesis の剛体 | **はい**。駆動モデル（エンジン、トルクコンバータ風の牽引力、ブレーキ）の力を車輪のトルクとしてかける | `GenesisWheelLoaderBackend._apply_machine`、`DynamicLoader.apply_machine`、`_apply_wheels` | [algorithms.ja.md §11.1](algorithms.ja.md#111-genesis-のホイールローダーの機械レベル駆動) |
 | ホイールローダー（複数台、`--motion kinematic`） | 運動学的な型 | いいえ。屈折式車両の式で位置を進め、前後の車軸の下の地面の高さに置く（滑り・牽引力の上限なし） | `KinematicLoader.tick`、`place` | [algorithms.ja.md §9.4](algorithms.ja.md#94-複数台の連携backendsgenesis_fleetpy) |
 | ホイールローダー（複数台、既定） | 動力学的な型（Genesis の剛体） | **はい**。掘削の動力学的な型と同じ action モードの機体。道具の反力は動きを妨げる向きにだけ返す | `fleet_physical.PhysicalLoader` | [algorithms.ja.md §9.4](algorithms.ja.md#94-複数台の連携backendsgenesis_fleetpy)、[dynamics_scope.ja.md](dynamics_scope.ja.md) §2.3 |
-| ダンプトラック（複数台） | Genesis の剛体 | **はい**。左右の車輪の速度差で曲がる。トラックの摩擦係数は 1.0。地面は Genesis の高さ場（背景ありのとき。`--no-scenery` では平面）と、T0 に合わせて動く車輪ごとの支持の箱（粒子・レイトレーサ・Nyx のときは箱なし）。サスペンションあり | `site_physical.PhysicalSiteTruck`（摩擦 1.0）、`RouteDriver.drive`、`wheel_command`、`add_quarry_collision` | [algorithms.ja.md §5](algorithms.ja.md#5-ダンプトラックの物理)、[§4](algorithms.ja.md#4-車輪のサスペンション) |
+| ダンプトラック（複数台） | Genesis の剛体 | **はい**。左右の車輪の速度差で曲がる。トラックの摩擦係数は 1.0。地面は Genesis の高さ場（背景ありのとき。`--no-scenery` では平面）と、T0 に合わせて動く車輪ごとの支持の箱（レイトレーサか Nyx のときは箱なし）。サスペンションあり | `site_physical.PhysicalSiteTruck`（摩擦 1.0）、`RouteDriver.drive`、`wheel_command`、`add_quarry_collision` | [algorithms.ja.md §5](algorithms.ja.md#5-ダンプトラックの物理)、[§4](algorithms.ja.md#4-車輪のサスペンション) |
 | ダンプトラック（積込みのデモ） | 動かない | — 。見えない固定の箱（衝突用）＋荷台の 4 枚の壁（`truck_walls`） | `backends/wl_scene.py::truck_boxes`（`truck.collision_boxes()`） | [algorithms.ja.md §9.2](algorithms.ja.md#92-トラック積込みpoliciestruck_loadingpy) |
 | バックホウ、ブルドーザー、`cad_truck`（`run_site.py --motion kinematic`、複数台のバックホウ） | 運動学的な型 | いいえ。速度・旋回の角速度を上限と加速度の制限をつけて積分し、履帯の下の地面に平面を当てて置く（滑り・沈下・牽引力の上限なし）。道具の反力は計算するが機械には返さない。Genesis の物理は回さない | `KinematicSiteUnit.tick`、`place_base` | [algorithms.ja.md §6](algorithms.ja.md#6-バックホウブルドーザーダンプトラック運動学的な型と動力学的な型) |
 | バックホウ、ブルドーザー、`cad_truck`（`run_site.py` の既定、複数台のバックホウ。cad_backhoe20 も） | 動力学的な型（Genesis の剛体） | **はい**。クローラーは左右のローラーの速度制御（トルク上限つき）、`cad_truck` は 6 輪。地面は平面と、T0 に合わせて動く支持板・支持箱。道具の反力は動きを妨げる向きにだけ返す | `site_physical.PhysicalSiteCrawler`、`PhysicalSiteTruck` | [algorithms.ja.md §6](algorithms.ja.md#6-バックホウブルドーザーダンプトラック運動学的な型と動力学的な型)、[dynamics_scope.ja.md](dynamics_scope.ja.md) §2.2 |

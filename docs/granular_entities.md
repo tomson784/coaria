@@ -116,7 +116,7 @@ The code is `src/coaria/terrain/granular.py` (NumPy only, does not import Genesi
 
 ### 3.4 Display and sensors
 
-- Synchronous rendering (`--render sync`) and deferred rendering (`--render deferred`, the `run_dig.py` default): for a single machine the positions of the particles are copied into a separate scene for the pictures, which is never stepped; with multiple machines (`genesis_fleet`) Genesis draws the particles of the physics scene (spheres or levelset in both cases). Deferred rendering also draws in the `step()` call and only reads the images back at the next camera tick. Inside the region, the T0 terrain mesh holds only the remainder (almost flat).
+- Synchronous rendering (`--render sync`) and deferred rendering (`--render deferred`, the `run_dig.py` default): the positions of the particles are copied into a separate scene for the pictures, which is never stepped (spheres or levelset). Deferred rendering also draws in the `step()` call and only reads the images back at the next camera tick. Inside the region, the T0 terrain mesh holds only the remainder (almost flat).
 - Asynchronous rendering (`--render async`): the render process has no particle solver. A **proxy height field** built from particle positions is overlaid on T0 and sent. For each cell, the top of the **particle stack connected to the ground** + psize/2 is taken and smoothed over 3×3. A stack is one whose lowest particle is within 3·psize of the T0 surface and whose consecutive particles are within 3·psize of each other. Anything above that (particles that are falling, flying, or riding in the bucket but not included by the hold test) is not counted. This avoids airborne particles lifting a whole cell so that it looks like a vertical wall. **Particles in the bucket do not appear in asynchronous images** (a known limitation).
 - The proxy height field is built only when there is a reader (`GenesisParticlePatch.want_overlay`): asynchronous rendering (genesis_wl) or a configured LiDAR (genesis_wl, genesis_site). With synchronous or deferred rendering and no LiDAR the particles themselves are drawn, so it is not built, and `surface_heights()` returns None. The multi-machine demo never builds it. If depth images read `display_height` in the future, this flag must be set.
 - The rule is that sensors and displays that read the ground surface read the surface with the proxy height field overlaid (`display_height`), not the T0 `height`. The LiDAR (`backends/lidar_producer.py`) follows it: it scans `_display_terrain()` of genesis_wl and genesis_site (`OverlayTerrainView`, T0 only when there is no patch).
@@ -210,7 +210,7 @@ How to read (what this comparison does and does not show):
 - Substeps 2 is larger than the Genesis recommendation. At the measured speed (approach 1.5 m/s) there was no NaN or loss, but the margin for a faster bucket is not verified.
 - Particles and the rigid grain pool cannot be used at the same time. In particle mode the pool is set to 0 automatically (an explicit `--grains N` and `coarse_rock` are errors at startup).
 - With asynchronous rendering, particles in the bucket are not visible. The proxy height field is not the ledger.
-- The ray tracer (`--renderer raytracer`) is not offered with particles for a single machine (`run_dig.py`, `run_site.py`: an error at startup). `run_fleet.py` draws the particles there as a reconstructed surface (`levelset`), not as spheres: the Genesis 1.5.0 ray tracer cannot draw particles (`Points`).
+- The ray tracer (`--renderer raytracer`) is not offered with particles (`run_dig.py`, `run_site.py`, `run_fleet.py`: an error at startup).
 - Particles do not see the T0 pile (T0 is not a Genesis collider).
 - Collapse at the `face` seam, RTF including ROS, the effect of stalled activation in realtime mode (`--realtime`, `--render async-drop`) and variation (multiple measurements) are not verified.
 - Activation happens at every reset (`run_dig.py` resets twice, at `connect` and `reset`, so `activations` in the report is 2).
@@ -369,6 +369,7 @@ scripts/run_fleet.py --models cad --motion kinematic --device gpu --granular-con
 
 - Machines with `tool: cut` share **one MPM box** (a Genesis scene has one MPM solver). The box is the smallest cuboid that encloses each region. By default, the excavator region covers the pile and the bed of truck A, and the loader region is around the dig face of the pile. With both machines on `cut`, the box is about 14 × 33 × 5.3 m.
 - The truck bed stays a height field (only `bed: t0` in fleet). Particles that fall into a bed become that bed's payload.
+- `scene_particles.SceneParticles` runs them, as for a single machine. Each tool has its own region, and starts and stops on its own. The particles that one tool holds, or that lie in its active `region` patch, stay when another tool stops.
 - The tool proxy body is `gs.morphs.MeshSet` (a convex shape per plate) and has no rigid contact with the trucks, the ground or other proxy bodies.
 - MPM substeps are increased automatically to match the grid (5 for grid 10, 10 for grid 20). When raised above the given value, `SubstepsRaisedWarning` is issued and `mpm_substeps_requested` / `mpm_substeps_used` are kept in `particle_mode` of report.json.
 - Particles are GPU only. `bed: unload` is an error at startup. `tool: region` can also be used (§9).
@@ -527,18 +528,19 @@ scripts/run_fleet.py --models cad --motion kinematic --device gpu --granular-con
     --cameras overview,ego_excavator,ego_loader,ego_truck_b --stream-video --render sync
 ```
 
-Measurements (one run, genesis-world 1.5.0, the command above, four cameras 640×360 at 20 Hz with synchronous rendering, the default 6 cycles and 2 loading passes, 95.9 s):
+Measurements (one run, genesis-world 1.5.0, the command above, four cameras 640×360 at 20 Hz with synchronous rendering, the default 6 cycles and 2 loading passes, 106.75 s):
 
 | Item | Loader | Excavator |
 |---|---|---|
-| Patch | x 8.2 to 10.0, y −26.875 to −21.125 (3.62 m³) | x 1.1 to 5.2, y ±1.14 (4.04 m³) |
-| Activations | 2 (28,936 and 16,842 particles) | 7 (28,887 to 32,308 particles each) |
-| To bucket payload at release | 1.138 / 0.181 m³ | 0 to 0.026 m³ (max 0.059 m³) |
-| Truck payload | B 8.448 m³ (T0 only 8.470, `cut` 8.456, a separate run in §8.2) | A 0.058 m³ (T0 0.063 and `cut` 0.018 in §7.4 are from 2-cycle runs and cannot be compared) |
+| Patch | x 8.2 to 10.0, y −26.875 to −21.125 | x 1.1 to 5.0, y ±1.14 |
+| Activations | 2 (28,478 and 17,838 particles) | 7 (28,966 to 33,209 particles each) |
+| To bucket payload at release | 1.123 / 0.219 m³ | 0 to 0.008 m³ (at most 0.070 m³ in the bucket before release) |
+| Truck payload | B 8.128 m³ (1.866 m³ more went over the bed walls) | A 0.023 m³ |
 
-- Ledger errors 0 (1918 checks, max relative error 1.2e-15), NaN and outside the domain 0, max proxy body tracking error 0.90 mm, no `proxy_jumps`. RTF 0.21 (four cameras, `--stream-video`), GPU memory 2208 MB (report.json), max RSS 3.6 GB. Of the 32.8 m³ total turned into particles, 29.5 m³ went back to the ground.
+- Ledger errors 0 (2135 checks, max relative error 5.8e-16), NaN and outside the domain 0, max proxy body tracking error 0.20 mm. RTF 0.34 (four cameras, `--stream-video`), GPU memory 2320 MB (report.json). Of the 33.6 m³ total turned into particles, 30.2 m³ went back to the ground.
 - Loader: when the cutting edge enters the patch, the dig face turns into particles and particles enter in front of the bucket. Beyond a depth of 1.5 m it is released and digging continues with T0 (the same as face for the loader alone). After release, a vertical T0 wall remains at the patch edge (checked in images).
 - Excavator: the particles in the patch collapse and the dig face spreads out flat, and almost nothing gets into the bucket. **Use T0 to evaluate the fleet excavator hauled amount** (same as §7.4).
-- 0.1 m (`fleet_region_0.1.yaml`) has not been run on the GPU.
 
-Not checked: reproducibility (one run each), RTF variation, how the patch edge looks, material calibration, RTF including ROS.
+- The truck payload is sensitive to small differences: in the dynamic motion model, ten runs with the loader starting up to 5 mm away put 5.0 to 6.2 m³ in truck B (mean 5.5).
+
+Not checked: material calibration, RTF including ROS.
