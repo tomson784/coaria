@@ -5,6 +5,14 @@ English | [日本語](README.ja.md)
 Adapters connect COARIA to third-party frameworks. Core (`coaria.core`, `machines`, `terrain`,
 `policies`) never imports them.
 
+## Contents
+
+<!-- toc:start -->
+- [ROS 2 (`ros2/`, docs/ros2.md)](#ros-2-ros2-docsros2md)
+- [LeRobot (`lerobot/`, provisional)](#lerobot-lerobot-provisional)
+- [Not implemented](#not-implemented)
+<!-- toc:end -->
+
 ## ROS 2 (`ros2/`, docs/ros2.md)
 
 - `config.py`, `buffers.py`, `backend.py`: ROS-free (SIM domain guard, latest-wins slot and
@@ -50,7 +58,18 @@ Adapters connect COARIA to third-party frameworks. Core (`coaria.core`, `machine
 - `ext_topics/`: an optional extension, a bridge for one external ROS 2 topic set on top of the
   simulators (docs/ext_topics_bridge.md, `scripts/ros2_ext_topics.sh`).
 
+## LeRobot (`lerobot/`, provisional)
+
+- `recording.py` (NumPy only): records one episode driven by joint-level commands into a folder: the joint feedback, the commands, the camera images, the times and the task text. No ground truth goes into it. How the work went is written to a separate `result.json`, which the conversion does not read.
+- `scripts/record_dig_episode.py`: records the built-in dig motion (cad_wl, 20 Hz, forward camera fixed to the machine).
+- `scripts/lerobot_convert.py`: converts recordings to a LeRobot dataset and reads it back to check it. It runs in a LeRobot environment, separate from that of COARIA because the two need different PyAV versions. Checked with lerobot 0.7.1 (dataset format v3.0). Nothing is uploaded.
+
+```bash
+python scripts/record_dig_episode.py --out EPISODE            # COARIA environment
+python scripts/lerobot_convert.py --out DATASET EPISODE [...]  # LeRobot environment
+```
+
 ## Not implemented
 
-- LeRobot: Robot adapter compatible with the real-machine integrator's setup and Gymnasium environment, pinned version.
+- LeRobot: driving a machine with a trained model, a Robot adapter compatible with the real-machine integrator's setup, a Gymnasium environment.
 - Eden, OpenPI, GR00T, Gymnasium: optional, not core dependencies.

@@ -92,7 +92,7 @@ More demos, one per scene and machine with a GIF and a YouTube link: [docs/galle
 | Ray tracer | `--renderer raytracer` (look `camera`) for offline rendering | Slower than real time; needs a LuisaRender build |
 | Nyx (experimental) | `--renderer nyx`: path-traced images near real time for the wheel loader, the backhoes, the bulldozer, the dump truck and the fleet ([architecture.md §8.5](docs/architecture.md#85-nyx-experimental)) | Native Linux with a ray tracing GPU, in a separate venv or Docker image; slower than the rasterizer; no particles or depth images |
 | Measurement | RTF, step-time percentiles, overrun fraction and a time breakdown in `report.json` | Measured on one machine only (see [Requirements](#requirements-and-tested-environment)) |
-| Not implemented | LeRobot / VLA adapters, Replay | |
+| Not implemented | Driving machines with trained LeRobot / VLA models, Replay | |
 
 Optional extension: an external topic bridge for one external ROS 2 topic set (SIM only; [docs/ext_topics_bridge.md](docs/ext_topics_bridge.md)).
 

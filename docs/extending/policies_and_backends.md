@@ -146,7 +146,7 @@ This example prints `ACTIVE` and the vehicle speed. The vehicle speed comes from
 - Keep torch and similar libraries enclosed inside the policy module. Do not import them from `core` or `terrain`.
 - Doing heavy imports lazily when the policy is constructed avoids trouble in tests and with the Mock.
 - Record observations and actions with aligned times (`SensorFrame.stamp` is the acquisition time).
-- There are no LeRobot / Gymnasium adapters (roadmap P5).
+- A LeRobot dataset can be made by recording and conversion ([adapter README](../../src/coaria/adapters/README.md)). There is no path to drive a machine from LeRobot with a trained model, and no Gymnasium environment (roadmap P5).
 
 ### 2.6 Testing policies
 
