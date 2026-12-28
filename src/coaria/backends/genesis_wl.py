@@ -671,7 +671,6 @@ class GenesisWheelLoaderBackend:
             resolve_budget,
             resolve_grid_density,
         )
-        from coaria.backends.render_setup import quality_of
         from coaria.backends.scene_particles import ParticleConfig, ParticleTool
         from coaria.backends.wl_scene import NAME
         from coaria.terrain.granular import GranularPatchSpec
@@ -680,13 +679,10 @@ class GenesisWheelLoaderBackend:
             is_coarse,
             resolve_mpm_substeps,
         )
-        c, renderer = self.cfg, quality_of(self.cfg).renderer
+        c = self.cfg
         if c.device != "gpu":
             raise ValueError(f"granular={c.granular} needs device='gpu' (CPU measured far below "
                              "real time, docs/granular_entities.md §4)")
-        if renderer != "rasterizer":
-            raise ValueError(f"granular={c.granular!r} is not offered with the renderer "
-                             f"{renderer!r}: use the rasterizer")
         if self.rocky:
             raise ValueError("a particle patch cannot be combined with a rocky material "
                              "(rock pool)")

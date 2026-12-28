@@ -210,7 +210,7 @@ How to read (what this comparison does and does not show):
 - Substeps 2 is larger than the Genesis recommendation. At the measured speed (approach 1.5 m/s) there was no NaN or loss, but the margin for a faster bucket is not verified.
 - Particles and the rigid grain pool cannot be used at the same time. In particle mode the pool is set to 0 automatically (an explicit `--grains N` and `coarse_rock` are errors at startup).
 - With asynchronous rendering, particles in the bucket are not visible. The proxy height field is not the ledger.
-- The ray tracer (`--renderer raytracer`) is not offered with particles (`run_dig.py`, `run_site.py`, `run_fleet.py`: an error at startup).
+- The ray tracer (`--renderer raytracer`) draws the particles as one surface reconstructed from them, not as spheres, whatever `--granular-vis` says (`patch.vis` in the report is then `levelset`).
 - Particles do not see the T0 pile (T0 is not a Genesis collider).
 - Collapse at the `face` seam, RTF including ROS, the effect of stalled activation in realtime mode (`--realtime`, `--render async-drop`) and variation (multiple measurements) are not verified.
 - Activation happens at every reset. The counts in the report (`activations` and others) start at the last reset.

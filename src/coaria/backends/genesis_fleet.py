@@ -589,9 +589,6 @@ class FleetSimulator:
         if c.device != "gpu":
             raise ValueError("fleet particles need device='gpu' (MPM on the CPU backend is far "
                              "below real time, docs/granular_entities.md §4)")
-        if self.quality.renderer != "rasterizer":
-            raise ValueError("fleet particles are not offered with the renderer "
-                             f"{self.quality.renderer!r}: use the rasterizer")
         if c.granular_vis not in ("particle", "levelset"):
             raise ValueError("granular_vis must be 'particle' or 'levelset'")
         if c.granular_substeps < 1:

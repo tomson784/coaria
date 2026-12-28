@@ -73,8 +73,6 @@ def check_view(cfg, members) -> None:
                          "tracer, not by 'nyx'")
     if q.renderer == "raytracer" and cfg.render_mode == "split":
         raise ValueError("render_mode 'split' needs the rasterizer (not the ray tracer)")
-    if q.renderer == "raytracer" and cfg.particles is not None:
-        raise ValueError("particles are not offered with the ray tracer: use the rasterizer")
     if cfg.depth_cameras:
         from coaria.rendering.depth_image import depth_refusal, validate_depth_cameras
         validate_depth_cameras(cfg.depth_cameras, cfg.cameras)
@@ -241,7 +239,8 @@ class SceneView:
             self._drawn_grains = GrainPool(SimpleNamespace(
                 cfg=g.cfg, material=g.material, scene=scene, _tick=0), g.n)
         self._drawn_particles = (None if self.particles is None
-                                 else ParticlePicture(scene, self.particles))
+                                 else ParticlePicture(scene, self.particles,
+                                                      self.quality.renderer))
         self._add_cameras(scene)
         scene.build()
         self.scene = scene

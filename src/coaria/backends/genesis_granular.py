@@ -97,21 +97,11 @@ def particle_surface(color, opts: GranularOptions):
     return gs.surfaces.Default(color=col)
 
 
-def granular_vis_note(requested: str, used: str) -> str | None:
-    """Message when the drawing of the particles differs from the one asked (None otherwise)."""
-    if requested == used:
-        return None
-    return (f"granular_vis {requested!r} -> {used!r}: the Genesis 1.5.0 ray tracer draws no "
-            f"particles as spheres, it draws the surface reconstructed from them "
-            f"")
-
-
 @dataclass(frozen=True)
 class GranularOptions:
     kind: str = "t0"
     grid_density: float = 10.0  # MPM grid cells per m
     vis: str = "particle"  # "particle" (spheres) | "levelset" (reconstructed surface)
-    vis_requested: str = ""  # the vis asked for when the renderer changed it ("" = vis)
     renderer: str = "rasterizer"  # the scene's renderer ("raytracer": surface for LuisaRender)
     cpic: bool = True  # MPM: required for the hollow bucket to hold material (probe)
     margin: float = 1.5  # m, particle domain beyond the region in x / y (bucket body room)
@@ -726,14 +716,12 @@ class GenesisParticlePatch:
         s["budget"] = self.spec.budget
         s["psize"] = self.spec.psize
         s["region"] = list(self.spec.region)
-        s["vis"] = self.opts.vis  # the drawing used (vis_for_renderer)
-        s["vis_requested"] = self.opts.vis_requested or self.opts.vis
         s["read_ms_mean"] = s["read_ms"] / max(s["reads"], 1)
         return s
 
 
 __all__ = ["GPU_ONLY", "GRANULAR_VIS", "MIN_TOOL_PARTICLES", "RAYTRACE_GRANULAR_VIS",
            "GenesisParticlePatch", "GranularOptions", "check_tool_width", "drawing_options",
-           "granular_vis_note", "in_domain", "particle_domain", "particle_surface",
+           "in_domain", "particle_domain", "particle_surface",
            "reset_cpic_normals", "resolve_budget", "resolve_grid_density", "solver_scene_kwargs",
            "srgb_to_linear", "vis_for_renderer"]

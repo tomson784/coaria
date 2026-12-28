@@ -707,9 +707,6 @@ class SiteSimulator:
         if c.device != "gpu":
             raise ValueError(f"granular={c.granular} needs device='gpu' (MPM on the CPU backend is "
                              "far below real time, docs/granular_entities.md §4)")
-        if self.quality.renderer != "rasterizer":
-            raise ValueError(f"granular={c.granular!r} is not offered with the renderer "
-                             f"{self.quality.renderer!r}: use the rasterizer")
         if self.material.display_stone_diameter is not None:  # the genesis_wl rule
             raise ValueError(f"granular={c.granular} cannot be combined with a rocky material "
                              f"({c.material!r}, rock pool); use soil or "
