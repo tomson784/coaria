@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from functools import partial
-from pathlib import Path
 
 import numpy as np
 
@@ -35,10 +34,10 @@ def proxy_plates(kind: str, geom: BucketGeometry) -> ToolPlates:
                            end_depth=0.3)
 
 
-def add_tool_proxy(scene, plates: ToolPlates, name: str, out_dir: Path) -> ToolProxy:
+def add_tool_proxy(scene, plates: ToolPlates, name: str) -> ToolProxy:
     """Invisible proxy `name` of a tool's plates (tool frame), for a scene with rigid contacts:
     a MeshSet body, which only the grains and the particles touch."""
-    return ToolProxy(scene, plates, name, out_dir, visible=False, body="meshset")
+    return ToolProxy(scene, plates, name)
 
 
 def add_proxy_grain_pool(host, n: int, generic_opening: bool) -> GrainPool:

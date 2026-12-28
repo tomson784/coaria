@@ -384,16 +384,14 @@ class OwnSceneSite(SiteSimulator):
     # A grain that lands on a T0 heap or comes to rest goes back into the heightfield where it
     # is (GrainPool.update_tools). The T0 heaps are not colliders (as genesis_wl / fleet).
     def _add_pool_entities(self) -> None:
-        c = self.cfg
         # tool proxies (MeshSet, invisible): the backhoe bucket and the dozer blade, the plates
         # of the particle mode. The truck has none: its grains start outside the bed.
         sp = self.spec
         self._proxy_def = {} if sp.kind == "dump_truck" else {
             "blade_proxy" if sp.kind == "dozer" else "bucket_proxy":
             (proxy_plates(sp.kind, sp.tool.geometry), sp.tool.link)}
-        pdir = Path(c.out_dir) / "proxy" / c.machine
         for name, (plates, _) in self._proxy_def.items():
-            self.proxies[name] = add_tool_proxy(self.scene, plates, name, pdir)
+            self.proxies[name] = add_tool_proxy(self.scene, plates, name)
         # generic opening: a backhoe bucket opens along other axes
         self.pool = add_proxy_grain_pool(self, self.n_grains, generic_opening=True)
 

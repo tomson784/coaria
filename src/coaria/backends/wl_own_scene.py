@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import time
 from contextlib import nullcontext
-from pathlib import Path
 
 import numpy as np
 
@@ -76,7 +75,7 @@ class OwnSceneLoader(GenesisWheelLoaderBackend):
             # the grains hit a MeshSet proxy of the bucket plates (genesis_fleet's way)
             from coaria.terrain import tool_plates as TP
             self.proxy = add_tool_proxy(self.scene, TP.bucket_plates(self.spec.bucket),
-                                        "bucket_proxy", Path(c.out_dir) / "proxy")
+                                        "bucket_proxy")
             self.grains = add_proxy_grain_pool(self, n_rocks, generic_opening=False)
         elif n_rocks:
             self.grains = GrainPool(self, n_rocks)

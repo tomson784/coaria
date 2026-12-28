@@ -304,8 +304,7 @@ class OwnSceneFleet(FleetSimulator):
             if name == "loader" and self.physical:  # the grains hit its hollow bucket itself
                 continue
             self.proxies[name] = add_tool_proxy(
-                self.scene, TP.bucket_plates(self._tool_geom(name)), f"{name}_proxy",
-                self.out / "proxy")
+                self.scene, TP.bucket_plates(self._tool_geom(name)), f"{name}_proxy")
         self.pool = add_proxy_grain_pool(self, self.n_grains, generic_opening=True)
         add_pool_shelf(self.scene)
 

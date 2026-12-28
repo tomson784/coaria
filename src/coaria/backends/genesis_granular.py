@@ -115,11 +115,6 @@ class GranularOptions:
     renderer: str = "rasterizer"  # the scene's renderer ("raytracer": surface for LuisaRender)
     cpic: bool = True  # MPM: required for the hollow bucket to hold material (probe)
     margin: float = 1.5  # m, particle domain beyond the region in x / y (bucket body room)
-    # rigid-rigid collision of the whole scene (RigidOptions.enable_collision). The site
-    # machines' particle mode turns it off: their tool proxies are driven kinematically and
-    # must not collide with the ground plane; particle coupling still works.
-    # The wheel loader keeps it on (wheels on the ground).
-    rigid_collision: bool = True
 
 
 MIN_TOOL_PARTICLES = 3  # particles across the bucket width a particle tool needs at least
@@ -174,17 +169,13 @@ def particle_domain(spec: GranularPatchSpec, opts: GranularOptions) -> tuple[tup
 
 
 def solver_scene_kwargs(spec: GranularPatchSpec, opts: GranularOptions) -> dict:
-    """Keyword arguments for gs.Scene that configure the particle solver of the patch (and
-    `rigid_options=RigidOptions(enable_collision=False)` when `opts.rigid_collision` is False;
-    a caller that sets its own rigid options keeps rigid_collision=True)."""
+    """Keyword arguments for gs.Scene that configure the particle solver of the patch."""
     import genesis as gs
     if opts.kind not in PARTICLE_KINDS:
         return {}
     lo, hi = particle_domain(spec, opts)
     recon = "levelset" if opts.vis == "levelset" else "splashsurf"
     out: dict = {}
-    if not opts.rigid_collision:
-        out["rigid_options"] = gs.options.RigidOptions(enable_collision=False)
     if opts.kind == "mpm":
         out["mpm_options"] = gs.options.MPMOptions(
             lower_bound=lo, upper_bound=hi, grid_density=opts.grid_density,

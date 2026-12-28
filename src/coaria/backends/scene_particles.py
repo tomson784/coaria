@@ -26,7 +26,6 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from functools import partial
-from pathlib import Path
 
 import numpy as np
 
@@ -256,9 +255,7 @@ class SceneParticles:
         for t in self.tools:
             if not self.couples(t.member):
                 for part, plates in self._plates(t).items():
-                    t.proxies[part] = ToolProxy(
-                        scene, plates, self._proxy_name(t, part),
-                        Path(self.cfg.out_dir) / t.member.name / "proxy", body="meshset")
+                    t.proxies[part] = ToolProxy(scene, plates, self._proxy_name(t, part))
         self.patch = GenesisParticlePatch(scene, self.pc.spec, self.pc.opts, self.material)
         # its surface costs time: only for those who read it
         self.patch.want_overlay = self.overlay

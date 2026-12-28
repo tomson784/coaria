@@ -76,7 +76,6 @@ def test_physical_truck_takes_the_mpm_dump():
         sim = SiteSimulator(cfg)
         assert sim.physical and sim.particles and not sim._built
         assert cfg.granular_scene == "dump"
-        assert sim.particle_config.opts.rigid_collision
 
 
 def test_motion_value_is_checked_and_the_default_is_dynamic():

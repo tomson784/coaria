@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import time
 import weakref
-from pathlib import Path
 
 import numpy as np
 
@@ -121,8 +120,7 @@ class LoaderGrains(SceneGrains):
         be, self.scene = self._be(), scene
         if be.kinematic:
             self.proxies[NAME] = add_tool_proxy(
-                scene, proxy_plates(WHEEL_LOADER, be.spec.bucket), "bucket_proxy",
-                Path(be.cfg.out_dir) / "proxy")
+                scene, proxy_plates(WHEEL_LOADER, be.spec.bucket), "bucket_proxy")
             self.pool = add_proxy_grain_pool(self, self.n, generic_opening=False)
         else:
             self.pool = GrainPool(self, self.n)

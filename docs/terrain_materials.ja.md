@@ -293,7 +293,7 @@ soil・crushed_stone は剛体の密度を嵩密度 / (1 − porosity) にする
 **fleet（複数台、`genesis_fleet.py`）**
 - 既定・opt-out・材料ごとの粒・粘着は genesis_wl と同じ（`resolve_pool_size`）。どちらかの道具が粒子（tool `cut`）ならプールは全体で 0。
 - 1 つのプール（60 個）をバックホウとローダーで共有します。粒は生まれたときの道具（`GrainPool.owner`）を覚え、発生の端数とバケットの中の上限（12 個）は道具ごとです。持ち主のバケットの中で落ち着いた粒はその道具の積載（`_ToolSlot.payload_volume`）へ、荷台の中で止まった粒はそのトラックの VesselLoad へ、ほかは高さ場へ戻ります。
-- 道具の URDF は粒と衝突しないので、粒子モードと同じ非表示の代理（`ToolProxy(body="meshset")`、`tool_plates.bucket_plates`）を作り、物理の毎 tick に道具の姿勢で動かします（動力学的な型のホイールローダーには作りません。バケット自身が粒に当たります）。代理は contype `PROXY_MASK`（1<<16）・conaffinity 0、粒は conaffinity 0xFFFF | `PROXY_MASK` で、代理・採石場の衝突用の高さ場（§3）・トラックと当たります。
+- 道具の URDF は粒と衝突しないので、粒子モードと同じ非表示の代理（`ToolProxy`、`tool_plates.bucket_plates`）を作り、物理の毎 tick に道具の姿勢で動かします（動力学的な型のホイールローダーには作りません。バケット自身が粒に当たります）。代理は contype `PROXY_MASK`（1<<16）・conaffinity 0、粒は conaffinity 0xFFFF | `PROXY_MASK` で、代理・採石場の衝突用の高さ場（§3）・トラックと当たります。
 - 発生の位置は道具の向きによらない規則（`generic_opening`: 開口の弦の内向きの法線に沿って内側）。こぼれは、荷台に入る分を除いたあと、どのトラックの近くでもないときだけ粒にします。
 - ローダーの姿勢が 1 tick で 4 m/s 相当を超えて跳ぶとき（縦の傾きの段差）は、そのバケットの中の粒を一緒に動かし（`SceneGrains._carry`）、その tick に生まれる粒の速度に跳びの速度を使いません（`_calm_pose`）。
 - 退避位置の下に固定の箱（`POOL_SHELF`）を置きます（衝突用の高さ場は採石場の中心 ±75 m だけのため）。

@@ -2,7 +2,6 @@
 steps, and what each scene passes to them. Stub scenes; the last test builds a small wheel-loader
 scene in Genesis (host CPU backend; skipped without Genesis)."""
 import sys
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -191,8 +190,8 @@ def scene_log(monkeypatch):
     """Records what is added to the scene instead of adding it: proxies, pools, other bodies."""
     log = []
 
-    def proxy(scene, plates, name, out_dir, **kw):
-        log.append(("proxy", name, repr(list(plates)), Path(out_dir), kw))
+    def proxy(scene, plates, name):
+        log.append(("proxy", name, repr(list(plates))))
         return _Proxy(name)
 
     def pool(host, n, conaffinity=None):
@@ -203,9 +202,6 @@ def scene_log(monkeypatch):
     gs = SimpleNamespace(morphs=SimpleNamespace(Box=lambda **kw: kw))
     monkeypatch.setitem(sys.modules, "genesis", gs)
     return log
-
-
-PROXY_KW = {"visible": False, "body": "meshset"}
 
 
 @pytest.mark.parametrize("physical", [False, True])
@@ -220,8 +216,7 @@ def test_fleet_adds_its_proxies_then_the_pool_then_the_shelf(scene_log, tmp_path
               "loader": TP.bucket_plates(MODELS["cad_wl"].bucket)}
     tools = ["excavator"] if physical else ["excavator", "loader"]  # its bucket is hollow
     assert list(sim.proxies) == tools
-    assert scene_log[:-2] == [("proxy", f"{n}_proxy", repr(list(plates[n])),
-                               tmp_path / "proxy", PROXY_KW) for n in tools]
+    assert scene_log[:-2] == [("proxy", f"{n}_proxy", repr(list(plates[n]))) for n in tools]
     assert scene_log[-2] == ("pool", sim, 7, 0xFFFF | PROXY_MASK)
     assert sim.pool.generic_opening is True
     assert scene_log[-1][0] == "body" and scene_log[-1][1]["pos"] == genesis_fleet.POOL_SHELF[0]
@@ -236,7 +231,7 @@ def test_site_adds_its_proxies_then_the_pool(scene_log, tmp_path, machine, proxy
     want = []
     if proxy:
         plates = repr(list(PS.proxy_plates(sim.spec.kind, sim.spec.tool.geometry)))
-        want = [("proxy", proxy, plates, tmp_path / "proxy" / machine, PROXY_KW)]
+        want = [("proxy", proxy, plates)]
     assert list(sim.proxies) == ([proxy] if proxy else [])
     assert scene_log == [*want, ("pool", sim, 9, 0xFFFF | PROXY_MASK)]
     assert sim.pool.generic_opening is True
@@ -421,7 +416,7 @@ def test_wheel_loader_pool_in_a_scene(motion, tmp_path):
         if motion == "kinematic":
             assert mask == {0xFFFF | PROXY_MASK}
             assert (t.cut_sink, t.spill_sink) == (be._calm_cut_sink, be._calm_spill_sink)
-            assert be.proxy.name == "bucket_proxy" and be.proxy.body == "meshset"
+            assert be.proxy.name == "bucket_proxy"
             assert be.proxy.stats["drives"] == 1  # the reset's: the warm-up is not counted
         else:  # its own hollow bucket carries the grains
             assert mask == {0xFFFF} and be.proxy is None
