@@ -36,7 +36,7 @@ def _drive(be, k, v=2.0, boom=0.0):
     ({"cameras": ("side",)}, False), ({"cameras": ("side",), "render_mode": "async"}, False),
     ({"cameras": ("side",), "render_mode": "deferred"}, False), ({"show_viewer": True}, False),
     ({"control_mode": "joint"}, False), ({"lidars": ("roof",)}, False),
-    ({"device": "gpu"}, False), ({"renderer": "raytracer"}, True), ({"renderer": "nyx"}, True),
+    ({"device": "gpu"}, False), ({"renderer": "raytracer"}, False), ({"renderer": "nyx"}, True),
     ({"granular": "mpm", "granular_scheme": "cut", "device": "gpu"}, False)])
 def test_the_class_of_a_configuration(tmp_path, kw, own):
     be = GenesisWheelLoaderBackend(_cfg(tmp_path, **kw))

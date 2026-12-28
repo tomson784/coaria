@@ -244,7 +244,7 @@ reason = "20t バックホウには粒子の場面がまだない"
 machines = ["@wl", "@site", "@fleet"]
 methods = ["mpm_region", "mpm_cut", "mpm_coarse"]
 qualities = ["raytrace"]
-reason = "レイトレーサは粒子の場面にまだない"
+reason = "描画が遅いので、まだ録画していない"
 
 # Machine × motion model pairs that are not offered yet ([[unsupported_motion]] with `machines`,
 # `motion`, `reason`; first match wins). A rule with `methods` covers only those soil methods

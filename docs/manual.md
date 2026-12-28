@@ -630,7 +630,7 @@ print(digger.schema.named(obs["digger_1"].machine.values, outputs=True))
 - The bodies and beds of kinematic machines do not stop the grains, only their buckets and blades do. A machine of kind `custom` gives no grains.
 - The run stops at the start with a message if a pile or a machine is not completely on the terrain, or if a machine stands on a pile or overlaps another machine.
 - Each machine can have LiDARs and a sensor suite (below).
-- Not available here: particles, depth images, the ray tracer, and Nyx. For ROS 2 use the scene bridge ([ros2.md](ros2.md) §20).
+- Not available here: particles, depth images, and Nyx. For ROS 2 use the scene bridge ([ros2.md](ros2.md) §20).
 
 | Option | Default | Description |
 |---|---|---|

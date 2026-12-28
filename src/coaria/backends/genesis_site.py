@@ -12,8 +12,8 @@ dump truck, and the pictures.
   reaction is computed, not fed back.
 - "dynamic": a Genesis rigid body (`site_physical`) that gets the reaction of the soil.
 
-What a `MachineScene` does not offer runs in a Genesis scene of its own (`site_own_scene`): the
-ray tracer and Nyx (`needs_own_scene`). `SiteSimulator(cfg)` picks it.
+What a `MachineScene` does not offer runs in a Genesis scene of its own (`site_own_scene`):
+Nyx (`needs_own_scene`). `SiteSimulator(cfg)` picks it.
 
 The commands of this module are provisional; the agreed contract is docs/interface_contract.md.
 """
@@ -248,9 +248,8 @@ def _of_unit(name: str) -> property:
 
 
 def needs_own_scene(cfg: SiteConfig) -> bool:
-    """Whether `cfg` needs `site_own_scene.OwnSceneSite`: the ray tracer and Nyx. They draw no
-    particles."""
-    return cfg.granular == "t0" and quality_of(cfg).renderer in ("raytracer", "nyx")
+    """Whether `cfg` needs `site_own_scene.OwnSceneSite`: Nyx, which draws no particles."""
+    return cfg.granular == "t0" and quality_of(cfg).renderer == "nyx"
 
 
 class SiteSimulator:
@@ -708,9 +707,6 @@ class SiteSimulator:
         if c.device != "gpu":
             raise ValueError(f"granular={c.granular} needs device='gpu' (MPM on the CPU backend is "
                              "far below real time, docs/granular_entities.md §4)")
-        if self.quality.renderer != "rasterizer":
-            raise ValueError(f"granular={c.granular!r} is not offered with the renderer "
-                             f"{self.quality.renderer!r}: use the rasterizer")
         if self.material.display_stone_diameter is not None:  # the genesis_wl rule
             raise ValueError(f"granular={c.granular} cannot be combined with a rocky material "
                              f"({c.material!r}, rock pool); use soil or "

@@ -1,5 +1,5 @@
 """`GenesisWheelLoaderBackend` with one Genesis scene of its own (`OwnSceneLoader`), for what
-`machine_scene` does not offer: the ray tracer and Nyx. The scene holds the machine, the ground, the
+`machine_scene` does not offer: Nyx. The scene holds the machine, the ground, the
 grains and what is drawn. `GenesisWheelLoaderBackend(cfg)` picks
 this class (`genesis_wl.needs_own_scene`); made directly it takes every configuration without
 particles."""

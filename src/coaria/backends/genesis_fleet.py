@@ -27,7 +27,7 @@ Rigid grains (T1; default for every material with a `GrainSpec`, `FleetConfig.gr
 Particles (EXPERIMENTAL; `FleetConfig.granular`): `scene_particles`, one patch for the excavator and
 the wheel loader.
 
-The ray tracer and Nyx, which draw no particles, need one Genesis scene for everything:
+Nyx, which draws no particles, needs one Genesis scene for everything:
 `fleet_own_scene.OwnSceneFleet`, which `FleetSimulator(cfg)` picks (`needs_own_scene`)."""
 from __future__ import annotations
 
@@ -251,9 +251,8 @@ POOL_SHELF = ((-123.3, -7.0, -0.5), (16.0, 4.0, 1.0))
 
 
 def needs_own_scene(cfg: FleetConfig) -> bool:
-    """Whether `cfg` needs `fleet_own_scene.OwnSceneFleet`: the ray tracer and Nyx. They draw no
-    particles."""
-    return quality_of(cfg).renderer in ("raytracer", "nyx")
+    """Whether `cfg` needs `fleet_own_scene.OwnSceneFleet`: Nyx, which draws no particles."""
+    return quality_of(cfg).renderer == "nyx"
 
 
 def add_pool_shelf(scene) -> None:
@@ -590,9 +589,6 @@ class FleetSimulator:
         if c.device != "gpu":
             raise ValueError("fleet particles need device='gpu' (MPM on the CPU backend is far "
                              "below real time, docs/granular_entities.md §4)")
-        if self.quality.renderer != "rasterizer":
-            raise ValueError("fleet particles are not offered with the renderer "
-                             f"{self.quality.renderer!r}: use the rasterizer")
         if c.granular_vis not in ("particle", "levelset"):
             raise ValueError("granular_vis must be 'particle' or 'levelset'")
         if c.granular_substeps < 1:

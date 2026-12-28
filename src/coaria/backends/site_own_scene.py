@@ -1,5 +1,5 @@
 """`SiteSimulator` with a Genesis scene of its own (`OwnSceneSite`), for what `machine_scene` does
-not offer: the ray tracer and Nyx. The scene holds the machine, the ground, the grains and what is
+not offer: Nyx. The scene holds the machine, the ground, the grains and what is
 drawn. `SiteSimulator(cfg)` picks this class (`genesis_site.needs_own_scene`)."""
 from __future__ import annotations
 

@@ -1,8 +1,7 @@
 """How the particles are drawn under the ray tracer.
 
-The Genesis 1.5.0 ray tracer has no path for particles drawn as spheres (a `Points` shape); the
-backends draw them as the surface reconstructed from them (`levelset`) there, say so, and keep
-the spheres for the rasterizer presets. No Genesis scene is built (CPU, no GPU needed)."""
+The Genesis 1.5.0 ray tracer has no path for particles drawn as spheres (a `Points` shape); there
+the picture shows the surface reconstructed from them (`levelset`) and the report says so. No Genesis scene is built (CPU, no GPU needed)."""
 
 import pytest
 
@@ -10,7 +9,6 @@ pytest.importorskip("numpy")
 
 from coaria.backends.genesis_granular import (
     RAYTRACE_GRANULAR_VIS,
-    granular_vis_note,
     srgb_to_linear,
     vis_for_renderer,
 )
@@ -25,8 +23,6 @@ def test_vis_for_renderer():
         assert vis_for_renderer(vis, "raytracer") == "levelset"
     with pytest.raises(ValueError, match="granular_vis"):
         vis_for_renderer("spheres", "raytracer")
-    assert granular_vis_note("levelset", "levelset") is None
-    assert "reconstructed" in granular_vis_note("particle", "levelset")
 
 
 def test_srgb_to_linear():
@@ -57,15 +53,15 @@ def test_quality_presets_renderer():
         assert render_quality(q).renderer != "raytracer"
 
 
-def test_the_wheel_loader_refuses_particles_under_the_ray_tracer():
+RENDER = [("rasterizer", q) for q in RASTER] + [("raytracer", "camera")]
+
+
+@pytest.mark.parametrize("renderer, quality", RENDER)
+def test_the_wheel_loader_takes_particles_with_every_look(renderer, quality):
     from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfig
-    with pytest.raises(ValueError, match="use the rasterizer"):
-        GenesisWheelLoaderBackend(GenesisWLConfig(granular="mpm", device="gpu",
-                                                  renderer="raytracer"))
-    for q in RASTER:
-        be = GenesisWheelLoaderBackend(GenesisWLConfig(granular="mpm", device="gpu",
-                                                       render_quality=q))
-        assert be.particle_config.opts.vis == "particle"
+    be = GenesisWheelLoaderBackend(GenesisWLConfig(granular="mpm", device="gpu",
+                                                   renderer=renderer, render_quality=quality))
+    assert be.particle_config.opts.vis == "particle"
 
 
 @pytest.fixture
@@ -77,30 +73,31 @@ def cad_site():
 
 
 @pytest.mark.parametrize("machine", ["cad_backhoe", "cad_dozer", "cad_truck"])
-def test_the_site_machines_refuse_particles_under_the_ray_tracer(cad_site, machine):
+def test_the_report_of_a_site_machine_tells_how_its_particles_are_drawn(cad_site, machine):
+    from test_site_granular import _np_patch
+
     from coaria.backends.genesis_site import SiteSimulator
     from coaria.backends.site_scenarios import build_scenario
-    cfg, _ = build_scenario(machine, granular="mpm", device="gpu", renderer="raytracer",
-                            motion="kinematic")
-    with pytest.raises(ValueError, match="use the rasterizer"):
-        SiteSimulator(cfg)
-    cfg, _ = build_scenario(machine, granular="mpm", device="gpu", render_quality="camera",
-                            motion="kinematic")
-    assert SiteSimulator(cfg).particle_config.opts.vis == "particle"
+    for renderer, vis in (("raytracer", "levelset"), ("rasterizer", "particle")):
+        cfg, _ = build_scenario(machine, granular="mpm", device="gpu", renderer=renderer,
+                                render_quality="camera", motion="kinematic")
+        parts = SiteSimulator(cfg)._host.particles
+        parts.patch = _np_patch(parts.pc.spec)
+        parts.patch.opts = parts.pc.opts
+        patch = parts.summary()["patch"]
+        assert (patch["vis"], patch["vis_requested"]) == (vis, "particle")
 
 
-def test_fleet_particles_need_the_rasterizer():
+def test_the_fleet_takes_particles_with_both_renderers():
     from test_granular_profile import _fleet_stub
 
     from coaria.terrain.granular_profile import GranularProfile
     prof = GranularProfile.from_dict({"solver": "mpm", "psize": 0.05,
                                       "machines": {"loader": {"tool": "cut"}}})
-    with pytest.raises(ValueError, match="use the rasterizer"):
-        _fleet_stub(granular=prof, device="gpu", renderer="raytracer",
-                    render_quality="camera")._init_granular()
-    sim = _fleet_stub(granular=prof, device="gpu", render_quality="fast")
-    sim._init_granular()
-    assert sim.particle_config.opts.vis == "particle"
+    for renderer in ("raytracer", "rasterizer"):
+        sim = _fleet_stub(granular=prof, device="gpu", renderer=renderer, render_quality="camera")
+        sim._init_granular()
+        assert sim.particle_config.opts.vis == "particle"
 
 
 def test_empty_particle_surface_is_parked_under_the_ray_tracer():

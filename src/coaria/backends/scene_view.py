@@ -32,6 +32,7 @@ from coaria.backends.parts.util import _disable_marker_xray
 from coaria.backends.render_setup import (
     CameraPipeline,
     camera_kwargs,
+    make_mirror,
     quality_of,
     render_res,
     scene_kwargs,
@@ -67,9 +68,11 @@ def check_view(cfg, members) -> None:
         raise ValueError(f"render_mode {cfg.render_mode!r} needs offscreen cameras "
                          "(no show_viewer)")
     q = quality_of(cfg)
-    if q.renderer != "rasterizer":
-        raise ValueError(f"a scene of several machines is drawn by the rasterizer only, not by "
-                         f"{q.renderer!r}")
+    if q.renderer == "nyx":
+        raise ValueError("a scene of several machines is drawn by the rasterizer or the ray "
+                         "tracer, not by 'nyx'")
+    if q.renderer == "raytracer" and cfg.render_mode == "split":
+        raise ValueError("render_mode 'split' needs the rasterizer (not the ray tracer)")
     if cfg.depth_cameras:
         from coaria.rendering.depth_image import depth_refusal, validate_depth_cameras
         validate_depth_cameras(cfg.depth_cameras, cfg.cameras)
@@ -109,6 +112,7 @@ class SceneView:
         self.ticks = CameraTicks(self, cfg.render_mode, cfg.cameras, self.every, timing,
                                  cfg.depth_cameras)
         self.scene = None
+        self.mirror = None  # RayTraceMirror: the ray tracer draws the meshes from it
         self.cams: dict = {}
         self._drawn: dict = {}
         self._drawn_T: dict = {}
@@ -235,7 +239,8 @@ class SceneView:
             self._drawn_grains = GrainPool(SimpleNamespace(
                 cfg=g.cfg, material=g.material, scene=scene, _tick=0), g.n)
         self._drawn_particles = (None if self.particles is None
-                                 else ParticlePicture(scene, self.particles))
+                                 else ParticlePicture(scene, self.particles,
+                                                      self.quality.renderer))
         self._add_cameras(scene)
         scene.build()
         self.scene = scene
@@ -268,6 +273,7 @@ class SceneView:
         """What stands still, and the look of what changes; the scene is built."""
         from coaria.backends import scene_assets as A
         c = self.cfg
+        self.mirror = make_mirror(self.scene, self.quality)
         for key, mesh in self._static_meshes():
             self._replace(key, mesh)
         shape = self.terrain.height.shape
@@ -308,7 +314,7 @@ class SceneView:
 
     def _replace(self, key: str, mesh, T=None) -> None:
         self._drawn_sig.pop(key, None)
-        draw_mesh(self.scene, None, self._drawn, self._drawn_T, key, mesh, T)
+        draw_mesh(self.scene, self.mirror, self._drawn, self._drawn_T, key, mesh, T)
 
     def pose_scene(self) -> None:
         """Machines, changed terrain tiles, tool contents, bed loads and the flow of the conveyor
@@ -323,7 +329,7 @@ class SceneView:
         if self._drawn_particles is not None:
             self._drawn_particles.pose()
             for key, mesh, T in self.particles.shown_proxies():
-                place_mesh(self.scene, None, self._drawn, self._drawn_T, self._drawn_sig, key,
+                place_mesh(self.scene, self.mirror, self._drawn, self._drawn_T, self._drawn_sig, key,
                            lambda _: True, lambda mesh=mesh: (mesh(), None), T, self._replace)
 
     def _pose_machines(self) -> None:
@@ -365,7 +371,7 @@ class SceneView:
             def build(T=T, geom=geom, v=v, up=up):
                 return payload_mesh(t, geom, BucketPose(T[:3, 3], T[:3, :3]), v,
                                     self.material.color, side_gap=0.05, shrink=0.95), (v, up)
-            place_mesh(self.scene, None, self._drawn, self._drawn_T, self._drawn_sig, key,
+            place_mesh(self.scene, self.mirror, self._drawn, self._drawn_T, self._drawn_sig, key,
                        lambda s, v=v, up=up: self.keep_loads and payload_same(s, v, up), build, T,
                        self._replace)
         if self._flow is not None:
@@ -378,7 +384,7 @@ class SceneView:
             self._replace(key, None)
             return
         sig = (load, load.hf.revision)  # a new episode has a new load
-        place_mesh(self.scene, None, self._drawn, self._drawn_T, self._drawn_sig, key,
+        place_mesh(self.scene, self.mirror, self._drawn, self._drawn_T, self._drawn_sig, key,
                    lambda s: s == sig,
                    lambda: (bed_load_mesh(load, self.material.color, shade=(0.85, 0.15),
                                           full_depth=1.5), sig), bed.T, self._replace)

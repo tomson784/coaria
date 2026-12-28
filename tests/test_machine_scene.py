@@ -396,7 +396,8 @@ def test_sample_policy_holds_and_swings_position_joints_around_their_start(tmp_p
     ({"cameras": ("top",), "render_mode": "deferred", "show_viewer": True}, "no show_viewer"),
     ({"cameras": ("top",), "render_mode": "split", "show_viewer": True}, "no show_viewer"),
     ({"cameras": ("top",), "depth_cameras": ("ego_m",)}, "depth_cameras"),
-    ({"cameras": ("top",), "renderer": "nyx"}, "rasterizer only, not by 'nyx'"),
+    ({"cameras": ("top",), "renderer": "nyx"}, "not by 'nyx'"),
+    ({"cameras": ("top",), "renderer": "raytracer", "render_mode": "split"}, "not the ray tracer"),
     ({"cameras": ("top",), "terrain_size": (70.0, 50.0)}, "does not fit on the floor.*'pit'"),
 ])
 def test_refused_pictures(kw, match, tmp_path):

@@ -38,10 +38,12 @@ from coaria.backends.genesis_granular import (
     particle_domain,
     particle_surface,
     solver_scene_kwargs,
+    vis_for_renderer,
 )
 from coaria.backends.genesis_tool_proxy import ToolProxy, plate_trimeshes
 from coaria.backends.parts.loader_kinematics import POOL_JUMP_SPEED, _calm_pose
 from coaria.backends.parts.pool_scene import drive_proxy, proxy_plates
+from coaria.backends.render_setup import quality_of
 from coaria.robots.registry import DOZER, DUMP_TRUCK, WHEEL_LOADER
 from coaria.terrain.granular import (
     GranularPatchSpec,
@@ -727,7 +729,9 @@ class SceneParticles:
             out["schemes"] = {t.member.name: t.spec.scheme for t in self.tools}
             out["regions"] = {t.member.name: list(t.patch.region) for t in self.tools}
         if self.patch is not None:
-            out["patch"] = self.patch.summary()
+            asked, renderer = self.pc.opts.vis, quality_of(self.cfg).renderer
+            out["patch"] = {**self.patch.summary(), "vis": vis_for_renderer(asked, renderer),
+                            "vis_requested": asked}
             out["proxies"] = [px.summary() for t in self.tools for px in t.proxies.values()]
         for t in self.tools:
             if isinstance(t.feeder, BladeFeeder):
@@ -756,14 +760,15 @@ class ParticlePicture:
     """Draws the particles of a `SceneParticles` in another Genesis scene, which is never stepped:
     an entity of as many particles, that takes over where they are and which are active."""
 
-    def __init__(self, scene, particles: SceneParticles) -> None:
+    def __init__(self, scene, particles: SceneParticles, renderer: str) -> None:
         import genesis as gs
         self.particles = particles
         pc = particles.pc
+        opts = replace(pc.opts, renderer=renderer, vis=vis_for_renderer(pc.opts.vis, renderer))
         mat = (gs.materials.MPM.Sand if pc.spec.kind == "mpm" else gs.materials.PBD.Liquid)(
             rho=float(particles.material.density), sampler="regular")
         self.entity = scene.add_entity(gs.morphs.Nowhere(n_particles=pc.spec.budget), material=mat,
-                                       surface=particle_surface(particles.material.color, pc.opts))
+                                       surface=particle_surface(particles.material.color, opts))
 
     @staticmethod
     def scene_options(particles: SceneParticles) -> dict:
