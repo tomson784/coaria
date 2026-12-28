@@ -482,9 +482,9 @@ period = 1.0 / control_hz
 ax.plot(d["t"], 1e3 * d["wall_step_s"], lw=0.8, label="wall time per control step")
 ax.axhline(1e3 * period, color="r", ls="--", label="real-time budget 50 ms")
 ax.stackplot(d["t"], 1e3 * d["machine_s"], 1e3 * d["terrain_s"], 1e3 * d["granular_s"],
-             1e3 * d["physics_s"] * (not particles), 1e3 * d["grains_s"],
+             1e3 * d["physics_s"], 1e3 * d["grains_s"],
              1e3 * d["vis_s"], 1e3 * d["render_s"],
-             labels=["machine", "terrain", "granular (incl. physics)", "physics (grain pool)",
+             labels=["machine", "terrain", "granular", "physics",
                      "grains", "vis", "render"], alpha=0.5)
 ax.set_title(f"Real-time: RTF {report['rtf']:.2f}, overrun "
              f"{100 * report['overrun_fraction']:.0f}%\n(cameras: {','.join(cams) or 'none'})")

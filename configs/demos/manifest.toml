@@ -238,6 +238,14 @@ machines = ["cad_backhoe20"]
 methods = ["mpm_region", "mpm_cut", "mpm_coarse"]
 reason = "20t バックホウには粒子の場面がまだない"
 
+# Render settings a soil method cannot be recorded with: `demos.py record` skips these cells, and the
+# videos there are of them stay.
+[[unsupported_quality]]
+machines = ["@wl", "@site"]
+methods = ["mpm_region", "mpm_cut", "mpm_coarse"]
+qualities = ["raytrace"]
+reason = "レイトレーサは粒子の場面にまだない"
+
 # Machine × motion model pairs that are not offered yet ([[unsupported_motion]] with `machines`,
 # `motion`, `reason`; first match wins). A rule with `methods` covers only those soil methods
 # (motion model x particles).

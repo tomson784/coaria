@@ -192,6 +192,18 @@ def unsupported(machine: str, method: str, m: dict | None = None,
     return None
 
 
+def quality_unsupported(machine: str, method: str, quality: str, m: dict | None = None
+                        ) -> str | None:
+    """Why this machine and method cannot be recorded with the render setting `quality`, or None.
+    The cell stays, with the videos there are of it."""
+    m = m or load()
+    for rule in m.get("unsupported_quality", []):
+        if quality in rule["qualities"] and machine in _names(rule["machines"], [], m) \
+                and method in _names(rule["methods"], list(m["methods"]), m):
+            return rule["reason"]
+    return None
+
+
 @renamed_fields(dynamics=("motion", LEGACY_MOTION))  # old field name
 @dataclass(frozen=True)
 class Cell:

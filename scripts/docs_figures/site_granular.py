@@ -149,9 +149,9 @@ def collect() -> None:
                 "physics_ms_tick": ms("physics"), "terrain_ms_tick": ms("terrain"),
                 "machine_ms_tick": ms("machine"), "vis_ms_tick": ms("vis"),
                 "render_ms_tick": ms("render"),
-                # "granular" in genesis_site timing includes the proxy drive and scene.step()
-                "patch_ms_tick": round(ms("granular") - ms("physics")
-                                       - sum(p.get("drive_ms", 0.0) for p in prox) / ticks, 2)
+                # "granular" in genesis_site timing includes the proxy drive, not scene.step()
+                "patch_ms_tick": round(ms("granular") - sum(p.get("drive_ms", 0.0)
+                                                            for p in prox) / ticks, 2)
                 if pm else 0.0,
                 "proxy_drive_ms_tick": round(sum(p.get("drive_ms", 0.0) for p in prox) / ticks, 2),
                 "build_s": round(r["build_s"], 1),
