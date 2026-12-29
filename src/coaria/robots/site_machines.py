@@ -16,8 +16,6 @@ from coaria.robots.kinematics import URDFKinematics, rpy_matrix
 from coaria.robots.wheel_loader import convex_hull_2d
 from coaria.terrain.heightfield import BucketGeometry
 
-ASSETS = Path(__file__).resolve().parents[3] / "assets"
-
 
 @dataclass(frozen=True)
 class ToolSpec:

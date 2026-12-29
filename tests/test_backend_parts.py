@@ -62,7 +62,7 @@ RE_EXPORTS = {
                             "WHEEL_HOLD_OMEGA")},
     "genesis_fleet": {
         "tool": ("_ToolSlot",),
-        "truck_body": ("DumpTruck", "TruckRoute", "CAD_TRUCK_WHEELS", "cad_truck_wheel_q"),
+        "truck_body": ("DumpTruck", "CAD_TRUCK_WHEELS", "cad_truck_wheel_q"),
         "loader_kinematics": ("KinematicLoader", "KinematicLoaderConfig", "POOL_JUMP_SPEED",
                               "carry_grains", "_calm_pose"),
         "grain_pool": ("GrainPool", "resolve_pool_size"),
@@ -178,6 +178,13 @@ def test_site_ground_truth_has_its_old_import_path():
     assert genesis_site.SiteGroundTruth is site_unit.SiteGroundTruth
     old = b"ccoaria.backends.genesis_site\nSiteGroundTruth\n."
     assert pickle.loads(old) is site_unit.SiteGroundTruth
+
+
+def test_truck_route_has_its_old_import_path():
+    pytest.importorskip("numpy")
+    from coaria.backends import genesis_fleet
+    from coaria.policies import truck_route
+    assert genesis_fleet.TruckRoute is truck_route.TruckRoute
 
 
 def test_pickles_load_under_the_old_and_the_new_path():

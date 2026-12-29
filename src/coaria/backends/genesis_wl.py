@@ -784,9 +784,8 @@ class GenesisWheelLoaderBackend:
         u.configure(self.control_mode)
         d = u.d
         self.wheel_dofs = d.wheel_dofs
-        self.steer_dof, self.boom_dof, self.bucket_dof = d.steer_dof, d.boom_dof, d.bucket_dof
+        self.boom_dof, self.bucket_dof = d.boom_dof, d.bucket_dof
         self.arm_dofs = d.arm_dofs
-        self.bucket_link_idx = d.bucket_link_idx  # global solver index
         self.wheel_links = d.wheel_links
         self.arm_lo, self.arm_hi = d.arm_lo, d.arm_hi
         self.susp_dofs = d.susp_dofs
@@ -804,7 +803,7 @@ class GenesisWheelLoaderBackend:
             place_warmup_grains(self.grains, x=3.0, y=0.0)
         if self.patch is not None:  # particle kernels (and their coupling) compile here
             self.patch.warmup_begin()
-        if self.patches and not self.kinematic:  # wheel-support kernel: compile / load now
+        if self.patches:  # wheel-support kernel: compile / load now
             warm_up_wheel_support(_np(solver.get_links_quat(self.wheel_links)).dtype)
         for _ in range(40):
             self.scene.step()

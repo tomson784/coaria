@@ -213,10 +213,6 @@ class ExcavatorAdapter:
     def _native_q(self) -> dict[str, float]:
         return {r: float(self.sim.q[j]) for r, j in self.roles.items()}
 
-    def joint_limits(self) -> dict[str, tuple[float, float]]:
-        """external-side angle limits (rad) of the front joints."""
-        return dict(self.limits)
-
     def _rates(self, cmd: Resolved, q: dict[str, float]) -> dict[str, float]:
         rates = {}
         for name, m in self.maps.items():
@@ -350,12 +346,6 @@ class WheelLoaderAdapter:
             self.backend.disconnect()
         except RuntimeError:
             pass
-
-    def joint_limits(self) -> dict[str, tuple[float, float]]:
-        out = {}
-        for m in WHEEL_LOADER_JOINTS:
-            out[m.ext_name] = m.ext_limits(*self.native_limits[m.native])
-        return out
 
     def _fb(self, name: str) -> float:
         fb = self._obs.machine

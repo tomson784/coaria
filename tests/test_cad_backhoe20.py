@@ -324,13 +324,13 @@ def test_drawing_does_not_reset_the_edge_velocity():
     cfg, _ = build_scenario("cad_backhoe20", cycles=1, grain_pool=0, motion="kinematic")
     sim = SiteSimulator(cfg)
     sim.reset()
-    prev = sim._prev_edge.copy()
+    prev = sim.unit._prev_edge.copy()
     sim.q["arm_joint"] += 0.05
-    drawn = sim._update_tool(track_velocity=False)
-    assert np.all(drawn.velocity == 0) and np.array_equal(sim._prev_edge, prev)
+    drawn = sim.unit.track_tool(track_velocity=False)
+    assert np.all(drawn.velocity == 0) and np.array_equal(sim.unit._prev_edge, prev)
     assert np.array_equal(sim.gt.tool_edge, drawn.origin + drawn.rotation @ np.array(
         [sim.spec.tool.geometry.edge_xz[0], 0.0, sim.spec.tool.geometry.edge_xz[1]]))
-    moved = sim._update_tool()
+    moved = sim.unit.track_tool()
     assert np.linalg.norm(moved.velocity) > 0.1  # the change since the last tracked call
 
 

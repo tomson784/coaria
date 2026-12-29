@@ -729,7 +729,6 @@ class GranularPatch(Protocol):
     surface_revision: int
 
     def held_volume(self) -> float: ...
-    def active_count(self) -> int: ...
     def surface_heights(self) -> np.ndarray | None: ...
 
 
@@ -743,9 +742,6 @@ class NullPatch:
 
     def held_volume(self) -> float:
         return 0.0
-
-    def active_count(self) -> int:
-        return 0
 
     def surface_heights(self) -> np.ndarray | None:
         return None

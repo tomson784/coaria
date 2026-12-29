@@ -31,7 +31,6 @@ from coaria.backends.parts.util import (  # noqa: F401 - _rot_* re-exported
     _rot_x,
     _rot_y,
     _rot_z,
-    _write_atomic,
 )
 from coaria.backends.render_setup import (
     quality_of,
@@ -51,14 +50,10 @@ from coaria.core.naming import (
 )
 from coaria.rendering.ego_camera import ego_pose
 from coaria.robots.camera_mounts import EGO_CAMERA, ego_mount
-from coaria.robots.kinematics import axis_angle
 from coaria.robots.registry import default_motion
 from coaria.robots.site_commands import SiteDriveCommand, SiteJointCommand, SiteState
 from coaria.robots.site_machines import SiteMachineSpec, site_machine
-from coaria.terrain.heightfield import (
-    MATERIALS,
-    BucketPose,
-)
+from coaria.terrain.heightfield import MATERIALS
 from coaria.terrain.vessel import VesselLoad
 
 # SiteConfig.render_mode
@@ -258,7 +253,6 @@ class SiteSimulator:
     t = _of_unit("t")
     cmd = _of_unit("cmd")
     _phys = _of_unit("phys")  # PhysicalSiteCrawler / PhysicalSiteTruck, None before the build
-    _prev_edge = property(lambda self: self.unit._prev_edge)
 
     def __init__(self, cfg: SiteConfig) -> None:
         self.cfg = cfg
@@ -565,13 +559,6 @@ class SiteSimulator:
         docs/contacts.md)."""
         return self.unit.work_contact_summary()
 
-    def _place_base(self) -> None:
-        self.unit.place_base(self.terrain)
-
-    def _update_tool(self, track_velocity: bool = True) -> BucketPose | None:
-        """Tool pose now (`SiteUnit.track_tool`; drawing: track_velocity=False)."""
-        return self.unit.track_tool(track_velocity)
-
     def vessel_T(self) -> np.ndarray:
         return self.link_T(self.spec.extra["vessel_link"])
 
@@ -829,10 +816,6 @@ def granular_profile_kwargs(machine: str, profile, name: str | None = None) -> d
     elif kind == "dozer":
         kw.update(granular_scheme=m.tool)
     return kw
-
-
-def axis_rotation(axis, angle) -> np.ndarray:  # re-export for policies / tests
-    return axis_angle(np.asarray(axis, float), angle)
 
 
 # The provisional site types were renamed (`MachineCommand` clashed with coaria.core.machine): the

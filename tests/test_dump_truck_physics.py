@@ -9,10 +9,10 @@ gs = pytest.importorskip("genesis")
 def test_truck_driving_into_the_quarry_wall_is_stopped(tmp_path):
     import numpy as np
 
-    from coaria.backends.genesis_fleet import DumpTruck, TruckRoute, add_quarry_collision
+    from coaria.backends.genesis_fleet import DumpTruck, add_quarry_collision
     from coaria.backends.scene_assets import quarry_floor_radius
+    from coaria.policies.truck_route import RouteDriver, TruckRoute
     from coaria.robots.dump_truck import CAD_TRUCK, truck_urdf
-    from coaria.terrain.heightfield import MATERIALS
 
     if not getattr(gs, "_initialized", False):
         gs.init(backend=gs.cpu, logging_level="warning")
@@ -29,20 +29,21 @@ def test_truck_driving_into_the_quarry_wall_is_stopped(tmp_path):
                                           links_to_keep=["payload"]))
     scene.build()
     # loading spot well inside the floor, route leaving straight into the wall (+x)
-    truck = DumpTruck("t", spec, TruckRoute((toe_x - 25.0, ctr[1]), 0.0, approach=5.0,
-                                            leave=60.0), MATERIALS["crushed_stone"])
+    driver = RouteDriver(TruckRoute((toe_x - 25.0, ctr[1]), 0.0, approach=5.0, leave=60.0))
+    truck = DumpTruck("t", spec, driver.route.start())
     truck.attach(ent)
     t = 0.0
     for _ in range(4000):
-        if truck.parked:
-            truck.depart(t)
-        truck.tick(0.01, t)
+        if driver.parked:
+            driver.depart(t)
+        T = truck.T
+        truck.drive(*driver.drive(T[0, 3], T[1, 3], np.arctan2(T[1, 0], T[0, 0]), 0.01, t))
         scene.step()
         truck.sync()
         t += 0.01
-        if truck.phase == "gone":
+        if driver.phase == "gone":
             break
-    assert truck.phase == "gone" and truck.log[-1][1] == "blocked"
+    assert driver.phase == "gone" and driver.log[-1][1] == "blocked"
     front_x = truck.T[0, 3] + spec.cab_x[1]
     assert toe_x - 2.0 < front_x < toe_x + 1.0  # reached the wall, did not pass through it
     assert abs(truck.T[2, 3]) < 0.3  # still on the floor (not climbing the 7 m face)

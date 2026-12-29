@@ -951,7 +951,7 @@ def test_fleet_excavator_is_a_unit_with_the_members_in_use(monkeypatch, tmp_path
     assert type(u) is cls
     # outside the fleet
     assert u.spec.name == "cad_backhoe" and set(u.q) >= set(u.spec.joints.values())
-    assert (u.x, u.y, u.yaw) == fleet.exc_cfg.start and u.v == 0.0
+    assert (u.x, u.y, u.yaw) == fleet.exc.cfg.start and u.v == 0.0
     assert set(u.timing) >= {"machine", "terrain"}
     s = u.state()
     assert (s.t, s.x, s.y, s.yaw, s.conveyor_on) == (0.0, u.x, u.y, u.yaw, False)
@@ -962,7 +962,7 @@ def test_fleet_excavator_is_a_unit_with_the_members_in_use(monkeypatch, tmp_path
     assert u.edge is u.gt.tool_edge and u.edge.any() and u.gt.total_volume == 0.0
     assert u.tool_geometry is u.spec.tool.geometry and u.tool_off is None
     assert set(u.display_q()) >= set(u.q) and u.cfg.physical_params is None
-    assert u.work_contact_summary() is None and u.cfg is fleet.exc_cfg
+    assert u.work_contact_summary() is None and u.cfg is fleet.exc.cfg
     for name in ("reset", "send", "tick"):
         assert callable(getattr(u, name)), name
     for name in ("add_entities", "post_build", "restart", "support", "sync", "summary"):

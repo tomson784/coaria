@@ -996,11 +996,6 @@ class _CameraPublishers(CameraTopics):
                 self.counts[f.name] = self.counts.get(f.name, 0) + 1
         return dict(self.counts)
 
-    def publish_sync(self, obs: Observation, counts: dict[str, int] | None) -> None:
-        """The bridge's lockstep `sensors/sync` marker (kept for callers of the camera-only
-        API; the bridge merges camera and LiDAR counts itself)."""
-        self.b._publish_sync(obs, counts or {})
-
 
 class _LidarPublishers(LidarTopics):
     """LiDAR topics of the bridge. Created in `_start_ros`; used on the executor

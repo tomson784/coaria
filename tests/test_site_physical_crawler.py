@@ -176,7 +176,7 @@ def _terrain():
 def test_track_plates_stay_parked_on_flat_ground_and_rise_at_a_limited_rate():
     t = _terrain()
     T = np.eye(4)
-    kw = {"track_length": 2.6, "gauge": 1.9, "width": 0.56, "plate_length": 3.4, "thick": 0.5,
+    kw = {"gauge": 1.9, "width": 0.56, "plate_length": 3.4, "thick": 0.5,
               "threshold": 0.03, "rise": 0.01, "park": lambda k: (-50.0 - k, 0.0, -2.0)}
     act, top, ctr, _, _ = track_plate_poses(t, T, prev_top=np.zeros(2), **kw)
     assert not act.any() and np.allclose(ctr[:, 0], [-50.0, -51.0])

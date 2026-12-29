@@ -369,16 +369,16 @@ def test_side_pour_capacity_and_spill_side(sample_path):
     pytest.importorskip("trimesh")
     from dataclasses import replace
 
-    from coaria.backends.genesis_site import axis_rotation
+    from coaria.robots.kinematics import axis_angle
     from coaria.robots.site_machines import site_machine
     from coaria.terrain.heightfield import MATERIALS, BucketPose, HeightfieldTerrain
     g = site_machine(NAME).tool.geometry
     assert g.side_pour
     plain = replace(g, side_pour=False)
     t = HeightfieldTerrain(8.0, 8.0, 0.1, (-4.0, -4.0), MATERIALS["crushed_stone"])
-    curl = axis_rotation((0.0, -1.0, 0.0), 0.6)  # curled: holds a load
+    curl = axis_angle(np.array([0.0, -1.0, 0.0]), 0.6)  # curled: holds a load
     level = BucketPose(np.array([0.0, 0.0, 2.0]), curl, np.zeros(3))
-    tilt = BucketPose(level.origin, curl @ axis_rotation((1.0, 0.0, 0.0), 0.5), np.zeros(3))
+    tilt = BucketPose(level.origin, curl @ axis_angle(np.array([1.0, 0.0, 0.0]), 0.5), np.zeros(3))
     c0 = t.bucket_capacity(g, level, confined=False)
     assert c0 == t.bucket_capacity(plain, level, confined=False)  # no roll: the same
     assert t.bucket_capacity(g, tilt, confined=False) < 0.5 * t.bucket_capacity(

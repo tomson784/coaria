@@ -43,7 +43,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from coaria.backends.parts.tool_wrench import tool_wrench
-from coaria.backends.parts.truck_body import CAD_TRUCK_WHEELS, DumpTruck, TruckRoute
+from coaria.backends.parts.truck_body import CAD_TRUCK_WHEELS, DumpTruck
 from coaria.backends.parts.util import _np, _write_atomic
 from coaria.backends.parts.wheel_support import warm_up_wheel_support, wheel_support_poses
 
@@ -179,8 +179,8 @@ def _quat_wxyz_to_R(q: np.ndarray) -> np.ndarray:
 
 
 class PhysicalSiteTruck:
-    """The physical cad_truck of the site scene: a `parts.truck_body.DumpTruck` (route unused, the
-    site policy drives it) with the tipping bed. `sim` is the machine it belongs to: its
+    """The physical cad_truck of the site scene: a `parts.truck_body.DumpTruck` with the
+    tipping bed. `sim` is the machine it belongs to: its
     `site_unit.TruckUnit`."""
 
     def __init__(self, sim, params: PhysicalTruckParams | None = None) -> None:
@@ -188,10 +188,7 @@ class PhysicalSiteTruck:
         self.sim = sim
         self.p = params or truck_params(sim.cfg.machine)
         self.bed = tipping_bed(sim.cfg.machine)
-        x, y, yaw = sim.cfg.start
-        # route: start at the site start pose (approach 0); the route logic is not used
-        self.truck = DumpTruck("site_truck", truck_spec(sim.cfg.machine),
-                               TruckRoute(park=(x, y), yaw=yaw, approach=0.0), sim.material)
+        self.truck = DumpTruck("site_truck", truck_spec(sim.cfg.machine), sim.cfg.start)
         self.q_target = 0.0
         self.tau_max = 0.0  # largest |bed control torque| seen (N m)
         self.tau_last = 0.0
@@ -289,7 +286,7 @@ class PhysicalSiteTruck:
 
     def update_payload(self, vessel, density: float, min_change: float = 50.0) -> None:
         """Bed load onto the payload link (bed frame = vessel frame of the site; mass, centre of
-        mass at the load centroid, box inertia of the bed footprint), as DumpTruck does."""
+        mass at the load centroid, box inertia of the bed footprint)."""
         tr = self.truck
         m = max(1.0, vessel.volume * density)
         if tr._payload_mass is not None and abs(m - tr._payload_mass) < min_change:
@@ -834,7 +831,7 @@ def _holding_torques_nb(nb, kin, driven, q, base_T, props, loads, gravity) -> np
     return tau
 
 
-def track_plate_poses(t, T_base: np.ndarray, track_length: float, gauge: float, width: float,
+def track_plate_poses(t, T_base: np.ndarray, gauge: float, width: float,
                       plate_length: float, thick: float, threshold: float,
                       prev_top: np.ndarray, rise: float, park,
                       sample_length: float | None = None):
@@ -1035,7 +1032,7 @@ class PhysicalSiteCrawler:
         self.entity = scene.add_entity(gs.morphs.URDF(file=str(path), visualization=False),
                                        material=gs.materials.Rigid(friction=p.friction, **nc))
         self.work_links = sorted(cols)
-        self.work_geoms = set_tool_masks(self.entity, self.work_links)
+        set_tool_masks(self.entity, self.work_links)
         self.plates = [scene.add_entity(gs.morphs.Box(pos=self._park(k),
                                                       size=(self.plate_length,
                                                             p.track_width + 0.2, p.plate_thick),
@@ -1313,7 +1310,7 @@ class PhysicalSiteCrawler:
             return
         prev = np.where(self.plate_on, self.plate_top, terrain.base_mean)
         active, top, centre, quat, target = track_plate_poses(
-            terrain, T_base, spec.track_length, spec.track_gauge, p.track_width,
+            terrain, T_base, spec.track_gauge, p.track_width,
             self.plate_length, p.plate_thick, p.plate_threshold, prev, p.plate_rise, self._park,
             sample_length=spec.track_length + 2 * p.roller_radius)
         if active.any():

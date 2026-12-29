@@ -57,7 +57,7 @@ def test_auto_in_the_simulators(tmp_path):
         hosts = [SiteSimulator(SiteConfig(machine=m, motion=motion, **out)) for m in SITE]
         if find_spec("genesis"):  # the fleet needs it at creation
             hosts.append(fleet := FleetSimulator(FleetConfig(motion=motion, **out)))
-            assert fleet.exc_cfg.resistance == want
+            assert fleet.exc.cfg.resistance == want
         hosts += [MachineScene(MachineSceneConfig(machines=(
             MachineEntry("a", "cad_wl", motion=motion), MachineEntry(
                 "b", "cad_truck", (0.0, 9.0, 0.0), motion=motion)), **out))]
@@ -321,7 +321,7 @@ def _run_site(tmp_path, resistance, machine):
 def _run_fleet(tmp_path, resistance):
     from coaria.backends.fleet_telemetry import COLUMNS, RESISTANCE_COLUMNS, FleetTelemetry
     sim = _fleet(tmp_path, motion="kinematic", resistance=resistance)
-    assert sim.exc_cfg.resistance == resistance
+    assert sim.exc.cfg.resistance == resistance
     tel = FleetTelemetry(sim)
     sim.on_tick = tel.on_tick
     out = []

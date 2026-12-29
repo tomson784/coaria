@@ -76,16 +76,14 @@ def test_tool_masks_as_genesis_builds_them(tmp_path):
 # ---------------------------------------------------------------------------- crawler vs truck
 def _site_with_truck(tmp_path, monkeypatch, park):
     """Physical cad_backhoe site scene plus a parked physical CAD truck at `park` (x, y, yaw)."""
-    from coaria.backends.genesis_fleet import DumpTruck, TruckRoute
+    from coaria.backends.genesis_fleet import DumpTruck
     from coaria.backends.genesis_site import SiteSimulator
     from coaria.backends.genesis_wl import _write_atomic
     from coaria.backends.site_physical import PhysicalSiteCrawler, add_tool_affinity
     from coaria.backends.site_scenarios import build_scenario
     from coaria.robots.dump_truck import CAD_TRUCK, truck_urdf
-    from coaria.terrain.heightfield import MATERIALS
     pytest.importorskip("genesis")
-    truck = DumpTruck("truck", CAD_TRUCK, TruckRoute(park[:2], park[2], approach=0.0),
-                      MATERIALS["crushed_stone"])
+    truck = DumpTruck("truck", CAD_TRUCK, park)
     orig_add, orig_post = PhysicalSiteCrawler.add_entities, PhysicalSiteCrawler.post_build
 
     def add_entities(self, scene, gs, out_dir, particles=False):
