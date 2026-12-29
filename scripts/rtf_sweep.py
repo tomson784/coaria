@@ -86,8 +86,6 @@ NUMPY_ENV = {k: "numpy" for k in NUMBA_ENV_VARS}
 SCRIPTS = {"dig": "scripts/run_dig.py", "site": "scripts/run_site.py",
            "tl": "scripts/run_truck_loading.py", "fleet": "scripts/run_fleet.py"}
 SITE_MACHINES = list_machines(SITE_KINDS)  # the built-in site machines
-# particle scene of each site machine (configs/demos/manifest.toml {granular_scene})
-SITE_SCENE = {"cad_backhoe": "small_pile", "cad_dozer": "small_windrow", "cad_truck": "dump"}
 # per-step log.csv column with the number of active pool grains
 ACTIVE_COL = {"dig": "active_rocks", "site": "grains_active", "fleet": "active_grains",
               "tl": "active_rocks"}

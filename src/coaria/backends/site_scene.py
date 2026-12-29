@@ -9,12 +9,8 @@ from dataclasses import replace
 import numpy as np
 
 from coaria.backends.camera_ticks import CameraTicks
-from coaria.backends.machine_scene import (
-    RELAX_HZ,
-    MachineEntry,
-    MachineScene,
-    MachineSceneConfig,
-)
+from coaria.backends.hosted_scene import HostedScene
+from coaria.backends.machine_scene import MachineEntry, MachineSceneConfig
 from coaria.backends.parts.conveyor import Conveyor, ConveyorFlow
 from coaria.backends.render_setup import quality_of
 from coaria.backends.scene_view import SceneView
@@ -52,7 +48,7 @@ def scene_config(sim) -> MachineSceneConfig:
         device=c.device, particles=sim.particle_config)
 
 
-class SiteScene(MachineScene):
+class SiteScene(HostedScene):
     """`sim`: the `SiteSimulator`. Between two calls the terrain holds the state of the tool (its
     payload), as a terrain with a single tool does."""
 
@@ -60,7 +56,6 @@ class SiteScene(MachineScene):
         self._sim = weakref.ref(sim)
         super().__init__(scene_config(sim))
         (self.member,) = self._members
-        self.member.driven_by_host = True
         if self._grains is not None:
             self._grains.beds = ()  # grains that end over the bed go to the terrain
         if self.member.bed is not None:
@@ -77,17 +72,9 @@ class SiteScene(MachineScene):
         return SiteView(self._sim(), self.cfg, self._members, self.material, self.timing,
                         self._grains, self.conveyor, self._particles)
 
-    def _check_rate(self, hz: int) -> None:
-        """The stamps of `SiteSimulator` are whole ns, rounded down."""
-        if hz % RELAX_HZ:
-            raise ValueError(f"physics_hz must be a multiple of {RELAX_HZ}")
-
     def _check_joints(self) -> None:
         """The start joints are up to `SiteConfig`, and commands for the simulator itself are no
         joint commands (`SiteUnit.send` checks those)."""
-
-    def _check(self) -> None:
-        """The start and the background are up to `SiteConfig`."""
 
     def build(self) -> None:
         if self.genesis_scene is None:
@@ -237,19 +224,6 @@ class SiteScene(MachineScene):
         if self._physics is not None:
             return self._physics.scene
         return self._view.scene if self._view is not None else None
-
-    @property
-    def cams(self) -> dict:
-        return self._view.cams if self._view is not None else {}
-
-    @property
-    def pool(self):
-        return self._grains.pool if self._grains is not None else None
-
-    @property
-    def particles(self):
-        """`scene_particles.SceneParticles`, None without particles."""
-        return self._particles
 
     @property
     def proxies(self) -> dict:

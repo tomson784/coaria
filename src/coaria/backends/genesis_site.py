@@ -1,5 +1,5 @@
-"""One excavator, dozer or dump truck on the T0 terrain, with its configuration (`SiteConfig`) and
-the simulator (`SiteSimulator`). docs/algorithms.md describes the models.
+"""One excavator, dozer or dump truck on the T0 terrain: the simulator (`SiteSimulator`) of a
+configuration (`site_config.SiteConfig`). docs/algorithms.md describes the models.
 
 `SiteSimulator` is a `machine_scene.MachineScene` of one machine (`site_scene`) under commands of
 its own (`coaria.robots.site_commands`): travel speed, yaw rate and joint rates, or joint-level
@@ -17,12 +17,11 @@ The commands of this module are provisional; the agreed contract is docs/interfa
 from __future__ import annotations
 
 import weakref
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 
 import numpy as np
 
-from coaria.backends.camera_ticks import CAMERA_MODES
-from coaria.backends.parts.conveyor import ConveyorConfig
+from coaria.backends.parts.conveyor import ConveyorConfig  # noqa: F401 - re-exported
 from coaria.backends.parts.grain_pool import pool_spheres, resolve_pool_size
 from coaria.backends.parts.truck_bed import Bed
 from coaria.backends.parts.util import (  # noqa: F401 - _rot_* re-exported
@@ -31,210 +30,39 @@ from coaria.backends.parts.util import (  # noqa: F401 - _rot_* re-exported
     _rot_x,
     _rot_y,
     _rot_z,
-    _write_atomic,
 )
 from coaria.backends.render_setup import (
     quality_of,
     refuse_with_nyx,
 )
+from coaria.backends.site_config import (  # noqa: F401 - re-exported
+    PACKAGE_GRANULAR_SCENES,
+    PACKAGE_PARTICLE_BUDGET,
+    RENDER_MODES_SITE,
+    SITE_GRANULAR_KINDS,
+    SITE_GRANULAR_SCENES,
+    SITE_PARTICLE_BUDGET,
+    SITE_POOL_MACHINES,
+    Pile,
+    SiteConfig,
+    granular_scenes,
+    is_pool_machine,
+    particle_budget,
+)
 from coaria.backends.site_unit import SiteGroundTruth
 from coaria.core.naming import (
-    GRAIN_POOL_FIELDS,
-    LEGACY_MOTION,
     check_resistance,
     module_aliases,
     normalize_motion,
-    renamed_fields,
-    render_fields,
     resolve_resistance,
     warn_renamed,
 )
 from coaria.rendering.ego_camera import ego_pose
 from coaria.robots.camera_mounts import EGO_CAMERA, ego_mount
-from coaria.robots.kinematics import axis_angle
-from coaria.robots.registry import default_motion
 from coaria.robots.site_commands import SiteDriveCommand, SiteJointCommand, SiteState
 from coaria.robots.site_machines import SiteMachineSpec, site_machine
-from coaria.terrain.heightfield import (
-    MATERIALS,
-    BucketPose,
-)
+from coaria.terrain.heightfield import MATERIALS
 from coaria.terrain.vessel import VesselLoad
-
-# SiteConfig.render_mode
-RENDER_MODES_SITE = CAMERA_MODES
-
-# particle mode: machines, their scene names and defaults.
-# MPM only for the site machines (user decision 2026-12-08: no PBD, never SPH / FEM).
-SITE_GRANULAR_KINDS = ("t0", "mpm")
-SITE_GRANULAR_SCENES = {"cad_backhoe": ("small_pile",), "cad_dozer": ("small_windrow",),
-                        "cad_truck": ("dump",)}
-SITE_PARTICLE_BUDGET = {"cad_backhoe": 24576, "cad_dozer": 24576, "cad_truck": 40960}
-# rigid grain pool: the machines it is offered for.
-SITE_POOL_MACHINES = ("cad_backhoe", "cad_backhoe20", "cad_dozer", "cad_truck")
-# machine packages: the particle scene of their kind (the scenario scales it)
-PACKAGE_GRANULAR_SCENES = {"excavator": ("small_pile",), "dozer": ("small_windrow",),
-                           "dump_truck": ("dump",)}
-PACKAGE_PARTICLE_BUDGET = {"excavator": 24576, "dozer": 24576, "dump_truck": 40960}
-
-
-def granular_scenes(machine: str) -> tuple[str, ...] | None:
-    """Particle scenes of a machine (`SITE_GRANULAR_SCENES`; a machine package: its kind's
-    scene unless its manifest says [granular] particles = false), None without one."""
-    if machine in SITE_GRANULAR_SCENES:
-        return SITE_GRANULAR_SCENES[machine]
-    from coaria.machines.package import find
-    pkg = find(machine)
-    return PACKAGE_GRANULAR_SCENES.get(pkg.kind) if pkg is not None and pkg.granular else None
-
-
-def particle_budget(machine: str) -> int:
-    if machine in SITE_PARTICLE_BUDGET:
-        return SITE_PARTICLE_BUDGET[machine]
-    from coaria.machines.package import kind_of
-    return PACKAGE_PARTICLE_BUDGET[kind_of(machine)]
-
-
-def is_pool_machine(machine: str) -> bool:
-    """The rigid grain pool is offered (`SITE_POOL_MACHINES`, every machine package except
-    kind custom, whose tool has no grain hand-over yet)."""
-    if machine in SITE_POOL_MACHINES:
-        return True
-    from coaria.machines.package import SITE_KINDS, find_kind
-    return find_kind(machine, tuple(k for k in SITE_KINDS if k != "custom")) is not None
-
-
-# ---------------------------------------------------------------------------- config / IO
-@dataclass
-class Pile:
-    center: tuple[float, float]
-    radius: float
-    height: float
-    top_radius: float = 0.0
-    length: float = 0.0  # ridge length along y (0 = cone)
-
-
-@render_fields()  # renderer + render_quality, old presets photo / raytrace
-@renamed_fields(**GRAIN_POOL_FIELDS,  # old rock_* names
-                dynamics=("motion", LEGACY_MOTION))  # old dynamics="physical" (S4)
-@dataclass
-class SiteConfig:
-    machine: str = "cad_backhoe"
-    material: str = "crushed_stone"
-    terrain_origin: tuple[float, float] = (-6.0, -9.0)
-    terrain_size: tuple[float, float] = (18.0, 18.0)
-    cell: float = 0.1
-    piles: tuple[Pile, ...] = ()
-    start: tuple[float, float, float] = (0.0, 0.0, 0.0)  # x, y, yaw
-    init_joints: dict = field(default_factory=dict)  # role -> value
-    conveyor: ConveyorConfig | None = None
-    physics_hz: int = 100  # a multiple of 20, the rate of the terrain and the particles
-    cameras: tuple[str, ...] = ()
-    # opt-in depth image of these cameras (subset of `cameras`; rasterizer, no
-    # supersampling): `depths[name]` next to `frames[name]`, same acquisition stamp
-    depth_cameras: tuple[str, ...] = ()
-    camera_res: tuple[int, int] = (640, 360)
-    camera_hz: int = 20  # rendering rate (<= control rate; frames are held in between)
-    camera_fixed: dict = field(default_factory=dict)  # name -> (pos, lookat)
-    # "ego" (body-fixed forward-facing camera) mount override: CameraMount or its dict form;
-    # None = the machine's default in coaria.robots.camera_mounts
-    ego_mount: object = None
-    scenery: bool = True
-    scenery_field: str = "pit"  # background field: "pit" (open-pit mine type) | "river" (former river)
-    shadow: bool = True  # Genesis shadow pass (offscreen: per camera render)
-    # coaria.rendering.quality: rasterizer | raytracer; fast | balanced | camera
-    renderer: str = "rasterizer"
-    render_quality: str = "fast"
-    render_randomize: bool = False
-    render_overrides: str = ""
-    show_viewer: bool = False
-    # pacing of the interactive viewer: 1.0 = every tick is held to real time
-    # (scripts/run_site.py; not for a kinematic machine without grains or particles, whose scene
-    # is not stepped); None = no pacing (the ROS bridge paces the physics itself, docs/ros2.md §19)
-    viewer_realtime_factor: float | None = 1.0
-    # "sync": read each camera image in the step. "deferred": read it back at the next camera
-    # tick (render_setup.CameraFrames, deferred_readback): one render late, acquisition stamp.
-    # "split" (split_render; the bridge's async picks it in realtime,
-    # deferred in lockstep): vis at the camera step, draw at the
-    # next step, read back at the step before the next camera tick (rasterizer only,
-    # offscreen); acquisition stamp
-    render_mode: str = "sync"
-    seed: int = 0
-    out_dir: str = "outputs"
-    # EXPERIMENTAL particle mode; opt-in,
-    # T0 stays the default. granular: "t0" | "mpm". granular_scene: "" (machine default when
-    # granular != t0) | "small_pile" (cad_backhoe) | "small_windrow" (cad_dozer) | "dump"
-    # (cad_truck). The scenario (`site_scenarios.build_scenario`) fills granular_region
-    # ((x0, y0, x1, y1) world m: the particle domain, for the backhoe / dozer also the T0
-    # columns turned into particles at reset) and granular_z (domain z range).
-    granular: str = "t0"
-    granular_scene: str = ""
-    granular_region: tuple[float, float, float, float] | None = None
-    granular_z: tuple[float, float] = (0.0, 3.2)
-    # particle_budget 0: SITE_PARTICLE_BUDGET of the machine (at psize 0.05), scaled to the same
-    # volume at granular_psize (`particle_budget_for`). granular_grid_density 0: 0.5 / psize
-    # (10 at 0.05, 2.5 at 0.2); psize * grid_density <= 1. Both resolved into the config at init.
-    # A bucket narrower than 3 particles (cad_backhoe at psize >= 0.2) is an error.
-    particle_budget: int = 0
-    granular_psize: float = 0.05
-    granular_grid_density: float = 0.0
-    granular_substeps: int = 5
-    granular_vis: str = "particle"  # "particle" (spheres) | "levelset"
-    granular_show_proxy: bool = False  # draw the tool proxy plates (debug)
-    # cad_backhoe / cad_dozer: "region" = the small pile / windrow becomes particles at reset
-    # (first version); "cut" = hybrid, the ground stays T0. Backhoe: only what the bucket cuts
-    # becomes particles (coaria.terrain.granular_lifecycle.CutFeeder; spawn "bucket" | "cut").
-    # Dozer (2026-12-09): the material in the band in front of the blade becomes particles in
-    # place, those the blade leaves behind go back to T0 (BladeFeeder; spawn not used).
-    granular_scheme: str = "region"
-    granular_spawn: str = "bucket"
-    device: str = "cpu"  # Genesis backend; granular="mpm" needs "gpu"
-    # rigid grain pool (T1): the
-    # genesis_wl semantics for the CAD site machines (SITE_POOL_MACHINES): None = 60 when the
-    # material has a GrainSpec and the particle mode is off, else 0; 0 = T0 only; N = N grains
-    # (ValueError without a GrainSpec, with particles or for another machine). The library
-    # default is 0: SiteSimulator is also embedded headless (the ext_topics adapter,
-    # geometry probes) where it must not build a Genesis scene; `run_site.py --grains` defaults
-    # to None (auto). Resolved in SiteSimulator (sim.n_grains).
-    grain_pool: int | None = 0
-    grain_cohesion: float = 1.0  # scale of GrainSpec cohesion / viscous damping (0 = dry)
-    hide_parked_grains: bool = True  # draw only the active grains (EntityVisibility)
-    grain_spawn_rate: float = 60.0  # grains/s (genesis_wl / fleet values)
-    grain_cut_fraction: float = 0.5  # at most this share of a cut / spill / pour becomes grains
-    grain_settle_time: float = 0.8
-    grain_bucket_max: int = 12  # rigid grains in the backhoe bucket
-    # "dynamic" (Genesis rigid body, `site_physical`) | "kinematic" (the pose follows the
-    # commands); None: `robots.registry.default_motion` of the machine. physical_params: site_physical.PhysicalTruckParams
-    # (truck) / CrawlerParams (backhoe, dozer) or None (defaults)
-    motion: str | None = None  # motion model, never None once made; was `dynamics`
-    physical_params: object = None
-    # digging resistance model of the terrain (coaria.terrain.resistance): "simple" | "wedge"
-    # (kinematic motion model: its force is only logged; dynamic: cad_backhoe,
-    # cad_backhoe20 and cad_dozer only, it acts on the machine)
-    # "auto": "wedge" where it acts on the machine, else "simple" (naming.resolve_resistance)
-    resistance: str = "auto"
-    # how the slopes of the terrain and of truck loads slump: "axis" | "isotropic"
-    # (HeightfieldTerrain.relax)
-    relaxation: str = "isotropic"
-    # LiDAR: mount names of coaria.robots.lidar_mounts (e.g. ("roof",)),
-    # scan rate (divides physics_hz), pattern preset (coaria.rendering.lidar_model.PRESETS) and
-    # lidar_wait (True = lockstep: scanned inline on the physics thread, none lost; False =
-    # realtime: skip a LiDAR tick while the scan worker is busy). Scanned by `SiteJointBackend` on the
-    # T0 heights (pure NumPy: no Genesis scene needed for a kinematic machine).
-    lidars: tuple[str, ...] = ()
-    lidar_hz: int = 10
-    lidar_pattern: str = "generic16"
-    lidar_wait: bool = False
-    lidar_fields: str = "xyzi"  # "xyzirt": + ring, time (provisional)
-    # bodies seen besides the terrain (opt-in): "off" (default) | "scene"
-    # (the active rigid grains as spheres) | "all" (scene + the machine's own links as the
-    # visual triangle meshes the renderer draws, posed with the display linkage, cylinders and
-    # rods included; and the vessel load of cad_truck)
-    lidar_objects: str = "off"
-
-    def __post_init__(self) -> None:
-        if self.motion is None:
-            self.motion = default_motion(self.machine)
 
 
 # ---------------------------------------------------------------------------- simulator
@@ -258,7 +86,6 @@ class SiteSimulator:
     t = _of_unit("t")
     cmd = _of_unit("cmd")
     _phys = _of_unit("phys")  # PhysicalSiteCrawler / PhysicalSiteTruck, None before the build
-    _prev_edge = property(lambda self: self.unit._prev_edge)
 
     def __init__(self, cfg: SiteConfig) -> None:
         self.cfg = cfg
@@ -565,13 +392,6 @@ class SiteSimulator:
         docs/contacts.md)."""
         return self.unit.work_contact_summary()
 
-    def _place_base(self) -> None:
-        self.unit.place_base(self.terrain)
-
-    def _update_tool(self, track_velocity: bool = True) -> BucketPose | None:
-        """Tool pose now (`SiteUnit.track_tool`; drawing: track_velocity=False)."""
-        return self.unit.track_tool(track_velocity)
-
     def vessel_T(self) -> np.ndarray:
         return self.link_T(self.spec.extra["vessel_link"])
 
@@ -829,10 +649,6 @@ def granular_profile_kwargs(machine: str, profile, name: str | None = None) -> d
     elif kind == "dozer":
         kw.update(granular_scheme=m.tool)
     return kw
-
-
-def axis_rotation(axis, angle) -> np.ndarray:  # re-export for policies / tests
-    return axis_angle(np.asarray(axis, float), angle)
 
 
 # The provisional site types were renamed (`MachineCommand` clashed with coaria.core.machine): the

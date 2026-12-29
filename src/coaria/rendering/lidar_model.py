@@ -80,10 +80,6 @@ class LidarPattern:
     def channels(self) -> int:
         return len(self.elevations_deg)
 
-    @property
-    def n_beams(self) -> int:
-        return self.channels * int(self.n_azimuth)
-
     @cached_property
     def _dirs(self) -> np.ndarray:
         el = np.radians(np.asarray(self.elevations_deg, dtype=float))[:, None]

@@ -183,7 +183,7 @@ def test_excavator_ego_follows_swing_not_the_tool(machine):
     # moving boom / arm / bucket does not move the camera (cab looks at the tool and does)
     for role in ("boom", "arm", "bucket"):
         sim.q[spec.joints[role]] += 0.3
-    sim._update_tool()
+    sim.unit.track_tool()
     pos1, look1, _ = sim._camera_pose("ego")
     assert np.allclose(pos0, pos1) and np.allclose(look0, look1)
     assert not np.allclose(cab0[1], sim._camera_pose("cab")[1])

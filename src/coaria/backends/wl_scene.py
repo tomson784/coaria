@@ -10,10 +10,9 @@ import weakref
 
 import numpy as np
 
-from coaria.backends.genesis_site import Pile
+from coaria.backends.hosted_scene import HostedScene
 from coaria.backends.machine_scene import (
     MachineEntry,
-    MachineScene,
     MachineSceneConfig,
     SceneMachine,
 )
@@ -25,6 +24,7 @@ from coaria.backends.scene_grains import SceneGrains
 from coaria.backends.scene_particles import SceneParticles
 from coaria.backends.scene_physics import ScenePhysics
 from coaria.backends.scene_view import SceneView
+from coaria.backends.site_config import Pile
 from coaria.backends.wl_visuals import WLVisuals, machine_qpos
 from coaria.core.scene import MachineLink
 from coaria.robots.registry import WHEEL_LOADER
@@ -55,8 +55,6 @@ def scene_config(be) -> MachineSceneConfig:
 
 class LoaderMember(SceneMachine):
     """The machine of the backend, whatever `be.unit` is."""
-
-    driven_by_host = True
 
     def __init__(self, be, entry: MachineEntry, clock) -> None:
         self._be = weakref.ref(be)
@@ -196,7 +194,7 @@ class LoaderParticles(SceneParticles):
         self._tick += 1
 
 
-class LoaderScene(MachineScene):
+class LoaderScene(HostedScene):
     """`be`: the backend. Between two ticks the terrain holds the payload, as a terrain with a single
     tool does."""
 
@@ -227,9 +225,6 @@ class LoaderScene(MachineScene):
     def _check_rate(self, hz: int) -> None:
         """The backend has checked its configuration."""
 
-    def _check(self) -> None:
-        """The start is up to the configuration of the backend."""
-
     def new_episode(self) -> None:
         """With the configuration of now, which can have changed since the last one."""
         self.cfg = scene_config(self._be())
@@ -249,22 +244,8 @@ class LoaderScene(MachineScene):
 
     # ------------------------------------------------------------------ what the backend shows
     @property
-    def body_scene(self):
-        """The Genesis scene that is stepped; None without a simulated machine, grains and
-        particles."""
-        return self._physics.scene if self._physics is not None else None
-
-    @property
     def view(self) -> LoaderView | None:
         return self._view
-
-    @property
-    def pool(self) -> GrainPool | None:
-        return self._grains.pool if self._grains is not None else None
-
-    @property
-    def particles(self) -> LoaderParticles | None:
-        return self._particles
 
     @property
     def proxy(self):

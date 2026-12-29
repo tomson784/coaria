@@ -174,6 +174,4 @@ class LidarOut(CameraOut):
         return self.cameras
 
 
-LidarItem = CameraItem
-
-__all__ = ["CAMERA_PREFIX", "LIDAR_PREFIX", "CameraItem", "CameraOut", "LidarItem", "LidarOut"]
+__all__ = ["CAMERA_PREFIX", "LIDAR_PREFIX", "CameraItem", "CameraOut", "LidarOut"]

@@ -69,6 +69,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from coaria.backends.parts.taps import site_taps, twist_fd
+from coaria.backends.sensor_handover import SensorHandover
 from coaria.core.command_slot import CommandSlot
 from coaria.core.contracts import (
     Capabilities,
@@ -84,7 +85,6 @@ from coaria.core.machine import (
     MachineSchema,
     joint_rate_schema,
 )
-from coaria.rendering.depth_image import depth_sensor_frame
 from coaria.robots.camera_mounts import EGO_CAMERA
 from coaria.robots.site_commands import SiteJointCommand
 
@@ -262,7 +262,7 @@ def skid_travel(lay: DriveLayout, rates: dict) -> tuple[float, float]:
     return lay.radius * (wl + wr) / 2, lay.radius * (wr - wl) / lay.track
 
 
-class SiteJointBackend:
+class SiteJointBackend(SensorHandover):
     """A `SiteSimulator` (cad_backhoe / cad_dozer / cad_truck, kinematic or dynamic) driven by
     joint-level commands (`site_joint_schema`). Stepping goes tick by tick through
     `SiteSimulator.step(1)` (camera rendering at its own rate). `sim` stays reachable for the
@@ -479,43 +479,12 @@ class SiteJointBackend:
                 continue
             rgb = np.array(sim.frames[name], dtype=np.uint8, copy=True)
             stamp = Stamp(st, ClockDomain.SIM, self._epoch)
-            d = self._drain
-            if len(d) >= d.maxlen:
-                self.drain_dropped += 1  # deque(maxlen) drops the oldest on append
-            t_cap = self._cap_t.get(st, t0)
-            d.append((SensorFrame(f"camera_{name}", stamp, f"camera_{name}_optical", "rgb8",
-                                  rgb.shape, "uint8", "cpu", rgb), t_cap))
-            depth = sim.depths.get(name)
-            if depth is not None:
-                # right after its colour frame, same stamp. A new array per read
-                # (`depth_from_render`) that the simulator replaces, never writes: no copy
-                if len(d) >= d.maxlen:
-                    self.drain_dropped += 1
-                d.append((depth_sensor_frame(name, stamp, depth), t_cap))
+            # depth: a new array per read (`depth_from_render`) that the simulator replaces,
+            # never writes: no copy
+            self._push_drain(name, rgb, stamp, self._cap_t.get(st, t0), sim.depths.get(name))
         if self._seen and len(self._cap_t) > 1:  # keep the stamps still to be handed over
             oldest = min(self._seen.values())
             self._cap_t = {k: v for k, v in self._cap_t.items() if k > oldest}
-
-    def enable_frame_drain(self, maxlen: int = 64) -> None:
-        """Keep every new camera frame from now on (also those of a multi-tick step, which
-        `observe()` would overwrite) for `drain_frames()`. Bounded: when full the oldest is
-        dropped and counted in `drain_dropped`. Callable before `connect()` (then the frame
-        rendered by the reset is kept as well)."""
-        if maxlen < 1:
-            raise ValueError("maxlen must be >= 1")
-        self._drain = deque(maxlen=maxlen)
-
-    def drain_frames(self) -> list[tuple[SensorFrame, float]]:
-        """Frames found since the last call, in acquisition order, with the
-        `time.perf_counter()` of the start of the tick that rendered them. Ownership passes to
-        the caller: the arrays are copies the backend never writes again. Empty unless
-        `enable_frame_drain` was called."""
-        d = self._drain
-        if not d:
-            return []
-        out = list(d)
-        d.clear()
-        return out
 
     def flush_render(self) -> int:
         """Read back the images still pending (render_mode "deferred": the last camera tick
@@ -531,26 +500,11 @@ class SiteJointBackend:
             self._take_frames(time.perf_counter(), rendered=False)
         return n
 
-    def camera_intrinsics(self) -> dict[str, dict]:
-        """Per configured camera: {"K": 3x3 pinhole intrinsics, "res": (w, h), "vfov_deg",
-        "frame_id"} (undistorted pinhole from `SiteSimulator.camera_fov`). Fail closed
-        (`coaria.rendering.quality.pinhole_refusal`): raises ValueError with render_randomize
-        or a render quality that distorts the geometry (quality "camera", either renderer)."""
-        from coaria.rendering.ego_camera import pinhole_K
-        c = self.sim.cfg
-        from coaria.backends.render_setup import quality_of
-        from coaria.rendering.quality import pinhole_refusal
-        q = quality_of(c)
-        reason = pinhole_refusal(q)
-        if reason is not None:  # fail closed: never describe warped images as a pinhole
-            hint = "" if q.randomize else ", or the render_overrides camera_model=mild|none"
-            raise ValueError(f"camera_intrinsics: {reason}{hint}")
-        out = {}
-        for name in c.cameras:
-            vfov = float(self.sim.camera_fov(name))
-            out[name] = {"K": pinhole_K(vfov, c.camera_res), "res": tuple(c.camera_res),
-                         "vfov_deg": vfov, "frame_id": f"camera_{name}_optical"}
-        return out
+    def _sensor_config(self):
+        return self.sim.cfg
+
+    def _camera_fov(self, name: str) -> float:
+        return self.sim.camera_fov(name)
 
     def camera_extrinsics(self) -> dict[str, dict]:
         """Static mount of the body-fixed ego camera: {"ego": {"parent": "base_link" (the
@@ -566,37 +520,6 @@ class SiteJointBackend:
         return {EGO_CAMERA: {"parent": parent, "T": optical_T(m)}}
 
     # --- LiDAR -------------------------------------------------------
-    def _require_lidar(self):
-        if self._lidar is None:
-            raise ValueError("no LiDAR configured (SiteConfig.lidars)")
-        return self._lidar
-
-    def enable_lidar_drain(self, maxlen: int = 16) -> None:
-        """Keep every cloud from now on for `drain_lidar()`. Bounded: when full the oldest is
-        dropped and counted in `lidar_drain_dropped`. Callable before `connect()`."""
-        self._require_lidar().enable_drain(maxlen)
-
-    def enable_lidar_debug(self, maxlen: int = 16) -> None:
-        """Debug hit labels per point from the next scan on
-        (`LidarProducer.enable_debug`): rendering / test ground truth, never an observation."""
-        self._require_lidar().enable_debug(maxlen)
-
-    def drain_lidar_debug(self) -> list:
-        """`LidarDebug` records (labels, object names, sensor world pose) of the clouds handed
-        over since the last call. Empty without LiDAR or before `enable_lidar_debug`."""
-        return [] if self._lidar is None else self._lidar.drain_debug()
-
-    def drain_lidar(self) -> list[tuple[SensorFrame, float]]:
-        """Clouds finished since the last call, in acquisition order: (SensorFrame
-        "lidar_<n>", xyzi float32 (M, 4) in the LiDAR frame, read-only; perf_counter of the
-        capture). Empty without LiDAR or before `enable_lidar_drain`."""
-        return [] if self._lidar is None else self._lidar.drain()
-
-    def flush_lidar(self) -> int:
-        """Wait for the scans in flight and hand them over in this epoch (before a reset or at
-        the end of a run). Returns the clouds handed over (0 without LiDAR)."""
-        return 0 if self._lidar is None else self._lidar.flush()
-
     def lidar_extrinsics(self) -> dict[str, dict]:
         """Static LiDAR mounts {name: {"parent": "base_link" (the machine base) or the mount's
         URDF link ("swing_link" on cad_backhoe), "T": 4x4 LiDAR frame in the parent}}. The
@@ -604,23 +527,6 @@ class SiteJointBackend:
         if self._lidar is None:
             return {}
         return self._lidar.extrinsics(lambda p: "base_link" if p == "base" else p)
-
-    @property
-    def lidar_skipped(self) -> int:
-        return 0 if self._lidar is None else self._lidar.skipped
-
-    @property
-    def lidar_drain_dropped(self) -> int:
-        return 0 if self._lidar is None else self._lidar.drain_dropped
-
-    @property
-    def lidar_reset_dropped(self) -> int:
-        return 0 if self._lidar is None else self._lidar.reset_dropped
-
-    def lidar_stats(self) -> dict:
-        """Producer counters (submitted, skipped, delivered, dropped, physics-thread
-        capture time); {} without LiDAR."""
-        return {} if self._lidar is None else self._lidar.stats()
 
     def _drive_velocity(self) -> list[float]:
         return self.sim.unit.drive_velocity(self.layout)

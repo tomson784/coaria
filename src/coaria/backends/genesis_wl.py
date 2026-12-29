@@ -128,6 +128,7 @@ from coaria.backends.parts.wheel_support import (  # noqa: F401 - re-exported
     wheel_support_kernel_name,
     wheel_support_poses,
 )
+from coaria.backends.sensor_handover import SensorHandover
 from coaria.core.command_slot import CommandSlot
 from coaria.core.contracts import (
     Action,
@@ -483,7 +484,7 @@ def dynamic_layer(cfg: GenesisWLConfig) -> str:
     return "rigid_pool" if cfg.grain_pool else "t0"
 
 
-class GenesisWheelLoaderBackend:
+class GenesisWheelLoaderBackend(SensorHandover):
     """One wheel loader (`unit`) with its terrain, a parked truck, cameras and LiDARs behind the
     contract of `core.interfaces`. The simulated bodies and the drawn ones are those of a
     `MachineScene` of one machine (`wl_scene.LoaderScene`)."""
@@ -784,9 +785,8 @@ class GenesisWheelLoaderBackend:
         u.configure(self.control_mode)
         d = u.d
         self.wheel_dofs = d.wheel_dofs
-        self.steer_dof, self.boom_dof, self.bucket_dof = d.steer_dof, d.boom_dof, d.bucket_dof
+        self.boom_dof, self.bucket_dof = d.boom_dof, d.bucket_dof
         self.arm_dofs = d.arm_dofs
-        self.bucket_link_idx = d.bucket_link_idx  # global solver index
         self.wheel_links = d.wheel_links
         self.arm_lo, self.arm_hi = d.arm_lo, d.arm_hi
         self.susp_dofs = d.susp_dofs
@@ -804,7 +804,7 @@ class GenesisWheelLoaderBackend:
             place_warmup_grains(self.grains, x=3.0, y=0.0)
         if self.patch is not None:  # particle kernels (and their coupling) compile here
             self.patch.warmup_begin()
-        if self.patches and not self.kinematic:  # wheel-support kernel: compile / load now
+        if self.patches:  # wheel-support kernel: compile / load now
             warm_up_wheel_support(_np(solver.get_links_quat(self.wheel_links)).dtype)
         for _ in range(40):
             self.scene.step()
@@ -856,6 +856,7 @@ class GenesisWheelLoaderBackend:
                          "GenesisWLConfig.resistance", c.model)
         self._refuse_double_resistance()
         t = self._new_episode()
+        self.gt = GroundTruth()
         self._prepared = None  # a prepared tick belongs to the old episode: dropped
         self._action = None
         self._last_sequence = -1
@@ -875,8 +876,6 @@ class GenesisWheelLoaderBackend:
             t.spill_sink = self._spill_sink
             if self.grains is not None:
                 self.grains.vessel_sink = self._grain_to_bed
-            self.gt.truck_side_spill = 0.0
-            self.gt.truck_rim_overflow = 0.0
         self.terrain = t
         self.unit.reset(t)
         if self.kinematic:
@@ -887,7 +886,6 @@ class GenesisWheelLoaderBackend:
                 self.proxy.drive(self._T_prev, self._T_prev, 1.0 / c.physics_hz)
         self._prev_edge = None
         if self.particles:
-            self.gt.activation_ms = 0.0
             load = 0.0 if self.truck_load is None else self.truck_load.volume
             self._host.particles.start(t, lambda: (load, 0.0))
         self.initial_volume = t.total_volume()
@@ -895,6 +893,7 @@ class GenesisWheelLoaderBackend:
             self.vis.invalidate()
         self._update_bucket_state()
         self._update_support()
+        self._note_truth()
         self._draw(force=True)
         self._frames = {}
         if self._lidar is not None:  # no scan at t = 0: the first at the first LiDAR tick
@@ -1333,14 +1332,18 @@ class GenesisWheelLoaderBackend:
                 np.cross(centroid - pose.origin, w)
             if not self.kinematic:  # kinematic: computed, not fed back
                 self.unit.apply_tool_wrench(f, torque)
-        g = self.gt
-        g.last = rep
+        self.gt.last, self.gt.capacity = rep, rep.capacity
+        self._note_truth()
+        return pose
+
+    def _note_truth(self) -> None:
+        """Volumes, grains, particles and the base pose of now into the ground truth."""
+        g, t = self.gt, self.terrain
         g.payload_volume = t.payload_volume
         g.payload_mass = t.payload_mass
         g.rocks_in_bucket_volume = self.grains.in_bucket_volume if self.grains else 0.0
         g.dynamic_volume = t.dynamic_volume
         g.active_rocks = int(self.grains.active.sum()) if self.grains else 0
-        g.capacity = rep.capacity
         g.ground_volume, g.total_volume = t.volumes()  # one pass over the grid
         if self.truck_load is not None:
             g.truck_volume = self.truck_load.volume
@@ -1356,7 +1359,6 @@ class GenesisWheelLoaderBackend:
             g.particles_lost = p["particles_lost"]
         g.base_pos, Rb = self.base_pose()
         g.base_yaw = float(np.arctan2(Rb[1, 0], Rb[0, 0]))
-        return pose
 
     def base_pose(self) -> tuple[np.ndarray, np.ndarray]:
         """PRIVILEGED world position and rotation matrix of the base link (ground truth)."""
@@ -1553,37 +1555,6 @@ class GenesisWheelLoaderBackend:
             parts.append(pool_spheres(self.grains))
         return concat(*parts)
 
-    def _require_lidar(self):
-        if self._lidar is None:
-            raise ValueError("no LiDAR configured (GenesisWLConfig.lidars)")
-        return self._lidar
-
-    def enable_lidar_drain(self, maxlen: int = 16) -> None:
-        """Keep every cloud from now on for `drain_lidar()`. Bounded: when full the oldest is
-        dropped and counted in `lidar_drain_dropped`. Callable before `connect()`."""
-        self._require_lidar().enable_drain(maxlen)
-
-    def enable_lidar_debug(self, maxlen: int = 16) -> None:
-        """Debug hit labels per point from the next scan on
-        (`LidarProducer.enable_debug`): rendering / test ground truth, never an observation."""
-        self._require_lidar().enable_debug(maxlen)
-
-    def drain_lidar_debug(self) -> list:
-        """`LidarDebug` records (labels, object names, sensor world pose) of the clouds handed
-        over since the last call. Empty without LiDAR or before `enable_lidar_debug`."""
-        return [] if self._lidar is None else self._lidar.drain_debug()
-
-    def drain_lidar(self) -> list[tuple[SensorFrame, float]]:
-        """Clouds finished since the last call, in acquisition order: (SensorFrame
-        "lidar_<n>", xyzi float32 (M, 4) in the LiDAR frame, read-only; perf_counter of the
-        capture). Empty without LiDAR or before `enable_lidar_drain`."""
-        return [] if self._lidar is None else self._lidar.drain()
-
-    def flush_lidar(self) -> int:
-        """Wait for the scans in flight and hand them over in this epoch (before a reset or at
-        the end of a run). Returns the clouds handed over (0 without LiDAR)."""
-        return 0 if self._lidar is None else self._lidar.flush()
-
     def _rear_offset(self) -> np.ndarray:
         """Base-link origin -> rear_body logical origin (ground under the rear axle), in the
         base-link frame. Physical and connected: the value the machine I/O taps and the camera
@@ -1611,23 +1582,6 @@ class GenesisWheelLoaderBackend:
         D = np.eye(4)
         D[:3, 3] = -self._rear_offset()
         return self._lidar.extrinsics(lambda p: "rear_body", lambda p: D)
-
-    @property
-    def lidar_skipped(self) -> int:
-        return 0 if self._lidar is None else self._lidar.skipped
-
-    @property
-    def lidar_drain_dropped(self) -> int:
-        return 0 if self._lidar is None else self._lidar.drain_dropped
-
-    @property
-    def lidar_reset_dropped(self) -> int:
-        return 0 if self._lidar is None else self._lidar.reset_dropped
-
-    def lidar_stats(self) -> dict:
-        """Producer counters (submitted, skipped, delivered, dropped, physics-thread
-        capture time); {} without LiDAR."""
-        return {} if self._lidar is None else self._lidar.stats()
 
     def _accept(self, result) -> None:
         if result is None:
@@ -1692,62 +1646,11 @@ class GenesisWheelLoaderBackend:
         return {EGO_CAMERA: {"parent": "rear_body",
                              "T": np.linalg.inv(T_rb) @ T_base @ optical_T(m)}}
 
-    def _push_drain(self, name: str, rgb: np.ndarray, stamp: Stamp, t_cap: float,
-                    depth: np.ndarray | None = None) -> None:
-        d = self._drain
-        if len(d) >= d.maxlen:
-            self.drain_dropped += 1  # deque(maxlen) drops the oldest on append
-        d.append((SensorFrame(f"camera_{name}", stamp, f"camera_{name}_optical", "rgb8",
-                              rgb.shape, "uint8", "cpu", rgb), t_cap))
-        if depth is not None:  # right after its colour frame, same stamp
-            from coaria.rendering.depth_image import depth_sensor_frame
-            if len(d) >= d.maxlen:
-                self.drain_dropped += 1
-            d.append((depth_sensor_frame(name, stamp, depth), t_cap))
+    def _sensor_config(self) -> GenesisWLConfig:
+        return self.cfg
 
-    def enable_frame_drain(self, maxlen: int = 64) -> None:
-        """Keep every camera frame accepted from now on (also those of a multi-tick step,
-        which `observe()` would overwrite) for `drain_frames()`. Bounded: when full the oldest
-        is dropped and counted in `drain_dropped`. Callable before `connect()` (then the frame
-        rendered by the reset is kept as well)."""
-        if maxlen < 1:
-            raise ValueError("maxlen must be >= 1")
-        self._drain = deque(maxlen=maxlen)
-
-    def drain_frames(self) -> list[tuple[SensorFrame, float]]:
-        """Frames accepted since the last call, in acquisition order, with the
-        `time.perf_counter()` of their capture start (async: snapshot submit; sync: render
-        start). Ownership passes to the caller: the backend never writes these arrays again.
-        Empty unless `enable_frame_drain` was called."""
-        d = self._drain
-        if not d:
-            return []
-        out = list(d)
-        d.clear()
-        return out
-
-    def camera_intrinsics(self) -> dict[str, dict]:
-        """Per configured camera: {"K": 3x3 pinhole intrinsics, "res": (w, h), "vfov_deg",
-        "frame_id"}. Undistorted pinhole from the vertical field of view (ego: its mount;
-        other presets: DEFAULT_FOV). Fail closed (`coaria.rendering.quality.pinhole_refusal`):
-        raises ValueError with render_randomize (sensor model sampled per camera) or a render
-        quality whose camera model distorts the geometry (quality "camera", either renderer: k1 / k2 /
-        chromatic aberration, not describable as plumb_bob)."""
-        from coaria.rendering.ego_camera import pinhole_K
-        c = self.cfg
-        from coaria.backends.render_setup import quality_of
-        from coaria.rendering.quality import pinhole_refusal
-        q = quality_of(c)
-        reason = pinhole_refusal(q)
-        if reason is not None:  # fail closed: never describe warped images as a pinhole
-            hint = "" if q.randomize else ", or the render_overrides camera_model=mild|none"
-            raise ValueError(f"camera_intrinsics: {reason}{hint}")
-        out = {}
-        for name in c.cameras:
-            vfov = camera_fov(c, name)
-            out[name] = {"K": pinhole_K(vfov, c.camera_res), "res": tuple(c.camera_res),
-                         "vfov_deg": float(vfov), "frame_id": f"camera_{name}_optical"}
-        return out
+    def _camera_fov(self, name: str) -> float:
+        return camera_fov(self.cfg, name)
 
     def render_stats(self) -> dict | None:
         """Render worker statistics (async), also kept after disconnect."""

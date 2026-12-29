@@ -36,6 +36,14 @@ MOTIONS = MOTION_MODELS  # ("kinematic", "dynamic")
 DYNAMICS = MOTIONS  # deprecated name
 
 
+
+def loading_layout(truck: str = "cad_truck") -> dict:
+    """The terrain, the parked truck and the cameras of the layout, as fields of the
+    wheel-loader configuration (`genesis_wl.GenesisWLConfig`); the pile is its default one."""
+    return {"terrain_origin": TERRAIN_ORIGIN, "terrain_size": TERRAIN_SIZE,
+            "truck": truck_spec(truck), "truck_pose": TRUCK_POSE, "camera_fixed": dict(CAMERAS)}
+
+
 def loading_params(model: str = "cad_wl", truck: str = "cad_truck", passes: int = 2,
                    pile_center: tuple[float, float] = PILE_CENTER,
                    pile_radius: float = PILE_RADIUS) -> LoadingParams:

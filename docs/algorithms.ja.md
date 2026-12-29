@@ -441,7 +441,7 @@ $$
 
 ## 6. バックホウ・ブルドーザー・ダンプトラック（運動学的な型と動力学的な型）
 
-場所: `src/coaria/backends/site_unit.py`（機械）、`src/coaria/backends/genesis_site.py`（設定と指令）、`src/coaria/backends/machine_scene.py`（地形、荷台の積荷、シーン）、`src/coaria/backends/parts/conveyor.py`。
+場所: `src/coaria/backends/site_unit.py`（機械）、`src/coaria/backends/site_config.py`（設定）、`src/coaria/backends/genesis_site.py`（指令）、`src/coaria/backends/machine_scene.py`（地形、荷台の積荷、シーン）、`src/coaria/backends/parts/conveyor.py`。
 
 既定は動力学的な型で、この節の最後に書きます。ここでは先に、運動学的な型（`motion="kinematic"`）を説明します。機械を物理で解かずに、運動学的に動かします。Genesis は描画だけに使い、機械のためには物理を step しません。ただし、剛体粒プール（§2）や粒子モード（[granular_entities.ja.md](granular_entities.ja.md)）を使うときは、粒や粒子のためにシーンを step します（機械は運動学的なままです）。
 

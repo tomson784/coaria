@@ -5,12 +5,9 @@ No Genesis import: the entity is handed in (`DumpTruck.attach`).
 """
 from __future__ import annotations
 
-import math
-
 import numpy as np
 
 from coaria.backends.parts.util import _np, _quat_to_R, _R_to_quat
-from coaria.policies.truck_route import RouteDriver, TruckRoute
 from coaria.robots.dump_truck import (
     DEFAULT_SUSPENSION,
     DumpTruckSpec,
@@ -18,7 +15,6 @@ from coaria.robots.dump_truck import (
     pose_matrix,
     suspension_params,
 )
-from coaria.terrain.vessel import VesselLoad
 
 # CAD truck wheel links in the order of the simulated truck's wheels (spec.axles_x: front,
 # first rear, second rear; left, right)
@@ -28,32 +24,18 @@ CAD_TRUCK_WHEELS = tuple(f"wheel_{a}_{s}" for a in ("front", "rear1", "rear2")
 
 class DumpTruck:
     """Generic dump truck as a rigid body (chassis + six rigid wheels on independent
-    spring-damper suspension, no steering linkage)
-    driven along its route by wheel velocity; heading is held by a left / right wheel-speed
-    difference (skid steering of the straight route). `driver`: the `RouteDriver` that `tick`
-    asks."""
+    spring-damper suspension, no steering linkage), driven by wheel velocity; it turns by a
+    left / right wheel-speed difference. `start`: x, y, yaw where it is placed."""
 
-    def __init__(self, name: str, spec: DumpTruckSpec, route: TruckRoute, material,
-                 suspension: Suspension | None = DEFAULT_SUSPENSION,
-                 relaxation: str = "isotropic") -> None:
-        self.name, self.spec, self.material = name, spec, material
-        self.driver = RouteDriver(route)
+    def __init__(self, name: str, spec: DumpTruckSpec, start: tuple[float, float, float],
+                 suspension: Suspension | None = DEFAULT_SUSPENSION) -> None:
+        self.name, self.spec, self.start = name, spec, start
         self.suspension = suspension
-        self.relaxation = relaxation  # of the load (HeightfieldTerrain.relax)
         self.entity = None
-        self.reset()
+        self._T = self.start_pose()
 
     def start_pose(self) -> np.ndarray:
-        return pose_matrix(*self.route.start())
-
-    def reset(self) -> None:
-        self.driver.reset()
-        self.load = VesselLoad(self.spec.bed_box, self.material,
-                               wall_heights=self.spec.wall_heights,
-                               relaxation=self.relaxation)
-        self._T = self.start_pose()
-        if self.entity is not None:
-            self._place_at_start()
+        return pose_matrix(*self.start)
 
     # -- physics binding
     def attach(self, entity) -> None:
@@ -93,27 +75,6 @@ class DumpTruck:
         self._omega = None  # nothing sent since
         self._T = T
 
-    def update_payload(self, min_change: float = 50.0) -> None:
-        """Bed load onto the `payload` link (when its mass changed by `min_change` kg or more):
-        mass, centre of mass at the load centroid (`VesselLoad.centroid`, so an uneven load
-        shifts the axle loads), box inertia of the bed footprint about it."""
-        if self.entity is None or self._payload_link is None:
-            return
-        m = max(1.0, self.load.volume * self.material.density)
-        if self._payload_mass is not None and abs(m - self._payload_mass) < min_change:
-            return
-        (x0, x1), (y0, y1), _ = self.spec.bed_box
-        a, b, c = x1 - x0, y1 - y0, 0.6
-        inertia = np.diag([m * (b * b + c * c), m * (a * a + c * c), m * (a * a + b * b)]) / 12
-        # payload link frame: (suspension.payload_x, 0, floor_z + 0.35) in the truck frame
-        px = self.suspension.payload_x if self.suspension else 0.0
-        com = self.load.centroid() - np.array([px, 0.0, self.spec.floor_z + 0.35])
-        self.entity.set_links_mass(np.array([m]), [self._payload_link])
-        self.entity.set_links_COM(com[None], [self._payload_link])
-        self.entity.set_links_inertia(inertia[None], [self._payload_link])
-        self._payload_mass = m
-        self.payload_com = com
-
     def sync(self) -> None:
         """Read the rigid-body pose (after a physics step)."""
         p = _np(self.entity.get_pos())
@@ -124,37 +85,6 @@ class DumpTruck:
     @property
     def T(self) -> np.ndarray:
         return self._T
-
-    # -- the driver
-    @property
-    def route(self) -> TruckRoute:
-        return self.driver.route
-
-    @property
-    def phase(self) -> str:
-        return self.driver.phase
-
-    @property
-    def v_cmd(self) -> float:
-        return self.driver.v_cmd
-
-    @property
-    def log(self) -> list[tuple[float, str]]:
-        return self.driver.log
-
-    @property
-    def parked(self) -> bool:
-        return self.driver.parked
-
-    def depart(self, t: float) -> None:
-        self.driver.depart(t)
-
-    def tick(self, dt: float, t: float) -> None:
-        """Wheel-velocity command for the next physics step."""
-        self.update_payload()
-        T = self._T
-        self.drive(*self.driver.drive(float(T[0, 3]), float(T[1, 3]),
-                                      math.atan2(T[1, 0], T[0, 0]), dt, t))
 
     def drive(self, v: float, w: float) -> None:
         """Wheel-velocity command: travel speed v (m/s) and yaw rate w (rad/s) as a left / right

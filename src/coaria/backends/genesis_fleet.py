@@ -35,7 +35,6 @@ from pathlib import Path
 
 import numpy as np
 
-from coaria.backends.genesis_site import Pile
 from coaria.backends.parts.grain_pool import GrainPool, resolve_pool_size  # noqa: F401 - re-export
 from coaria.backends.parts.loader_kinematics import (  # noqa: F401 - re-exports
     POOL_JUMP_SPEED,
@@ -60,6 +59,7 @@ from coaria.backends.parts.util import (  # noqa: F401 - re-exports
     _write_atomic,
 )
 from coaria.backends.render_setup import RENDER_MODES, quality_of, refuse_with_nyx
+from coaria.backends.site_config import Pile
 from coaria.core.contracts import ClockDomain, Stamp
 from coaria.core.naming import (
     GRAIN_POOL_FIELDS,
@@ -352,10 +352,6 @@ class FleetSimulator:
     def loader_policy(self):
         return self.director.loader
 
-    @loader_policy.setter
-    def loader_policy(self, policy) -> None:
-        self.director.loader = policy
-
     @property
     def events(self) -> list[tuple[float, str]]:
         return self.director.events
@@ -450,12 +446,9 @@ class FleetSimulator:
             raise ValueError(f"FleetConfig.resistance: the machines were made for "
                              f"{self._made_resistance!r}; {c.resistance!r} needs a new simulator")
         self.director.reset()
-        self._restart()
+        self._world.new_episode()
         self.clash.reset()
         self.v0 = self.total_volume()
-
-    def _restart(self) -> None:
-        self._world.new_episode()
 
     def _build(self) -> None:
         """The trucks are rigid bodies: the scene is needed even without cameras."""
@@ -508,11 +501,6 @@ class FleetSimulator:
     @property
     def terrain(self) -> HeightfieldTerrain:
         return self._world.terrain
-
-    @property
-    def exc_cfg(self):
-        """The `SiteConfig` of the excavator."""
-        return self.exc.cfg
 
     @property
     def exc_slot(self):
@@ -832,10 +820,6 @@ def default_region_patch(cfg: FleetConfig, machine: str, budget: int, psize: flo
                      f"of {psize} m")
 
 
-def fleet_config(**kw) -> FleetConfig:
-    return replace(FleetConfig(), **kw)
-
-
 __all__ = [
     "DumpTruck",
     "FleetConfig",
@@ -844,5 +828,4 @@ __all__ = [
     "TruckRoute",
     "default_granular_region",
     "default_region_patch",
-    "fleet_config",
 ]

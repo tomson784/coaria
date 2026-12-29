@@ -6,7 +6,6 @@ except `rock_mesh`, whose convex hull is also used as the rigid rock collision s
 from __future__ import annotations
 
 from functools import lru_cache
-from pathlib import Path
 
 import numpy as np
 import trimesh
@@ -281,25 +280,6 @@ def cad_plant() -> trimesh.Trimesh:
     T[:3, :3] = [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]
     T[:3, 3] = (6.0, 22.0 - 1.5, 0.0)
     return cad_model_mesh("cad_conveyor", T)
-
-
-def write_scenery(out_dir: Path, seed: int = 0) -> list[Path]:
-    """Writes GLB files (vertex colours) for the quarry background; returns their paths."""
-    out_dir.mkdir(parents=True, exist_ok=True)
-    meshes = {
-        "quarry_pit": quarry_pit(seed=seed),
-        "quarry_floor": quarry_floor(seed=seed + 1),
-        "stockpile_a": stockpile((-14.0, 20.0), 8.0, 4.5, (0.55, 0.53, 0.50), seed + 2),
-        "stockpile_b": stockpile((26.0, 24.0), 7.0, 4.0, (0.66, 0.55, 0.42), seed + 3),
-        "stockpile_c": stockpile((-18.0, -20.0), 9.0, 5.0, (0.48, 0.47, 0.46), seed + 4),
-        "crusher": crusher_plant(),
-    }
-    paths = []
-    for name, m in meshes.items():
-        p = out_dir / f"{name}.glb"
-        m.export(p)
-        paths.append(p)
-    return paths
 
 
 # ---------------------------------------------------------------- river-type gravel pit

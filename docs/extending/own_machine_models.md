@@ -257,7 +257,7 @@ Set the cutting edge `edge_xz` and top rim `lip_xz` by hand while looking at the
 ### 5.3 Site scene (`backends/site_scenarios.py`, `scripts/run_site.py`)
 
 1. Add a branch for your machine to `build_scenario`. It decides the pile, the work size (for the excavator, `size`, `dig_r0`, `dump_r` and so on of `ExcavatorScenario`), the initial joint angles, and the fixed cameras. Copying a sample branch and adjusting it to the machine size is the quickest way.
-2. If you use the rigid grain pool or particle mode, also add it to `SITE_POOL_MACHINES`, `SITE_GRANULAR_SCENES`, and `SITE_PARTICLE_BUDGET` in `backends/genesis_site.py`.
+2. If you use the rigid grain pool or particle mode, also add it to `SITE_POOL_MACHINES`, `SITE_GRANULAR_SCENES`, and `SITE_PARTICLE_BUDGET` in `backends/site_config.py`.
 
 ```bash
 env -u PYTHONPATH PYTHONPATH=src python scripts/run_site.py --machine my_backhoe --cameras ego,side
@@ -325,7 +325,7 @@ from coaria.backends.genesis_fleet import FleetConfig
 cfg = FleetConfig(excavator="my_backhoe", loader="my_wl", truck="cad_truck", plant="cad")
 ```
 
-- For the excavator, add to `EXCAVATOR_GROUPS` the pile, the stopping position of dump truck A, the loading radius and height, the work size, and the initial pose.
+- For the excavator, add to `EXCAVATOR_GROUPS` the pile, the stopping position of dump truck A, the loading radius and height, the work size, and the initial pose. The pile is written twice: `pile` sets the particle region, and `pile_center` and the other `pile_*` values in `sc` set the digging motion. The pile on the terrain is `EXC_PILE`; change it too if your machine needs another one.
 - A wheel loader can be used if it is in `MODELS`.
 - `scripts/run_fleet.py --models cad` is hard-coded to the set of four sample machine types. To select your own set from the command line, add a choice to `run_fleet.py` (chapter 11).
 - The excavator in the dynamic variant (`--motion dynamic`) uses `crawler_params()` from chapter 7.
@@ -379,7 +379,7 @@ The current demos drive every machine by giving "setpoints" (speeds, angular vel
   | `robots/site_machines.py` `_cad_specs()`, `CAD_SITE_MACHINES` | Specifications of cad_backhoe, cad_backhoe20, cad_dozer, cad_truck |
   | `robots/camera_mounts.py` `EGO_MOUNTS` | Ego camera |
   | `backends/site_scenarios.py` `build_scenario` | Site scene |
-  | `backends/genesis_site.py` `SITE_POOL_MACHINES`, `SITE_GRANULAR_SCENES`, `SITE_PARTICLE_BUDGET` | Grains, particles |
+  | `backends/site_config.py` `SITE_POOL_MACHINES`, `SITE_GRANULAR_SCENES`, `SITE_PARTICLE_BUDGET` | Grains, particles |
   | `backends/site_physical.py` `PHYSICAL_SITE_MACHINES`, `PHYSICAL_CRAWLERS`, `crawler_params()` | Dynamic variant |
   | `backends/genesis_fleet.py` `EXCAVATOR_GROUPS` | Excavator in multi-machine |
   | `scripts/run_fleet.py` `--models` | Choice of the machine set of the multi-machine scene |

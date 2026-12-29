@@ -19,10 +19,10 @@ from coaria.backends.genesis_fleet import (
     add_pool_shelf,
     add_quarry_collision,
 )
+from coaria.backends.hosted_scene import HostedScene
 from coaria.backends.machine_scene import (
     RELAX_HZ,
     MachineEntry,
-    MachineScene,
     MachineSceneConfig,
     SceneMachine,
 )
@@ -68,15 +68,13 @@ def scene_config(sim) -> MachineSceneConfig:
         scenery=c.scenery, scenery_field=c.scenery_field, seed=c.seed)
 
 
-class FleetScene(MachineScene):
+class FleetScene(HostedScene):
     """`sim`: the `FleetSimulator`."""
 
     def __init__(self, sim) -> None:
         self._sim = weakref.ref(sim)
         self.side_spill = 0.0  # m3 of the tools' spills that went past a near bed
         super().__init__(scene_config(sim))
-        for m in self._members:
-            m.driven_by_host = True
         for bed in self._beds:
             bed.settle_every = self.cfg.physics_hz // RELAX_HZ  # as the slopes of the terrain
 
@@ -90,14 +88,6 @@ class FleetScene(MachineScene):
     def _make_view(self) -> FleetView:
         return FleetView(self._sim(), self.cfg, self._members, self.material, self.timing,
                          self._grains, None, self._particles)
-
-    def _check_rate(self, hz: int) -> None:
-        """The stamps of `FleetSimulator` are whole ns, rounded down."""
-        if hz % RELAX_HZ:
-            raise ValueError(f"physics_hz must be a multiple of {RELAX_HZ}")
-
-    def _check(self) -> None:
-        """The layout is up to `genesis_fleet`: the trucks start outside the terrain."""
 
     # ------------------------------------------------------------------ episode
     def build(self) -> None:
@@ -133,25 +123,8 @@ class FleetScene(MachineScene):
 
     # ------------------------------------------------------------------ what the simulator shows
     @property
-    def body_scene(self):
-        return self._physics.scene if self._physics is not None else None
-
-    @property
-    def cams(self) -> dict:
-        return self._view.cams if self._view is not None else {}
-
-    @property
     def pipe(self):
         return getattr(self._view, "pipe", None)
-
-    @property
-    def pool(self):
-        return self._grains.pool if self._grains is not None else None
-
-    @property
-    def particles(self):
-        """The `scene_particles.SceneParticles`, None without them."""
-        return self._particles
 
     @property
     def proxies(self) -> dict:

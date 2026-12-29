@@ -487,7 +487,7 @@ The render time alone is measured by `scripts/bench_render_methods.py` (static t
 |---|---|---|
 | `RunConfig` | `core/config.py`, `configs/mock.toml` | Rates, step count and seed for Mock. Accepts only `[run]` |
 | `GenesisWLConfig` | `backends/genesis_wl.py` | Machine type, material, rates, terrain and pile, motion model (`motion`), command level (`control_mode`), grain pool (`grain_pool`), cameras, render mode (`render_mode`), quality, LiDAR (`lidars`, `lidar_objects`), particle patch (`granular`, experimental), truck, provisional drive limits |
-| `SiteConfig` | `backends/genesis_site.py` | Machine type, pile, conveyor, motion model (`motion`), grain pool (`grain_pool`), cameras, render mode (`render_mode`), LiDAR (`lidars`, `lidar_objects`), particle patch (`granular`, experimental) |
+| `SiteConfig` | `backends/site_config.py` | Machine type, pile, conveyor, motion model (`motion`), grain pool (`grain_pool`), cameras, render mode (`render_mode`), LiDAR (`lidars`, `lidar_objects`), particle patch (`granular`, experimental) |
 | `FleetConfig` | `backends/genesis_fleet.py` | Layout of the multi-machine demo, machine types (`excavator="cad_backhoe"`, `loader="cad_wl"`, `truck="cad_truck"`, `plant`), motion model (`motion`), grain pool (`grain_pool`), particles (`granular`, experimental), cameras, render mode (`render_mode`) |
 | Scenarios | `backends/truck_scenario.py`, `backends/site_scenarios.py` | Layout and camera positions (demo values, not site data) |
 | `WheelLoaderDriveParams` | `machines/wheel_loader.py` | Provisional drive model parameters |

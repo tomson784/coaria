@@ -368,9 +368,6 @@ class GenesisParticlePatch:
     def held_volume(self) -> float:
         return self.n_active * self.spec.psize ** 3
 
-    def active_count(self) -> int:
-        return self.n_active
-
     def surface_heights(self) -> np.ndarray | None:
         return self._surface if self.state == "active" else None
 

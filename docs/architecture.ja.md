@@ -487,7 +487,7 @@ Nyx は Genesis のプラグイン（`gs-nyx-plugin`）で、Vulkan の GPU パ�
 |---|---|---|
 | `RunConfig` | `core/config.py`、`configs/mock.toml` | Mock 用の周期・ステップ数・シード。`[run]` だけを受け付ける |
 | `GenesisWLConfig` | `backends/genesis_wl.py` | 機種、材料、周期、地形と土山、運動モデル（`motion`）、指令の層（`control_mode`）、剛体粒プール（`grain_pool`）、カメラ、描画モード（`render_mode`）、品質、LiDAR（`lidars`、`lidar_objects`）、粒子のパッチ（`granular`、実験）、トラック、暫定の駆動の上限 |
-| `SiteConfig` | `backends/genesis_site.py` | 機種、土山、コンベヤ、運動モデル（`motion`）、剛体粒プール（`grain_pool`）、カメラ、描画モード（`render_mode`）、LiDAR（`lidars`、`lidar_objects`）、粒子のパッチ（`granular`、実験） |
+| `SiteConfig` | `backends/site_config.py` | 機種、土山、コンベヤ、運動モデル（`motion`）、剛体粒プール（`grain_pool`）、カメラ、描画モード（`render_mode`）、LiDAR（`lidars`、`lidar_objects`）、粒子のパッチ（`granular`、実験） |
 | `FleetConfig` | `backends/genesis_fleet.py` | 複数台デモの配置、機種（`excavator="cad_backhoe"`、`loader="cad_wl"`、`truck="cad_truck"`、`plant`）、運動モデル（`motion`）、剛体粒プール（`grain_pool`）、粒子（`granular`、実験）、カメラ、描画モード（`render_mode`） |
 | シナリオ | `backends/truck_scenario.py`、`backends/site_scenarios.py` | 配置とカメラ位置（デモ用の値で、現場のデータではない） |
 | `WheelLoaderDriveParams` | `machines/wheel_loader.py` | 駆動モデルの暫定パラメータ |

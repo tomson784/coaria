@@ -44,7 +44,6 @@ EXCLUDED_FILES = {"CLAUDE.md"}
 
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 _HEADING = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$")
-_HEADING_EMPTY = re.compile(r"^ {0,3}#{1,6}[ \t]*$")
 _TOC_HEADING = re.compile(r"^## (Contents|目次)\s*$")
 _LINK_ITEM = re.compile(r"^\s*(?:\d+\.|[-*+])\s+\[.*\]\(#[^)]*\)\s*$")
 _HR = re.compile(r"^ {0,3}(?:-{3,}|\*{3,}|_{3,})\s*$")

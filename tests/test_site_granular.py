@@ -337,7 +337,7 @@ def test_truck_dump_vessel_particles_bed_ground_ledger():
     jv = sim.spec.joints["vessel"]
     assert pt.state == "idle"
     sim.x = pol.sc.dump_x  # base at the dump spot: the bed is inside the particle domain
-    sim._place_base()
+    sim.unit.place_base(sim.terrain)
     (bx0, bx1), _, fz = sim.spec.extra["vessel_box"]
     ves.add_segment(np.array([bx0 + 0.8, 0.0, fz]), np.array([bx1 - 0.8, 0.0, fz]), 2.0)
     parts._v0 = sim.v0 = sim.total_volume()

@@ -54,7 +54,6 @@ from types import MappingProxyType
 
 import numpy as np
 
-from coaria.backends.genesis_site import Pile, SiteConfig
 from coaria.backends.parts.conveyor import Conveyor, ConveyorConfig
 from coaria.backends.parts.grain_pool import resolve_pool_size
 from coaria.backends.parts.loader_kinematics import (
@@ -65,9 +64,9 @@ from coaria.backends.parts.loader_kinematics import (
 from coaria.backends.parts.scene_start import check_scenery, check_start
 from coaria.backends.parts.tool import _ToolSlot
 from coaria.backends.parts.truck_bed import HingedBed, spill_into_beds
+from coaria.backends.site_config import Pile, SiteConfig, start_joints
 from coaria.backends.site_joint import drive_layout, joint_feedback, site_joint_schema
 from coaria.backends.site_physical import is_physical_site_machine
-from coaria.backends.site_scenarios import start_joints
 from coaria.backends.site_unit import make_site_unit
 from coaria.core.contracts import ClockDomain, Observation, RobotState, SensorFrame, Stamp
 from coaria.core.naming import (

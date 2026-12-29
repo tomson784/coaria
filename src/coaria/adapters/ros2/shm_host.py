@@ -360,10 +360,6 @@ class ShmHost:
     def __exit__(self, *exc) -> None:
         self.stop()
 
-    @property
-    def frontend_returncode(self) -> int | None:
-        return None if self._child is None else self._child.poll()
-
     # ----------------------------------------------------------------- serving
     def serve(self) -> None:
         """Run until stop() / a failure / the front-end exits (lockstep or realtime)."""

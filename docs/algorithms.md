@@ -441,7 +441,7 @@ $$
 
 ## 6. Excavator, bulldozer and dump truck (kinematic and dynamic motion models)
 
-Location: `src/coaria/backends/site_unit.py` (the machine), `src/coaria/backends/genesis_site.py` (configuration and commands), `src/coaria/backends/machine_scene.py` (terrain, bed payload, scene), `src/coaria/backends/parts/conveyor.py`.
+Location: `src/coaria/backends/site_unit.py` (the machine), `src/coaria/backends/site_config.py` (configuration), `src/coaria/backends/genesis_site.py` (commands), `src/coaria/backends/machine_scene.py` (terrain, bed payload, scene), `src/coaria/backends/parts/conveyor.py`.
 
 The default is the dynamic motion model, described at the end of this section. The kinematic motion model (`motion="kinematic"`) comes first: the machines are moved kinematically instead of being solved by physics. Genesis is used only for rendering, and physics is not stepped for the machines. When the rigid grain pool (§2) or the particle mode ([granular_entities.md](granular_entities.md)) is used, the scene is stepped for the grains or particles (the machines stay kinematic).
 

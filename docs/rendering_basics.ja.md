@@ -216,6 +216,10 @@ ROS は `sensor_msgs/CameraInfo` でカメラを表します。3x3 の行列 K�
 ### 6.4 Nyx と Madrona
 
 - **Nyx** は "a GPU-accelerated path tracer built in-house for Genesis World"（Genesis World のために自前で作った、GPU で速いパストレーサ）で [27]、自分のレンダラーを持つセンサーとしてカメラに付けます [28]。Genesis のプラグイン（`gs-nyx-plugin`／`gs-nyx`）で、Vulkan で動きます。COARIA では実験の opt-in（`--renderer nyx`）で、素の Linux と、別の venv か Docker のイメージが要ります（[architecture.ja.md の 8.5 節](architecture.ja.md#85-nyx実験的)）。WSL2 では使えません（Vulkan の GPU デバイス／RT 拡張がない）。デバッグメッシュは、LuisaRender と同じように写して描きます。
+
+  ![Nyx とラスタライザの比較](images/nyx_compare.jpg)
+
+  cad_wl が土を掘る場面の同じ時刻を、2 つの描画で並べたものです（左: `--renderer nyx`、右: `--renderer rasterizer`。どちらも画質は既定、動力学的な型）。違うのは絵だけで、機械と土の動きは同じです。
 - **BatchRenderer** は "many parallel environments together on the GPU, for large-scale data collection"（大規模なデータ収集のために、並列の多くの環境を GPU でまとめて）描きます [26]。もとになっているのは、多数の世界のシミュレーションの基盤 Madrona [29] で、`gs_madrona` パッケージを通して使います。パッケージは入っていますが、COARIA は使っておらず、一括描画は確かめていません。
 
 ### 6.5 画面なしの描画（EGL）

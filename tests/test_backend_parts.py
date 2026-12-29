@@ -19,22 +19,25 @@ PARTS = sorted((BACKENDS / "parts").glob("*.py"))
 # modules of coaria.backends built on the parts -> the ones of this table they import (lazy
 # imports included)
 HOST_IMPORTS = {
-    "genesis_wl": {"wl_render_worker", "wl_scene", "wl_visuals"},
-    "wl_scene": {"genesis_site", "machine_scene", "scene_physics", "scene_view", "wl_visuals"},
+    "genesis_wl": {"sensor_handover", "wl_render_worker", "wl_scene", "wl_visuals"},
+    "wl_scene": {"hosted_scene", "machine_scene", "scene_physics", "scene_view", "site_config",
+                 "wl_visuals"},
     "wl_render_worker": {"wl_visuals"}, "wl_visuals": set(),
     "truck_scenario": {"genesis_wl"},
-    "site_physical": {"site_joint"}, "site_joint": {"site_physical"},  # both ways, in functions
+    # both ways, in functions: site_physical and site_joint
+    "site_physical": {"site_joint"}, "site_joint": {"site_physical", "sensor_handover"},
     "site_unit": {"site_joint", "site_physical"},
-    "genesis_site": {"site_physical", "site_unit", "site_scene"},
-    "site_scene": {"machine_scene", "scene_view"},
-    "site_scenarios": {"genesis_site"},
+    "genesis_site": {"site_config", "site_physical", "site_unit", "site_scene"},
+    "site_scene": {"hosted_scene", "machine_scene", "scene_view"},
+    "site_scenarios": {"genesis_site", "site_config"},
+    "site_config": set(), "sensor_handover": set(), "hosted_scene": {"machine_scene"},
     "fleet_physical": {"site_physical"},
-    "genesis_fleet": {"fleet_scene", "genesis_site", "site_physical"},
-    "fleet_scene": {"genesis_fleet", "machine_scene", "scene_physics", "scene_view",
+    "genesis_fleet": {"fleet_scene", "site_config", "site_physical"},
+    "fleet_scene": {"genesis_fleet", "hosted_scene", "machine_scene", "scene_physics", "scene_view",
                     "site_physical"},
     "scene_view": set(), "scene_physics": {"site_physical"},
-    "machine_scene": {"fleet_physical", "genesis_site", "scene_physics", "scene_view",
-                      "site_joint", "site_physical", "site_scenarios", "site_unit"},
+    "machine_scene": {"fleet_physical", "scene_physics", "scene_view", "site_config",
+                      "site_joint", "site_physical", "site_unit"},
 }
 # imports in functions only, without which no module reaches itself: the body and the drive layout,
 # and the scene behind a simulator or the wheel-loader backend
@@ -62,7 +65,7 @@ RE_EXPORTS = {
                             "WHEEL_HOLD_OMEGA")},
     "genesis_fleet": {
         "tool": ("_ToolSlot",),
-        "truck_body": ("DumpTruck", "TruckRoute", "CAD_TRUCK_WHEELS", "cad_truck_wheel_q"),
+        "truck_body": ("DumpTruck", "CAD_TRUCK_WHEELS", "cad_truck_wheel_q"),
         "loader_kinematics": ("KinematicLoader", "KinematicLoaderConfig", "POOL_JUMP_SPEED",
                               "carry_grains", "_calm_pose"),
         "grain_pool": ("GrainPool", "resolve_pool_size"),
@@ -178,6 +181,27 @@ def test_site_ground_truth_has_its_old_import_path():
     assert genesis_site.SiteGroundTruth is site_unit.SiteGroundTruth
     old = b"ccoaria.backends.genesis_site\nSiteGroundTruth\n."
     assert pickle.loads(old) is site_unit.SiteGroundTruth
+
+
+def test_site_configuration_has_its_old_import_paths():
+    pytest.importorskip("numpy")
+    from coaria.backends import genesis_site, site_config, site_scenarios
+    for name in ("Pile", "SiteConfig", "RENDER_MODES_SITE", "SITE_GRANULAR_KINDS",
+                 "SITE_GRANULAR_SCENES", "SITE_PARTICLE_BUDGET", "SITE_POOL_MACHINES",
+                 "PACKAGE_GRANULAR_SCENES", "PACKAGE_PARTICLE_BUDGET", "granular_scenes",
+                 "particle_budget", "is_pool_machine"):
+        assert getattr(genesis_site, name) is getattr(site_config, name), name
+        old = f"ccoaria.backends.genesis_site\n{name}\n."
+        assert pickle.loads(old.encode()) is getattr(site_config, name)
+    for name in ("START_JOINTS", "PACKAGE_START_JOINTS", "start_joints"):
+        assert getattr(site_scenarios, name) is getattr(site_config, name), name
+
+
+def test_truck_route_has_its_old_import_path():
+    pytest.importorskip("numpy")
+    from coaria.backends import genesis_fleet
+    from coaria.policies import truck_route
+    assert genesis_fleet.TruckRoute is truck_route.TruckRoute
 
 
 def test_pickles_load_under_the_old_and_the_new_path():
