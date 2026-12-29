@@ -362,6 +362,7 @@ scripts/ros2_docker.sh bench --seconds 30 --rate 100 --tick-ns 1000000  --out do
 | `tests/test_ros2_scene_config.py` | ホストとコンテナ | 場面のブリッジのコマンドラインと設定（§20） |
 | `tests/test_ros2_scene_bridge.py` | コンテナ（ホストでは飛ばす） | 場面のブリッジ（§20）: 機械ごとのトピック、場面を直接進めたときと同じ結果になること、何台かの指令を待つこと、拒否、リセット、故障 |
 | `tests/test_ros2_scene_sensors.py` | `coaria_io_msgs` のあるコンテナ（ほかでは飛ばす） | 場面のブリッジのセンサー（§20.3）: 画像・点群・センサーの値を、場面を直接進めたときと比べる。realtime、リセット |
+| `tests/test_ros2_scene_options.py` | `coaria_io_msgs` のあるコンテナ（ほかでは飛ばす） | 場面のブリッジのオプション（§20.3、§20.4）: 深度画像、圧縮した画像、センサーセットの状態、トピックの付け替え、変換器 |
 | `tests/test_ros2_convert.py` | ホストとコンテナ | ROS なしの指令の変換（`sequence` の範囲）、共有メモリの枠の NUL の印（§13） |
 | `tests/test_target_tracking.py` | ホストとコンテナ | 追従制御（Mock）: 車速・前後進の切り替え・停止、屈曲角、ブーム / バケットの角速度、期限切れの保持、掘削と raise_lower のサイクル、Core に依存を足さないこと。Genesis の cad_wl の試験は Genesis があるときだけ（コンテナでは飛ばす） |
 
@@ -1758,7 +1759,7 @@ python3 -m coaria.adapters.ros2.scene_bridge --config configs/sim/free_scene.tom
 
 - `--motion`、`--resistance`、`--relaxation`、`--material`、`--grains`、`--cell`、`--machine-file` は、ファイルの値より優先します。既定は動力学的な型です。
 - `--backend mock` では、機械の名前はそのままで、物理は計算しません。どの機械も関節 2 つと駆動 2 つになります。
-- ファイルの `[run]` と `args` は、1 行表示して読み飛ばします。カメラがなければ、`world.field`、`world.scenery`、`[render]` も同じです。
+- ファイルの `[run]` と `args` は、1 行表示して読み飛ばします。カメラもビューアもなければ、`world.field`、`world.scenery`、`[render]` も同じです。
 - `--rtf`、`--no-clock`、`--no-joint-states`、`--status-period` は、1 台用のブリッジと同じです。
 - 機械の名前に `sim` は使えません。`__` を含む名前と、`_` で終わる名前も使えません。
 
@@ -1793,24 +1794,42 @@ python3 -m coaria.adapters.ros2.scene_bridge --config my_scene.toml --cameras eg
 | `/<名前>/sensors/lidar/<取付位置>`、`/<名前>/sensors/lidar/<取付位置>/frame_info` | §17 と同じ | LiDAR |
 | `/<名前>/sensors/<種類>/<センサー>` | [machine_io.ja.md](machine_io.ja.md) §7 と同じ | センサーセットの GNSS、IMU、エンコーダ、速度 |
 | `/<名前>/machine_io/info` | `coaria_io_msgs/msg/MachineIoInfo` | どのセンサーセットを付けたか |
+| `/<名前>/machine_io/status` | `diagnostic_msgs/msg/DiagnosticStatus` | センサーセットの状態。センサーごとの、とった数と落とした数。送った数は合計だけ |
 | `/<名前>/machine_io/sensor_sync`、センサーセットなしでは `/<名前>/sensors/sync` | `coaria_io_msgs/msg/SensorSync` | lockstep だけ。センサーごとの、これまでの出力の数 |
 | `/tf_static` | `tf2_msgs/msg/TFMessage` | `--publish-tf-static` を付けたとき。取付位置 |
 
 - メッセージは `coaria_io_msgs` にあります。イメージ `coaria:ros2-genesis` には入っていないので、そこではセンサーなしでだけ動きます。
 - `frame_id` は機械の名前で始まります（例: `loader_1/lidar_roof`）。同じモデルが 2 台あっても区別できます。
 - 送るのは機械のカメラ（`ego_<名前>`）だけです。ファイルにあるほかのカメラ（`overview`、`top`、`follow_<名前>`）は、1 行表示して読み飛ばします。
-- `--camera-res`、`--camera-hz`、`--render-quality`、`--field`、`--no-scenery`、`--lidar-*` は、ファイルの値より優先します。背景は、カメラがあるときだけ描きます。
+- `--camera-res`、`--camera-hz`、`--render-quality`、`--field`、`--no-scenery`、`--lidar-*` は、ファイルの値より優先します。背景は、カメラかビューアがあるときだけ描きます。
 - realtime: 物理は画像もスキャンも待ちません。いちばん新しい画像とスキャンを送り、置き換えた数と飛ばした数を `bridge_status` に出します。
 - lockstep: 抜けはありません。センサーのある場面では、1 回に進められるのは 100 tick までです。
 
-### 20.4 モード
+**画像のオプション**
+
+- `--depth-cameras ego_digger_1`: `--cameras` のうち選んだものは、深度画像 `/<名前>/sensors/camera/ego/depth` も送ります（32FC1、§18）。ヘッダーは元の画像と同じです。
+- `--camera-transport jpeg | png | zstd | h264 | hevc`: `image_raw` の代わりに、圧縮した画像を送ります。全部のカメラに効きます。トピックと `--camera-*` のオプションは §15.8 と同じです。realtime では、全機械の画像を専用のスレッドで圧縮します。圧縮がフィードバックを待たせることはありません。そのため、リセット前の最後の画像が `/sim/reset` の答えのあとに届くことがあります。どちらの画像かは `frame_info` の `epoch` で分かります。
+
+### 20.4 変換器、トピック名、ビューア
+
+```bash
+python3 -m coaria.adapters.ros2.scene_bridge --config configs/sim/free_scene.toml \
+  --joint-converter digger_1=sample_skid_drive --joint-converter loader_1=sample_wl_drive
+```
+
+- `--joint-converter 機械=変換器`（1 台に 1 回ずつ）か、ファイルの機械の `joint_converter`: その機械の `/<名前>/command` は、変換器の信号を受けます（§16.4）。ほかの機械は、関節の指令のままです。コマンドラインの値はファイルより優先します。Genesis のバックエンドだけで使えます。
+- `--topic-map 表`（1 台に 1 回ずつ）: 付け替えの表（[machine_io.ja.md](machine_io.ja.md) §7.3）で、`namespace` と同じ名前の機械のトピックを付け替えます。その機械がない表を渡すと、ブリッジは起動しません。
+- `--viewer`: Genesis のビューアを開きます（§19.5）。カメラとは一緒に使えません。
+- `--device cpu | gpu`: Genesis の計算に使うもの（既定は `cpu`）。`--seed` は画像の乱数の種です。
+
+### 20.5 モード
 
 - realtime: 機械ごとに、いちばん新しい指令を使います。物理は ROS を待ちません。
 - lockstep: `/sim/step` に `ticks` を渡します。1 台に 1 つずつ、指令も一緒に渡せます（`machines[i]` と `commands[i]`）。答えには全機械のフィードバックが入ります。`wait_machines` と `wait_sequences` を渡すと、何台かのトピックの指令が届くのを待ってから進みます。渡した指令が拒否されたときと、待ち時間が切れたときは、場面は進みません。
 - `/sim/reset` は、地形、山、全機械を初めの状態に戻します。時刻は 0 に戻り、epoch は 1 増えます。
 - シミュレーションのエラーは場面全体を止めます。`bridge_status` が ERROR になり、プロセスは 1 で終わります。
 
-### 20.5 RTF
+### 20.6 RTF
 
 `free_scene.toml`（4 台）で、全機械に 20 Hz で `SceneSample` の指令を送ったときの値です。粒なし、10 s、3 回の平均です（2026-12-27、イメージ `coaria:ros2-genesis`、CPU。RTF は、指令を送る側のループで測りました）。
 
@@ -1833,7 +1852,7 @@ python3 -m coaria.adapters.ros2.scene_bridge --config my_scene.toml --cameras eg
 - 4 台すべてに付けると、realtime は実時間にわずかに届かず、ほとんどの tick が遅れます。物理と並んで、毎秒およそ 2000 のメッセージを送るためです。
 - `lidar_hz` を 5 にするか、LiDAR の数を減らすと軽くなります。
 
-### 20.6 使えないもの
+### 20.7 使えないもの
 
-- 深度画像、圧縮した画像、機械の入出力のプロファイル（生の指令）、`--joint-converter`、ビューア、`--frontend cpp`。これらは 1 台用のブリッジにあります。
+- 機械の入出力のプロファイル（生の指令）と `--frontend cpp`。これらは 1 台用のブリッジにあります。
 - `fleet` の配置。

@@ -362,6 +362,7 @@ The bridge does not start (exit code 2) unless all of the following hold.
 | `tests/test_ros2_scene_config.py` | Host and container | Command line and settings of the scene bridge (§20) |
 | `tests/test_ros2_scene_bridge.py` | Container (skipped on the host) | Scene bridge (§20): topics per machine, the same result as the scene stepped directly, waiting for several machines, refusals, reset, failures |
 | `tests/test_ros2_scene_sensors.py` | Container with `coaria_io_msgs` (skipped elsewhere) | Sensors of the scene bridge (§20.3): images, clouds and suite values compared with the scene stepped directly, realtime, reset |
+| `tests/test_ros2_scene_options.py` | Container with `coaria_io_msgs` (skipped elsewhere) | Options of the scene bridge (§20.3, §20.4): depth and compressed images, status of the suites, renamed topics, converters |
 | `tests/test_ros2_convert.py` | Host and container | Command conversion without ROS (range of `sequence`), NUL marker of the shared memory slot (§13) |
 | `tests/test_target_tracking.py` | Host and container | Tracking control (Mock): vehicle speed, forward/reverse switching and stopping, articulation angle, boom / bucket angular velocity, hold on expiry, dig and raise_lower cycles, no new dependencies added to the core. The Genesis cad_wl test runs only when Genesis is present (skipped in the container) |
 
@@ -1758,7 +1759,7 @@ python3 -m coaria.adapters.ros2.scene_bridge --config configs/sim/free_scene.tom
 
 - `--motion`, `--resistance`, `--relaxation`, `--material`, `--grains`, `--cell` and `--machine-file` override the file. The dynamic motion model is the default.
 - `--backend mock` keeps the names of the machines but has no physics: two joints and two drives each.
-- `[run]` and `args` of the file are skipped with one line, without cameras also `world.field`, `world.scenery` and `[render]`.
+- `[run]` and `args` of the file are skipped with one line, without cameras and viewer also `world.field`, `world.scenery` and `[render]`.
 - `--rtf`, `--no-clock`, `--no-joint-states` and `--status-period` are as in the bridge of one machine.
 - A machine cannot be called `sim`, and its name cannot contain `__` or end with `_`.
 
@@ -1793,24 +1794,42 @@ python3 -m coaria.adapters.ros2.scene_bridge --config my_scene.toml --cameras eg
 | `/<name>/sensors/lidar/<mount>`, `/<name>/sensors/lidar/<mount>/frame_info` | as in §17 | LiDAR |
 | `/<name>/sensors/<kind>/<sensor>` | as in [machine_io.md](machine_io.md) §7 | GNSS, IMU, encoders and speeds of the suite |
 | `/<name>/machine_io/info` | `coaria_io_msgs/msg/MachineIoInfo` | Which suite the machine has |
+| `/<name>/machine_io/status` | `diagnostic_msgs/msg/DiagnosticStatus` | Counters of the suite: acquired and dropped frames of each sensor, and the total published |
 | `/<name>/machine_io/sensor_sync`, without a suite `/<name>/sensors/sync` | `coaria_io_msgs/msg/SensorSync` | lockstep only. Number of frames of each sensor so far |
 | `/tf_static` | `tf2_msgs/msg/TFMessage` | With `--publish-tf-static`: the mounts |
 
 - The messages are in `coaria_io_msgs`. The image `coaria:ros2-genesis` does not have it; there the bridge runs only without sensors.
 - `frame_id` starts with the name of the machine, for example `loader_1/lidar_roof`, so that two machines of one model stay apart.
 - Only cameras on the machines (`ego_<name>`) are published. The others in the file (`overview`, `top`, `follow_<name>`) are skipped with one line.
-- `--camera-res`, `--camera-hz`, `--render-quality`, `--field`, `--no-scenery` and the `--lidar-*` options override the file. The background is drawn only for cameras.
+- `--camera-res`, `--camera-hz`, `--render-quality`, `--field`, `--no-scenery` and the `--lidar-*` options override the file. The background is drawn only for cameras and the viewer.
 - realtime: the physics waits for no image and no scan. The latest image and scan win, and `bridge_status` counts what was replaced or skipped.
 - lockstep: no frame is lost. A step of a scene with sensors is limited to 100 ticks.
 
-### 20.4 Modes
+**Options for images**
+
+- `--depth-cameras ego_digger_1` also publishes `/<name>/sensors/camera/ego/depth` for those of `--cameras` (32FC1, §18). It has the header of its image.
+- `--camera-transport jpeg | png | zstd | h264 | hevc` publishes compressed images instead of `image_raw`, for all cameras. The topics and the `--camera-*` options are those of §15.8. In realtime a thread of its own encodes the images of all machines, so that the encoder does not hold back the feedback. The last image before a reset can therefore arrive after the answer of `/sim/reset`; `frame_info` has its `epoch`.
+
+### 20.4 Converters, topic names, viewer
+
+```bash
+python3 -m coaria.adapters.ros2.scene_bridge --config configs/sim/free_scene.toml \
+  --joint-converter digger_1=sample_skid_drive --joint-converter loader_1=sample_wl_drive
+```
+
+- `--joint-converter MACHINE=SPEC`, once per machine, or `joint_converter` of the machine in the file: `/<name>/command` then takes the signal of the converter (§16.4). The other machines still take joint commands. The typed option comes before the file. Genesis backend only.
+- `--topic-map TABLE`, once per machine: a remap table ([machine_io.md](machine_io.md) §7.3) renames the topics of the machine that is named like its `namespace`. The bridge does not start with a table without its machine.
+- `--viewer` opens the interactive Genesis viewer (§19.5). Not together with cameras.
+- `--device cpu | gpu` is what Genesis calculates on (default `cpu`). `--seed` is that of the pictures.
+
+### 20.5 Modes
 
 - realtime: the latest command of every machine wins. The physics does not wait for ROS.
 - lockstep: `/sim/step` takes `ticks` and, if wanted, one command per machine (`machines[i]`, `commands[i]`). The answer has the feedback of every machine. With `wait_machines` and `wait_sequences` it first waits for the topic commands of several machines. If a command of the request is refused, or the wait times out, the scene does not step.
 - `/sim/reset` puts the terrain, the piles and every machine back to the start. The time goes back to 0 and the epoch increases by one.
 - An error of the simulation stops the whole scene: `bridge_status` turns ERROR and the process ends with 1.
 
-### 20.5 RTF
+### 20.6 RTF
 
 `free_scene.toml` (four machines), `SceneSample` commands to all of them at 20 Hz, no grains, 10 s, mean of three runs (2026-12-27, image `coaria:ros2-genesis`, CPU; the RTF is that of the client loop):
 
@@ -1833,7 +1852,7 @@ With sensors (same scene and date, dynamic, 6 s, mean of three runs, image witho
 - With sensors on all four machines, realtime falls just short of real time and almost every tick is late: the bridge then publishes about 2000 messages per second beside the physics.
 - `lidar_hz` 5 and fewer LiDARs reduce the load.
 
-### 20.6 Not available
+### 20.7 Not available
 
-- Depth images, compressed images, machine I/O profiles (raw commands), `--joint-converter`, the viewer and `--frontend cpp`. They are in the bridge of one machine.
+- Machine I/O profiles (raw commands) and `--frontend cpp`. They are in the bridge of one machine.
 - The layout `fleet`.

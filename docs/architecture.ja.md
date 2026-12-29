@@ -80,7 +80,7 @@ flowchart LR
 |---|---|---|
 | `coaria.core` | 契約の型（`Stamp`、`Observation`、`Action`、`MachineSchema` / `MachineCommand` / `MachineFeedback`、関節の指令の `JointDrive` / `JOINT_MODES`）、機械 I/O のプロファイル（`machine_io.py`: `ActuationProfile`）、センサーセット（`sensors.py`）、改名した名前と非推奨の別名（`naming.py`）、プロトコル（`RobotBackend`、`SimulationBackend`、`CommandSimBackend`、`Policy`）、設定、直接実行のループ | 標準ライブラリのみ（NumPy もなし） |
 | `coaria.machines` | 機械レベルの駆動モデル（`wheel_loader.py`: エンジン・油圧・走行）、機械 I/O の名前（`wheel_loader_io.py`、`site_machine_io.py`）、機械パッケージ（`package.py`: `$COARIA_MACHINE_PATH`、種類 `custom` も）、機械パッケージの確認のツール（`check.py`、`check_custom.py`） | 標準ライブラリのみ。確認のツール（`python -m coaria.machines.check`）だけ NumPy |
-| `coaria.joint_io` | 関節レベルの指令への変換（`ConvertingBackend`。ROS 2 の `--joint-converter`） | 標準ライブラリのみ |
+| `coaria.joint_io` | 関節レベルの指令への変換（`ConvertingBackend`。場面の一部の機械には `ConvertingScene`。ROS 2 の `--joint-converter`） | 標準ライブラリのみ |
 | `coaria.machine_io` | 機械 I/O: RAW のプロファイル、センサーセットのシミュレーション、`MachineIoBackend`（[machine_io.ja.md](machine_io.ja.md)） | 標準ライブラリのみ（ファイルの読み込みだけ PyYAML を遅延 import） |
 | `coaria.terrain` | T0 高さ場の地形と台帳（`heightfield.py`）、荷台の積荷（`vessel.py`） | NumPy（numba は遅延 import。なければ NumPy） |
 | `coaria.robots` | 機械モデル（URDF の生成・正規化、寸法、運動学、サスペンション） | NumPy（numba は遅延 import。trimesh / fast_simplification は CAD モデルの生成時だけ遅延 import） |
@@ -89,7 +89,7 @@ flowchart LR
 | `coaria.backends` | Mock と Genesis の Backend、描画の組み立て、描画ワーカー | NumPy、trimesh。Genesis・numba と、粒子のパッチの torch は遅延 import |
 | `coaria.backends.parts` | Genesis の Backend が共通に使う部品: `util`（小さな補助関数）、`unit`（機械のユニットのプロトコル、§4）、`tool`（道具 1 つと T0 地形のやりとり）、`grain_pool`（剛体粒プール）、`pool_scene`（シーンの中の粒プールと道具の代理）、`grain_sources`（ブレードと傾けた荷台から出る粒）、`scene_draw`（表示用のメッシュ）、`wheel_support`（車輪支持の箱）、`loader_dynamics` / `loader_kinematics`（動力学的な型 / 運動学的な型のホイールローダー）、`truck_body`（ダンプトラックの剛体）、`truck_bed`（荷台の材料の出入り）、`taps`（センサーセットのセンサーが機械で測る量） | NumPy、trimesh。Genesis・numba は遅延 import |
 | `coaria.control` | 目標値の追従（`TargetTracker`: `Action` の4値 → `wheel_loader/0.1` の入力）、短いルール列（`RaiseLowerPolicy`）、作業装置の手順（`FrontSequencer` / `make_sequencer`）、経路の追従（`PurePursuit` / `PathFollowerParams`）。§11.3 | 標準ライブラリのみ |
-| `coaria.adapters` | 外部との接続。ROS 2 の SIM ブリッジと各ノード（`adapters/ros2`、§11.2）。LeRobot のデータセット用の記録（`adapters/lerobot`） | ROS なし: `config`、`scene_config`、`buffers`、`backend`、`convert`、`camera_encode` / `camera_out`、`topic_map`、`tick_profile`、`shm` / `shm_host`。rclpy と `coaria_msgs`: `mapping` とノード（`bridge`、`scene_bridge`、`tracker`、`planner`、`machine_io/`、`samples/`、`ext_topics/`） |
+| `coaria.adapters` | 外部との接続。ROS 2 の SIM ブリッジと各ノード（`adapters/ros2`、§11.2）。LeRobot のデータセット用の記録（`adapters/lerobot`） | ROS なし: `config`、`scene_config`、`buffers`、`backend`、`convert`、`camera_encode` / `camera_out`、`topic_map`、`tick_profile`、`shm` / `shm_host`。rclpy と `coaria_msgs`: `mapping`、`qos`、`sensor_topics` とノード（`bridge`、`scene_bridge`、`tracker`、`planner`、`machine_io/`、`samples/`、`ext_topics/`） |
 | `scripts/` | 実行・計測・校正・動画化の入口 | 各種 |
 
 ### 2.2 依存の向き
@@ -581,6 +581,7 @@ flowchart TD
 | `mapping.py` | Core の型と `coaria_msgs` の変換 | あり |
 | `bridge.py` | `SimBridge` ノード。`python3 -m coaria.adapters.ros2.bridge` | あり |
 | `scene_config.py` | 場面のブリッジの設定とコマンドライン。`make_scene`: 載せる `SceneBackend`（`MachineScene` か `MockScene`）を作る | なし |
+| `qos.py`、`sensor_topics.py` | QoS の設定と、カメラ・LiDAR・センサーセットのトピックの送信。両方のブリッジが使う | あり |
 | `scene_bridge.py` | `SceneBridge` ノード。複数の機械の場面を載せ、トピックは機械の名前ごと。`python3 -m coaria.adapters.ros2.scene_bridge` | あり |
 | `scene_sensors.py` | `MachineSensorTopics`: その場面の機械 1 台のカメラ・LiDAR・センサーセットのトピック | あり |
 | `tracker.py` | `TrackerNode`（目標値 → 指令）。`python3 -m coaria.adapters.ros2.tracker` | あり |

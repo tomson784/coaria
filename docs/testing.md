@@ -111,6 +111,7 @@ The ROS 2 tests run in the containers. Without a test file among the arguments (
 | Gallery | `python scripts/make_gallery.py --check` | The gallery pages match their configuration |
 | Machine package | `python -m coaria.machines.check <package> [--run N]` | A package loads, its joints and signs, and with `--run` a short run ([extending/tutorial_own_machine.md](extending/tutorial_own_machine.md)) |
 | Behaviour capture (developer tool) | `scripts/dev_golden.py capture --label <name>`, `scripts/dev_golden.py diff <a> <b>` | Before and after a refactor: short scripted runs (CPU, fixed seed), recorded per control step without the LiDAR scans and compared field by field (`diff` exits 1 on a difference) |
+| ROS 2 output capture (developer tool) | `scripts/dev_ros2_wire.py capture --label <name>`, `scripts/dev_ros2_wire.py diff <a> <b>` | Before and after a refactor of the ROS 2 bridges: the topics, services, QoS and lockstep messages of short runs, compared (`diff` exits 1 on a difference). In the container with `coaria_io_msgs` ([ros2.md](ros2.md) §15.8) |
 | Demo run | `scripts/demo_checks.py` (called by `scripts/demos.py`) | A recorded demo: spills, grains through the tool, the volume ledger. Results are NG or 注意 (look at it) |
 
 ## 7. Results

@@ -322,6 +322,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 | | `motion` | `free` だけ。`dynamic`、`kinematic`。書かなければ `method.motion` | – |
 | | `lidars` | `free` だけ。モデルにある LiDAR の取付位置のリスト。例: `["roof"]`（4.5節） | – |
 | | `sensor_suite` | `free` だけ。センサーセット。`cad_wl_basic/0.1` のような ID か、`.yaml` ファイルのパス（[machine_io.ja.md](machine_io.ja.md) §5） | – |
+| | `joint_converter` | `free` だけ。ROS ブリッジ用（[ros2.ja.md](ros2.ja.md) §20.4）で、`run_scene.py` は 1 行表示して読み飛ばす。指令の変換器: `identity`、`sample_wl_drive`、`sample_skid_drive`、`package`、`package.module:Factory`、`file.py:Factory` | – |
 | | `demo` | バックホウは `{ cycles = 3 }`、トラックに積むホイールローダーは `{ passes = 2 }`。`free` では使えない | `--cycles`、`--passes` |
 | `[[piles]]` | `name`、`x`、`y`、`radius`、`height`、`top_radius`、`length` | `free` だけ。山（m）: 地面での半径が `radius` の円錐。`top_radius` で上を平らにし、`length` で y の向きに伸ばす。この 2 つは省ける（0） | – |
 | `[method]` | `motion` | `dynamic`（動力学的な型）、`kinematic`（運動学的な型） | `--motion` |

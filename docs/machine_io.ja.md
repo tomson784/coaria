@@ -625,7 +625,7 @@ scripts/ros2_machine_io.sh --wsl-gpu shell           # WSL2: カメラの描画�
 - 表: `configs/machine_io/remaps/wl_example_names.yaml`（`coaria.ros2.topic_map/0.1`、id `wl_example_names/0.1`、名前空間 `/wl`）。読み込みと検査は `coaria.adapters.ros2.topic_map`（ROS なし）。
 - 仕組み: 表の 1 行が ROS 2 のリマップの規則 1 つ（`--ros-args -r <元>:=<先>`）になり、**ブリッジのノードだけ**に渡す（`Node(cli_args=...)`）。publisher・subscription は元の名前で作られ、rcl が名前を付け替える。メッセージの中身（`header.stamp` = 取得時刻、`header.frame_id`）は変わらない。**tf のフレーム名は付け替えない**（`gnss_front_link`、`lidar_roof` などのまま）。
 - 読み込みの検査: どの名前も正しい ROS の絶対名、元・先とも重複なし、元と先の連鎖なし、先は表の名前空間の下、`/coaria_eval` の下の名前は元にも先にも使えない（**真値を実機のスタックの名前に付け替えることはない**）。ブリッジの起動時: 先が、付け替えないで出しているトピックとぶつかれば拒否（exit 2）。今の設定で出ていない元（例: `--lidars` なしの LiDAR）の規則は使わない（起動の表示で「not published」に数える）。
-- ブリッジの `--machine` は表の名前空間と合わせる（`wl_example_names` は `--machine wl`。違えば拒否）。`--frontend cpp` は拒否（exit 2）。
+- ブリッジの `--machine` は表の名前空間と合わせる（`wl_example_names` は `--machine wl`。違えば拒否）。場面のブリッジ（[ros2.ja.md](ros2.ja.md) §20.4）では、名前空間は機械の名前。`--frontend cpp` は拒否（exit 2）。
 - `/wl/machine_io/info`（付け替えない）の `sensor_topics` は、ブリッジが実際に使っている名前（有効な規則の先の名前）を書く。`--topic-map` なしでは §7 の名前のまま。
 - **SIM の domain の中だけ**: 付け替えは SIM のブリッジにだけ効き、ブリッジは SIM の domain でしか起動しない（`check_sim_domain`、compose は domain 42）。付け替えた名前でも、中身はシミュレーションのセンサーのモデルの出力である。
 

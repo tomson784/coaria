@@ -80,7 +80,7 @@ flowchart LR
 |---|---|---|
 | `coaria.core` | Contract types (`Stamp`, `Observation`, `Action`, `MachineSchema` / `MachineCommand` / `MachineFeedback`, `JointDrive` / `JOINT_MODES` of joint commands), machine I/O profiles (`machine_io.py`: `ActuationProfile`), sensor suites (`sensors.py`), renamed names and their deprecated aliases (`naming.py`), protocols (`RobotBackend`, `SimulationBackend`, `CommandSimBackend`, `Policy`), configuration, direct-run loop | Standard library only (no NumPy either) |
 | `coaria.machines` | Machine-level drive models (`wheel_loader.py`: engine, hydraulics, traction), machine I/O names (`wheel_loader_io.py`, `site_machine_io.py`), machine packages (`package.py`: `$COARIA_MACHINE_PATH`, kind `custom` included), the machine-package check tool (`check.py`, `check_custom.py`) | Standard library only. Only the check tool (`python -m coaria.machines.check`) uses NumPy |
-| `coaria.joint_io` | Conversion into joint-level commands (`ConvertingBackend`; ROS 2 `--joint-converter`) | Standard library only |
+| `coaria.joint_io` | Conversion into joint-level commands (`ConvertingBackend`, for some machines of a scene `ConvertingScene`; ROS 2 `--joint-converter`) | Standard library only |
 | `coaria.machine_io` | Machine I/O: RAW profiles, simulation of sensor suites, `MachineIoBackend` ([machine_io.md](machine_io.md)) | Standard library only (PyYAML lazily imported only by the file loader) |
 | `coaria.terrain` | T0 height-field terrain and ledger (`heightfield.py`), payload in the truck bed (`vessel.py`) | NumPy (numba lazily imported; NumPy without it) |
 | `coaria.robots` | Machine descriptions (URDF generation and normalization, dimensions, kinematics, suspension) | NumPy (numba lazily imported; trimesh / fast_simplification are lazily imported only when generating CAD models) |
@@ -89,7 +89,7 @@ flowchart LR
 | `coaria.backends` | Mock and Genesis Backends, rendering setup, render worker | NumPy, trimesh. Genesis, numba and the particle patch's torch are lazily imported |
 | `coaria.backends.parts` | Parts shared by the Genesis Backends: `util` (small helpers), `unit` (protocols of a machine unit, §4), `tool` (one tool's interaction with the T0 terrain), `grain_pool` (rigid grain pool), `pool_scene` (grain pool and tool proxies in a scene), `grain_sources` (grains from a blade and from a tipped bed), `scene_draw` (display meshes), `wheel_support` (wheel support boxes), `loader_dynamics` / `loader_kinematics` (dynamic / kinematic wheel loader), `truck_body` (dump truck rigid body), `truck_bed` (material into and out of a truck bed), `taps` (what the sensors of a suite measure on a machine) | NumPy, trimesh. Genesis and numba are lazily imported |
 | `coaria.control` | Setpoint tracking (`TargetTracker`: the 4 `Action` values → `wheel_loader/0.1` inputs), short rule sequences (`RaiseLowerPolicy`), implement sequences (`FrontSequencer` / `make_sequencer`), path following (`PurePursuit` / `PathFollowerParams`). §11.3 | Standard library only |
-| `coaria.adapters` | Connections to the outside. ROS 2 SIM bridge and nodes (`adapters/ros2`, §11.2). Recordings for LeRobot datasets (`adapters/lerobot`) | ROS-free: `config`, `scene_config`, `buffers`, `backend`, `convert`, `camera_encode` / `camera_out`, `topic_map`, `tick_profile`, `shm` / `shm_host`. rclpy and `coaria_msgs`: `mapping` and the nodes (`bridge`, `scene_bridge`, `tracker`, `planner`, `machine_io/`, `samples/`, `ext_topics/`) |
+| `coaria.adapters` | Connections to the outside. ROS 2 SIM bridge and nodes (`adapters/ros2`, §11.2). Recordings for LeRobot datasets (`adapters/lerobot`) | ROS-free: `config`, `scene_config`, `buffers`, `backend`, `convert`, `camera_encode` / `camera_out`, `topic_map`, `tick_profile`, `shm` / `shm_host`. rclpy and `coaria_msgs`: `mapping`, `qos`, `sensor_topics` and the nodes (`bridge`, `scene_bridge`, `tracker`, `planner`, `machine_io/`, `samples/`, `ext_topics/`) |
 | `scripts/` | Entry points for running, measurement, calibration and video making | Various |
 
 ### 2.2 Dependency direction
@@ -581,6 +581,7 @@ flowchart TD
 | `mapping.py` | Conversion between core types and `coaria_msgs` | Yes |
 | `bridge.py` | `SimBridge` node. `python3 -m coaria.adapters.ros2.bridge` | Yes |
 | `scene_config.py` | Settings and command line of the scene bridge, `make_scene`: builds the `SceneBackend` that it hosts (`MachineScene` or `MockScene`) | No |
+| `qos.py`, `sensor_topics.py` | QoS profiles, and the publishers of the camera, LiDAR and suite topics that both bridges use | Yes |
 | `scene_bridge.py` | `SceneBridge` node: a scene with several machines, topics by machine name. `python3 -m coaria.adapters.ros2.scene_bridge` | Yes |
 | `scene_sensors.py` | `MachineSensorTopics`: camera, LiDAR and suite topics of one machine of that scene | Yes |
 | `tracker.py` | `TrackerNode` (setpoints → commands). `python3 -m coaria.adapters.ros2.tracker` | Yes |
