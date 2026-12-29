@@ -206,7 +206,7 @@ A vertical spring and damper are inserted between the wheel and the body.
 
 - `add_wheel_suspension(urdf, wheel_joints, WheelSuspension(...))` adds, per wheel, a prismatic joint `<wheel joint>_susp` and a hub link.
 - The spring constant is derived from the load (total URDF mass divided by the number of wheels) and `sag` (static sinkage) (`spring()`). Damping comes from `zeta`.
-- The spring constants are set after the build (`genesis_wl` uses `set_dofs_stiffness`). A new backend needs to do the same.
+- The spring constants are set after the build with `set_dofs_stiffness` (`bind_loader` in `backends/parts/loader_dynamics.py`). A new backend needs to do the same.
 
 | Field | Default | Meaning |
 |---|---|---|

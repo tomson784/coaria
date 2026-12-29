@@ -1812,7 +1812,7 @@ python3 -m coaria.adapters.ros2.scene_bridge --config configs/sim/free_scene.tom
 ### 20.5 Modes
 
 - realtime: the latest command of every machine wins. The physics does not wait for ROS.
-- lockstep: `/sim/step` takes `ticks` and, if wanted, one command per machine (`machines[i]`, `commands[i]`). The answer has the feedback of every machine. With `wait_machines` and `wait_sequences` it first waits for the topic commands of several machines. If a command of the request is refused, or the wait times out, the scene does not step.
+- lockstep: `/sim/step` takes `ticks` and, if wanted, one command per machine (`machines[i]`, `commands[i]`). The answer has the feedback of every machine. With `wait_machines` and `wait_sequences` it first waits for the topic commands of several machines. If a command of the request is refused, or the wait times out, the scene does not step. If the bridge stops or fails during the wait, the request is answered with `success=false` and the reason.
 - `/sim/reset` puts the terrain, the piles and every machine back to the start. The time goes back to 0 and the epoch increases by one.
 - An error of the simulation stops the whole scene: `bridge_status` turns ERROR and the process ends with 1.
 

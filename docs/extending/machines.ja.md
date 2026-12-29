@@ -206,7 +206,7 @@ CAD から書き出した ROS 形式のパッケージ（`<package>/urdf/*.urdf`
 
 - `add_wheel_suspension(urdf, wheel_joints, WheelSuspension(...))` が、車輪ごとに直動関節 `<車輪の関節>_susp` とハブのリンクを足します。
 - ばね定数は、URDF の総質量を車輪の数で割った荷重と、`sag`（静止時の沈み）から決めます（`spring()`）。減衰は `zeta` から。
-- ばね定数はビルドの後に設定します（`genesis_wl` が `set_dofs_stiffness` を使う）。新しいバックエンドでも同じことが要ります。
+- ばね定数は、ビルドの後に `set_dofs_stiffness` で設定します（`backends/parts/loader_dynamics.py` の `bind_loader`）。新しいバックエンドでも同じことが要ります。
 
 | 項目 | 既定 | 意味 |
 |---|---|---|

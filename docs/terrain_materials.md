@@ -112,7 +112,7 @@ The three default materials (`heightfield.py:MATERIALS`; the comment says "illus
 | Backend | Size | Cell | Grid | Pile |
 |---|---|---|---|---|
 | genesis_wl (`GenesisWLConfig`) | 24 × 20 m, origin (−4, −10) | 0.1 m | 240 × 200 = 48,000 | Center (13, 0), radius 4.5, height 2.2, top radius 0.8, ridge length 3.0 |
-| fleet (`FleetConfig`) | 36 × 54 m, origin (−12, −44) | 0.1 m | 360 × 540 | Excavator and loader piles (layout per machine type) |
+| fleet (`FleetConfig`) | 36 × 54 m, origin (−12, −44) | 0.2 m | 180 × 270 = 48,600 | Excavator and loader piles (layout per machine type) |
 | site (`site_scenarios.build_scenario`) | Per scenario (example: 10 × 10 m for cad_backhoe) | 0.1 m | — | Per scenario |
 
 Piles are made with `add_pile` (a truncated cone, or a ridge stretched in y; `height = max(height, base + h)`). Height lookup `heights_at` uses the nearest cell, and outside the grid it returns the mean of `base` (`base_mean`, computed and cached when `base` is assigned). `base` is a read-only array; to change it, assign a new array (in-place modification raises `ValueError`).

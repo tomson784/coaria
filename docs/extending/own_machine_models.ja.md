@@ -257,7 +257,7 @@ env -u PYTHONPATH PYTHONPATH=src python scripts/run_truck_loading.py --machine m
 ### 5.3 現場の場面（`backends/site_scenarios.py`、`scripts/run_site.py`）
 
 1. `build_scenario` に、自分の機械の分岐を足します。土山、作業の大きさ（ショベルは `ExcavatorScenario` の `size`・`dig_r0`・`dump_r` など）、初期の関節角、固定カメラを決めます。サンプルの分岐を写して、機械の大きさに合わせるのが早いです。
-2. 剛体粒プールや粒子モードを使うなら、`backends/genesis_site.py` の `SITE_POOL_MACHINES`、`SITE_GRANULAR_SCENES`、`SITE_PARTICLE_BUDGET` にも足します。
+2. 剛体粒プールや粒子モードを使うなら、`backends/site_config.py` の `SITE_POOL_MACHINES`、`SITE_GRANULAR_SCENES`、`SITE_PARTICLE_BUDGET` にも足します。
 
 ```bash
 env -u PYTHONPATH PYTHONPATH=src python scripts/run_site.py --machine my_backhoe --cameras ego,side
@@ -325,7 +325,7 @@ from coaria.backends.genesis_fleet import FleetConfig
 cfg = FleetConfig(excavator="my_backhoe", loader="my_wl", truck="cad_truck", plant="cad")
 ```
 
-- ショベルは `EXCAVATOR_GROUPS` に、土山・ダンプ A の止まる位置・積む半径と高さ・作業の大きさ・初期姿勢を足します。
+- ショベルは `EXCAVATOR_GROUPS` に、土山・ダンプ A の止まる位置・積む半径と高さ・作業の大きさ・初期姿勢を足します。土山は 2 か所に書きます。`pile` は粒子にする範囲を、`sc` の `pile_center` などの `pile_*` は掘る動きを決めます。地形に置く土山は `EXC_PILE` です。別の土山が要るときは、これも変えます。
 - ホイールローダーは `MODELS` にあれば使えます。
 - `scripts/run_fleet.py --models cad` は、サンプル4機種の組に決め打ちです。自分の組をコマンドで選ぶには、`run_fleet.py` に選択肢を足します（11章）。
 - 動力学的な型（`--motion dynamic`）のショベルは、7章の `crawler_params()` を使います。
@@ -379,7 +379,7 @@ cfg = FleetConfig(excavator="my_backhoe", loader="my_wl", truck="cad_truck", pla
   | `robots/site_machines.py` `_cad_specs()`、`CAD_SITE_MACHINES` | cad_backhoe・cad_backhoe20・cad_dozer・cad_truck の仕様 |
   | `robots/camera_mounts.py` `EGO_MOUNTS` | ego カメラ |
   | `backends/site_scenarios.py` `build_scenario` | 現場の場面 |
-  | `backends/genesis_site.py` `SITE_POOL_MACHINES`、`SITE_GRANULAR_SCENES`、`SITE_PARTICLE_BUDGET` | 粒・粒子 |
+  | `backends/site_config.py` `SITE_POOL_MACHINES`、`SITE_GRANULAR_SCENES`、`SITE_PARTICLE_BUDGET` | 粒・粒子 |
   | `backends/site_physical.py` `PHYSICAL_SITE_MACHINES`、`PHYSICAL_CRAWLERS`、`crawler_params()` | 動力学的な型 |
   | `backends/genesis_fleet.py` `EXCAVATOR_GROUPS` | 複数台のショベル |
   | `scripts/run_fleet.py` `--models` | 複数台の場面の機械の組の選択肢 |
