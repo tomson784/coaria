@@ -41,6 +41,9 @@ class SiteJointCommand:
     # no valid command (expired / none yet). Position and torque joints of a custom
     # machine hold where they are (velocity joints: their rate 0 in `rates` is the hold)
     hold: bool = False
+    # position and torque joints to hold although the command is valid: it does not act on them
+    # yet (`coaria.core.joint_response`)
+    held: frozenset[str] = frozenset()
 
 
 @dataclass

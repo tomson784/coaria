@@ -248,7 +248,8 @@ class PhysicalLoader(LoaderBody):
         hold) -> wheel and joint targets; the bucket (pose of the last step) meets the terrain with this tool's
         slot swapped in; its reaction goes to the bucket link (resisting only)."""
         if self.joint_cmd is not None:
-            self.targets_log = self.apply_joint(self._joint_inputs(), dt)
+            self.targets_log = self.apply_joint(self._joint_inputs(), dt,
+                                                self.joint_cmd.hold)
         else:
             a = self.action
             if a is not None and not (a.stamp.ns <= t_ns < a.valid_until_ns):

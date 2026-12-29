@@ -109,6 +109,9 @@ class MachineEntry:
     # of the simulated body: `site_physical` CrawlerParams / PhysicalTruckParams, `fleet_physical`
     # PhysicalLoaderParams; None: the model's
     params: object = None
+    # response to the commands (coaria.core.joint_response): None or "none" = at once, a model name
+    # or an ActuatorConfig; read when the machine is made
+    actuators: object = None
 
 
 @render_fields()
@@ -200,7 +203,8 @@ class SceneMachine(MachineLink):
                                  "at 0")
             rates = {k: v for k, v in package_wl_config(entry.model).items()
                      if k in KinematicLoaderConfig.__dataclass_fields__}
-            lc = KinematicLoaderConfig(model=entry.model, start=tuple(entry.pose), **rates)
+            lc = KinematicLoaderConfig(model=entry.model, start=tuple(entry.pose),
+                                       actuators=entry.actuators, **rates)
             if self.dynamic:
                 from coaria.backends.fleet_physical import PhysicalLoader
                 self.unit = PhysicalLoader(lc, material, out, entry.params)
@@ -226,7 +230,8 @@ class SceneMachine(MachineLink):
             kin = spec.kinematics()
             sc = SiteConfig(machine=entry.model, material=cfg.material, start=tuple(entry.pose),
                             init_joints=joints, physics_hz=cfg.physics_hz, out_dir=str(out),
-                            motion=self.motion, resistance=cfg.resistance)
+                            motion=self.motion, resistance=cfg.resistance,
+                            actuators=entry.actuators)
             self.unit = make_site_unit(sc, spec, kin, material, timing)
             if spec.kind == DUMP_TRUCK:
                 self.bed = HingedBed(self.unit, material, cfg.relaxation)

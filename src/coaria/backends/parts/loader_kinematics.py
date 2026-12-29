@@ -14,6 +14,15 @@ from coaria.backends.parts.grain_pool import _inside_profile
 from coaria.backends.parts.tool import _ToolSlot, tool_pose, tool_step
 from coaria.backends.parts.util import _np, _rot_y, _rot_z
 from coaria.core.contracts import Action, Observation, RobotState, Stamp
+from coaria.core.joint_response import (
+    NO_RESPONSE,
+    TRAVEL,
+    CommandResponse,
+    ResponseChannel,
+    actuator_config,
+    drive_channel,
+    velocity_channel,
+)
 from coaria.core.machine import MachineSchema, joint_rate_schema
 from coaria.machines.wheel_loader import ARTICULATION_LIMIT_RAD
 from coaria.robots.kinematics import URDFKinematics
@@ -32,6 +41,9 @@ class KinematicLoaderConfig:
     steer_rate: float = 0.5
     boom_rate: float = 0.35
     bucket_rate: float = 0.8
+    # response to the commands (coaria.core.joint_response): None or "none" = at once, a model name
+    # or an ActuatorConfig; read when the machine is made
+    actuators: object = None
 
 
 def loader_joint_schema(spec: WheelLoaderSpec, cfg) -> MachineSchema:
@@ -49,6 +61,39 @@ def loader_joint_schema(spec: WheelLoaderSpec, cfg) -> MachineSchema:
         tuple((n, w) for n in spec.wheel_joints))
 
 
+def loader_response(spec: WheelLoaderSpec, cfg) -> CommandResponse | None:
+    """The response of `cfg.actuators` for a wheel loader, None for the model "none". Channels:
+    articulation, boom, bucket, then the travel speed ("action", the angle target of an Action) or
+    the wheels ("joint", the inputs of `loader_joint_schema`)."""
+    config = actuator_config(cfg.actuators)
+    if config.model == NO_RESPONSE:
+        return None
+    s, w = spec, cfg.max_speed / spec.wheel_radius
+    work = [velocity_channel(s.boom_joint, "boom", cfg.boom_rate),
+            velocity_channel(s.bucket_joint, "bucket", cfg.bucket_rate)]
+    return CommandResponse(config, spec.name, {
+        "action": [ResponseChannel(s.steer_joint, "articulation", "position",
+                                   -ARTICULATION_LIMIT_RAD, ARTICULATION_LIMIT_RAD), *work,
+                   velocity_channel("speed", TRAVEL, cfg.max_speed)],
+        "joint": [velocity_channel(s.steer_joint, "articulation", cfg.steer_rate), *work,
+                  *(drive_channel(n, w) for n in s.wheel_joints)]})
+
+
+def acting_action(response: CommandResponse, spec: WheelLoaderSpec, a: Action | None,
+                  q: dict[str, float], v: float, dt: float
+                  ) -> tuple[float, float | None, float, float]:
+    """`Action.values` that act in this tick. a: the valid Action, None: none. The angle
+    is None while the articulation holds where it is. q: work joints by name, v: travel speed,
+    now."""
+    s = spec
+    u = {}
+    if a is not None:
+        u = {"speed": a.target_vehicle_velocity, s.steer_joint: a.target_articulation_angle,
+             s.boom_joint: a.target_boom_velocity, s.bucket_joint: a.target_bucket_velocity}
+    u = response.step("action", u, q, {"speed": v}, dt, hold=a is None)
+    return u["speed"], u[s.steer_joint], u[s.boom_joint], u[s.bucket_joint]
+
+
 class KinematicLoader:
     """Articulated wheel loader moved kinematically (no tyre slip, no traction limit, no
     stalling in the pile): rear axle speed / articulation rate -> rear-body yaw rate
@@ -57,6 +102,8 @@ class KinematicLoader:
     joint-level commands (`send`, the inputs of `loader_joint_schema`): the mean wheel speed is
     the travel speed, the work joints follow their rates, all within the same limits.
     A `parts.unit.ToolUnit`."""
+
+    response: CommandResponse | None = None  # `cfg.actuators`; None: the commands act at once
 
     def __init__(self, cfg: KinematicLoaderConfig, material, out_dir: Path) -> None:
         self.cfg = cfg
@@ -70,6 +117,7 @@ class KinematicLoader:
         self.Lf = float(wheel_mount(k, s.wheel_joints[2])[0, 3])
         self.lim = {j: k.limits(j) for j in (s.steer_joint, s.boom_joint, s.bucket_joint)}
         self.slot = _ToolSlot()
+        self.response = loader_response(s, cfg)
         self.reset()
 
     def reset(self, terrain: HeightfieldTerrain | None = None) -> None:
@@ -82,6 +130,8 @@ class KinematicLoader:
         self.base_z, self.pitch = self.spec.wheel_radius, 0.0
         self.action: Action | None = None
         self.joint_cmd: SiteJointCommand | None = None
+        if self.response is not None:
+            self.response.clear()
         self._prev_edge = None
         self.edge = np.zeros(3)
         self.last = None
@@ -146,21 +196,28 @@ class KinematicLoader:
         g0 = self.q[s.steer_joint]
         if self.joint_cmd is not None:
             r = self.joint_cmd.rates
+            if self.response is not None:
+                wheel = self.v / s.wheel_radius
+                r = self.response.step("joint", r, self.q, dict.fromkeys(s.wheel_joints, wheel),
+                                       dt, self.joint_cmd.hold)
             omega = sum(float(r.get(n, 0.0)) for n in s.wheel_joints) / len(s.wheel_joints)
             v_cmd = float(np.clip(omega * s.wheel_radius, -c.max_speed, c.max_speed))
             dg = float(r.get(s.steer_joint, 0.0)) * dt
             br = float(np.clip(r.get(s.boom_joint, 0.0), -c.boom_rate, c.boom_rate))
             kr = float(np.clip(r.get(s.bucket_joint, 0.0), -c.bucket_rate, c.bucket_rate))
-        elif a is None or not (a.stamp.ns <= t_ns < a.valid_until_ns):
-            v_cmd, dg, br, kr = 0.0, 0.0, 0.0, 0.0  # hold (Mock timeout)
         else:
-            v_cmd = float(np.clip(a.target_vehicle_velocity, -c.max_speed, c.max_speed))
+            if a is not None and not (a.stamp.ns <= t_ns < a.valid_until_ns):
+                a = None
+            # no Action: hold (Mock timeout)
+            v_cmd, g_cmd, br, kr = (0.0, None, 0.0, 0.0) if a is None else a.values
+            if self.response is not None:
+                v_cmd, g_cmd, br, kr = acting_action(self.response, s, a, self.q, self.v, dt)
+            v_cmd = float(np.clip(v_cmd, -c.max_speed, c.max_speed))
+            br = float(np.clip(br, -c.boom_rate, c.boom_rate))
+            kr = float(np.clip(kr, -c.bucket_rate, c.bucket_rate))
             # COARIA angle limit (as in genesis_wl action mode); the URDF stop below still applies
-            g_cmd = float(np.clip(a.target_articulation_angle,
-                                  -ARTICULATION_LIMIT_RAD, ARTICULATION_LIMIT_RAD))
-            br = float(np.clip(a.target_boom_velocity, -c.boom_rate, c.boom_rate))
-            kr = float(np.clip(a.target_bucket_velocity, -c.bucket_rate, c.bucket_rate))
-            dg = g_cmd - g0
+            dg = 0.0 if g_cmd is None else float(np.clip(
+                g_cmd, -ARTICULATION_LIMIT_RAD, ARTICULATION_LIMIT_RAD)) - g0
         self.v += float(np.clip(v_cmd - self.v, -c.accel * dt, c.accel * dt))
         g1 = float(np.clip(g0 + np.clip(dg, -c.steer_rate * dt, c.steer_rate * dt),
                            *self.lim[s.steer_joint]))

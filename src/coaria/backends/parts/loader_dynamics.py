@@ -7,7 +7,7 @@ No Genesis import: the code works on the scene and the entities handed in.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from functools import cached_property
 from pathlib import Path
@@ -15,10 +15,12 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from coaria.backends.parts.loader_kinematics import acting_action, loader_response
 from coaria.backends.parts.tool_wrench import tool_wrench
 from coaria.backends.parts.util import _np, _quat_to_R
 from coaria.backends.parts.wheel_support import wheel_support_poses
 from coaria.core.contracts import Action, RobotState, Stamp
+from coaria.core.joint_response import CommandResponse
 from coaria.core.machine import MachineSchema
 from coaria.machines.wheel_loader import (
     ARTICULATION_LIMIT_RAD,
@@ -93,25 +95,28 @@ def configure_action_actuators(r, d: LoaderDofs, wheel_torque: float,
 
 
 def apply_action_targets(r, a: Action | None, dt: float, lim, d: LoaderDofs,
-                         targets: np.ndarray, wheel_target: float,
-                         wheel_radius: float) -> tuple[float, np.ndarray]:
+                         targets: np.ndarray, wheel_target: float, wheel_radius: float,
+                         respond: Callable[[np.ndarray], Sequence[float | None]] | None = None
+                         ) -> tuple[float, np.ndarray]:
     """Action mode, one physics tick: articulation / boom / bucket position targets (`targets`,
     updated in place; rate- and joint-limited, at most 0.1 rad ahead of the boom / bucket) and
     the wheel-speed target ramp (1.5 m/s^2). `lim`: max_speed, steer_rate, boom_rate,
     bucket_rate (GenesisWLConfig or the fleet's loader config). No Action: stop the wheels,
-    hold the implement (Mock timeout behaviour). Returns the new wheel
-    target and the logged targets."""
+    hold the implement (Mock timeout behaviour). `respond`: dof
+    positions -> the values of the Action that act now (`loader_kinematics.acting_action`), None:
+    those of `a`. Returns the new wheel target and the logged targets."""
     q = _np(r.get_dofs_position())
-    if a is None:
-        v_cmd, steer_cmd, boom_rate, bucket_rate = 0.0, targets[0], 0.0, 0.0
+    if respond is not None:
+        v_cmd, steer_cmd, boom_rate, bucket_rate = respond(q)
     else:
-        v_cmd = float(np.clip(a.target_vehicle_velocity, -lim.max_speed, lim.max_speed))
-        # COARIA angle limit; the URDF stop (arm_lo/arm_hi below) still applies if narrower
-        steer_cmd = float(np.clip(a.target_articulation_angle,
-                                  -ARTICULATION_LIMIT_RAD, ARTICULATION_LIMIT_RAD))
-        boom_rate = float(np.clip(a.target_boom_velocity, -lim.boom_rate, lim.boom_rate))
-        bucket_rate = float(np.clip(a.target_bucket_velocity, -lim.bucket_rate,
-                                    lim.bucket_rate))
+        v_cmd, steer_cmd, boom_rate, bucket_rate = ((0.0, None, 0.0, 0.0) if a is None
+                                                    else a.values)
+    v_cmd = float(np.clip(v_cmd, -lim.max_speed, lim.max_speed))
+    # COARIA angle limit; the URDF stop (arm_lo/arm_hi below) still applies if narrower
+    steer_cmd = targets[0] if steer_cmd is None else float(np.clip(
+        steer_cmd, -ARTICULATION_LIMIT_RAD, ARTICULATION_LIMIT_RAD))
+    boom_rate = float(np.clip(boom_rate, -lim.boom_rate, lim.boom_rate))
+    bucket_rate = float(np.clip(bucket_rate, -lim.bucket_rate, lim.bucket_rate))
     tg = targets
     tg[0] += float(np.clip(steer_cmd - tg[0], -lim.steer_rate * dt, lim.steer_rate * dt))
     tg[1] += boom_rate * dt
@@ -146,6 +151,8 @@ class LoaderBody(ABC):
     `support_active`, `support_h`: per wheel, whether its box carries it and the top height of
     the box, of the last `support` call (None before the first one)."""
 
+    response: CommandResponse | None = None  # `cfg.actuators`; None: the commands act at once
+
     def __init__(self, spec: WheelLoaderSpec, cfg: Any, out_dir: Path) -> None:
         self.spec = spec
         self.cfg = cfg
@@ -161,6 +168,7 @@ class LoaderBody(ABC):
         self.support_h: np.ndarray | None = None
         self.targets = np.zeros(3)  # articulation, boom, bucket position targets (action mode)
         self.wheel_target = 0.0  # m/s, ramped wheel-speed target (action mode)
+        self.response = loader_response(spec, cfg)
         self.release_commands()
         self._anchors: dict[str, tuple[Any, np.ndarray]] = {}
 
@@ -192,6 +200,8 @@ class LoaderBody(ABC):
 
     def release_commands(self) -> None:
         """Forget the state of the joint and machine modes. No simulation access."""
+        if self.response is not None:
+            self.response.clear()
         self.m_targets: np.ndarray | None = None  # articulation, boom, bucket position targets
         self.m_latched = np.zeros(3, bool)
         self.wheel_speed = 0.0  # m/s from the mean wheel spin (transmission output); a
@@ -230,10 +240,22 @@ class LoaderBody(ABC):
     # -- every tick
     def apply_action(self, a: Action | None, dt: float) -> np.ndarray:
         """Action mode, one physics tick (`apply_action_targets`). Returns the logged targets."""
+        respond = None
+        if self.response is not None:
+            def respond(q: np.ndarray) -> Sequence[float | None]:
+                omega = _np(self.entity.get_dofs_velocity())[self.d.wheel_dofs]
+                return acting_action(self.response, self.spec, a, self._arm_q(q),
+                                     float(np.mean(omega)) * self.spec.wheel_radius, dt)
         self.wheel_target, log = apply_action_targets(
             self.entity, a, dt, self.cfg, self.d, self.targets, self.wheel_target,
-            self.spec.wheel_radius)
+            self.spec.wheel_radius, respond)
         return log
+
+    def _arm_q(self, q: np.ndarray) -> dict[str, float]:
+        """Work joints by name from the dof positions `q`."""
+        s = self.spec
+        return dict(zip((s.steer_joint, s.boom_joint, s.bucket_joint),
+                        q[self.d.arm_dofs].tolist(), strict=True))
 
     def supports_parked(self) -> None:
         """The host has put the support boxes back to where they were built (a scene reset)."""
@@ -256,15 +278,23 @@ class LoaderBody(ABC):
         solver.set_base_links_pos(center, self.support_links)
         solver.set_base_links_quat(q, self.support_links)
 
-    def apply_joint(self, values: Sequence[float], dt: float) -> np.ndarray:
+    def apply_joint(self, values: Sequence[float], dt: float, hold: bool = False) -> np.ndarray:
         """Joint-level inputs (articulation, boom, bucket, wheels; rad/s) -> wheel spin velocity
-        targets and work-joint rate tracking."""
+        targets and work-joint rate tracking. hold: `values` are the fallback of an expired
+        command."""
         r, d = self.entity, self.d
         q = _np(r.get_dofs_position())
         dq = _np(r.get_dofs_velocity())
         v = np.asarray(values, float)
-        rates, omega = v[:3], v[3:]
         self._measure_wheels(dq)
+        if self.response is not None:
+            s = self.spec
+            names = (s.steer_joint, s.boom_joint, s.bucket_joint, *s.wheel_joints)
+            speed = zip(s.wheel_joints, dq[self.d.wheel_dofs].tolist(), strict=True)
+            u = self.response.step("joint", dict(zip(names, v.tolist(), strict=True)),
+                                   self._arm_q(q), dict(speed), dt, hold)
+            v = np.array([u[n] for n in names])
+        rates, omega = v[:3], v[3:]
         r.control_dofs_velocity(omega.copy(), d.wheel_dofs)
         tg = self._track_arm_rates(rates, q, dt)
         return np.array([float(np.mean(omega)) * self.spec.wheel_radius, tg[0], tg[1], tg[2]])

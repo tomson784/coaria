@@ -31,7 +31,8 @@ def scene_config(sim) -> MachineSceneConfig:
     paced = sim.physical or sim.n_grains or sim.particles
     return MachineSceneConfig(
         machines=(MachineEntry(NAME, c.machine, tuple(c.start), c.motion,
-                               joints=dict(c.init_joints), params=c.physical_params),),
+                               joints=dict(c.init_joints), params=c.physical_params,
+                               actuators=c.actuators),),
         piles=tuple(c.piles), material=c.material, terrain_origin=tuple(c.terrain_origin),
         terrain_size=tuple(c.terrain_size), cell=c.cell, resistance=c.resistance,
         relaxation=c.relaxation, conveyor=c.conveyor, physics_hz=c.physics_hz, out_dir=c.out_dir,

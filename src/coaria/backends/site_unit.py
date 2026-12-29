@@ -10,7 +10,7 @@ from __future__ import annotations
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -20,6 +20,16 @@ import numpy as np
 from coaria.backends.parts.tool import lift_tool, tool_pose, tool_step
 from coaria.backends.parts.truck_body import cad_truck_wheel_q
 from coaria.backends.parts.util import _np, _rot_x, _rot_y, _rot_z, _write_atomic
+from coaria.core.joint_response import (
+    NO_RESPONSE,
+    TRAVEL,
+    CommandResponse,
+    ResponseChannel,
+    actuator_config,
+    drive_channel,
+    torque_channel,
+    velocity_channel,
+)
 from coaria.core.naming import normalize_motion
 from coaria.robots.site_commands import SiteDriveCommand, SiteJointCommand, SiteState
 from coaria.terrain.heightfield import BucketPose, StepReport
@@ -69,6 +79,7 @@ class SiteUnit(ABC):
     v: float
     w: float
     q: dict[str, float]  # joints by URDF name
+    response: CommandResponse | None = None  # `cfg.actuators`; None: the commands act at once
     v_ref: float  # ramped travel speed / yaw rate demand of the dynamic machine
     w_ref: float
     cmd: SiteDriveCommand | SiteJointCommand
@@ -83,6 +94,7 @@ class SiteUnit(ABC):
         self.dt = 1.0 / cfg.physics_hz
         # set by the host: no T0 tool interaction this tick (`interact`)
         self.tool_off: Callable[[], bool] | None = None
+        self.response = self._make_response()
         self.vessel: VesselLoad | None = None  # bed load: made and changed by the host
         self.phys: Any = None  # PhysicalSiteCrawler / PhysicalSiteTruck, once the scene has it
         self._T_phys: np.ndarray | None = None  # base pose of the last `sync`
@@ -102,6 +114,8 @@ class SiteUnit(ABC):
         for role, val in c.init_joints.items():
             self.q[self.spec.joints[role]] = float(val)
         self.cmd = SiteDriveCommand()
+        if self.response is not None:
+            self.response.clear()
         self.gt = SiteGroundTruth()
         self.place_base(terrain)
         self.track_tool()
@@ -274,10 +288,58 @@ class SiteUnit(ABC):
                              "--site-motion dynamic), or set their mode to position / "
                              "velocity")
 
-    def travel_and_rates(self) -> tuple[float, float, dict]:
-        """Travel speed / yaw-rate demand and work-joint rates by role of the current command
-        (a SiteJointCommand: the wheel / track speeds as skid steering, `site_joint.drive_layout`)."""
+    def _make_response(self) -> CommandResponse | None:
+        """The response of `cfg.actuators`, None for the model "none". Channels: the work joints,
+        then the travel speed and yaw rate ("drive", a SiteDriveCommand) or the wheels / tracks
+        ("joint", a SiteJointCommand)."""
+        config = actuator_config(self.cfg.actuators)
+        if config.model == NO_RESPONSE:
+            return None
+        from coaria.backends.site_joint import drive_layout, is_joint_site_machine
+        s = self.spec
+        forms = {"drive": [*(velocity_channel(j, r, float(s.joint_speed[r]))
+                             for r, j in s.joints.items()),
+                           velocity_channel("speed", TRAVEL, float(s.max_speed)),
+                           velocity_channel("yaw_rate", TRAVEL, float(s.max_yaw_rate))]}
+        if is_joint_site_machine(self.cfg.machine):
+            lay = drive_layout(self.cfg.machine)
+            self._drives = lay
+            modes, joints = self.joint_modes(), []
+            for r, j in s.joints.items():
+                if modes[r] == "position":
+                    lo, hi = self.kin.limits(j)
+                    joints.append(ResponseChannel(j, r, "position", float(lo), float(hi)))
+                elif modes[r] == "torque":
+                    joints.append(torque_channel(j, r))
+                else:
+                    joints.append(velocity_channel(j, r, float(s.joint_speed[r])))
+            forms["joint"] = [*joints, *(drive_channel(n, float(lay.limit))
+                                         for n in lay.names)]
+        return CommandResponse(config, self.cfg.machine, forms)
+
+    def acting_command(self, dt: float) -> SiteDriveCommand | SiteJointCommand:
+        """The command that acts in this tick: `cmd` after the response of the machine. Once per
+        tick."""
         c = self.cmd
+        if self.response is None:
+            return c
+        if isinstance(c, SiteJointCommand):
+            speed = zip(self._drives.names, self.drive_velocity(self._drives), strict=True)
+            u = self.response.step("joint", c.rates, self.q, dict(speed), dt, c.hold)
+            return replace(c, rates={n: x for n, x in u.items() if x is not None},
+                           held=frozenset(n for n, x in u.items() if x is None))
+        joints = self.spec.joints
+        u = self.response.step(
+            "drive", {"speed": c.v, "yaw_rate": c.yaw_rate,
+                      **{joints[r]: x for r, x in c.joint_rates.items()}},
+            self.q, {"speed": self.v, "yaw_rate": self.w}, dt)
+        return replace(c, v=u["speed"], yaw_rate=u["yaw_rate"],
+                       joint_rates={r: u[j] for r, j in joints.items()})
+
+    def travel_and_rates(self, c: SiteDriveCommand | SiteJointCommand
+                         ) -> tuple[float, float, dict]:
+        """Travel speed / yaw-rate demand and work-joint rates by role of the command `c`
+        (a SiteJointCommand: the wheel / track speeds as skid steering, `site_joint.drive_layout`)."""
         if not isinstance(c, SiteJointCommand):
             return c.v, c.yaw_rate, c.joint_rates
         from coaria.backends.site_joint import drive_layout, drive_travel
@@ -288,7 +350,8 @@ class SiteUnit(ABC):
             for role, val in rates.items():
                 if modes[role] == "position":
                     q = self.q[self.spec.joints[role]]
-                    rates[role] = 0.0 if c.hold else (val - q) / self.dt
+                    held = c.hold or self.spec.joints[role] in c.held
+                    rates[role] = 0.0 if held else (val - q) / self.dt
         return v, w, rates
 
 
@@ -302,7 +365,7 @@ class KinematicSiteUnit(SiteUnit):
         `send`. The host advances `t`."""
         t0 = time.perf_counter()
         s = self.spec
-        v_c, w_c, joint_rates = self.travel_and_rates()
+        v_c, w_c, joint_rates = self.travel_and_rates(self.acting_command(dt))
         # travel: speed / yaw-rate limits and a 0.8 m/s^2, 0.6 rad/s^2 ramp
         v_t = float(np.clip(v_c, -s.max_speed, s.max_speed))
         w_t = float(np.clip(w_c, -s.max_yaw_rate, s.max_yaw_rate))
@@ -407,7 +470,7 @@ class CrawlerUnit(DynamicSiteUnit):
         joint targets. `t_ns` is not used: a site command holds until the next `send`. The host
         advances `t`."""
         t0 = time.perf_counter()
-        s, c, ph = self.spec, self.cmd, self.phys
+        s, c, ph = self.spec, self.acting_command(dt), self.phys
         joint = isinstance(c, SiteJointCommand)
         custom = joint and s.kind == "custom"
         if custom:  # per-joint drive modes, the locomotion type's drives
@@ -429,8 +492,8 @@ class CrawlerUnit(DynamicSiteUnit):
         ph.reaction(self.last, pose, self.edge, dt, terrain.last_resistance)
         if custom:
             from coaria.backends.site_joint import drive_layout
-            ph.command_drive(drive_layout(self.cfg.machine), c.rates, values, c.hold, self.w,
-                             dt)
+            hold = c.hold if c.hold or not c.held else [s.joints[r] in c.held for r in ph.roles]
+            ph.command_drive(drive_layout(self.cfg.machine), c.rates, values, hold, self.w, dt)
         elif joint:
             ph.command_tracks(*tracks, rates, dt)
         else:
@@ -477,7 +540,7 @@ class TruckUnit(DynamicSiteUnit):
         no tool, `terrain` is not used; nor is `t_ns`: a site command holds until the next
         `send`. The host advances `t`."""
         t0 = time.perf_counter()
-        s, c = self.spec, self.cmd
+        s, c = self.spec, self.acting_command(dt)
         lim = s.joint_speed["vessel"]
         if isinstance(c, SiteJointCommand):  # the wheel speeds as they are
             from coaria.backends.site_joint import drive_layout
