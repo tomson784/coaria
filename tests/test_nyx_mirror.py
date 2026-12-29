@@ -58,11 +58,11 @@ def test_arena_refuses_more_than_its_budget():
 
 
 @pytest.mark.parametrize(("option", "text"), [
-    ({"motion": "kinematic"}, "kinematic"), ({"grain_pool": 10}, "grain_pool"),
-    ({"render_mode": "async"}, "async"), ({"show_viewer": True}, "show_viewer")])
+    ({"granular": "mpm", "device": "gpu"}, "mpm"), ({"render_mode": "async"}, "async"),
+    ({"show_viewer": True}, "show_viewer")])
 def test_wheel_loader_refuses_what_nyx_does_not_draw(option, text):
     from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfig
-    with pytest.raises(ValueError, match=text):
+    with pytest.raises(ValueError, match=f"'nyx' is experimental.*{text}"):
         GenesisWheelLoaderBackend(GenesisWLConfig(cameras=("ego",), renderer="nyx", **option))
 
 

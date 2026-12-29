@@ -1,5 +1,5 @@
-"""The scenes behind `GenesisWheelLoaderBackend`: which class a configuration takes, what the host
-hands over, and the same results as the class with one scene of its own."""
+"""The scene behind `GenesisWheelLoaderBackend` (`wl_scene.LoaderScene`): what the backend hands
+over, two episodes, the pictures."""
 from __future__ import annotations
 
 import dataclasses
@@ -14,7 +14,6 @@ pytest.importorskip("trimesh")
 import numpy as np
 
 from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfig
-from coaria.backends.wl_own_scene import OwnSceneLoader
 from coaria.core.contracts import Action
 from coaria.robots.wheel_loader import MODELS
 
@@ -36,9 +35,8 @@ def test_a_device_is_the_cpu_or_the_gpu(tmp_path):
         GenesisWheelLoaderBackend(_cfg(tmp_path, device="cuda"))
 
 
-def test_without_a_configuration_and_the_own_scene_made_directly(tmp_path):
-    assert type(GenesisWheelLoaderBackend()) is GenesisWheelLoaderBackend
-    assert type(OwnSceneLoader(_cfg(tmp_path))) is OwnSceneLoader
+def test_without_a_configuration():
+    assert GenesisWheelLoaderBackend().cfg.model == GenesisWLConfig().model
 
 
 def test_a_kinematic_loader_without_pictures_needs_no_genesis(tmp_path):
@@ -97,33 +95,29 @@ def test_grain_options_follow_the_configuration(tmp_path):
 @pytest.mark.parametrize("kw", [
     {"motion": "dynamic", "resistance": "simple"}, {"motion": "dynamic"}, {"motion": "kinematic"}],
     ids=["dynamic-simple", "dynamic", "kinematic"])
-def test_the_same_run_as_with_a_scene_of_its_own(tmp_path, kw):
-    """From close to the pile, so that the bucket digs and grains spawn; two episodes."""
+def test_a_second_episode_repeats_the_first(tmp_path, kw):
+    """From close to the pile, so that the bucket digs and grains spawn."""
     pytest.importorskip("genesis")
-    runs = []
-    for cls in (OwnSceneLoader, GenesisWheelLoaderBackend):
-        be = cls(_cfg(tmp_path, grain_pool=8, material="crushed_stone", pile_center=(10.0, 0.0),
-                      **kw))
-        be.connect()
-        rec = []
-        for episode in range(2):
-            obs = be.reset()
-            for k in range(60):
-                obs = _drive(be, k, boom=0.0 if k < 40 else 0.3)
-            rec.append((dataclasses.astuple(obs.state), be.terrain.height.copy(),
-                        be.gt.payload_volume, be.gt.total_volume, dict(be.grains.stats)))
-        be.disconnect()
-        runs.append(rec)
-    assert runs[0][0][2] > 0.0 and runs[0][0][4]["spawned"] > 0
-    for a, b in zip(*runs, strict=True):
-        assert a[0] == b[0] and np.array_equal(a[1], b[1]) and a[2:] == b[2:]
+    be = GenesisWheelLoaderBackend(_cfg(tmp_path, grain_pool=8, material="crushed_stone",
+                                        pile_center=(10.0, 0.0), **kw))
+    be.connect()
+    rec = []
+    for _ in range(2):
+        obs = be.reset()
+        for k in range(60):
+            obs = _drive(be, k, boom=0.0 if k < 40 else 0.3)
+        rec.append((dataclasses.astuple(obs.state), be.terrain.height.copy(),
+                    be.gt.payload_volume, be.gt.total_volume, dict(be.grains.stats)))
+    be.disconnect()
+    a, b = rec
+    assert a[2] > 0.0 and a[4]["spawned"] > 0
+    assert a[0] == b[0] and np.array_equal(a[1], b[1]) and a[2:] == b[2:]
 
 
-@pytest.mark.parametrize("cls", [GenesisWheelLoaderBackend, OwnSceneLoader])
-def test_the_pictures_show_a_kinematic_machine_without_grains_moving(tmp_path, cls):
+def test_the_pictures_show_a_kinematic_machine_without_grains_moving(tmp_path):
     pytest.importorskip("genesis")
-    be = cls(_cfg(tmp_path, motion="kinematic", grain_pool=0, cameras=("side",),
-                  camera_res=(160, 96)))
+    be = GenesisWheelLoaderBackend(_cfg(tmp_path, motion="kinematic", grain_pool=0,
+                                        cameras=("side",), camera_res=(160, 96)))
     be.connect()
     first = be._frames["side"][0].copy()
     for k in range(20):

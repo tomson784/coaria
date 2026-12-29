@@ -490,7 +490,6 @@ class GenesisWheelLoaderBackend:
 
     patch = None  # the particles (`genesis_granular.GenesisParticlePatch`), from the build on
     _host = None  # LoaderScene, made by `_build`
-    _drawn_apart = True  # the drawn scene is never stepped: its poses are read again per picture
 
     @property
     def rocks(self) -> GrainPool | None:
@@ -726,7 +725,6 @@ class GenesisWheelLoaderBackend:
         from coaria.backends.render_setup import quality_of, refuse_with_nyx
         c = self.cfg
         refuse_with_nyx(quality_of(c), {
-            "motion='kinematic'": self.kinematic, "grain_pool": bool(c.grain_pool),
             f"granular={c.granular!r}": c.granular != "t0",
             "render_mode='async'": c.render_mode == "async", "show_viewer": c.show_viewer})
 
@@ -1423,11 +1421,11 @@ class GenesisWheelLoaderBackend:
         self._pose_display()
         if self.cfg.render_mode == "deferred":
             self.flush_render()  # the images of the previous camera tick (GPU done by now)
-            now = self.vis.render_submit(self._camera_poses(), self._drawn_apart)
+            now = self.vis.render_submit(self._camera_poses())
             self._deferred = (stamp, t_cap)
             self._take_frames(now, stamp, t_cap)  # reads that cannot be deferred (depth)
             return
-        self._take_frames(self.vis.render(self._camera_poses(), self._drawn_apart), stamp, t_cap)
+        self._take_frames(self.vis.render(self._camera_poses()), stamp, t_cap)
 
     def _take_frames(self, frames: dict, stamp: Stamp, t_cap: float) -> None:
         depths = self._take_depths(frames)

@@ -258,8 +258,6 @@ class FleetSimulator:
     """The four machines of the demo in a `MachineScene` (`fleet_scene.FleetScene`), under the
     commands of a `policies.fleet_demo.FleetDirector`."""
 
-    mirror = None  # what a renderer other than the rasterizer draws from: `OwnSceneFleet`
-
     def __init__(self, cfg: FleetConfig) -> None:
         if cfg.loader not in MODELS:
             raise ValueError(f"unknown wheel loader model {cfg.loader!r} (choose from "

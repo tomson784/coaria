@@ -2,7 +2,7 @@
 
 One implementation for both render modes:
 - "sync" / "deferred": drawn into the scene of `coaria.backends.wl_scene.LoaderView`, which is
-  never stepped, or into the one scene of `coaria.backends.wl_own_scene`.
+  never stepped.
 - "async": drawn into a visual-only scene in the render worker process
   (`coaria.backends.wl_render_worker`), from a state snapshot sent by the physics process.
 
@@ -318,7 +318,7 @@ class WLVisuals:
                 pos, look, *up = poses[name]
                 cam.set_pose(pos=pos, lookat=look, up=tuple(up[0]) if up else (0.0, 0.0, 1.0))
 
-    def render_submit(self, poses: dict, sync_scene: bool = False) -> dict[str, np.ndarray]:
+    def render_submit(self, poses: dict) -> dict[str, np.ndarray]:
         """Draw every camera with its colour read deferred (`deferred_readback`); the images
         come from `render_collect`. Cameras whose read cannot be deferred (depth for the
         sensor model, ray tracer) are returned now."""
@@ -328,7 +328,7 @@ class WLVisuals:
             pos, look, *up = poses[name]
             if self.quality.renderer != "nyx":
                 cam.set_pose(pos=pos, lookat=look, up=tuple(up[0]) if up else (0.0, 0.0, 1.0))
-            img = self.pipe.submit(name, cam, force_render=sync_scene and k == 0)
+            img = self.pipe.submit(name, cam, force_render=k == 0)
             if img is not None:
                 now[name] = img
         return now
@@ -349,9 +349,9 @@ class WLVisuals:
         from coaria.backends.deferred_readback import discard
         return sum(discard(cam) for cam in self.cams.values())
 
-    def render(self, poses: dict, sync_scene: bool = False) -> dict[str, np.ndarray]:
-        """RGB of every camera. sync_scene: force the renderer to re-read the entity poses
-        (a visual-only scene is never stepped, so Genesis would keep the cached poses)."""
+    def render(self, poses: dict) -> dict[str, np.ndarray]:
+        """RGB of every camera. The first one makes the renderer read the entity poses again: the
+        drawn scene is never stepped, so Genesis would keep the cached ones."""
         out = {}
         self._pose_nyx(poses)
         for k, (name, cam) in enumerate(self.cams.items()):
@@ -360,5 +360,5 @@ class WLVisuals:
             # depended on the history of poses (and differed between sync and async scenes)
             if self.quality.renderer != "nyx":
                 cam.set_pose(pos=pos, lookat=look, up=tuple(up[0]) if up else (0.0, 0.0, 1.0))
-            out[name] = self.pipe.render(name, cam, force_render=sync_scene and k == 0)
+            out[name] = self.pipe.render(name, cam, force_render=k == 0)
         return out

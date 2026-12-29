@@ -87,11 +87,11 @@ class PhysicalLoader(LoaderBody):
 
     # -- build
     def add_entities(self, scene, gs, hollow_bucket: bool, particles: bool = False,
-                     couple: bool = False, visible: bool = True) -> None:
-        """visible: False when another scene draws the machine. particles: the scene has an MPM patch. couple: this loader's tool uses
-        it, so the machine couples with the particles itself (genesis_wl's physical dig: the
-        hollow bucket, wheels and body, `coup_friction` 0.5; no proxy); else it does not couple
-        (`needs_coup=False`). The support boxes never couple (genesis_wl)."""
+                     couple: bool = False) -> None:
+        """The bodies are not drawn here. particles: the scene has an MPM patch. couple: this
+        loader's tool uses it, so the machine couples with the particles itself (genesis_wl's
+        physical dig: the hollow bucket, wheels and body, `coup_friction` 0.5; no proxy); else it
+        does not couple (`needs_coup=False`). The support boxes never couple (genesis_wl)."""
         s = self.spec
         x, y, yaw = self.cfg.start
         self._urdf_sim = s.urdf_path(self.out_dir / "urdf", hollow_bucket=hollow_bucket)
@@ -101,7 +101,7 @@ class PhysicalLoader(LoaderBody):
                    else gs.materials.Rigid(needs_coup=False)}
             smat = {"material": gs.materials.Rigid(needs_coup=False)}
         self.entity = scene.add_entity(gs.morphs.URDF(file=str(self._urdf_sim),
-                                                      visualization=visible,
+                                                      visualization=False,
                                                       pos=(x, y, s.spawn_height),
                                                       euler=(0.0, 0.0, math.degrees(yaw))),
                                        **mat)

@@ -302,7 +302,7 @@ class SceneMachine(MachineLink):
         from coaria.backends.site_physical import add_tool_affinity
         u = self.unit
         if self.kind == WHEEL_LOADER:
-            u.add_entities(scene, gs, hollow_bucket=hollow_bucket, visible=False,
+            u.add_entities(scene, gs, hollow_bucket=hollow_bucket,
                            particles=couple is not None, couple=bool(couple))
             add_tool_affinity(u.entity)
         else:

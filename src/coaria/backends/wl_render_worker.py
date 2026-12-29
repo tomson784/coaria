@@ -263,7 +263,7 @@ def _worker_main(cfg, conn, height_name: str, height_shape, frame_names: dict,
         shm_d = {n: _attach(s) for n, s in (depth_names or {}).items()}
         out_d = {n: np.ndarray((h, w), np.float32, buffer=s.buf) for n, s in shm_d.items()}
         # warm-up: compile shaders and upload the static meshes before the first real frame
-        vis.render({n: (np.array([0.0, -15.0, 5.0]), np.zeros(3)) for n in cfg.cameras}, True)
+        vis.render({n: (np.array([0.0, -15.0, 5.0]), np.zeros(3)) for n in cfg.cameras})
         conn.send(("ready", time.perf_counter() - t0))
         while True:
             snap = conn.recv()
@@ -288,7 +288,7 @@ def _worker_main(cfg, conn, height_name: str, height_shape, frame_names: dict,
             R, o = snap["bucket"]
             vis.draw(terrain, BucketPose(o, R), truck, snap["now"], force=snap["force"])
             t2 = time.perf_counter()
-            frames = vis.render(snap["cams"], sync_scene=True)
+            frames = vis.render(snap["cams"])
             t3 = time.perf_counter()
             for n, rgb in frames.items():
                 out[n][...] = rgb

@@ -101,6 +101,28 @@ def test_only_the_active_grains_are_drawn(tmp_path, mirrors):
     assert mirrors[0].hidden == {id(e) for e, on in zip(drawn, active, strict=True) if not on}
 
 
+@pytest.mark.parametrize("motion", ["kinematic", "dynamic"])
+def test_a_wheel_loader_with_grains_in_both_motion_models(tmp_path, mirrors, motion):
+    from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfig
+    from coaria.core.contracts import Action
+    wl = GenesisWheelLoaderBackend(GenesisWLConfig(
+        model="cad_wl", motion=motion, grain_pool=6, cameras=("side",), renderer="nyx",
+        camera_res=(96, 64), scenery=False, out_dir=str(tmp_path)))
+    wl.connect()
+    wl.reset(seed=0)
+    first = wl._frames["side"][0].copy()
+    for k in range(20):
+        st = wl._stamp()
+        wl.send_action(Action(st, st.ns + 100_000_000, k, 2.0, 0.0, 0.0, 0.0))
+        wl.step(5)
+    assert (np.abs(wl._frames["side"][0].astype(int) - first) > 20).any(axis=-1).sum() > 20
+    m, = mirrors
+    drawn, active = wl._host.view._drawn_grains.entities, wl.grains.active
+    assert len(drawn) == 6 and not active.all()
+    assert m.hidden == {id(e) for e, on in zip(drawn, active, strict=True) if not on}
+    wl.disconnect()
+
+
 def test_the_single_machine_backends_and_the_fleet_draw_with_nyx(tmp_path, mirrors):
     from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
     from coaria.backends.genesis_site import SiteSimulator

@@ -274,8 +274,6 @@ class SiteSimulator:
         self._built = False
         self._last_render_tick = -(10 ** 9)
         self.conveyor_on = False
-        # switches the T0 interaction of the tool off from outside: a callable, or None
-        self.t0_tool_off = None
         if cfg.depth_cameras:
             from coaria.rendering.depth_image import depth_refusal, validate_depth_cameras
             validate_depth_cameras(cfg.depth_cameras, cfg.cameras)
@@ -437,8 +435,7 @@ class SiteSimulator:
                                     "be taken.")
 
     # ------------------------------------------------------------------ the scene
-    # `site_scene.SiteScene`, a `MachineScene` with this machine alone. `OwnSceneSite` replaces
-    # this part.
+    # `site_scene.SiteScene`, a `MachineScene` with this machine alone
     def _make(self) -> None:
         from coaria.backends.site_scene import SiteScene
         self._host = SiteScene(self)
@@ -551,8 +548,6 @@ class SiteSimulator:
 
     def _t0_tool_suppressed(self) -> bool:
         """No T0 tool interaction in this tick."""
-        if self.t0_tool_off is not None and self.t0_tool_off():
-            return True
         return self._host.tool_off()
 
     def dynamic_summary(self) -> dict | None:

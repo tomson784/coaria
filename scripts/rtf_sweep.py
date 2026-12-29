@@ -786,19 +786,17 @@ def validate_inprocess(runs: list[Run]) -> list[tuple[str, str]]:
     import numpy as np
 
     sys.path.insert(0, str(REPO / "src"))
-    from coaria.backends.fleet_own_scene import OwnSceneFleet
     from coaria.backends.genesis_fleet import FleetSimulator
     from coaria.backends.genesis_site import SiteSimulator
     from coaria.backends.genesis_wl import GenesisWheelLoaderBackend
-    from coaria.backends.site_own_scene import OwnSceneSite
 
     def stop(*a, **k):
         raise _DryStop()
 
     GenesisWheelLoaderBackend.connect = stop
-    SiteSimulator._build = OwnSceneSite._build = stop
-    FleetSimulator._build = OwnSceneFleet._build = stop
-    FleetSimulator._render = OwnSceneFleet._render = stop
+    SiteSimulator._build = stop
+    FleetSimulator._build = stop
+    FleetSimulator._render = stop
     np.save = stop
     errors = []
     cwd = os.getcwd()

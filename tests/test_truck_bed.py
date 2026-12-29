@@ -188,13 +188,7 @@ def _wl(bed, terrain, grains=None, kinematic=False):
     return be
 
 
-def _truck(name, bed):
-    return SimpleNamespace(name=f"truck_{name}", T=bed.T, load=bed.load, spec=bed.spec)
-
-
-def test_the_loads_of_the_two_scenes_relax_at_their_own_pace():
-    pytest.importorskip("trimesh")
-    from coaria.backends.fleet_own_scene import OwnSceneFleet
+def test_the_bed_loads_relax_at_their_own_pace():
     two, three = _settled("far", 2, 0.3), _settled("far", 3, 0.3)
     assert abs(two[2] - three[2]) > 1e-3 and two[2] > 0.1  # the count matters here
     bed, t = _bed("far", 6.0), _terrain()
@@ -205,16 +199,17 @@ def test_the_loads_of_the_two_scenes_relax_at_their_own_pace():
     np.testing.assert_allclose(t.height, three[1].height, atol=1e-12)
     assert be.gt.truck_rim_overflow == pytest.approx(three[2], abs=1e-12)
 
-    bed, t = _bed("far", 6.0), _terrain()
-    sim = SimpleNamespace(terrain=t, stats={})
-    OwnSceneFleet._settle_load(sim, _truck("a", _bed("a")))
-    assert sim.stats == {}  # nothing went over a wall: no entry
-    for _ in range(3):
-        OwnSceneFleet._settle_load(sim, _truck("b", bed))
-    _same_load(bed.load, two[0].load)
-    np.testing.assert_allclose(t.height, two[1].height, atol=1e-12)
-    assert sim.stats == {"rim_overflow": pytest.approx(two[2], abs=1e-12),
-                         "rim_overflow_truck_b": pytest.approx(two[2], abs=1e-12)}
+    bed, ref, t, tr = _hinged(), _hinged(), _terrain(), _terrain()
+    for b in (bed, ref):  # against a side board, over its top
+        b.load.add_segment(np.array([1.0, -0.95]), np.array([3.6, -0.95]), 6.0)
+    bed.settle_every, over = 5, 0.0
+    for k in range(11):  # in ticks 0, 5 and 10
+        bed.tick(0.01, t)
+        if k % 5 == 0:
+            over += settle_bed(ref, tr, iterations=2, rate=0.3)
+        _same_load(bed.load, ref.load)
+    np.testing.assert_allclose(t.height, tr.height, atol=1e-12)
+    assert bed.overflow == pytest.approx(over, abs=1e-12) and over > 0.1
 
 
 class _Pool:
@@ -254,35 +249,6 @@ def test_wheel_loader_spill_counts_and_grain_hook(kinematic):
     assert bed.load.volume == pytest.approx(2 * taken + 2e-3, abs=1e-12)
 
 
-def test_every_fleet_truck_takes_its_spill_and_its_grains():
-    pytest.importorskip("trimesh")
-    from coaria.backends.fleet_own_scene import OwnSceneFleet
-    trucks = [_truck("a", _bed("a")), _truck("b", _bed("far"))]
-    sim = object.__new__(OwnSceneFleet)
-    sim.trucks, sim.material, sim.terrain, sim.pool = trucks, SOIL, _terrain(), _Pool()
-    sim.stats, sim._proxy_targets = {}, dict
-    sim._pool_attach()
-    sink, vessel = sim.terrain.spill_sink, sim.pool.vessel_sink
-    for k, name in enumerate(("a", "far")):
-        x, y, yaw = POSES[name]
-        load = trucks[k].load
-        assert sink(0.4, BUCKET, _spill_pose(x, y, yaw)) == pytest.approx(0.4)
-        assert load.volume == pytest.approx(0.4, abs=1e-12)
-        assert vessel(np.array([x, y, FLOOR + 0.1]), 2e-3) is True
-        assert load.volume == pytest.approx(0.402, abs=1e-12)
-    assert sim.pool.offered == [] and sim.stats == {}
-    beside, away = _spill_pose(2.0, 3.0), _spill_pose(-6.0, 6.0)
-    _, (missed,), _ = _ref_spill([_bed("a")], 0.4, beside)
-    assert sink(0.4, BUCKET, beside) == 0.0
-    assert sink(0.4, BUCKET, beside) == 0.0
-    assert sim.stats == {"side_spill": pytest.approx(2 * missed)}
-    assert sink(0.4, BUCKET, away) == pytest.approx(0.2)
-    (_, pose), = sim.pool.offered
-    assert np.array_equal(pose.velocity, _calm_pose(away).velocity)
-    assert vessel(np.array([2.0, 8.0, FLOOR]), 2e-3) is False
-    assert sim.pool_log["to_bed"] == {"truck_a": 1, "truck_b": 1}
-
-
 def test_fleet_reset_hooks_both_trucks_to_the_terrain(tmp_path, monkeypatch):
     pytest.importorskip("trimesh")
     from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
@@ -294,6 +260,7 @@ def test_fleet_reset_hooks_both_trucks_to_the_terrain(tmp_path, monkeypatch):
     sim = FleetSimulator(FleetConfig(grain_pool=0, scenery=False, out_dir=str(tmp_path),
                                      **{"motion": "kinematic", **machines}))
     for tr in sim.trucks:
+        assert tr.bed.settle_every == 5  # at the rate of the slopes
         T = tr.T
         pose = _spill_pose(T[0, 3], T[1, 3], np.arctan2(T[1, 0], T[0, 0]))
         assert sim.terrain.spill_sink(0.4, BUCKET, pose) == pytest.approx(0.4)

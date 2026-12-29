@@ -40,16 +40,22 @@ class _Scene:
         self.moved.append((objs, poses))
 
 
-def _fake_fleet():
-    from coaria.backends.fleet_own_scene import OwnSceneFleet
-    f = SimpleNamespace(mirror=None, _dbg={}, _dbg_sig={}, _dbg_T={}, scene=_Scene())
-    f._replace = OwnSceneFleet._replace.__get__(f)
-    f._place = OwnSceneFleet._place.__get__(f)
-    return f
+def _view():
+    """A `SceneView` with nothing but its scene."""
+    from coaria.backends.scene_view import SceneView
+    v = object.__new__(SceneView)
+    v.scene, v.mirror, v._drawn, v._drawn_T, v._drawn_sig = _Scene(), None, {}, {}, {}
+    return v
+
+
+def _place(v, key, same, build, T):
+    from coaria.backends.parts.scene_draw import place_mesh
+    place_mesh(v.scene, v.mirror, v._drawn, v._drawn_T, v._drawn_sig, key, same, build, T,
+               v._replace)
 
 
 def test_place_rebuilds_only_when_signature_changes():
-    f = _fake_fleet()
+    f = _view()
     T0, T1 = np.eye(4), np.eye(4)
     T1[:3, 3] = (1.0, 2.0, 3.0)
     built = []
@@ -60,26 +66,29 @@ def test_place_rebuilds_only_when_signature_changes():
             return f"mesh{sig}", sig
         return b
 
-    f._place("pay", lambda s: s == 1, build(1), T0)
+    _place(f, "pay", lambda s: s == 1, build(1), T0)
     assert built == [1] and len(f.scene.drawn) == 1
-    f._place("pay", lambda s: s == 1, build(1), T0)  # same pose: nothing
+    _place(f, "pay", lambda s: s == 1, build(1), T0)  # same pose: nothing
     assert built == [1] and not f.scene.moved
-    f._place("pay", lambda s: s == 1, build(1), T1)  # moved: re-posed, not rebuilt
+    _place(f, "pay", lambda s: s == 1, build(1), T1)  # moved: re-posed, not rebuilt
     assert built == [1] and len(f.scene.moved) == 1
     assert np.array_equal(f.scene.moved[0][1][0], T1)
-    f._place("pay", lambda s: s == 2, build(2), T1)  # changed: rebuilt
+    _place(f, "pay", lambda s: s == 2, build(2), T1)  # changed: rebuilt
     assert built == [1, 2] and len(f.scene.drawn) == 2 and len(f.scene.cleared) == 1
-    f._replace("pay", None)  # removed: the next _place builds again
-    f._place("pay", lambda s: True, build(3), T1)
+    f._replace("pay", None)  # removed: the next one is built again
+    _place(f, "pay", lambda s: True, build(3), T1)
     assert built == [1, 2, 3]
+    f._replace("pay", "other", T1)  # drawn directly: not taken for a kept one
+    _place(f, "pay", lambda s: True, build(4), T1)
+    assert built == [1, 2, 3, 4]
 
 
 def test_place_with_mirror_always_builds():
-    f = _fake_fleet()
+    f = _view()
     calls = []
     f.mirror = SimpleNamespace(set=lambda k, m, T: calls.append(k))
     for _ in range(2):
-        f._place("pay", lambda s: True, lambda: ("m", 0), np.eye(4))
+        _place(f, "pay", lambda s: True, lambda: ("m", 0), np.eye(4))
     assert calls == ["pay", "pay"]
 
 

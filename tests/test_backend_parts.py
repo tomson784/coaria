@@ -21,27 +21,23 @@ PARTS = sorted((BACKENDS / "parts").glob("*.py"))
 HOST_IMPORTS = {
     "genesis_wl": {"wl_render_worker", "wl_scene", "wl_visuals"},
     "wl_scene": {"genesis_site", "machine_scene", "scene_physics", "scene_view", "wl_visuals"},
-    "wl_own_scene": {"genesis_wl", "wl_scene", "wl_visuals"},
     "wl_render_worker": {"wl_visuals"}, "wl_visuals": set(),
     "truck_scenario": {"genesis_wl"},
     "site_physical": {"site_joint"}, "site_joint": {"site_physical"},  # both ways, in functions
     "site_unit": {"site_joint", "site_physical"},
     "genesis_site": {"site_physical", "site_unit", "site_scene"},
     "site_scene": {"machine_scene", "scene_view"},
-    "site_own_scene": {"genesis_site", "site_physical", "site_unit"},
     "site_scenarios": {"genesis_site"},
     "fleet_physical": {"site_physical"},
     "genesis_fleet": {"fleet_scene", "genesis_site", "site_physical"},
     "fleet_scene": {"genesis_fleet", "machine_scene", "scene_physics", "scene_view",
                     "site_physical"},
-    "fleet_own_scene": {"fleet_physical", "genesis_fleet", "genesis_site", "site_physical",
-                        "site_unit"},
     "scene_view": set(), "scene_physics": {"site_physical"},
     "machine_scene": {"fleet_physical", "genesis_site", "scene_physics", "scene_view",
                       "site_joint", "site_physical", "site_scenarios", "site_unit"},
 }
 # imports in functions only, without which no module reaches itself: the body and the drive layout,
-# and the scene a simulator or wheel-loader backend picks
+# and the scene behind a simulator or the wheel-loader backend
 LAZY = {("site_physical", "site_joint"), ("site_joint", "site_physical"),
         ("genesis_site", "site_scene"), ("genesis_wl", "wl_scene"),
         ("genesis_fleet", "fleet_scene")}
@@ -120,10 +116,10 @@ def test_modules_the_parts_use_import_no_backend(name):
 
 
 def test_import_scanner():
-    f = BACKENDS / "fleet_own_scene.py"
-    assert "coaria.backends.genesis_site" in _imports(f, top_only=True)
-    assert "coaria.backends.fleet_physical" in _imports(f)  # imported in a function
-    assert "coaria.backends.fleet_physical" not in _imports(f, top_only=True)
+    f = BACKENDS / "fleet_scene.py"
+    assert "coaria.backends.genesis_fleet" in _imports(f, top_only=True)
+    assert "coaria.backends.site_physical" in _imports(f)  # imported in a function
+    assert "coaria.backends.site_physical" not in _imports(f, top_only=True)
     assert "coaria.backends.genesis_granular" in _imports(BACKENDS / "genesis_wl.py")  # relative
 
 
