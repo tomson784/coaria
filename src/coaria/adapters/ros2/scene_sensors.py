@@ -2,43 +2,43 @@
 
 | sensor        | topics                                                              |
 |---------------|---------------------------------------------------------------------|
-| camera        | `/<name>/sensors/camera/ego/image_raw`, `camera_info`, `frame_info` |
+| camera        | `/<name>/sensors/camera/ego/image_raw`, `camera_info`, `frame_info`; `depth` |
 | LiDAR         | `/<name>/sensors/lidar/<mount>`, `.../frame_info`                   |
-| suite         | `/<name>/sensors/<kind>/<sensor>`, `/<name>/machine_io/info`        |
+| suite         | `/<name>/sensors/<kind>/<sensor>`, `/<name>/machine_io/info`, `status` |
 | lockstep only | `/<name>/machine_io/sensor_sync` with a suite, else `/<name>/sensors/sync` |
 
-Messages as in `bridge` (`sensor_convert`, `machine_io.convert`); a header has the acquisition
+Messages as in `bridge` (`sensor_topics`); a header has the acquisition
 time and the frame `<name>/<frame>`, so that machines with the same sensors stay apart.
 
 lockstep: every frame of a step is published after its response, then the marker with the counts
 of this epoch. realtime: the latest image and cloud win (the replaced ones are counted); suite
-frames wait in a bounded queue (the dropped ones are counted)."""
+frames wait in a bounded queue (the dropped ones are counted). With a compressing transport the
+images are encoded and published by a thread of their own (`publish_images`), so that the encoder
+does not delay the feedback; in lockstep they go out with the other frames, before the marker."""
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Mapping
 from typing import NamedTuple
 
-from coaria.core.contracts import INTERFACE_VERSION, SensorFrame, Stamp
+from coaria.core.contracts import SensorFrame, Stamp
 from coaria.core.machine import MachineSchema
 from coaria.core.sensors import SensorSetup
+from coaria.rendering.depth_image import is_depth_frame
 
 from . import sensor_convert as sc
-from .bridge import (
-    CAMERA_RT_QOS,
-    INFO_QOS,
-    MAX_IO_STEP_TICKS,
-    SENSOR_QOS,
-    SENSOR_QUEUE_MIN,
-    SYNC_QOS,
-    camera_lockstep_qos,
-)
 from .buffers import LatestSlot
 from .camera_out import CAMERA_PREFIX, LIDAR_PREFIX
+from .qos import CAMERA_RT_QOS, camera_lockstep_qos
+from .sensor_topics import CameraTopics, LidarTopics, SuiteTopics, SyncTopic
+
+SENSOR_QUEUE_MAX = 2000  # suite frames of one machine that wait for the executor (realtime)
 
 
 class Item(NamedTuple):
     frame: SensorFrame
     sequence: int  # of this sensor in its epoch, from 0
+    depth: SensorFrame | None = None  # the depth image of the same state
 
 
 class MachineSensorTopics:
@@ -51,44 +51,48 @@ class MachineSensorTopics:
         self._seq: dict[str, int] = {}
         self._seq_epoch: int | None = None
         self._slots = {n: LatestSlot() for n in self.names if n not in self.specs}
-        self._queue: deque[Item] = deque(maxlen=SENSOR_QUEUE_MIN)
-        self.dropped = self.published = 0
+        self._queue: deque[Item] = deque(maxlen=SENSOR_QUEUE_MAX)
+        self.dropped = 0
+        self.apart = False  # the images have a thread of their own
         self._counts: dict[str, int] = {}
         self._epoch: int | None = None
+        self._suite = self._cam = self._lidar = self._sync = None  # `advertise`
 
-    def advertise(self, node, tick_ns: int, lockstep: bool, group) -> None:
-        from coaria_io_msgs.msg import MachineIoInfo, SensorFrameInfo, SensorSync
-        from sensor_msgs.msg import CameraInfo, Image, PointCloud2
-
-        def pub(kind, topic, qos):
-            return node.create_publisher(kind, topic, qos, callback_group=group)
-
+    def advertise(self, node, tick_ns: int, lockstep: bool, group, transport=None) -> None:
+        """`transport`: `camera_encode.CameraTransport` of the images, None: raw."""
         def qos(hz):
             return camera_lockstep_qos(tick_ns, hz) if lockstep else CAMERA_RT_QOS
-        ns, s = f"/{self.name}", self.setup
-        self._pub, self._info_pub, self._cam = {}, {}, {}
-        for n, spec in self.specs.items():
-            self._pub[n] = pub(self.cv.MSG_TYPES[spec.type], self.cv.sensor_topic(ns, spec),
-                               SENSOR_QOS)
-        for c, d in s.cameras.items():
-            n, q = f"{CAMERA_PREFIX}{c}", qos(s.camera_hz)
-            self._pub[n] = pub(Image, sc.camera_topic(ns, c, "image_raw"), q)
-            self._info_pub[n] = pub(SensorFrameInfo, sc.camera_topic(ns, c, "frame_info"), q)
-            self._cam[n] = (pub(CameraInfo, sc.camera_topic(ns, c, "camera_info"), q),
-                            sc.camera_info_fields(d["K"], d["res"]))
-        for x in s.lidars:
-            n, q, topic = f"{LIDAR_PREFIX}{x}", qos(s.lidar_hz), sc.lidar_topic(ns, x)
-            self._pub[n] = pub(PointCloud2, topic, q)
-            self._info_pub[n] = pub(SensorFrameInfo, f"{topic}/frame_info", q)
-        self._Sync = SensorSync
-        self._sync_pub = pub(SensorSync, f"{ns}/machine_io/sensor_sync" if s.suite
-                             else f"{ns}/sensors/sync", SYNC_QOS) if lockstep else None
-        self._io_pub = pub(MachineIoInfo, f"{ns}/machine_io/info", INFO_QOS) if s.suite else None
+        ns, s, frames = f"/{self.name}", self.setup, f"{self.name}/"
+        self._suite = (SuiteTopics(node, ns, s.suite, lockstep=lockstep, prefix=frames,
+                                   group=group) if s.suite else None)
+        self._cam = (CameraTopics(node, ns, s.cameras, s.camera_hz, qos(s.camera_hz),
+                                  transport=transport, depth=s.depth_cameras, prefix=frames,
+                                  group=group) if s.cameras else None)
+        self.apart = not lockstep and self._cam is not None and not self._cam.transport.raw
+        self._lidar = (LidarTopics(node, ns, s.lidars, qos(s.lidar_hz), prefix=frames,
+                                   group=group) if s.lidars else None)
+        if self._suite is not None:
+            self._sync = self._suite.sync
+        else:
+            self._sync = SyncTopic(node, f"{ns}/sensors/sync", group) if lockstep else None
 
-    def publish_info(self, stamp: Stamp) -> None:
-        if self._io_pub is not None:
-            self._io_pub.publish(self.cv.info_msg(None, self.setup.suite, INTERFACE_VERSION,
-                                                  f"/{self.name}", stamp.ns, schema=self.schema))
+    def publish_info(self, stamp: Stamp, remaps: Mapping[str, str] | None = None) -> None:
+        """`remaps`: the active topic remaps."""
+        if self._suite is not None:
+            self._suite.publish_info(stamp.ns, self.schema, topic_map=remaps)
+
+    def publish_status(self, health: Mapping[str, Mapping[str, int]], failed: str | None,
+                       commands: Mapping[str, int] | None = None, last_reject: str = "") -> None:
+        """`machine_io/status` of a machine with a suite. `commands`, `last_reject`: of its joint
+        converter."""
+        if self._suite is not None:
+            self._suite.publish_health(health, failed, overflow=self.dropped,
+                                       queue_max=SENSOR_QUEUE_MAX, commands=commands,
+                                       last_reject=last_reject)
+
+    def close(self) -> None:
+        if self._cam is not None:
+            self._cam.close()
 
     def transforms(self) -> list:
         """The mounts for /tf_static, with the frames of this machine."""
@@ -106,6 +110,9 @@ class MachineSensorTopics:
         for f in frames:
             if f.stamp.epoch != self._seq_epoch:
                 self._seq_epoch, self._seq = f.stamp.epoch, {}
+            if is_depth_frame(f):  # right after its image
+                out[-1] = out[-1]._replace(depth=f)
+                continue
             k = self._seq[f.name] = self._seq.get(f.name, -1) + 1
             out.append(Item(f, k))
         return out
@@ -125,7 +132,28 @@ class MachineSensorTopics:
         out = []
         while self._queue:
             out.append(self._queue.popleft())
-        return out + [it for s in self._slots.values() if (it := s.take()) is not None]
+        return out + self._latest(lambda n: not (self.apart and n.startswith(CAMERA_PREFIX)))
+
+    def _latest(self, wanted) -> list[Item]:
+        return [it for n, s in self._slots.items() if wanted(n) and (it := s.take()) is not None]
+
+    def publish_images(self, epoch: int) -> None:
+        """realtime with a compressing transport, on the thread of the images: the latest ones.
+        A reset during the encoding does not hold the image back; its frame_info has the epoch."""
+        for f, sequence, depth in self._latest(lambda n: n.startswith(CAMERA_PREFIX)):
+            if f.stamp.epoch == epoch:
+                self._cam.publish_frame(f.name.removeprefix(CAMERA_PREFIX), f, sequence, depth)
+
+    @property
+    def published(self) -> int:
+        """Frames published since the start."""
+        return ((self._suite.published if self._suite is not None else 0)
+                + sum(x.stats["published"] for x in (self._cam, self._lidar) if x is not None))
+
+    def image_stats(self) -> dict | None:
+        """The counters of a compressing transport (`sensor_topics.camera_counters`), else
+        None."""
+        return None if self._cam is None or self._cam.transport.raw else self._cam.stats
 
     @property
     def overwritten(self) -> int:
@@ -135,34 +163,21 @@ class MachineSensorTopics:
         """`items` of the epoch, then (lockstep) the marker of the step that ended at `ns`."""
         if epoch != self._epoch:
             self._epoch, self._counts = epoch, dict.fromkeys(self.names, 0)
-        for f, sequence in items:
-            if f.stamp.epoch != epoch:
+        for it in items:
+            if it.frame.stamp.epoch != epoch:
                 continue  # taken before a reset
-            self._publish_frame(f, sequence)
-            self._counts[f.name] += 1
-            self.published += 1
-        if self._sync_pub is not None:
-            m = self._Sync()
-            m.header.stamp = self.cv.ns_to_time(ns)
-            m.stamp_ns, m.epoch = ns, epoch
-            m.sensor_names, m.published = list(self._counts), list(self._counts.values())
-            self._sync_pub.publish(m)
+            self._publish_frame(*it)
+            self._counts[it.frame.name] += 1
+        if self._sync is not None:
+            self._sync.publish(ns, epoch, self._counts)
 
-    def _publish_frame(self, f: SensorFrame, sequence: int) -> None:
-        fid, ns = f"{self.name}/{f.frame_id}", f.stamp.ns
-        spec = self.specs.get(f.name)
-        if spec is not None:
-            msg = self.cv.frame_to_msg(f, spec)
-            msg.header.frame_id = fid
-            self._pub[f.name].publish(msg)
-            return
-        if f.name in self._cam:
-            pub, fields = self._cam[f.name]
-            self._pub[f.name].publish(sc.image_msg(f.payload, ns, fid))
-            pub.publish(sc.camera_info_msg(fields, ns, fid))
+    def _publish_frame(self, f: SensorFrame, sequence: int, depth: SensorFrame | None) -> None:
+        if f.name in self.specs:
+            self._suite.publish(f)
+        elif f.name.startswith(CAMERA_PREFIX):
+            self._cam.publish_frame(f.name.removeprefix(CAMERA_PREFIX), f, sequence, depth)
         else:
-            self._pub[f.name].publish(sc.pointcloud2_from_payload(f.payload, f.encoding, ns, fid))
-        self._info_pub[f.name].publish(sc.frame_info_msg(f.name, f.stamp.epoch, sequence, ns, fid))
+            self._lidar.publish_frame(f.name.removeprefix(LIDAR_PREFIX), f, sequence)
 
 
-__all__ = ["MAX_IO_STEP_TICKS", "Item", "MachineSensorTopics"]
+__all__ = ["Item", "MachineSensorTopics"]

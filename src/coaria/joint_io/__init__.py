@@ -10,8 +10,9 @@ signal into the joint command, on the simulator side, before Genesis:
         -> JointCommandConverter.convert   <- the part a developer replaces
         -> joint command (`converter.joint_schema`) -> Genesis (wheels, articulation, boom, ...)
 
-`ConvertingBackend` hosts a converter in front of a backend in control mode "joint"; the
-ROS 2 SIM bridge builds it with `--joint-converter`. Samples: `IdentityConverter` (the topic
+`ConvertingBackend` hosts a converter in front of a backend in control mode "joint",
+`ConvertingScene` in front of machines of a scene; the ROS 2 SIM bridges build them with
+`--joint-converter`. Samples: `IdentityConverter` (the topic
 carries the joint command itself) and `samples.wheel_loader_drive.WheelLoaderDriveSample`
 (vehicle speed and joint rates -> wheel spin and joint rates).
 
@@ -22,6 +23,7 @@ from __future__ import annotations
 from .converter import (
     CONVERTERS,
     ConvertingBackend,
+    ConvertingScene,
     IdentityConverter,
     JointCommandConverter,
     MachineInfo,
@@ -29,5 +31,5 @@ from .converter import (
     wheel_loader_info,
 )
 
-__all__ = ["CONVERTERS", "ConvertingBackend", "IdentityConverter", "JointCommandConverter",
-           "MachineInfo", "load_converter", "wheel_loader_info"]
+__all__ = ["CONVERTERS", "ConvertingBackend", "ConvertingScene", "IdentityConverter",
+           "JointCommandConverter", "MachineInfo", "load_converter", "wheel_loader_info"]

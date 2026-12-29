@@ -87,6 +87,12 @@ class CameraTransport:
                              f"{SOFTWARE_ENCODER[self.transport]} or "
                              f"{NVENC_ENCODER[self.transport]}")
 
+    def check_size(self, res: tuple[int, int]) -> None:
+        """ValueError for an image size (width, height) that the encoder cannot take."""
+        if self.transport in ("h264", "hevc") and (res[0] % 2 or res[1] % 2):
+            raise ValueError(f"camera_transport {self.transport} needs an even camera_res, got "
+                             f"{res}")
+
     @property
     def raw(self) -> bool:
         return self.transport == "raw"

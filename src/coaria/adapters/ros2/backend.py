@@ -19,6 +19,7 @@ The bridge needs a simulation backend that accepts machine-level commands:
   and the Mock (`lidar_hz`, `lidar_pattern`; `lidar_wait` = lockstep: no LiDAR tick
   skipped, the scan runs inline on the physics thread; realtime: worker
   thread, a busy tick is skipped).
+`OneMachineScene` shows such a backend to the bridge as a scene with one machine.
 """
 from __future__ import annotations
 
@@ -27,6 +28,7 @@ import importlib.util
 import warnings
 from typing import Any
 
+from coaria.core.contracts import Observation, Stamp
 from coaria.core.interfaces import CommandSimBackend
 from coaria.core.naming import (
     BRIDGE_RENDER_MODE_LEGACY,
@@ -233,6 +235,47 @@ def old_motion_note(old: str, model: str, new: str = "motion") -> str:
             f"({old} applies to the site machines only; use {new})")
 
 
+class _OnlyMachine:
+    """The machine of a `OneMachineScene` (`core.interfaces.MachinePort`)."""
+
+    def __init__(self, name: str, backend) -> None:
+        self.name, self.backend = name, backend
+        self.model = getattr(getattr(backend, "cfg", None), "model", "")
+        self.schema = backend.schema
+
+    def send_command(self, cmd) -> None:
+        self.backend.send_command(cmd)
+
+
+class OneMachineScene:
+    """A backend of one machine as a `core.interfaces.SceneBackend` with that machine."""
+
+    def __init__(self, name: str, backend: CommandSimBackend) -> None:
+        self.backend, self.tick_ns = backend, backend.tick_ns
+        self.name, self.machines = name, {name: _OnlyMachine(name, backend)}
+
+    def connect(self) -> None:
+        self.backend.connect()
+
+    def disconnect(self) -> None:
+        try:
+            self.backend.disconnect()
+        except RuntimeError:  # disconnected already
+            pass
+
+    def stamp(self) -> Stamp:
+        return self.backend.observe().stamp
+
+    def reset(self, *, seed: int = 0) -> dict[str, Observation]:
+        return {self.name: self.backend.reset(seed=seed)}
+
+    def step(self, ticks: int = 1) -> dict[str, Observation]:
+        return {self.name: self.backend.step(ticks)}
+
+    def observe(self) -> dict[str, Observation]:
+        return {self.name: self.backend.observe()}
+
+
 def check_hosted_backend(backend: CommandSimBackend) -> None:
     """Apply the model / tick guards to a backend built outside `make_backend` (injected into
     the bridge). A backend with a `cfg.model` (the Genesis wheel loader) must be a public
@@ -254,7 +297,7 @@ __all__ = ["BACKENDS", "BRIDGE_TRUCKS", "DEFAULT_TRUCK", "DEVICES", "GENESIS_MOD
            "GENESIS_TICK_NS", "LIDAR_FIELDS", "LIDAR_OBJECTS", "LIDAR_PATTERNS", "MAX_LIDAR_HZ_3D",
            "SCENARIOS", "SITE_DEFAULT_MOTION", "SITE_DYNAMICS", "SITE_JOINT_MODELS",
            "SITE_MOTIONS", "SITE_RENDER_MODES", "TRUCK_SCENARIOS", "WL_DEFAULT_MOTION",
-           "WL_KINEMATIC_REFUSED", "WL_RENDER_MODES", "CommandSimBackend",
+           "WL_KINEMATIC_REFUSED", "WL_RENDER_MODES", "CommandSimBackend", "OneMachineScene",
            "bridge_render_mode", "check_genesis_options", "check_hosted_backend",
            "is_site_joint_model", "is_truck_package", "is_wheel_loader_package", "make_backend",
            "old_motion_ignored", "old_motion_note", "private_models_allowed", "resolve_motion", "resolve_truck"]

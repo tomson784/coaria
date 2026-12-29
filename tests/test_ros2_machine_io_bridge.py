@@ -266,9 +266,8 @@ def test_realtime_rejects_out_of_range_raw(realtime):
     assert f.command_state == MachineFeedbackMsg.COMMAND_ACTIVE
 
 
-@pytest.mark.parametrize("executor", ["single", "multi"])
-def test_lockstep_sensor_counts_per_step(executor):
-    cfg = io_config(mode=BridgeMode.LOCKSTEP, executor=executor)
+def test_lockstep_sensor_counts_per_step():
+    cfg = io_config(mode=BridgeMode.LOCKSTEP)
     with SimBridge(cfg) as br:
         cl = Client(lockstep=True)
         try:
@@ -348,6 +347,14 @@ def test_eval_gt_needs_both_opt_ins(monkeypatch, capsys):
             wait_for(lambda: got and got[-1].pose.pose.position.x > 0.0, 5.0, "ground truth")
             assert got[-1].header.frame_id == "map"
             assert br.config.publish_eval_gt
+            status = cl.io_status
+
+            def published():
+                values = {v.key: v.value for v in status[-1].values} if status else {}
+                return int(values.get("eval_gt_published", 0))
+            wait_for(lambda: published() > 0, 5.0, "status with the count of the truth")
+            assert status[-1].level == DiagnosticStatus.WARN
+            assert status[-1].message.startswith("eval ground truth published on")
         finally:
             cl.close()
 

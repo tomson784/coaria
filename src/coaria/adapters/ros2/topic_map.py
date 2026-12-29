@@ -241,12 +241,92 @@ def load_topic_map(id_or_path: str) -> TopicMap:
     import yaml
     path = find_topic_map(id_or_path)
     with open(path, encoding="utf-8") as f:
-        d = yaml.safe_load(f)
+        try:
+            d = yaml.safe_load(f)
+        except yaml.YAMLError as e:
+            raise ValueError(f"topic map {path}: {e}") from e
     tm = topic_map_from_mapping(d, source=str(path))
     if "/" in id_or_path and not id_or_path.endswith((".yaml", ".yml")) \
             and id_or_path != tm.full_id:
         raise ValueError(f"topic map {id_or_path!r}: the file is {tm.full_id}")
     return tm
+
+
+def sensor_topics(ns: str, *, lockstep: bool, suite=None, cameras=(), depth_cameras=(), lidars=(),
+                  transport: str = "raw") -> dict[str, str]:
+    """Topics (name -> ROS type) of the sensors of the machine with the namespace `ns`."""
+    out: dict[str, str] = {}
+    if suite is not None:
+        for s in suite.sensors:
+            if s.supported and s.type in SENSOR_TOPIC_KIND:
+                out[sensor_topic_name(ns, s.type, s.name)] = SENSOR_MSG_TYPE[s.type]
+        out[f"{ns}/machine_io/info"] = "coaria_io_msgs/msg/MachineIoInfo"
+        out[f"{ns}/machine_io/status"] = "diagnostic_msgs/msg/DiagnosticStatus"
+        if lockstep:
+            out[f"{ns}/machine_io/sensor_sync"] = "coaria_io_msgs/msg/SensorSync"
+    elif lockstep and (cameras or lidars):
+        out[f"{ns}/sensors/sync"] = "coaria_io_msgs/msg/SensorSync"
+    for cam in cameras:
+        if transport == "raw":
+            out[camera_topic_name(ns, cam, "image_raw")] = "sensor_msgs/msg/Image"
+        elif transport in ("h264", "hevc"):
+            out[camera_topic_name(ns, cam, "image_raw/ffmpeg")] = \
+                "ffmpeg_image_transport_msgs/msg/FFMPEGPacket"
+        else:
+            leaf = "image_raw/zstd" if transport == "zstd" else "image_raw/compressed"
+            out[camera_topic_name(ns, cam, leaf)] = "sensor_msgs/msg/CompressedImage"
+        out[camera_topic_name(ns, cam, "camera_info")] = "sensor_msgs/msg/CameraInfo"
+        out[camera_topic_name(ns, cam, "frame_info")] = "coaria_io_msgs/msg/SensorFrameInfo"
+    for cam in depth_cameras:
+        out[camera_topic_name(ns, cam, "depth")] = "sensor_msgs/msg/Image"
+    for name in lidars:
+        t = lidar_topic_name(ns, name)
+        out[t] = "sensor_msgs/msg/PointCloud2"
+        out[f"{t}/frame_info"] = "coaria_io_msgs/msg/SensorFrameInfo"
+    return out
+
+
+def scene_topics(names: Iterable[str], setups: Mapping[str, object], *, lockstep: bool,
+                 clock: bool = True, joint_states: bool = True, tf_static: bool = False,
+                 transport: str = "raw") -> dict[str, str]:
+    """`published_topics` for the scene bridge: `names` of the machines, `setups` those with
+    sensors (`coaria.core.sensors.SensorSetup`)."""
+    out = {"/sim/bridge_status": "diagnostic_msgs/msg/DiagnosticStatus"}
+    if clock:
+        out["/clock"] = "rosgraph_msgs/msg/Clock"
+    if tf_static:
+        out["/tf_static"] = "tf2_msgs/msg/TFMessage"
+    for n in names:
+        out |= {f"/{n}/command": "coaria_msgs/msg/MachineCommand",
+                f"/{n}/feedback": "coaria_msgs/msg/MachineFeedback"}
+        if joint_states:
+            out[f"/{n}/joint_states"] = "sensor_msgs/msg/JointState"
+        if (s := setups.get(n)) is not None:
+            out |= sensor_topics(f"/{n}", lockstep=lockstep, suite=s.suite, cameras=s.cameras,
+                                 depth_cameras=s.depth_cameras, lidars=s.lidars,
+                                 transport=transport)
+    return out
+
+
+def scene_remaps(tables: Iterable[TopicMap], names: Iterable[str], published: Iterable[str]
+                 ) -> tuple[tuple[Remap, ...], tuple[Remap, ...]]:
+    """(active, inactive) entries of one table per machine (`namespace` = `/<name>`).
+    ValueError for a table without its machine, two for one machine, or a collision."""
+    tables, names, published = tuple(tables), tuple(names), set(published)
+    seen: set[str] = set()
+    for t in tables:
+        if t.namespace.removeprefix("/") not in names:
+            raise ValueError(f"topic map {t.full_id}: no machine for its namespace {t.namespace} "
+                             f"(machines: {', '.join(names)})")
+        if t.namespace in seen:
+            raise ValueError(f"two topic maps for {t.namespace}")
+        seen.add(t.namespace)
+        other = [r.source for r in t.remaps if not r.source.startswith(t.namespace + "/")]
+        if other:
+            raise ValueError(f"topic map {t.full_id}: {other} are not topics of {t.namespace}")
+    pairs = [t.check_against(published) for t in tables]
+    return (tuple(r for active, _ in pairs for r in active),
+            tuple(r for _, rest in pairs for r in rest))
 
 
 def published_topics(cfg, suite=None) -> dict[str, str]:
@@ -262,34 +342,9 @@ def published_topics(cfg, suite=None) -> dict[str, str]:
         out["/clock"] = "rosgraph_msgs/msg/Clock"
     if cfg.publish_joint_states and not cfg.machine_io_profile:
         out[f"{ns}/joint_states"] = "sensor_msgs/msg/JointState"
-    if suite is not None:
-        for s in suite.sensors:
-            if s.supported and s.type in SENSOR_TOPIC_KIND:
-                out[sensor_topic_name(ns, s.type, s.name)] = SENSOR_MSG_TYPE[s.type]
-        out[f"{ns}/machine_io/info"] = "coaria_io_msgs/msg/MachineIoInfo"
-        out[f"{ns}/machine_io/status"] = "diagnostic_msgs/msg/DiagnosticStatus"
-        if lockstep:
-            out[f"{ns}/machine_io/sensor_sync"] = "coaria_io_msgs/msg/SensorSync"
-    elif lockstep and (cfg.cameras or cfg.lidars):
-        out[f"{ns}/sensors/sync"] = "coaria_io_msgs/msg/SensorSync"
-    for cam in cfg.cameras:
-        t = getattr(cfg, "camera_transport", "raw")
-        if t == "raw":
-            out[camera_topic_name(ns, cam, "image_raw")] = "sensor_msgs/msg/Image"
-        elif t in ("h264", "hevc"):
-            out[camera_topic_name(ns, cam, "image_raw/ffmpeg")] = \
-                "ffmpeg_image_transport_msgs/msg/FFMPEGPacket"
-        else:
-            leaf = "image_raw/zstd" if t == "zstd" else "image_raw/compressed"
-            out[camera_topic_name(ns, cam, leaf)] = "sensor_msgs/msg/CompressedImage"
-        out[camera_topic_name(ns, cam, "camera_info")] = "sensor_msgs/msg/CameraInfo"
-        out[camera_topic_name(ns, cam, "frame_info")] = "coaria_io_msgs/msg/SensorFrameInfo"
-    for cam in cfg.depth_cameras:
-        out[camera_topic_name(ns, cam, "depth")] = "sensor_msgs/msg/Image"
-    for name in cfg.lidars:
-        t = lidar_topic_name(ns, name)
-        out[t] = "sensor_msgs/msg/PointCloud2"
-        out[f"{t}/frame_info"] = "coaria_io_msgs/msg/SensorFrameInfo"
+    out |= sensor_topics(ns, lockstep=lockstep, suite=suite, cameras=cfg.cameras,
+                         depth_cameras=cfg.depth_cameras, lidars=cfg.lidars,
+                         transport=getattr(cfg, "camera_transport", "raw"))
     if cfg.publish_tf_static:
         out["/tf_static"] = "tf2_msgs/msg/TFMessage"
     return out
@@ -327,5 +382,6 @@ if __name__ == "__main__":
 
 __all__ = ["EVAL_PREFIX", "FORMAT", "REMAP_DIR", "SENSOR_MSG_TYPE", "SENSOR_TOPIC_KIND", "Remap",
            "TopicMap", "camera_topic_name", "find_topic_map", "lidar_topic_name",
-           "load_topic_map", "published_topics", "sensor_topic_name", "topic_map_from_mapping",
+           "load_topic_map", "published_topics", "scene_remaps", "scene_topics", "sensor_topic_name",
+           "sensor_topics", "topic_map_from_mapping",
            "valid_topic_name"]

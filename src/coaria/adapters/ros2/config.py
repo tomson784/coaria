@@ -132,7 +132,6 @@ TRUCK_LOADING_DEFAULT_MODEL = "cad_wl"  # --scenario truck_loading without --mod
 class BridgeConfig:
     machine: str = "wheel_loader"  # topic namespace: /<machine>/command, /feedback, ...
     mode: BridgeMode = BridgeMode.REALTIME
-    executor: str = "single"  # "single" | "multi" (both modes)
     backend: str = "mock"  # see coaria.adapters.ros2.backend.make_backend
     tick_ns: int = 10_000_000  # physics tick, 100 Hz
     # Genesis backend only (ignored by "mock"; validated by make_backend)
@@ -150,7 +149,7 @@ class BridgeConfig:
     status_period_s: float = 1.0  # bridge_status (diagnostics) period, wall clock
     real_time_factor: float = 1.0  # realtime mode pacing (sim seconds per wall second)
     lockstep_queue: int = 1024  # bounded FIFO of topic commands in lockstep mode
-    # lockstep, single executor: after answering a step, run the command-independent part of
+    # lockstep: after answering a step, run the command-independent part of
     # the next tick (backend.prepare_next_tick, if the backend has one) while the client
     # prepares its next request; same results
     lockstep_prepare: bool = True
@@ -254,8 +253,6 @@ class BridgeConfig:
                                bridge_render_mode(self.render_mode, "BridgeConfig: render_mode"))
         if not self.machine.replace("_", "").isalnum():
             raise ValueError(f"invalid machine name {self.machine!r}")
-        if self.executor not in ("single", "multi"):
-            raise ValueError("executor must be 'single' or 'multi'")
         if type(self.tick_ns) is not int or self.tick_ns <= 0:
             raise ValueError("tick_ns must be a positive integer")
         if not self.real_time_factor > 0:
@@ -324,13 +321,10 @@ class BridgeConfig:
         if (self.camera_transport, self.camera_quality, self.camera_bitrate_kbps,
                 self.camera_encoder, self.camera_preset, self.camera_gop_s) != (
                 "raw", None, 0, "auto", "", 1.0):
-            self.camera_transport_options()  # raises ValueError
+            transport = self.camera_transport_options()  # raises ValueError
             if not self.cameras:
                 raise ValueError("camera_transport options need cameras")
-            if self.camera_transport in ("h264", "hevc") and (self.camera_res[0] % 2
-                                                             or self.camera_res[1] % 2):
-                raise ValueError(f"camera_transport {self.camera_transport} needs an even "
-                                 f"camera_res, got {self.camera_res}")
+            transport.check_size(self.camera_res)
         if self.lidars:
             hz = 1_000_000_000 // self.tick_ns
             if 1_000_000_000 % self.tick_ns or self.lidar_hz < 1 or hz % self.lidar_hz:
@@ -398,12 +392,6 @@ class BridgeConfig:
     def resolved_truck(self) -> str:
         """The truck of the scenario ("" without one)."""
         return resolve_truck(self.scenario, self.truck)
-
-    @property
-    def effective_executor(self) -> str:
-        # Lockstep no longer forces "multi": the step service awaits topic commands without
-        # blocking the executor thread.
-        return self.executor
 
     def topic(self, leaf: str) -> str:
         return f"/{self.machine}/{leaf}"
@@ -473,6 +461,28 @@ def ignore_old_motion_flag(a: argparse.Namespace, file=None) -> None:
         a.motion = None
 
 
+def add_transport_options(c) -> None:
+    """The options of `camera_encode.CameraTransport`, for the parsers of both bridges."""
+    c.add_argument("--camera-transport", default="raw",
+                   choices=["raw", "jpeg", "png", "zstd", "h264", "hevc"],
+                   help="raw = sensor_msgs/Image rgb8 on image_raw "
+                        "(default); jpeg / png = CompressedImage on image_raw/compressed; zstd "
+                        "= image_raw/zstd; h264 / hevc = FFMPEGPacket on image_raw/ffmpeg "
+                        "(standard image_transport names; replaces image_raw)")
+    c.add_argument("--camera-quality", type=int, default=None,
+                   help="jpeg quality 1-100 (default 75) | png level 0-9 (1) | zstd level "
+                        "(1) | h264/hevc CRF or NVENC CQ (28 / 30, lower = better)")
+    c.add_argument("--camera-bitrate-kbps", type=int, default=0,
+                   help="h264/hevc: target bitrate instead of CRF/CQ (0 = CRF/CQ)")
+    c.add_argument("--camera-encoder", default="auto",
+                   help="h264/hevc: auto (NVENC if it opens, else libx264/libx265) or a name")
+    c.add_argument("--camera-preset", default="",
+                   help="h264/hevc: encoder preset (default ultrafast / NVENC p1)")
+    c.add_argument("--camera-gop-s", type=float, default=1.0,
+                   help="h264/hevc: seconds between keyframes (a lost packet breaks decoding "
+                        "until the next one)")
+
+
 def config_from_mapping(values: Mapping[str, object]) -> BridgeConfig:
     """Build a config from CLI-like string values (unknown keys rejected). The old key
     `rock_pool` is accepted for `grain_pool`, and `site_motion` and `site_dynamics` (old value
@@ -519,7 +529,7 @@ def config_from_mapping(values: Mapping[str, object]) -> BridgeConfig:
                    "publish_eval_gt", "lockstep_prepare", "tick_profile", "viewer",
                    "scenery", "apply_material"):
             kw[k] = v if isinstance(v, bool) else str(v).lower() in ("1", "true", "yes")
-        elif k in ("machine", "executor", "backend", "model", "material", "scenario", "device",
+        elif k in ("machine", "backend", "model", "material", "scenario", "device",
                    "machine_io_profile", "sensor_suite", "render_mode", "render_quality", "renderer",
                    "joint_converter", "motion", "lidar_pattern", "lidar_fields",
                    "lidar_objects", "truck", "topic_map", "camera_transport",

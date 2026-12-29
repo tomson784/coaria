@@ -215,7 +215,7 @@ def test_h264_packets_keyframes_reset_and_decode():
 
 # ------------------------------------------------------------------ realtime encoder thread
 def test_realtime_encodes_off_the_feedback_path(monkeypatch):
-    """Realtime + a compressing transport: encoding runs on the bridge's camera-encode thread
+    """Realtime + a compressing transport: encoding runs on the thread of the images
     (never the physics thread, never the executor that publishes the feedback)."""
     from coaria_msgs.msg import MachineFeedback
     names = set()
@@ -237,7 +237,7 @@ def test_realtime_encodes_off_the_feedback_path(monkeypatch):
             stats = br.camera_stats()
         finally:
             cl.close()
-    assert names == {"camera-encode"}
+    assert names == {"images"}
     assert stats["camera_encoded"] >= 5
     m = cl.img[-1]
     assert m.format == "rgb8; jpeg compressed bgr8" and m.header.frame_id == "camera_ego_optical"

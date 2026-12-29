@@ -123,7 +123,7 @@ def test_manual_lists_every_key_with_its_option(name):
     keys = {k.name for k in S.KEYS if k.section != "demo"}
     assert set(options) == keys | {
         "format", "args", "layout", "name", "model", "demo", "terrain_origin", "terrain_size", "pose",
-        "motion", "lidars", "sensor_suite", "x", "y", "radius", "height", "top_radius", "length"}
+        "motion", "lidars", "sensor_suite", "joint_converter", "x", "y", "radius", "height", "top_radius", "length"}
 
 
 def test_materials_are_the_terrain_materials():
@@ -255,11 +255,13 @@ PILE = '[[piles]]\nname = "p"\nx = 5\ny = 0\nradius = 2\nheight = 1'
     (free("pose = { x = 0, y = 0, yaw = 1 }"),
      "unknown key 'yaw' in machines[0].pose (valid: x, y, yaw_deg)"),
     (free("demo = { passes = 1 }"),
-     "unknown key 'demo' in machines[0] (valid: lidars, model, motion, name, pose, sensor_suite)"),
+     "unknown key 'demo' in machines[0] (valid: joint_converter, lidars, model, motion, name, pose, sensor_suite)"),
     (free('pose = { x = 0, y = 0 }\nlidars = "roof"'),
      'machines[0].lidars must be a list of names (got "roof")'),
     (free("pose = { x = 0, y = 0 }\nsensor_suite = 1"),
      "machines[0].sensor_suite must be a string (got 1)"),
+    (free("pose = { x = 0, y = 0 }\njoint_converter = 1"),
+     "machines[0].joint_converter must be a string (got 1)"),
     (free(rest="[lidar]\nhz = 0"), "lidar.hz must be at least 1 (got 0)"),
     (free('pose = { x = 0, y = 0 }\nmotion = "physical"'),
      'machines[0].motion = "physical": choose from kinematic, dynamic'),
@@ -317,6 +319,10 @@ def test_sensors_of_a_machine_in_a_file(tmp_path):
     assert m["lidars"] == ["roof", "rear"] and m["sensor_suite"] == str(tmp_path / "own.yaml")
     path = write(tmp_path, free('pose = { x = 0, y = 0 }\nsensor_suite = "cad_wl_basic/0.1"'))
     assert S.read(path).machines[0]["sensor_suite"] == "cad_wl_basic/0.1"
+    for spec, want in (("own.py:Drive", f"{tmp_path / 'own.py'}:Drive"), ("my.mod:F", "my.mod:F"),
+                       ("identity", "identity")):
+        path = write(tmp_path, free(f'pose = {{ x = 0, y = 0 }}\njoint_converter = "{spec}"'))
+        assert S.read(path).machines[0]["joint_converter"] == want
     with pytest.raises(S.ConfigError, match="lidar.objects is not used for cad_wl"):
         S.script_for(write(tmp_path, text(rest='[lidar]\nobjects = "all"')), [])
 

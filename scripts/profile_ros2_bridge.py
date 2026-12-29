@@ -11,7 +11,7 @@ Runs inside coaria:ros2-genesis (Genesis cad_wl, flat, CPU, no cameras). One pro
 Knobs (both): `--gc default|freeze|disable` (after connect), `--torch-threads N`
 (torch.set_num_threads before connect), `--pin CPUS` (os.sched_setaffinity of the whole
 process before connect, e.g. "2"; the client child inherits it unless `--pin-client`),
-`--executor` (bridge), `--pin-executor CPUS` (bridge executor thread only), `--gap-us` with
+`--pin-executor CPUS` (bridge executor thread only), `--gap-us` with
 `--gap-kind sleep|work` (direct: idle or Python work between steps). `--breakdown` wraps bridge
 methods (time per call, adds a few µs per wrapped call). `--timeline` uses this file's client
 (`--what client`, same calls as the bench client; `--client-wait`, `--client-fb`,
@@ -353,7 +353,7 @@ def run_bridge(a: argparse.Namespace) -> dict:
     from coaria.adapters.ros2.bridge import SimBridge
     from coaria.adapters.ros2.config import config_from_mapping
     setup(a)
-    cfg = config_from_mapping({"mode": "ros2_lockstep", "executor": a.executor,
+    cfg = config_from_mapping({"mode": "ros2_lockstep",
                                "backend": a.backend, "model": a.model, "scenario": a.scenario,
                                "tick_ns": TICK_NS, "publish_feedback": a.publish_feedback,
                                "lockstep_prepare": a.lockstep_prepare})
@@ -363,8 +363,10 @@ def run_bridge(a: argparse.Namespace) -> dict:
     br = SimBridge(cfg, be, freeze_gc=True)  # as the command line
     if a.breakdown:
         # wrapped before start: the service keeps a reference to the bound method
-        for attr in ("_on_step", "_convert", "_apply", "_feedback_msg", "_publish"):
+        for attr in ("_on_step", "_publish"):
             bd.wrap(br, attr)
+        for attr in ("convert", "apply", "feedback"):
+            bd.wrap(br.channel, attr)
         bd.wrap(be, "step", "backend.step")
     gm.wrap_step(be)
     entry: list[int] = []
@@ -516,7 +518,6 @@ def main() -> int:
                    help="mock: no physics engine (the ROS round trip on its own)")
     p.add_argument("--model", default="cad_wl")
     p.add_argument("--scenario", default="flat")
-    p.add_argument("--executor", default="single")
     p.add_argument("--publish-feedback", default=None,
                    help="bridge publish_feedback option (default: the bridge default)")
     p.add_argument("--lockstep-prepare", default=None, choices=["true", "false"],

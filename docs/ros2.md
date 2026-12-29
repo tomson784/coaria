@@ -88,7 +88,7 @@ scripts/ros2_docker.sh shell    # shell with ROS sourced
 Example of starting the bridge by hand (inside the shell):
 
 ```bash
-python3 -m coaria.adapters.ros2.bridge --mode ros2_realtime --executor single
+python3 -m coaria.adapters.ros2.bridge --mode ros2_realtime
 python3 -m coaria.adapters.ros2.bridge --mode ros2_lockstep
 RMW_IMPLEMENTATION=rmw_cyclonedds_cpp python3 -m coaria.adapters.ros2.bridge
 ```
@@ -97,7 +97,6 @@ RMW_IMPLEMENTATION=rmw_cyclonedds_cpp python3 -m coaria.adapters.ros2.bridge
 |---|---|---|
 | `--machine` | `wheel_loader` | Topic namespace |
 | `--mode` | `ros2_realtime` | `ros2_realtime` / `ros2_lockstep` |
-| `--executor` | `single` | rclpy executor (`single` / `multi`). lockstep also defaults to single |
 | `--backend` | `mock` | `mock` / `genesis` (§12) |
 | `--tick-ns` | 10000000 | Physics tick (100 Hz) |
 | `--rtf` | 1.0 | realtime pace (simulation time / wall clock) |
@@ -209,15 +208,13 @@ Figure checking expiry and epoch behavior with Mock.
 - Topic commands go into a bounded FIFO (default 1024). When it is full, commands are **rejected and counted**. Old ones are not silently dropped.
 - `step` applies all commands in the FIFO in arrival order, then applies the command in the request, and then advances.
 - The arrival order between topic and service is not guaranteed, so wait with `wait` or use `with_command`.
-- The default executor is single. `--executor multi` can also be chosen.
-- With single, the `wait` does not block the thread. The `step` callback is a coroutine and awaits a future. Either the command callback or the timeout timer (steady clock) completes the future. Commands are received while waiting.
-- With single, the feedback, `/clock` and `joint_states` topics are published **after** sending the `step` response. The order stays in tick order. They are published before the next `step` is taken out.
+- All callbacks of the bridge run in one thread (a single-threaded executor). The `wait` does not block the thread. The `step` callback is a coroutine and awaits a future. Either the command callback or the timeout timer (steady clock) completes the future. Commands are received while waiting.
+- The feedback, `/clock` and `joint_states` topics are published **after** sending the `step` response. The order stays in tick order. They are published before the next `step` is taken out.
   - So if you read `/feedback` (depth 1) or `/clock` right after receiving the response, it can be the value of the previous tick. Use the feedback in the response for the latest state.
-- With multi, the wait blocks a pool thread, and topics are published before the response.
 
 ![Top: commands pile up in a CommandFifo of capacity 8; when it is full they are rejected, and step applies all of them. Bottom: the processing order of step](images/ros2/fifo_lockstep.png)
 
-*Top: number of commands in the FIFO. Commands arriving when it is full are red × and counted as rejections (old ones are not dropped). The purple lines are `step`, and the number below is how many were applied at that time. The figure uses a capacity of 8 (the bridge default is 1024). The command and `step` times are made-up values; `CommandFifo` is the real class. Bottom: the order of `step` with the single executor (schematic). Made with `scripts/docs_figures/ros2.py fifo_lockstep`.*
+*Top: number of commands in the FIFO. Commands arriving when it is full are red × and counted as rejections (old ones are not dropped). The purple lines are `step`, and the number below is how many were applied at that time. The figure uses a capacity of 8 (the bridge default is 1024). The command and `step` times are made-up values; `CommandFifo` is the real class. Bottom: the order of `step` (schematic). Made with `scripts/docs_figures/ros2.py fifo_lockstep`.*
 
 ## 7. Rule-based control (M4)
 
@@ -290,7 +287,7 @@ python3 -m coaria.adapters.ros2.planner --policy truck_loading --period-ns 50000
 ## 8. Latency measurement (`scripts/bench_ros2_bridge.py`)
 
 - The time from publishing a command until receiving a feedback whose `last_sequence` includes that sequence is measured with the client's monotonic clock. p50 / p90 / p99 / max are written to a CSV (`docs/bench/ros2_bridge_latency.csv`).
-- Combinations: bridge executor (single = B05, multi = B06) × RMW (Fast DDS = B08, CycloneDDS = B09). The bridge and the client are separate processes.
+- Combinations: RMW (Fast DDS = B08, CycloneDDS = B09). The bridge has a single-threaded executor (B05). The bridge and the client are separate processes.
 - The latency includes the wait until the next physics tick (up to 10 ms at 100 Hz). It is not the DDS transfer time alone.
 - The command rate and the physics rate are the same (100 Hz), so the latency changes with their phase. When comparing, also measure with `--tick-ns 1000000`.
 
@@ -306,31 +303,25 @@ scripts/ros2_docker.sh bench --seconds 30 --rate 100 --tick-ns 10000000 --out do
 scripts/ros2_docker.sh bench --seconds 30 --rate 100 --tick-ns 1000000  --out docs/bench/<file>.csv --note "rep N"
 ```
 
-- CSV: `docs/bench/ros2_bridge_latency.csv` (24 rows; `note` is the run number).
+- CSV: `docs/bench/ros2_bridge_latency.csv` (24 rows; the table shows the 12 rows whose `bridge_executor` is `single`; `note` is the run number).
 - The table values are the 3 runs listed as they are (ms). "Accepted" is the number, out of 3000, whose own sequence appeared in the feedback.
 
-| Physics tick | RMW | executor | p50 | p99 | max | Accepted / 3000 | Physics delay (overrun) |
-|---|---|---|---|---|---|---|---|
-| 10 ms | Fast DDS | single (B05/B08) | 3.07 / 3.89 / 2.74 | 3.77 / 4.56 / 3.47 | 4.1 / 5.4 / 4.3 | 3000 ×3 | 0 ×3 |
-| 10 ms | Fast DDS | multi (B06/B08) | 9.51 / 9.08 / 8.97 | 98.1 / 98.0 / 98.5 | 181 / 571 / 160 | 1425 / 1474 / 1536 | 787 / 668 / 664 |
-| 10 ms | CycloneDDS | single (B05/B09) | 3.15 / 3.30 / 2.40 | 3.63 / 3.94 / 3.08 | 4.3 / 4.7 / 3.8 | 3000 ×3 | 0 ×3 |
-| 10 ms | CycloneDDS | multi (B06/B09) | 2.64 / 9.59 / 3.13 | 3.67 / 10.95 / 3.77 | 5.4 / 11.2 / 4.8 | 3000 ×3 | 0 ×3 |
-| 1 ms | Fast DDS | single | 1.21 / 0.54 / 0.63 | 1.30 / 0.74 / 0.83 | 1.6 / 2.7 / 1.3 | 3000 ×3 | 2 / 3 / 2 |
-| 1 ms | Fast DDS | multi | 7.73 / 8.02 / 6.83 | 98.1 / 97.7 / 97.7 | 161 / 237 / 167 | 1975 / 1963 / 1885 | 1759 / 1730 / 1599 |
-| 1 ms | CycloneDDS | single | 0.88 / 0.94 / 0.59 | 1.01 / 1.13 / 0.75 | 2.7 / 2.3 / 2.7 | 3000 ×3 | 4 / 8 / 4 |
-| 1 ms | CycloneDDS | multi | 0.71 / 0.78 / 0.90 | 0.87 / 0.94 / 1.07 | 1.1 / 3.2 / 3.7 | 3000 ×3 | 0 / 1 / 3 |
+| Physics tick | RMW | p50 | p99 | max | Accepted / 3000 | Physics delay (overrun) |
+|---|---|---|---|---|---|---|
+| 10 ms | Fast DDS (B05/B08) | 3.07 / 3.89 / 2.74 | 3.77 / 4.56 / 3.47 | 4.1 / 5.4 / 4.3 | 3000 ×3 | 0 ×3 |
+| 10 ms | CycloneDDS (B05/B09) | 3.15 / 3.30 / 2.40 | 3.63 / 3.94 / 3.08 | 4.3 / 4.7 / 3.8 | 3000 ×3 | 0 ×3 |
+| 1 ms | Fast DDS | 1.21 / 0.54 / 0.63 | 1.30 / 0.74 / 0.83 | 1.6 / 2.7 / 1.3 | 3000 ×3 | 2 / 3 / 2 |
+| 1 ms | CycloneDDS | 0.88 / 0.94 / 0.59 | 1.01 / 1.13 / 0.75 | 2.7 / 2.3 / 2.7 | 3000 ×3 | 4 / 8 / 4 |
 
-![p50 and p99 of the round trip from command to feedback. Left: Mock (ticks of 10 ms and 1 ms); right: Genesis cad_wl. Only the combination of Fast DDS and multi has a p99 of 100 ms or more](images/ros2/latency.png)
+![p50 and p99 of the round trip from command to feedback. Left: Mock (ticks of 10 ms and 1 ms); right: Genesis cad_wl](images/ros2/latency.png)
 
-*The vertical axis is logarithmic. Each point is one run (3 runs per condition). Only Fast DDS with multi, in the red band, has a p99 of 100 ms or more. Left is `docs/bench/ros2_bridge_latency.csv` (Mock), right is `docs/bench/ros2_bridge_genesis_cad_wl.csv` (§12.5). Made with `scripts/docs_figures/ros2.py latency`.*
+*The vertical axis is logarithmic. Each point is one run (3 runs per condition). Left is `docs/bench/ros2_bridge_latency.csv` (Mock), right is `docs/bench/ros2_bridge_genesis_cad_wl.csv` (§12.5). Made with `scripts/docs_figures/ros2.py latency`.*
 
 How to read it:
 
-- With a 10 ms tick, most of the latency is the wait until the next physics tick. The command rate and the tick are the same, so the value is set by the phase (the p50 of 9.6 ms in the second run of CycloneDDS multi is thought to be a run with a bad phase; this was not checked).
-- With a 1 ms tick, the single executor gave p50 0.5 to 1.2 ms and p99 0.7 to 1.3 ms. This is a rough guide for the round trip of the bridge (rclpy, Mock) and DDS.
-- **The combination of Fast DDS and the multi-threaded executor gave bad** results. In all 3 runs, about half of the commands were replaced before being used (overwritten), the physics thread fell behind (in the same time, single did about 3090 ticks and multi about 2600 ticks), and p99 was about 98 ms. This did not happen with CycloneDDS multi. The cause (GIL contention, how Fast DDS waits, and so on) was not investigated.
-  - Therefore the default executor for realtime and lockstep is single.
-- Even with a 1 ms tick, the physics delay with single was small (2 to 8 times in 30 seconds). This is Mock, so these are not values with Genesis.
+- With a 10 ms tick, most of the latency is the wait until the next physics tick. The command rate and the tick are the same, so the value is set by the phase.
+- With a 1 ms tick, p50 was 0.5 to 1.2 ms and p99 was 0.7 to 1.3 ms. This is a rough guide for the round trip of the bridge (rclpy, Mock) and DDS.
+- Even with a 1 ms tick, the physics delay was small (2 to 8 times in 30 seconds). This is Mock, so these are not values with Genesis.
 - Only the round trip command → accepted feedback was measured. Latency and RTF with Genesis (cad_backhoe, cad_dozer, cad_truck) are in §16.7.
 
 ## 9. Separating SIM and real-machine domains
@@ -362,6 +353,7 @@ The bridge does not start (exit code 2) unless all of the following hold.
 | `tests/test_ros2_scene_config.py` | Host and container | Command line and settings of the scene bridge (§20) |
 | `tests/test_ros2_scene_bridge.py` | Container (skipped on the host) | Scene bridge (§20): topics per machine, the same result as the scene stepped directly, waiting for several machines, refusals, reset, failures |
 | `tests/test_ros2_scene_sensors.py` | Container with `coaria_io_msgs` (skipped elsewhere) | Sensors of the scene bridge (§20.3): images, clouds and suite values compared with the scene stepped directly, realtime, reset |
+| `tests/test_ros2_scene_options.py` | Container with `coaria_io_msgs` (skipped elsewhere) | Options of the scene bridge (§20.3, §20.4): depth and compressed images, status of the suites, renamed topics, converters |
 | `tests/test_ros2_convert.py` | Host and container | Command conversion without ROS (range of `sequence`), NUL marker of the shared memory slot (§13) |
 | `tests/test_target_tracking.py` | Host and container | Tracking control (Mock): vehicle speed, forward/reverse switching and stopping, articulation angle, boom / bucket angular velocity, hold on expiry, dig and raise_lower cycles, no new dependencies added to the core. The Genesis cad_wl test runs only when Genesis is present (skipped in the container) |
 
@@ -374,7 +366,7 @@ scripts/ros2_docker.sh test tests/test_ros2_config.py tests/test_ros2_bridge.py 
 
 ## 11. Not verified / not implemented
 
-- Communication performance (B05 to B12 of [DEVELOPMENT_ROADMAP.md](../DEVELOPMENT_ROADMAP.md)): B05, B06, B08 and B09 were measured with Mock (§8). B07 (C++ / SHM) is the experimental `--frontend cpp` (§13). B10 (Zenoh), B11 (RViz) and B12 (MCAP) are not measured. Latency, RTF and bridge overhead with Genesis are in §16.7 (cad_backhoe, cad_dozer, cad_truck) and [rtf_matrix.md](rtf_matrix.md) §9. The wheel loader (cad_wl) values are in §12.5, §12.6, §12.10.1 and §15.7. The cause of the bad result with Fast DDS and multi has not been investigated.
+- Communication performance (B05 to B12 of [DEVELOPMENT_ROADMAP.md](../DEVELOPMENT_ROADMAP.md)): B05, B08 and B09 were measured with Mock (§8). B07 (C++ / SHM) is the experimental `--frontend cpp` (§13). B10 (Zenoh), B11 (RViz) and B12 (MCAP) are not measured. Latency, RTF and bridge overhead with Genesis are in §16.7 (cad_backhoe, cad_dozer, cad_truck) and [rtf_matrix.md](rtf_matrix.md) §9. The wheel loader (cad_wl) values are in §12.5, §12.6, §12.10.1 and §15.7.
 - What is not verified for the bridge with Genesis (GPU, rock materials, and so on) is in §12.
 - Checking the M4 tracking control on slopes and with a loaded bucket. On the Genesis pile, it was checked that the dig cycle finishes and that the truck loading procedure proceeds to done (it misses the bed; §7).
 - A dedicated message for setpoints (currently `wheel_loader_target/0.1` is carried in the generic `MachineCommand`).
@@ -516,19 +508,16 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --config configs/sim/ba
 - Conditions: Genesis cad_wl, flat ground, CPU, the bridge defaults (no `--grains`), realtime, RTF 1, tick 10 ms. Commands at 100 Hz, expiry 100 ms, 30 seconds, brake held in place (`--inputs hold`, the Genesis default). The bridge and the client are separate processes. Order: the 4 conditions of rep 1 → rep 2 → rep 3 (no other measurement at the same time).
 - Environment: image `coaria:ros2-genesis`, WSL2. The values are the 3 runs listed as they are (ms); one session, a rough guide.
 
-| RMW | executor | p50 | p99 | max | Accepted / 3000 | overrun | resync | step mean |
-|---|---|---|---|---|---|---|---|---|
-| Fast DDS | single | 10.09 / 6.05 / 4.81 | 12.09 / 7.49 / 6.41 | 14.9 / 9.5 / 8.1 | 3000 ×3 | 0 ×3 | 0 ×3 | 3.14 / 2.63 / 2.65 |
-| Fast DDS | multi | 11.15 / 12.22 / 10.32 | 175.9 / 114.9 / 130.3 | 346 / 258 / 223 | 1226 / 1359 / 1159 | 984 / 1122 / 1125 | 123 / 111 / 137 | 12.0 / 10.9 / 12.5 |
-| CycloneDDS | single | 3.66 / 5.99 / 11.62 | 5.03 / 7.49 / 13.12 | 7.0 / 12.3 / 14.8 | 3000 ×3 | 0 ×3 | 0 ×3 | 2.60 / 2.61 / 3.01 |
-| CycloneDDS | multi | 6.47 / 12.33 / 8.24 | 8.03 / 14.15 / 10.30 | 10.2 / 18.3 / 16.4 | 3000 ×3 | 0 / 0 / 1 | 0 ×3 | 2.66 / 3.31 / 2.67 |
+| RMW | p50 | p99 | max | Accepted / 3000 | overrun | resync | step mean |
+|---|---|---|---|---|---|---|---|
+| Fast DDS | 10.09 / 6.05 / 4.81 | 12.09 / 7.49 / 6.41 | 14.9 / 9.5 / 8.1 | 3000 ×3 | 0 ×3 | 0 ×3 | 3.14 / 2.63 / 2.65 |
+| CycloneDDS | 3.66 / 5.99 / 11.62 | 5.03 / 7.49 / 13.12 | 7.0 / 12.3 / 14.8 | 3000 ×3 | 0 ×3 | 0 ×3 | 2.60 / 2.61 / 3.01 |
 
 How to read it:
 
-- With the single executor, physics kept up with the wall clock (overrun 0 in 3090 to 3123 ticks); `backend.step` averaged 2.6 to 3.1 ms.
+- Physics kept up with the wall clock (overrun 0 in 3090 to 3123 ticks); `backend.step` averaged 2.6 to 3.1 ms.
 - p50 was 3.7 to 11.6 ms and changed a lot from run to run. The command rate and the tick have the same period, so the value is thought to be set by their phase (not checked). 3 runs cannot show a difference between Fast DDS and CycloneDDS.
-- The provisional target "P99 command delivery within 5 ms" is not met (single p99 5.0 to 13.1 ms, including the wait for the next tick of up to 10 ms).
-- **Fast DDS with multi was bad** in all 3 runs: physics fell behind (1845 to 2052 ticks in a little over 30 s, overrun 984 to 1125, resync 111 to 137), 1159 to 1359 of 3000 commands were accepted, and p99 was 115 to 176 ms. The cause was not investigated. Use the single executor (default).
+- The provisional target "P99 command delivery within 5 ms" is not met (p99 5.0 to 13.1 ms, including the wait for the next tick of up to 10 ms).
 - Connect time (build and compilation, with cache) 8.6 to 10.4 s.
 - The latency of cad_backhoe, cad_dozer and cad_truck is in §16.7.
 
@@ -540,8 +529,8 @@ Measured with `scripts/bench_ros2_genesis_rtf.py` (`scripts/ros2_docker.sh rtf-g
   - The command sequence (`lever_values`): brake kept on, accelerator 0.5, boom lever ±0.6 (sign changes every 100 commands), bucket lever ±0.5 (every 50 commands).
 - Three ways of driving:
   - **direct**: no ROS. `send_command` and `step` are called in another process in the same container.
-  - **lockstep**: the bridge is started in another process (`--mode ros2_lockstep`). The client calls the `step` service one after another without waiting, with the command in the request (no rate limit). The bridge executor is the value of `--executor` (default single).
-  - **realtime**: the bridge is started at RTF 1 (`--mode ros2_realtime`, executor single). The client sends the same command sequence on the topic.
+  - **lockstep**: the bridge is started in another process (`--mode ros2_lockstep`). The client calls the `step` service one after another without waiting, with the command in the request (no rate limit).
+  - **realtime**: the bridge is started at RTF 1 (`--mode ros2_realtime`). The client sends the same command sequence on the topic.
 - 3000 ticks per run (30 seconds of simulation). 2 ticks per command (50 Hz commands, the tracker default) and 1 tick (100 Hz).
 - RTF is the simulation time advanced / the wall-clock time for it. The connect time (build and compilation) is measured separately and not included in RTF.
   - The number of lockstep ticks is counted from the difference between the stamps of the first and last feedback (rejected requests do not advance).
@@ -574,15 +563,14 @@ scripts/ros2_docker.sh rtf-genesis --modes realtime --reps 3 --ticks 3000 --tick
 - Putting the GPU (`--device gpu`) and rock materials (`coarse_rock`) on the bridge.
 - Long realtime runs (longer than 30 seconds), native Linux.
 - The time breakdown inside the bridge with sensors (the breakdown was measured without sensors).
-- The cause of the bad result with Fast DDS and multi.
 - With the rigid grain pool, `disconnect` then `connect` again on the same backend does not give the same result as the first connect (in the pile dig, `curl` starts 0.02 s later; with `grain_pool=0` the results match). The cause has not been investigated.
 - Sending messages with fixed-length arrays (`sensor_msgs/Imu` and others) from the NumPy 2 venv.
 - Pinning apt dependencies (snapshot repository), pip hash checking.
 
 ### 12.8 lockstep executor
 
-- The default lockstep executor is single. `wait` waits with `await`, and with single the feedback, `/clock` and `joint_states` topics are published after the response (§6).
-- multi keeps a blocking wait. In rclpy 7.1.13, a coroutine resume scheduled from another thread while the coroutine is still running can be dropped, so `step` could hang. With multi, publishing could also overlap the next `step`, so "topics before the next step" would not hold.
+- There is one kind of executor, single-threaded (in realtime too). `wait` waits with `await`, and the feedback, `/clock` and `joint_states` topics are published after the response (§6).
+- Why there is no multi-threaded executor: in rclpy 7.1.13, a coroutine resume scheduled from another thread while the coroutine is still running can be dropped, so `step` could hang. Publishing could also overlap the next `step`, so "topics before the next step" would not hold.
 
 ### 12.9 How the lockstep client waits
 
@@ -593,8 +581,8 @@ scripts/ros2_docker.sh rtf-genesis --modes realtime --reps 3 --ticks 3000 --tick
 
 - How it works:
   - `GenesisWheelLoaderBackend.prepare_next_tick()`: finishes the next tick's terrain processing (bucket position, digging and filling, external force on the bucket) ahead of time. The next `step` applies the command and then skips that tick's terrain processing. The wheel support boxes and rocks move inside `step` after the command, as before.
-  - The lockstep bridge (single executor) and the physics host of the C++ frontend call this after answering `step`. While the response is being sent and the client builds and sends the next request, the physics side advances the terrain work.
-  - Enabled by default. Disable with `--no-lockstep-prepare` (`BridgeConfig.lockstep_prepare=False`). Not used with the multi executor or in realtime.
+  - The lockstep bridge and the physics host of the C++ frontend call this after answering `step`. While the response is being sent and the client builds and sends the next request, the physics side advances the terrain work.
+  - Enabled by default. Disable with `--no-lockstep-prepare` (`BridgeConfig.lockstep_prepare=False`). Not used in realtime.
   - Both hosts, only when started from the command line (`freeze_gc=True`), run GC once after the backend connects and then call `gc.freeze()` (without freezing, there is one generation-2 GC of about 100 ms in 3000 `step` calls; direct does not have it). It affects the whole process, so library use does not freeze, and a bridge that froze calls `gc.unfreeze()` in `stop()` (left as is if something else froze first).
 - Are the results the same:
   - The command and the terrain processing touch different state (command: drive model, actuator targets and forces, read from the joint state; terrain: terrain, external force on the bucket, read from the bucket link position).
@@ -742,7 +730,7 @@ When `--machine-io-profile <id|yaml>` is added to the bridge, `command` / `feedb
 | `--publish-tf-static` | Publish the sensor mounts to `/tf_static` |
 | `--publish-eval-gt` | Publish ground truth for evaluation to `/coaria_eval/<machine>/ground_truth/odom`. The environment variable `COARIA_EVAL_GT=1` is also required (exit code 2 if only one of them is given) |
 
-- The physics thread only puts sensor values into a bounded queue (at least 2000 entries; from the sensor suite, 4 times the count of a 100-tick step) and does not wait for ROS. On overflow, the oldest are dropped and counted (`sensor_queue_overflow` in `machine_io/status`; ERROR in lockstep). In lockstep, the sensor values of that step are published after the response (single executor) or before it (multi), following the same ordering rules as feedback, and finally `sensor_sync` (latched, depth 1) is published.
+- The physics thread only puts sensor values into a bounded queue (at least 2000 entries; from the sensor suite, 4 times the count of a 100-tick step) and does not wait for ROS. On overflow, the oldest are dropped and counted (`sensor_queue_overflow` in `machine_io/status`; ERROR in lockstep). In lockstep, the sensor values of that step are published after the response, following the same ordering rules as feedback, and finally `sensor_sync` (latched, depth 1) is published.
 - In lockstep with a profile, one step is limited to 100 ticks (1 second). More is rejected (`success=false`; call in parts). The depth of the sensor topics is 200.
 - Cannot be used together with `--frontend cpp` (exit code 2).
 - The new messages are in `ros2/coaria_io_msgs` (`MachineIoInfo`, `SensorSync`). The image is `coaria:ros2-mio` (`docker/Dockerfile.ros2-mio`, which adds only this package on top of `coaria:ros2-genesis`). `coaria:ros2-jazzy` / `coaria:ros2-genesis` do not have this package, so a bridge with a profile does not start there (without a profile it runs).
@@ -797,7 +785,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --mode ros2_lockstep \
 
 - The backend's `drain_frames()` hands over all accepted frames in acquisition order (`observe()` gives only the latest one, and a step longer than 5 ticks loses the frames in between). The physics thread only moves references to those frames into `CameraOut`. Conversion and publishing happen in the executor thread.
 - realtime: a newest-first slot per camera. Rendering is asynchronous with `render_wait=False` (if busy, that camera tick is skipped).
-- lockstep: a bounded FIFO. After the step response, the images returned during that step are published, then the sync marker (single executor). Asynchronous rendering uses `render_wait=True` and waits for the previous image at the camera tick. Images arrive one render late, so the image for the time at the end of a step is published by the next camera tick. A lockstep step with cameras is limited to 100 ticks.
+- lockstep: a bounded FIFO. After the step response, the images returned during that step are published, then the sync marker. Asynchronous rendering uses `render_wait=True` and waits for the previous image at the camera tick. Images arrive one render late, so the image for the time at the end of a step is published by the next camera tick. A lockstep step with cameras is limited to 100 ticks.
 - At the end of an episode there is no next camera tick, so on lockstep reset and stop, the image being rendered is waited for with the backend's `flush_render()`, published with its epoch, and a sync marker with the same time is published again (counted in `camera_tail_published`). In-progress images discarded on a realtime reset are counted in `camera_reset_dropped`.
 - The image at connect time (t = 0) is published together with the first step (the first tick in realtime) (at start, there are no subscribers yet).
 - Copies (not zero-copy): renderer output → shared memory (worker) → new array (physics process, `poll()`) → `Image.data` (executor, once) → rclpy serialization. With synchronous rendering, the frame handed over is copied once (as far as checked, the renderer does not reuse its output: output `aliases ... False` of `tests/test_genesis_camera_drain.py`).
@@ -806,7 +794,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --mode ros2_lockstep \
 
 `/<m>/reset` (`coaria_msgs/srv/Reset`, `seed` → `success`, `message`, `epoch`, `feedback`).
 
-- realtime: the callback asks the physics thread and waits for it to run at a tick boundary (with the single executor, the executor is blocked during this time). If the physics thread does not pick it up within 120 s, the request is withdrawn and failure is answered. Once picked up, it waits until done even past 120 s (to prevent "answered failure but the reset happened"). The command slot is discarded (`commands_flushed`), `backend.reset(seed)` runs, the camera slots are emptied, and the deadline is set to now. `stop()` waits up to 125 s for a physics thread that is resetting, and if it is still running, does not disconnect the backend.
+- realtime: the callback asks the physics thread and waits for it to run at a tick boundary (with `await`, so the executor keeps running). The answer comes when the reset is done. If physics fails or the bridge stops, failure is answered. The command slot is discarded (`commands_flushed`), `backend.reset(seed)` runs, the camera slots are emptied, and the deadline is set to now. `stop()` waits up to 125 s for a thread that is inside a step or a reset (realtime: physics, lockstep: executor), and if it is still running, does not disconnect the backend.
 - lockstep: the same mutually exclusive callback group as `step`. After publishing the topics of the previous step and the in-progress image (above), inside the physics lock it discards the command FIFO (and the seen sequence), resets, and publishes the new feedback, `/clock` (0), the reset image (t = 0, sequence 0), and the sync marker.
 - The lockstep command topic is bound to the current epoch (no epoch is accepted during a reset). Commands of other epochs are rejected on arrival, and their sequence is not counted as "seen". This prevents an old-epoch command (with a large sequence) that the executor takes after the reset from satisfying a `wait_sequence = 0` wait in the new epoch and advancing a tick without a new command.
 - After that, commands of the old epoch are rejected. `/clock` returns to 0 (nodes with `use_sim_time` see time going backward).
@@ -828,7 +816,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --mode ros2_lockstep \
   - **S0**: no sensors. Pool at default (60 grains).
   - **R0**: no sensors, `--grains 0` (height field only; the same terrain condition as §12.10.1).
   - The number of pool grains is the `rock_pool` column in the CSV. `--scenario flat` (the pile moved outside), so there is no digging and the grains stay parked.
-- Conditions: cad_wl, 3000 ticks, Fast DDS, the default rclpy bridge (single executor, with `lockstep_prepare`), Python client (spin), commands at 100 Hz (`--ticks-per-command 1`) and 50 Hz (2), warm-up of 20 commands (outside the timing). 3 runs each. Within each block per rep and rate, the order of the 7 runs (S3 direct / lockstep / realtime, S0 and R0 direct / lockstep) was decided with `shuf`, and the order of the rates per rep also with `shuf`. A new container and process for every run, with no other measurement at the same time. WSL2. One session, a rough guide.
+- Conditions: cad_wl, 3000 ticks, Fast DDS, the default rclpy bridge (with `lockstep_prepare`), Python client (spin), commands at 100 Hz (`--ticks-per-command 1`) and 50 Hz (2), warm-up of 20 commands (outside the timing). 3 runs each. Within each block per rep and rate, the order of the 7 runs (S3 direct / lockstep / realtime, S0 and R0 direct / lockstep) was decided with `shuf`, and the order of the rates per rep also with `shuf`. A new container and process for every run, with no other measurement at the same time. WSL2. One session, a rough guide.
 - direct: runs the same backend settings (with cameras, `render_wait=True`) in the same process and only receives all images with `drain_frames()` (no ROS, no conversion). The lockstep / realtime clients subscribe to all sensor topics and count them.
 - CSV: [bench/ros2_bridge_genesis_rtf_sensors_cad_wl.csv](bench/ros2_bridge_genesis_rtf_sensors_cad_wl.csv) (42 rows; `note` is `<condition>-<mode>-tpc<1|2>-r<rep>-p<position in block>`).
 - Command (one run):
@@ -968,8 +956,8 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_wl --scenar
 #### 15.8.3 Threads and dropped frames
 
 - Compression is not done in the physics thread.
-- **realtime: a dedicated `camera-encode` thread** compresses and publishes. The executor only wakes this thread after publishing the machine feedback, `/clock` and `joint_states`, and does not wait for the compression. Images overwritten in the per-camera newest-first slot are discarded (and counted) **before compression**. The H.264 stream is not broken. raw is published by the executor.
-  - Check (Mock, realtime, 1280×720, ego and side, 6 s, 2 runs each): feedback received at raw 100.0 messages/s (interval p99 19.7 ms, max 20.5 ms), JPEG 100.0 to 100.2 messages/s (p99 14.0 to 14.6 ms, max 15.5 ms), PNG 100.0 messages/s (p99 12.5 ms, max 13.2 ms), H.264 libx264 640×360 100.0 messages/s (p99 11.6 ms). For all 4 transports, compression ran only in the `camera-encode` thread. The raw conversion and publish are in the executor.
+- **realtime: a dedicated `images` thread** compresses and publishes. The executor only wakes this thread after publishing the machine feedback, `/clock` and `joint_states`, and does not wait for the compression. Images overwritten in the per-camera newest-first slot are discarded (and counted) **before compression**. The H.264 stream is not broken. raw is published by the executor.
+  - Check (Mock, realtime, 1280×720, ego and side, 6 s, 2 runs each): feedback received at raw 100.0 messages/s (interval p99 19.7 ms, max 20.5 ms), JPEG 100.0 to 100.2 messages/s (p99 14.0 to 14.6 ms, max 15.5 ms), PNG 100.0 messages/s (p99 12.5 ms, max 13.2 ms), H.264 libx264 640×360 100.0 messages/s (p99 11.6 ms). For all 4 transports, compression ran only in the `images` thread. The raw conversion and publish are in the executor.
 - lockstep: compression is done in the executor thread, inside the topic publishing after the step (because the `sync` marker must be published after the images). The lockstep response includes the feedback, so even if the topic feedback is delayed, the step is not.
 - For OpenCV JPEG / PNG, RGB → BGR is done with `cv2.cvtColor` (which releases the GIL during conversion) before passing to `imencode`.
 - **When packets are lost on best-effort transport, H.264 / HEVC receivers cannot decode until the next keyframe** (`--camera-gop-s`, default 1 s; the sender does not know about the loss). JPEG / PNG / zstd frames are independent.
@@ -1042,7 +1030,7 @@ docker compose -f docker/compose.ros2-mio.yaml -f docker/compose.ros2-camcomp.ya
 
 - "Lost" = images the bridge published during timing (`--camera-timing-log`) that did not reach the receiver. All the small `frame_info` messages with the same times arrived. **Best-effort DDS dropped only the large messages (raw, and fewer for zstd)**; JPEG / H.264 / HEVC lost 0 frames. raw lost 11 to 24 frames in all 5 runs with one 1280×720 camera (about 2 to 4%; including the `--tick-profile` runs), and 35 to 46 frames with two cameras.
 - RTF was 0.9999 to 1.0001 in all 20 rows. Overwrites were 0. Renderer skips were 8 frames for NVENC with two 1280×720 cameras, and 0 to 1 elsewhere.
-- **feedback**: 100.0 messages/s in all 20 rows (interval p99 11 to 17 ms). The interval p99 of the rows with compression (11 to 12 ms, zstd 15.5 ms) is smaller than raw (15 to 17 ms). This is because the raw conversion and publish are in the executor, while compression moved to the `camera-encode` thread (§15.8.3).
+- **feedback**: 100.0 messages/s in all 20 rows (interval p99 11 to 17 ms). The interval p99 of the rows with compression (11 to 12 ms, zstd 15.5 ms) is smaller than raw (15 to 17 ms). This is because the raw conversion and publish are in the executor, while compression moved to the `images` thread (§15.8.3).
 - **The absolute latency from acquisition to receipt changes from run to run**: in this table, p50 is 32 to 36 ms for one 1280×720 camera. This is thought to be the phase between rendering and the tick (10 ms ticks), but this was not checked. **Compare only within the same set**: within the same set, JPEG and x264 are almost the same as raw (−1.6 to +0.4 ms), and NVENC is 2.4 ms slower (one 1280×720 camera). The compression time roughly cancels the raw DDS handoff (publish → receive 2.5 ms at 720p, compression 0.14 to 0.18 ms). zstd took 12 ms to compress and was about 10 ms slower. With two cameras, the two frames are compressed in turn in the same thread, so publish → receive of the second frame gets longer (p50 3.0 ms for JPEG).
 - **Overrun (over the bridge lifetime, about 3,314 ticks including connect and warm-up): only JPEG is high**. 17 to 29 in 6 runs; raw, H.264 and HEVC 2 to 4; zstd 10. This is under 1% of ticks, and RTF and the feedback count did not drop. One `--tick-profile` run each (one 1280×720 camera): all 29 JPEG overruns were camera ticks, with a mean delay of 12.8 ms (max 33 ms); the breakdown is a physics thread wake-up delay (wake) of 12.6 ms mean and step 9.9 ms. The wake-up delay is larger than for raw (2 runs, wake 3.7 ms) and NVENC (3 runs, wake 4.7 ms). The compression CPU time (1.4 ms) is shorter than x264, so JPEG compression cannot be called the direct cause. With OpenCV's parallel threads set to one (`cv2.setNumThreads(1)`, 2 runs), the overruns were 19 and 17, so the count did not change. **The cause is not known**.
 - CPU is utime + stime from `/proc` taken only during timing, divided by the wall clock. With compression, the bridge CPU is only 0.0 to 0.3 cores higher than raw.
@@ -1080,14 +1068,14 @@ docker compose -f docker/compose.ros2-mio.yaml -f docker/compose.ros2-camcomp.ya
 
 #### 15.8.6 Does a faster GPU make it faster (not measured)
 
-- One camera frame goes through rendering (GPU; Mesa D3D12 on WSL) → GPU to CPU readback (`glReadPixels`) → shared memory → conversion (raw: copy in the executor; compression: CPU in the `camera-encode` thread in realtime; NVENC: RGB → YUV conversion on the CPU and encoding on the GPU) → DDS. A faster GPU shortens only rendering and NVENC encoding; readback, copies, JPEG / x264 compression and DDS are set by the CPU and the link. It was not measured on another GPU, so how much faster it would be is not known.
+- One camera frame goes through rendering (GPU; Mesa D3D12 on WSL) → GPU to CPU readback (`glReadPixels`) → shared memory → conversion (raw: copy in the executor; compression: CPU in the `images` thread in realtime; NVENC: RGB → YUV conversion on the CPU and encoding on the GPU) → DDS. A faster GPU shortens only rendering and NVENC encoding; readback, copies, JPEG / x264 compression and DDS are set by the CPU and the link. It was not measured on another GPU, so how much faster it would be is not known.
 
 #### 15.8.7 Tests
 
 | File | Where | Content |
 |---|---|---|
 | `tests/test_camera_encode.py` | Host (skipped without OpenCV / PyAV) | Option checks, zstd header layout, JPEG / PNG round trip and color order, zstd is gzip and lossless, H.264 / HEVC give one packet per frame, keyframe interval, forced keyframes, decoding from midway, fallback when NVENC cannot be opened |
-| `tests/test_ros2_camera_transport.py` | `coaria:ros2-camcomp` (Mock) | The default raw is unchanged, topic names and types, format, stamp and sequence of each transport, H.264 keyframes (first in each epoch) and pts, realtime compression runs only in the `camera-encode` thread, decoding with `ros2 run image_transport republish` (software decoders for JPEG, PNG, zstd, H.264 and HEVC (320×240) checked down to pixels and stamps; the `h264_cuvid` default only that images come out; receiving realtime JPEG with the best-effort QoS override) |
+| `tests/test_ros2_camera_transport.py` | `coaria:ros2-camcomp` (Mock) | The default raw is unchanged, topic names and types, format, stamp and sequence of each transport, H.264 keyframes (first in each epoch) and pts, realtime compression runs only in the `images` thread, decoding with `ros2 run image_transport republish` (software decoders for JPEG, PNG, zstd, H.264 and HEVC (320×240) checked down to pixels and stamps; the `h264_cuvid` default only that images come out; receiving realtime JPEG with the best-effort QoS override) |
 
 **Not verified**: spread (mostly 1 to 2 runs). The cause of the high realtime overrun with JPEG (physics thread wake-up delay). Whether the lockstep RTF drop can be reduced by also using a dedicated thread in lockstep (the order of the `sync` marker must be kept). Not compressing when there are no subscribers. The cause of stamps and pixels not matching with `h264_cuvid` when frames arrive in lockstep batches. Display in rqt_image_view and RViz. CycloneDDS, native Linux, real-machine links. Depth compression. The C++ frontend.
 
@@ -1758,7 +1746,7 @@ python3 -m coaria.adapters.ros2.scene_bridge --config configs/sim/free_scene.tom
 
 - `--motion`, `--resistance`, `--relaxation`, `--material`, `--grains`, `--cell` and `--machine-file` override the file. The dynamic motion model is the default.
 - `--backend mock` keeps the names of the machines but has no physics: two joints and two drives each.
-- `[run]` and `args` of the file are skipped with one line, without cameras also `world.field`, `world.scenery` and `[render]`.
+- `[run]` and `args` of the file are skipped with one line, without cameras and viewer also `world.field`, `world.scenery` and `[render]`.
 - `--rtf`, `--no-clock`, `--no-joint-states` and `--status-period` are as in the bridge of one machine.
 - A machine cannot be called `sim`, and its name cannot contain `__` or end with `_`.
 
@@ -1793,24 +1781,42 @@ python3 -m coaria.adapters.ros2.scene_bridge --config my_scene.toml --cameras eg
 | `/<name>/sensors/lidar/<mount>`, `/<name>/sensors/lidar/<mount>/frame_info` | as in §17 | LiDAR |
 | `/<name>/sensors/<kind>/<sensor>` | as in [machine_io.md](machine_io.md) §7 | GNSS, IMU, encoders and speeds of the suite |
 | `/<name>/machine_io/info` | `coaria_io_msgs/msg/MachineIoInfo` | Which suite the machine has |
+| `/<name>/machine_io/status` | `diagnostic_msgs/msg/DiagnosticStatus` | Counters of the suite: acquired and dropped frames of each sensor, and the total published |
 | `/<name>/machine_io/sensor_sync`, without a suite `/<name>/sensors/sync` | `coaria_io_msgs/msg/SensorSync` | lockstep only. Number of frames of each sensor so far |
 | `/tf_static` | `tf2_msgs/msg/TFMessage` | With `--publish-tf-static`: the mounts |
 
 - The messages are in `coaria_io_msgs`. The image `coaria:ros2-genesis` does not have it; there the bridge runs only without sensors.
 - `frame_id` starts with the name of the machine, for example `loader_1/lidar_roof`, so that two machines of one model stay apart.
 - Only cameras on the machines (`ego_<name>`) are published. The others in the file (`overview`, `top`, `follow_<name>`) are skipped with one line.
-- `--camera-res`, `--camera-hz`, `--render-quality`, `--field`, `--no-scenery` and the `--lidar-*` options override the file. The background is drawn only for cameras.
+- `--camera-res`, `--camera-hz`, `--render-quality`, `--field`, `--no-scenery` and the `--lidar-*` options override the file. The background is drawn only for cameras and the viewer.
 - realtime: the physics waits for no image and no scan. The latest image and scan win, and `bridge_status` counts what was replaced or skipped.
 - lockstep: no frame is lost. A step of a scene with sensors is limited to 100 ticks.
 
-### 20.4 Modes
+**Options for images**
+
+- `--depth-cameras ego_digger_1` also publishes `/<name>/sensors/camera/ego/depth` for those of `--cameras` (32FC1, §18). It has the header of its image.
+- `--camera-transport jpeg | png | zstd | h264 | hevc` publishes compressed images instead of `image_raw`, for all cameras. The topics and the `--camera-*` options are those of §15.8. In realtime a thread of its own encodes the images of all machines, so that the encoder does not hold back the feedback. The last image before a reset can therefore arrive after the answer of `/sim/reset`; `frame_info` has its `epoch`.
+
+### 20.4 Converters, topic names, viewer
+
+```bash
+python3 -m coaria.adapters.ros2.scene_bridge --config configs/sim/free_scene.toml \
+  --joint-converter digger_1=sample_skid_drive --joint-converter loader_1=sample_wl_drive
+```
+
+- `--joint-converter MACHINE=SPEC`, once per machine, or `joint_converter` of the machine in the file: `/<name>/command` then takes the signal of the converter (§16.4). The other machines still take joint commands. The typed option comes before the file. Genesis backend only.
+- `--topic-map TABLE`, once per machine: a remap table ([machine_io.md](machine_io.md) §7.3) renames the topics of the machine that is named like its `namespace`. The bridge does not start with a table without its machine.
+- `--viewer` opens the interactive Genesis viewer (§19.5). Not together with cameras.
+- `--device cpu | gpu` is what Genesis calculates on (default `cpu`). `--seed` is that of the pictures.
+
+### 20.5 Modes
 
 - realtime: the latest command of every machine wins. The physics does not wait for ROS.
 - lockstep: `/sim/step` takes `ticks` and, if wanted, one command per machine (`machines[i]`, `commands[i]`). The answer has the feedback of every machine. With `wait_machines` and `wait_sequences` it first waits for the topic commands of several machines. If a command of the request is refused, or the wait times out, the scene does not step.
 - `/sim/reset` puts the terrain, the piles and every machine back to the start. The time goes back to 0 and the epoch increases by one.
 - An error of the simulation stops the whole scene: `bridge_status` turns ERROR and the process ends with 1.
 
-### 20.5 RTF
+### 20.6 RTF
 
 `free_scene.toml` (four machines), `SceneSample` commands to all of them at 20 Hz, no grains, 10 s, mean of three runs (2026-12-27, image `coaria:ros2-genesis`, CPU; the RTF is that of the client loop):
 
@@ -1833,7 +1839,7 @@ With sensors (same scene and date, dynamic, 6 s, mean of three runs, image witho
 - With sensors on all four machines, realtime falls just short of real time and almost every tick is late: the bridge then publishes about 2000 messages per second beside the physics.
 - `lidar_hz` 5 and fewer LiDARs reduce the load.
 
-### 20.6 Not available
+### 20.7 Not available
 
-- Depth images, compressed images, machine I/O profiles (raw commands), `--joint-converter`, the viewer and `--frontend cpp`. They are in the bridge of one machine.
+- Machine I/O profiles (raw commands) and `--frontend cpp`. They are in the bridge of one machine.
 - The layout `fleet`.

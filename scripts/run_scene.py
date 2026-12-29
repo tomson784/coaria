@@ -94,6 +94,8 @@ check_renamed(ap, args)
 res = camera_resolution(ap, args.res)
 if not args.machines:
     ap.error("the machines come from a configuration file: scripts/simulate.py FILE")
+if any("joint_converter" in m for m in args.machines):
+    print("not used by run_scene.py: machines[].joint_converter (for the ROS bridge)")
 if args.motion is None:
     args.machines = tuple({"motion": default_motion(m["model"]), **m} for m in args.machines)
 motions = sorted({m.get("motion", args.motion) for m in args.machines})

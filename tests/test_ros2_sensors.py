@@ -258,7 +258,7 @@ def test_lockstep_reset(lockstep):
     fb = cl.step(10).feedback
     epoch0 = fb.epoch
     cl.pub.publish(cl.cmd(0, fb, accelerator=0.3))  # queued in the FIFO, flushed by the reset
-    wait_for(lambda: len(br._fifo) == 1, 5.0, "queued command")
+    wait_for(lambda: len(br.channel.fifo) == 1, 5.0, "queued command")
     wait_for(lambda: len(cl.meta["ego"]) == 3, 5.0, "old epoch frames")
     n_before = 3
     r = cl.reset(seed=3)
@@ -337,8 +337,8 @@ def test_lockstep_old_epoch_command_after_reset_does_not_satisfy_wait(lockstep):
     r = cl.reset()
     assert r.success, r.message
     cl.pub.publish(cl.cmd(50, fb, accelerator=0.3))  # old epoch, arrives after the reset
-    wait_for(lambda: br._fifo.stale >= 1, 5.0, "stale command")
-    assert br._fifo.max_sequence == -1 and len(br._fifo) == 0
+    wait_for(lambda: br.channel.fifo.stale >= 1, 5.0, "stale command")
+    assert br.channel.fifo.max_sequence == -1 and len(br.channel.fifo) == 0
     res = cl.call(cl.step_cli, Step.Request(ticks=1, wait=True, wait_sequence=0,
                                             wait_timeout_s=0.3))
     assert not res.success and "timeout" in res.message
@@ -438,16 +438,13 @@ class _SlowResetMock(MockMachineBackend):
         return super().reset(seed=seed)
 
 
-def test_realtime_reset_taken_by_physics_is_waited_for_past_the_deadline(monkeypatch):
-    """Review finding: once the physics thread has taken the request, the service must not
-    answer failure at the deadline while the reset still happens."""
-    monkeypatch.setattr(bridge_mod, "RESET_WAIT_S", 0.2)
+def test_realtime_reset_is_answered_when_it_is_done():
     be = _SlowResetMock(cameras=("ego",), camera_hz=20, camera_res=RES)
     with SimBridge(cam_config(BridgeMode.REALTIME), backend=be) as br:
         cl = Client(lockstep=False)
         try:
             fb = cl.wait_fb(lambda f: f.stamp_ns > 0)
-            be.slow_s = 0.8  # longer than the (patched) deadline
+            be.slow_s = 0.8
             t0 = time.monotonic()
             r = cl.reset()
             assert r.success, r.message

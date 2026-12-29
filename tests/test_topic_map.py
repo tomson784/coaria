@@ -65,6 +65,13 @@ def test_names_valid_unique_and_safe():
     assert any("strain" in r for r, _ in TM.not_simulated)
 
 
+def test_a_file_that_is_not_yaml(tmp_path):
+    p = tmp_path / "x.yaml"
+    p.write_text("a: [1", encoding="utf-8")
+    with pytest.raises(ValueError, match="x.yaml"):
+        load_topic_map(str(p))
+
+
 def test_example_names():
     m = TM.mapping()
     assert m["/wl/sensors/gnss/gnss_front"] == "/wl/gps/antenna1/navsat"
@@ -198,3 +205,26 @@ def test_cad_wl_rear_lidar_mount():
     assert set(validate_lidar_config("cad_wl", ("roof", "rear"), 100, 10)) == {"roof", "rear"}
     with pytest.raises(ValueError):
         lidar_mount("cad_backhoe", "rear")  # only cad_wl has a second mount
+
+
+def test_tables_of_a_scene():
+    from coaria.core.sensors import SensorSetup
+    cams = {"ego": {}}
+    setups = {"wl": SensorSetup(load_suite(find_suite("cad_wl_multi_sensor")), cams, 20,
+                                {"roof": {}, "rear": {}}, 10, ("ego",))}
+    pub = tmod.scene_topics(("wl", "digger"), setups, lockstep=True, transport="jpeg")
+    assert {"/wl/sensors/camera/ego/image_raw/compressed", "/wl/sensors/camera/ego/depth",
+            "/wl/machine_io/sensor_sync", "/digger/feedback", "/sim/bridge_status"} <= set(pub)
+    assert not [t for t in pub if t.startswith("/digger/sensors")] and "/tf_static" not in pub
+    active, rest = tmod.scene_remaps((TM,), ("wl", "digger"), pub)
+    assert {r.source for r in rest} == {"/wl/sensors/camera/ego/image_raw"}  # jpeg instead
+    assert len(active) == len(TM.remaps) - 1
+    with pytest.raises(ValueError, match="no machine for its namespace /wl"):
+        tmod.scene_remaps((TM,), ("digger",), pub)
+    with pytest.raises(ValueError, match="two topic maps for /wl"):
+        tmod.scene_remaps((TM, TM), ("wl",), pub)
+    raw = _raw()
+    raw["remaps"].append({"from": "/digger/feedback", "to": "/wl/other",
+                          "type": "coaria_msgs/msg/MachineFeedback"})
+    with pytest.raises(ValueError, match="are not topics of /wl"):
+        tmod.scene_remaps((topic_map_from_mapping(raw),), ("wl",), pub)

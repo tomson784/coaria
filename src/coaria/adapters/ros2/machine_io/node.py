@@ -25,8 +25,8 @@ from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 from coaria.core.contracts import SensorFrame
 from coaria.core.machine import MachineFeedback
 
-from ..bridge import FEEDBACK_QOS, INFO_QOS, SENSOR_QOS
 from ..mapping import msg_to_feedback
+from ..qos import FEEDBACK_QOS, INFO_QOS, SENSOR_QOS
 from ..tracker import NodeHost
 from . import convert
 from .safe import safe_subscribe

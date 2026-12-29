@@ -66,7 +66,7 @@ Cameras (`--cameras ego[,side]`, opt-in, none by default):
   default raw = the above unchanged): one standard image_transport topic instead of
   image_raw (`image_raw/compressed` CompressedImage, `image_raw/zstd`, `image_raw/ffmpeg`
   ffmpeg_image_transport_msgs/FFMPEGPacket; `coaria.adapters.ros2.camera_encode`), encoded on
-  a dedicated `camera-encode` thread in realtime (latest wins; the feedback never waits for an
+  a dedicated thread (`images`) in realtime (latest wins; the feedback never waits for an
   encode) and on the executor thread in lockstep (inline, before the sync marker); H.264 /
   HEVC: the first frame of every epoch is a keyframe. Needs
   coaria:ros2-camcomp for FFMPEGPacket.
@@ -110,9 +110,8 @@ LiDAR (`--lidars roof[,...]`, `--lidar-hz 10`, `--lidar-pattern generic16`, opt-
 
 Reset (`reset`, coaria_msgs/srv/Reset, both modes, when the message package has it): the
 backend is reset at a tick boundary (epoch + 1, simulation time 0); queued commands and camera
-frames of the old epoch are dropped (counted). realtime: the physics thread performs it (the
-service callback waits for it; once the physics thread has taken the request it waits until
-done, without a deadline). lockstep: under the physics lock, after the topics of the last
+frames of the old epoch are dropped (counted). realtime: the physics thread performs it and
+the service callback awaits it, without a deadline. lockstep: after the topics of the last
 step and the frame still being rendered are out; the step service and reset share one mutually
 exclusive callback group, so no step is in flight. Lockstep topic commands are bound to the
 current epoch: a command of another epoch is rejected on arrival and its sequence does not
@@ -136,12 +135,11 @@ Modes:
   commands are counted in the feedback (`commands_overwritten`).
 - ros2_lockstep: no physics thread. Topic commands go to a bounded FIFO (refused when full, never
   dropped silently); the step service applies all queued commands in arrival order, then an
-  optional command carried in the request, then steps. Single-threaded executor (default): the
-  step callback is a coroutine; a `wait` for a topic command awaits a future (set by the command
-  callback, or by a one-shot steady-clock timer on timeout) instead of blocking the thread, and
-  the topics of a step are published by an executor task after the response. Multi-threaded
-  executor (`--executor multi`): the previous behaviour, a blocking wait on a pool thread and the
-  topics published before the response.
+  optional command carried in the request, then steps. A `wait` for a topic command does not
+  hold back the other callbacks, and the topics of a step are published after the response.
+The threads, the command queues, steps and resets are those of `host.BridgeHost`, which the bridge
+of several machines (`scene_bridge`) uses as well; the backend is its only machine
+(`backend.OneMachineScene`).
 
 Topic map (`--topic-map wl_example_names`, opt-in; coaria.adapters.ros2.topic_map): ROS
 remapping rules (`--ros-args -r`) on this node only rename the listed topics to the names of
@@ -170,23 +168,13 @@ import threading
 import time
 import traceback
 from collections import deque
+from collections.abc import Mapping
 from typing import Self
 
-import rclpy
-from coaria_msgs.msg import MachineCommand as MachineCommandMsg
-from coaria_msgs.msg import MachineFeedback as MachineFeedbackMsg
 from coaria_msgs.srv import Step
 from diagnostic_msgs.msg import DiagnosticStatus, KeyValue
-from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
-from rclpy.clock import Clock as RosClock
-from rclpy.clock import ClockType
-from rclpy.context import Context
-from rclpy.executors import MultiThreadedExecutor, SingleThreadedExecutor
 from rclpy.node import Node
-from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.signals import SignalHandlerOptions
-from rclpy.task import Future
-from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import JointState
 
 from coaria.cli_compat import (
@@ -210,16 +198,13 @@ except ImportError:  # pragma: no cover - depends on the image
     Reset = None
 
 from coaria.core.contracts import Observation, SensorFrame
-from coaria.core.machine import MachineCommand
 
 from .backend import (
     CommandSimBackend,
+    OneMachineScene,
     check_hosted_backend,
-    freeze_gc_after_connect,
     make_backend,
-    unfreeze_gc,
 )
-from .buffers import CLOSED, CommandFifo, LatestSlot, StaleEpochError
 from .camera_out import CameraOut, LidarOut
 from .config import (
     EVAL_GT_ENV,
@@ -229,77 +214,47 @@ from .config import (
     BridgeConfig,
     BridgeMode,
     DomainError,
+    add_transport_options,
     check_sim_domain,
     config_file_lines,
     config_from_mapping,
     ignore_old_motion_flag,
 )
-from .mapping import feedback_to_msg, msg_to_command, ns_to_time
+from .host import BridgeHost, Channel, Observations, Output
+from .mapping import ns_to_time
+from .qos import (  # noqa: F401 - also imported from here
+    CAMERA_RT_QOS,
+    CLOCK_QOS,
+    FEEDBACK_QOS,
+    INFO_QOS,
+    LOCKSTEP_COMMAND_QOS,
+    MAX_IO_STEP_TICKS,
+    REALTIME_COMMAND_QOS,
+    SENSOR_QOS,
+    STATUS_QOS,
+    SYNC_QOS,
+    camera_frames_per_step,
+    camera_lockstep_qos,
+)
+from .sensor_topics import CameraTopics, LidarTopics, SuiteTopics, SyncTopic, camera_counters
 from .tick_profile import TickProfile, backend_timing, split_render, summarize
 
-FEEDBACK_QOS = QoSProfile(history=HistoryPolicy.KEEP_LAST, depth=1,
-                          reliability=ReliabilityPolicy.RELIABLE,
-                          durability=DurabilityPolicy.TRANSIENT_LOCAL)
-REALTIME_COMMAND_QOS = QoSProfile(history=HistoryPolicy.KEEP_LAST, depth=10,
-                                  reliability=ReliabilityPolicy.RELIABLE)
-LOCKSTEP_COMMAND_QOS = QoSProfile(history=HistoryPolicy.KEEP_ALL,
-                                  reliability=ReliabilityPolicy.RELIABLE)
-CLOCK_QOS = QoSProfile(history=HistoryPolicy.KEEP_LAST, depth=1,
-                       reliability=ReliabilityPolicy.BEST_EFFORT)
-STATUS_QOS = FEEDBACK_QOS  # latest status for late joiners
 JOINTS = ("articulation", "boom", "bucket")
-# machine I/O lockstep: a step may span at most this many ticks (1 s at 100 Hz) so that every
-# sensor message of the step fits the queue and the topic depth below
-MAX_IO_STEP_TICKS = 100
-# machine I/O sensors: reliable, depth = twice the messages of a 100 Hz sensor in the largest
-# lockstep step
-SENSOR_QOS = QoSProfile(history=HistoryPolicy.KEEP_LAST, depth=2 * MAX_IO_STEP_TICKS,
-                        reliability=ReliabilityPolicy.RELIABLE)
-INFO_QOS = FEEDBACK_QOS  # latched: late joiners get the contract description
-# lockstep sensor sync markers: latched, so a client joining late gets the current counts as
-# its baseline (it compares per-step differences, not totals since the epoch start)
-SYNC_QOS = QoSProfile(history=HistoryPolicy.KEEP_LAST, depth=1,
-                      reliability=ReliabilityPolicy.RELIABLE,
-                      durability=DurabilityPolicy.TRANSIENT_LOCAL)
 SENSOR_QUEUE_MIN = 2000  # frames between the physics thread and the executor (at least)
 EVAL_GT_QUEUE_MAX = 100  # evaluation truth samples waiting for the executor
-# cameras. realtime: latest wins (best effort, depth 1, volatile)
-CAMERA_RT_QOS = QoSProfile(history=HistoryPolicy.KEEP_LAST, depth=1,
-                           reliability=ReliabilityPolicy.BEST_EFFORT,
-                           durability=DurabilityPolicy.VOLATILE)
-RESET_WAIT_S = 120.0  # realtime: longest wait of the reset service for the physics thread
-STOP_PHYSICS_WAIT_S = 120.0  # stop(): longest extra wait for a physics thread inside a reset
 LATENCY_SAMPLES = 100_000  # capture -> publish latencies kept for the statistics
 
 
-def camera_frames_per_step(tick_ns: int, camera_hz: int) -> int:
-    """Frames of one camera in the largest lockstep step (MAX_IO_STEP_TICKS ticks)."""
-    every = (1_000_000_000 // tick_ns) // camera_hz
-    return math.ceil(MAX_IO_STEP_TICKS / every)
+class SimBridge(BridgeHost):
+    """One machine. Threads, commands, steps and resets: `host.BridgeHost`."""
 
-
-def camera_lockstep_qos(tick_ns: int, camera_hz: int) -> QoSProfile:
-    """lockstep: reliable, depth = twice the frames of one camera in the largest step."""
-    return QoSProfile(history=HistoryPolicy.KEEP_LAST,
-                      depth=2 * camera_frames_per_step(tick_ns, camera_hz),
-                      reliability=ReliabilityPolicy.RELIABLE,
-                      durability=DurabilityPolicy.VOLATILE)
-
-
-class SimBridge:
-    """Owns its own rclpy Context, node, executor thread and (realtime) physics thread."""
+    LABEL = "coaria sim bridge"
 
     def __init__(self, config: BridgeConfig | None = None,
                  backend: CommandSimBackend | None = None, *, env=None,
                  install_signal_handlers: bool = False, freeze_gc: bool = False) -> None:
-        """`freeze_gc`: after the backend connect, freeze the process's garbage collector
-        (`freeze_gc_after_connect`; process-wide, undone in stop()). The command line sets
-        it; library users (tests, in-process bridges) leave it off."""
-        self.config = config or BridgeConfig()
-        self._freeze_gc = freeze_gc
-        self._gc_frozen = False
-        self.domain_id = check_sim_domain(env)  # raises DomainError before touching ROS
-        cfg = self.config
+        check_sim_domain(env)  # raises DomainError before anything is built
+        cfg = config or BridgeConfig()
         self.io_profile = self.io_suite = None
         if cfg.machine_io_profile:
             envm = os.environ if env is None else env
@@ -362,6 +317,13 @@ class SimBridge:
             self.backend = ConvertingBackend(hosted, load_converter(cfg.joint_converter, info))
         else:
             self.backend = self.inner
+        scene = OneMachineScene(cfg.machine, self.backend)
+        self.channel = Channel(scene.machines[cfg.machine], cfg.lockstep_queue)
+        super().__init__(scene, cfg, {cfg.machine: self.channel},
+                         node_name=f"coaria_sim_bridge_{cfg.machine}",
+                         status_topic=cfg.topic("bridge_status"), env=env, freeze_gc=freeze_gc,
+                         signal_handlers=(SignalHandlerOptions.ALL if install_signal_handlers
+                                          else SignalHandlerOptions.NO))
         self.schema = self.backend.schema
         # cameras: every frame from backend.drain_frames() through CameraOut
         self._camout: CameraOut | None = None
@@ -402,27 +364,17 @@ class SimBridge:
         self._lid_stats = {"published": 0, "stale_dropped": 0, "convert_s": 0.0,
                            "publish_s": 0.0}
         self._lid: _LidarPublishers | None = None
-        self._sync_pub = None  # lockstep sensors/sync (cameras / LiDAR without a profile)
+        self._sync: SyncTopic | None = None  # lockstep sensors/sync (cameras / LiDAR without a profile)
         self._js_fn = None  # site machines: the backend's joint_state(obs)
-        self._epoch_now: int | None = None  # epoch of the latest backend observation
         self._last_obs: Observation | None = None  # latest stepped / reset observation
         self.camera_tail_published = 0  # lockstep: frames flushed at a reset / stop
         self._latency_ms: deque[float] = deque(maxlen=LATENCY_SAMPLES)
-        self._cam_stats = {"published": 0, "stale_dropped": 0, "convert_s": 0.0,
-                           "publish_s": 0.0, "depth_published": 0, "depth_convert_s": 0.0,
-                           "depth_publish_s": 0.0, "encoded": 0, "encode_s": 0.0,
-                           "encode_ms": deque(maxlen=LATENCY_SAMPLES), "encoded_bytes": 0,
-                           "keyframes": 0, "packet_mismatch": 0}
+        self._cam_stats = {**camera_counters(LATENCY_SAMPLES), "stale_dropped": 0}
         # measurement only (camera_timing_log): per image (cam, epoch, sequence, stamp_ns,
         # t_capture, t_encoded, t_published), perf_counter = CLOCK_MONOTONIC, written at stop;
         # at most CAMERA_TIMING_MAX rows (short benchmark runs)
         self._cam_timing: list | None = [] if cfg.camera_timing_log else None
         self._cam: _CameraPublishers | None = None
-        # reset service
-        self.resets = 0
-        self.commands_flushed = 0
-        self._reset_lock = threading.Lock()
-        self._reset_req: tuple[int, threading.Event, dict] | None = None
         # machine I/O: sensor frames from the physics thread (bounded; oldest dropped, counted)
         self._frames: deque[SensorFrame] = deque()
         self._frames_lock = threading.Lock()
@@ -437,116 +389,48 @@ class SimBridge:
         # evaluation truth: small FIFO (each sample carries its own stamp)
         self._gt_queue: deque[object] = deque(maxlen=EVAL_GT_QUEUE_MAX)
         self._io: _IoPublishers | None = None
-        self._install_signals = install_signal_handlers
-        self._stats_lock = threading.Lock()
-        self.received = 0
-        self.rejected = 0
-        self.last_reject_reason = ""
-        self.ticks = 0
-        self.overruns = 0  # realtime: ticks that started after their deadline
-        self.resyncs = 0  # realtime: deadline reset after falling far behind
-        self.failed: str | None = None  # first fatal error (bridge stops stepping)
-        self.connect_s = 0.0  # backend connect time (Genesis: build + compile)
-        self.step_s_max = 0.0  # backend.step wall time per tick, over the whole run
-        self._step_s_sum = 0.0
-        self._step_ticks = 0
-        self._win = (0, 0.0, 0, 0.0, 0)  # status window: ticks, step sum, step ticks, wall, overruns
-        self._win_max = 0.0
         # measurement only, opt-in (`tick_profile`, docs/ros2.md §16.7.2): per-tick lateness /
         # parts of the realtime loop and the backend's own timers (vis, render, read-back, ...)
-        self._timing = backend_timing(self.inner) if self.config.tick_profile else None
-        self._prof: TickProfile | None = None
-        if self.config.tick_profile and self.config.mode is BridgeMode.REALTIME:
+        self._timing = backend_timing(self.inner) if cfg.tick_profile else None
+        if cfg.tick_profile and not lockstep:
             self._prof = TickProfile(self._timing)
-        self._last_step_s = 0.0
-        self._cmd_slot: LatestSlot[MachineCommand] = LatestSlot()
-        self._obs_slot: LatestSlot[Observation] = LatestSlot()
-        self._fifo: CommandFifo[MachineCommand] = CommandFifo(self.config.lockstep_queue)
-        self._physics_lock = threading.Lock()  # lockstep: one step at a time
-        # lockstep with the multi-threaded executor keeps the previous blocking wait and
-        # publish-before-response path (see _wait_sequence, _defer_publish)
-        self._multi = self.config.effective_executor == "multi"
-        # lockstep: steps awaiting a topic command sequence (sequence, future)
-        self._waiters: list[tuple[int, Future]] = []
-        self._waiters_lock = threading.Lock()
-        self._wait_group: MutuallyExclusiveCallbackGroup | None = None
-        # lockstep: topics of finished steps, published after the response (_defer_publish)
-        self._pending_pub: deque[tuple[Observation, MachineFeedbackMsg]] = deque()
-        self._pending_lock = threading.Lock()
-        self._flush_lock = threading.Lock()
-        # lockstep, single executor: the backend's command-independent part of the next tick,
-        # run by the publish task after a step's response. None: not used.
+        # lockstep: the backend's command-independent part of the next tick, run after the
+        # response and the topics of a step. None: not used.
         prepare = getattr(self.backend, "prepare_next_tick", None)
-        self._prepare_fn = (prepare if cfg.lockstep_prepare and not self._multi
-                            and cfg.mode is BridgeMode.LOCKSTEP else None)
+        self._prepare_fn = prepare if cfg.lockstep_prepare and lockstep else None
         self._prepare_due = False
         self.prepares = 0
         self._prepare_s_sum = 0.0
-        self._stop = threading.Event()
-        self._physics: threading.Thread | None = None
-        # realtime + a compressing camera transport: encoding runs on its
-        # own thread, woken per feedback, so that it never delays or drops the 100 Hz feedback
-        self._cam_thread: threading.Thread | None = None
-        self._cam_wake = threading.Event()
-        self._spin: threading.Thread | None = None
-        self.context: Context | None = None
-        self.node: Node | None = None
-        self.executor: SingleThreadedExecutor | MultiThreadedExecutor | None = None
-        self._status_pub = None
-        self._status_guard = None
-        self._spinning = False  # the executor thread is spinning (can publish the status)
-        self.rmw = ""
 
-    # ----------------------------------------------------------------- lifecycle
-    def start(self) -> SimBridge:
-        # Backend first: a long Genesis build must not leave a half-started node on ROS.
-        # A failed connect is left to the caller (the backend may be connected elsewhere).
+    @property
+    def received(self) -> int:
+        return self.channel.received
+
+    @property
+    def rejected(self) -> int:
+        return self.channel.rejected
+
+    @property
+    def last_reject_reason(self) -> str:
+        return self.channel.last_reject_reason
+
+    # ----------------------------------------------------------------- start
+    def start(self) -> Self:
         if self._camout is not None:  # before connect: the reset's frame is kept as well
             self.backend.enable_frame_drain(self._drain_max)
         if self._lidout is not None:
             self.backend.enable_lidar_drain(self._lidar_drain_max)
-        t0 = time.monotonic()
-        self.backend.connect()
-        self.connect_s = time.monotonic() - t0
-        if self._freeze_gc:
-            self._gc_frozen = freeze_gc_after_connect()
-        try:
-            return self._start_ros()
-        except BaseException:
-            self.stop()  # partial start: release ROS and disconnect the backend
-            raise
+        return super().start()
 
-    def _start_ros(self) -> SimBridge:
+    def _started(self, obs: Observations) -> None:
+        self._drain(obs)  # the frame of the connect reset
+
+    def _ros_args(self) -> list[str] | None:
+        return (self.topic_map.ros_args(r.source for r in self.topic_map_active)
+                if self.topic_map is not None else None)
+
+    def _advertise(self, node: Node, obs: Observations, group) -> None:
         cfg = self.config
-        obs = self.backend.observe()
-        if obs.machine is None:
-            raise RuntimeError("backend reports no machine feedback (observe().machine is None): "
-                               "the bridge needs a machine-level backend (Genesis: "
-                               "control_mode='machine')")
-        self._epoch_now = obs.stamp.epoch
-        self._last_obs = obs
-        if cfg.mode is BridgeMode.LOCKSTEP:
-            self._fifo.set_epoch(obs.stamp.epoch)  # commands of another epoch: stale
-        if self._camout is not None:
-            self._camout.collect(self.backend.drain_frames())  # the frame of the connect reset
-        if self._lidout is not None:
-            self._lidout.collect(self.backend.drain_lidar())  # none expected (no t = 0 scan)
-        self.context = Context()
-        rclpy.init(context=self.context, domain_id=self.domain_id,
-                   signal_handler_options=(SignalHandlerOptions.ALL if self._install_signals
-                                           else SignalHandlerOptions.NO))
-        self.rmw = rclpy.get_rmw_implementation_identifier()
-        rules = (self.topic_map.ros_args(r.source for r in self.topic_map_active)
-                 if self.topic_map is not None else None)
-        node = self.node = Node(f"coaria_sim_bridge_{cfg.machine}", context=self.context,
-                                cli_args=rules)
-        cmd_group = MutuallyExclusiveCallbackGroup()
-        srv_group = MutuallyExclusiveCallbackGroup()
-        pub_group = MutuallyExclusiveCallbackGroup()
-        self._fb_pub = node.create_publisher(MachineFeedbackMsg, cfg.topic("feedback"),
-                                             FEEDBACK_QOS, callback_group=pub_group)
-        self._clock_pub = (node.create_publisher(Clock, "/clock", CLOCK_QOS)
-                           if cfg.publish_clock else None)
         # wheel loaders: the hard-wired JOINTS; site machines: the backend's joint_state(obs)
         # (work joints by URDF name); neither with a machine I/O profile (true joint angles)
         js_fn = getattr(self.inner, "joint_state", None)
@@ -556,292 +440,90 @@ class SimBridge:
                         and (self._js_fn is not None
                              or not getattr(self.inner, "is_site_machine", False))
                         else None)
-        self._io = None
         if self.io_suite is not None:  # a profile's suite, or a site suite
-            self._io = _IoPublishers(self, node, pub_group)
-        self._cam = (_CameraPublishers(self, node, pub_group)
-                     if self._camout is not None else None)
-        self._lid = (_LidarPublishers(self, node, pub_group)
-                     if self._lidout is not None else None)
+            self._io = _IoPublishers(self, node, group)
+        if self._camout is not None:
+            self._cam = _CameraPublishers(self, node, group)
+        if self._lidout is not None:
+            self._lid = _LidarPublishers(self, node, group)
         # without a machine I/O profile, lockstep publishes its own sync marker for the
         # cameras / LiDAR (with a profile: machine_io/sensor_sync, _IoPublishers)
-        self._sync_pub = None
-        if cfg.mode is BridgeMode.LOCKSTEP and self.io_suite is None \
+        if self.lockstep and self.io_suite is None \
                 and (self._cam is not None or self._lid is not None):
-            from coaria_io_msgs.msg import SensorSync
-            self._SensorSync = SensorSync
-            self._sync_pub = node.create_publisher(SensorSync, cfg.topic("sensors/sync"),
-                                                   SYNC_QOS, callback_group=pub_group)
-        self._tf_static = None
-        if cfg.publish_tf_static:
-            from tf2_msgs.msg import TFMessage
-            self._tf_static = node.create_publisher(TFMessage, "/tf_static", INFO_QOS)
-        self._status_pub = node.create_publisher(DiagnosticStatus, cfg.topic("bridge_status"),
-                                                 STATUS_QOS, callback_group=pub_group)
-        status_cb = self._guarded("status", self._publish_status)
-        self._status_guard = node.create_guard_condition(status_cb, callback_group=pub_group)
-        # steady clock: the node clock is the system clock (no use_sim_time here), which a host
-        # can step back (WSL2: ~1.2 s every ~32 s) and pause this timer by the step
-        node.create_timer(cfg.status_period_s, status_cb, callback_group=pub_group,
-                          clock=RosClock(clock_type=ClockType.STEADY_TIME))
-        lockstep = cfg.mode is BridgeMode.LOCKSTEP
-        node.create_subscription(MachineCommandMsg, cfg.topic("command"),
-                                 self._guarded("command", self._on_command),
-                                 LOCKSTEP_COMMAND_QOS if lockstep else REALTIME_COMMAND_QOS,
-                                 callback_group=cmd_group)
-        if lockstep:
-            # wait timeouts run in their own group: the step's group is busy while it awaits
-            self._wait_group = MutuallyExclusiveCallbackGroup()
-            node.create_service(Step, cfg.topic("step"), self._on_step, callback_group=srv_group)
-        if Reset is not None:  # same group as step: never runs while a step is in flight
-            node.create_service(Reset, cfg.topic("reset"), self._on_reset,
-                                callback_group=srv_group)
-        if not lockstep:
-            self._guard = node.create_guard_condition(
-                self._guarded("feedback", self._on_feedback_ready), callback_group=pub_group)
-        if cfg.effective_executor == "multi":
-            self.executor = MultiThreadedExecutor(num_threads=3, context=self.context)
-        else:
-            self.executor = SingleThreadedExecutor(context=self.context)
-        self.executor.add_node(node)
-        self._win = (0, 0.0, 0, time.monotonic(), 0)
+            self._sync = SyncTopic(node, cfg.topic("sensors/sync"), group)
         if self._io is not None:
-            self._io.publish_info(obs)
-        if self._tf_static is not None:
-            self._publish_tf_static()
-        # initial feedback (epoch, stamp) for clients; nobody can have subscribed to the camera
-        # topics yet (volatile), so the connect frame waits for the first step / tick
-        self._publish(obs, sensors=False)
-        self._publish_status("ready")
-        self._spinning = True
-        self._spin = threading.Thread(target=self._spin_loop, name="ros-executor", daemon=True)
-        self._spin.start()
-        if not lockstep and self._cam is not None and not self._cam.transport.raw:
-            self._cam_thread = threading.Thread(target=self._camera_encode_loop,
-                                                name="camera-encode", daemon=True)
-            self._cam_thread.start()
-        if not lockstep:
-            self._physics = threading.Thread(target=self._physics_loop, name="physics",
-                                             daemon=True)
-            self._physics.start()
-        return self
+            self._io.publish_start(obs[cfg.machine])
+        if cfg.publish_tf_static:
+            self._publish_tf_static(node)
 
-    def _camera_encode_loop(self) -> None:
-        """Realtime with a compressing transport only: encode and publish the camera frames
-        on this thread (woken by `_publish_sensors`; frames come from CameraOut's latest-wins
-        slots, so a frame not yet taken when the next one arrives is overwritten and counted).
-        Raw and lockstep keep publishing inline (lockstep: the sync marker follows the frames)."""
-        try:
-            while not self._stop.is_set():
-                if not self._cam_wake.wait(0.1):
-                    continue
-                self._cam_wake.clear()
-                obs = self._last_obs
-                if obs is not None and not self._stop.is_set():
-                    self._cam.publish(obs)
-        except Exception as e:  # noqa: BLE001 - never die silently: log, ERROR, stop
-            self._fail("camera encoder", e)
+    def _services(self, node: Node, group) -> None:
+        if self.lockstep:
+            node.create_service(Step, self.config.topic("step"), self._on_step,
+                                callback_group=group)
+        if Reset is not None:
+            node.create_service(Reset, self.config.topic("reset"), self._on_reset,
+                                callback_group=group)
 
-    def _spin_loop(self) -> None:
-        try:
-            self.executor.spin()
-        except Exception as e:  # noqa: BLE001 - context shut down, or a callback raised
-            self._spinning = False
-            if not self._stop.is_set():
-                self._fail("executor", e)
-        finally:
-            self._spinning = False
+    def _publish_tf_static(self, node: Node) -> None:
+        """One /tf_static message (transient local, depth 1: a second message would replace
+        the first for late subscribers): the sensor suite's mounts and the body-fixed cameras'
+        static mounts."""
+        from tf2_msgs.msg import TFMessage
 
-    def _guarded(self, where: str, fn):
-        """Callback wrapper: an exception marks the bridge failed instead of killing the
-        executor (rclpy re-raises callback exceptions out of spin())."""
-        def cb(*args):
-            try:
-                return fn(*args)
-            except Exception as e:  # noqa: BLE001 - never raise into the executor
-                self._fail(f"{where} callback", e)
-                return None
-        return cb
-
-    def _fail(self, where: str, exc: BaseException) -> None:
-        """Record the first fatal error, log it with the traceback, stop stepping."""
-        msg = f"{where}: {type(exc).__name__}: {exc}"
-        with self._stats_lock:
-            first = self.failed is None
-            if first:
-                self.failed = msg
-        tb = "".join(traceback.format_exception(exc))
-        if self.node is not None:
-            self.node.get_logger().error(f"bridge failed: {msg}\n{tb}")
-        else:
-            print(f"coaria sim bridge failed: {msg}\n{tb}", file=sys.stderr, flush=True)
-        if not first or self.context is None or not self.context.ok():
-            return
-        try:
-            if self._spinning and self._status_guard is not None:
-                self._status_guard.trigger()  # the executor publishes the ERROR status
-            elif self._status_pub is not None:
-                self._publish_status()  # no executor: publishing does not need one
-        except Exception as e:  # noqa: BLE001 - best effort; logged above
-            print(f"coaria sim bridge: status not published: {e}", file=sys.stderr)
+        from . import sensor_convert as sc
+        self._tf_static = node.create_publisher(TFMessage, "/tf_static", INFO_QOS)
+        msg = TFMessage()
+        if self._io is not None:
+            msg.transforms.extend(self._io.cv.tf_static_for(self.io_suite).transforms)
+        if self._cam is not None:
+            ext = getattr(self.backend, "camera_extrinsics", None)
+            if callable(ext):
+                msg.transforms.extend(sc.camera_tf_static(ext()))
+        if self._lid is not None:  # LiDAR mounts: parent -> lidar_<name>
+            msg.transforms.extend(sc.lidar_tf_static(self.backend.lidar_extrinsics()))
+        self._tf_static.publish(msg)
 
     def stop(self) -> None:
-        self._stop.set()
-        physics_alive = False
-        if self._physics is not None:
-            self._physics.join(timeout=5.0)
-            if self._physics.is_alive():  # e.g. inside a backend reset (Genesis: seconds)
-                print("coaria sim bridge: waiting for the physics thread (reset in progress?)",
-                      file=sys.stderr, flush=True)
-                self._physics.join(timeout=STOP_PHYSICS_WAIT_S)
-                physics_alive = self._physics.is_alive()
-        if self.executor is not None:
-            # Executor first, so that no timer can publish after the final status.
-            self.executor.shutdown(timeout_sec=2.0)
-            if self._spin is not None:
-                self._spin.join(timeout=5.0)
-            self.executor = None
-        if self._pending_pub and self.context is not None and self.context.ok():
-            self._flush_publish()  # lockstep: topics of the last step(s), if not yet out
-        if (self.config.mode is BridgeMode.LOCKSTEP
-                and (self._cam is not None or self._lid is not None)
-                and self.failed is None and self.context is not None and self.context.ok()):
-            try:  # the frame / scan still in progress: published in its epoch (no loss)
-                with self._physics_lock:
-                    self._publish_sensor_tail()
-            except Exception as e:  # noqa: BLE001 - best effort while shutting down
-                print(f"coaria sim bridge: last camera frame / LiDAR scan not published: {e}",
-                      file=sys.stderr)
-        if self.context is not None and self.context.ok() and self._status_pub is not None:
-            try:
-                self._publish_status("stopped")
-            except Exception as e:  # noqa: BLE001 - best effort while shutting down
-                print(f"coaria sim bridge: stop status not published: {e}", file=sys.stderr)
-        if self._cam_thread is not None:
-            self._cam_wake.set()
-            self._cam_thread.join(timeout=5.0)
-        if self._cam is not None and (self._cam_thread is None
-                                      or not self._cam_thread.is_alive()):
-            self._cam.close()  # encoders
+        super().stop()
         if self._cam_timing:
             self._write_camera_timing()
-        if self.node is not None:
-            self.node.destroy_node()
-            self.node = None
-        if self.context is not None and self.context.ok():
-            rclpy.shutdown(context=self.context)
-        self._status_pub = None
-        if physics_alive:  # never close the backend under a running physics thread
-            print("coaria sim bridge: physics thread still running; backend not disconnected",
-                  file=sys.stderr, flush=True)
-        else:
-            try:
-                self.backend.disconnect()
-            except RuntimeError:
-                pass
-        if self._gc_frozen:  # process-wide: give the frozen objects back to the collector
-            unfreeze_gc()
-            self._gc_frozen = False
 
-    def __enter__(self) -> Self:
-        return self.start()
+    def _close_sensors(self) -> None:
+        if self._cam is not None:
+            self._cam.close()  # encoders
 
-    def __exit__(self, *exc) -> None:
-        self.stop()
-
-    # ----------------------------------------------------------------- commands
-    def _reject(self, reason: str) -> None:
-        with self._stats_lock:
-            self.rejected += 1
-            self.last_reject_reason = reason
-
-    def _convert(self, msg: MachineCommandMsg) -> MachineCommand | None:
-        with self._stats_lock:
-            self.received += 1
-        try:
-            return msg_to_command(msg, {self.schema.id: self.schema})
-        except (ValueError, KeyError) as e:
-            self._reject(f"seq {msg.sequence}: {e}")
-            return None
-
-    def _apply(self, cmd: MachineCommand) -> bool:
-        if self.failed is not None:
-            self._reject(f"seq {cmd.sequence}: bridge failed ({self.failed})")
-            return False
-        try:
-            self.backend.send_command(cmd)  # schema, clock / epoch, expiry, sequence
-            return True
-        except (ValueError, RuntimeError) as e:  # RuntimeError: backend not in machine mode
-            self._reject(f"seq {cmd.sequence}: {e}")
-            return False
-
-    def _on_command(self, msg: MachineCommandMsg) -> None:
-        if self.failed is not None:
-            with self._stats_lock:
-                self.received += 1
-            self._reject(f"seq {msg.sequence}: bridge failed ({self.failed})")
-            return
-        cmd = self._convert(msg)
-        if self.config.mode is BridgeMode.LOCKSTEP:
-            # bound to the current epoch (atomic with a reset's clear): a command of another
-            # epoch is rejected here and its sequence is not seen, so it cannot satisfy a
-            # step's wait for a sequence of the new epoch (sequences restart at a reset)
-            try:
-                if cmd is None:  # already counted as rejected by _convert
-                    self._fifo.mark_seen(int(msg.sequence), int(msg.epoch))
-                elif not self._fifo.put(cmd.sequence, cmd, cmd.stamp.epoch):
-                    self._reject(f"seq {cmd.sequence}: lockstep queue full "
-                                 f"({self._fifo.maxlen})")
-            except StaleEpochError as e:
-                if cmd is not None:
-                    self._reject(str(e))
-            self._wake_waiters()
-        elif cmd is not None:
-            self._cmd_slot.put(cmd)
-
-    # ----------------------------------------------------------------- realtime
-    def _physics_loop(self) -> None:
-        try:
-            self._run_physics()
-        except Exception as e:  # noqa: BLE001 - never die silently: log, ERROR, stop
-            self._fail("physics thread", e)
-
-    def _record_step(self, seconds: float, ticks: int) -> None:
-        with self._stats_lock:
-            self.ticks += ticks
-            self._step_s_sum += seconds
-            self._step_ticks += ticks
-            self._last_step_s = seconds
-            per_tick = seconds / ticks
-            self.step_s_max = max(self.step_s_max, per_tick)
-            self._win_max = max(self._win_max, per_tick)
-
-    def _timed_step(self, ticks: int) -> Observation:
-        t0 = time.perf_counter()
-        obs = self.backend.step(ticks)
-        self._record_step(time.perf_counter() - t0, ticks)
-        if obs.machine is None:
-            raise RuntimeError("backend returned an observation without machine feedback")
-        if not all(math.isfinite(v) for v in obs.machine.values):
-            raise FloatingPointError(f"non-finite machine feedback (diverged physics): "
-                                     f"{obs.machine.values}")
-        self._last_obs = obs
-        if self._camout is not None:  # frame references only; converted on the executor
+    # ----------------------------------------------------------------- sensor frames
+    def _drain(self, obs: Observations) -> None:
+        """The images and clouds that the backend has finished (references only; converted on the
+        executor)."""
+        self._last_obs = obs[self.config.machine]
+        if self._camout is not None:
             self._camout.collect(self.backend.drain_frames())
-        if self._lidout is not None:  # cloud references only; converted on the executor
+        if self._lidout is not None:
             self._lidout.collect(self.backend.drain_lidar())
-        if self.io_suite is not None:
-            self._queue_frames(obs.sensors)
-            # evaluation truth: read on the physics thread (the backend is not shared), once per
-            # command period in realtime (20 Hz with the shipped profiles), once per step in
-            # lockstep
-            if self.config.publish_eval_gt and (
-                    self.config.mode is BridgeMode.LOCKSTEP
-                    or self.ticks % self.backend.ticks_per_command == 0):
-                gt = self.backend.eval_ground_truth()
-                with self._frames_lock:
-                    self._gt_queue.append(gt)
-        return obs
+
+    def _collect(self, obs: Observations) -> None:
+        self._drain(obs)
+        self._prepare_due = self._prepare_fn is not None
+        if self.io_suite is None:
+            return
+        self._queue_frames(self._last_obs.sensors)
+        # evaluation truth: read on the physics thread (the backend is not shared), once per
+        # command period in realtime (20 Hz with the shipped profiles), once per step in lockstep
+        if self.config.publish_eval_gt and (
+                self.lockstep or self.ticks % self.backend.ticks_per_command == 0):
+            gt = self.backend.eval_ground_truth()
+            with self._frames_lock:
+                self._gt_queue.append(gt)
+
+    def _restarted(self, obs: Observations) -> None:
+        self._prepare_due = False
+        for out in (self._camout, self._lidout):
+            if out is not None:
+                out.clear()
+        self._take_frames()
+        self._take_gt()
+        self._drain(obs)  # the reset's own frame
 
     def _queue_frames(self, frames) -> None:
         if not frames:
@@ -865,141 +547,11 @@ class SimBridge:
             self._gt_queue.clear()
             return out
 
-    def _run_physics(self) -> None:
-        period = self.config.tick_ns / 1e9 / self.config.real_time_factor
-        deadline = time.monotonic()
-        while not self._stop.is_set() and self.failed is None:
-            with self._reset_lock:
-                req, self._reset_req = self._reset_req, None
-            if req is not None:  # at a tick boundary
-                seed, done, box = req
-                flushed = int(self._cmd_slot.take() is not None)
-                self._obs_slot.take()  # the old epoch's last observation: not published
-                box["obs"] = obs = self._reset_backend(seed, flushed)
-                self._obs_slot.put(obs)
-                self._guard.trigger()
-                done.set()
-                deadline = time.monotonic()  # no overrun burst after the reset
-                continue
-            prof = self._prof  # None unless --tick-profile (no profiling work then)
-            if prof is not None:
-                prof.begin(time.monotonic())
-            cmd = self._cmd_slot.take()
-            if cmd is not None:
-                self._apply(cmd)
-            obs = self._timed_step(1)
-            self._obs_slot.put(obs)
-            self._guard.trigger()  # wakes the executor; does not wait for the publish
-            deadline += period
-            now = time.monotonic()
-            delay = deadline - now
-            if prof is not None:
-                with self._stats_lock:  # measurement only (tick_profile)
-                    prof.end(now, deadline, period, self._last_step_s)
-            if delay > 0:
-                self._stop.wait(delay)
-            else:
-                resync = delay < -5 * period  # far behind: do not burst to catch up
-                with self._stats_lock:
-                    self.overruns += 1
-                    self.resyncs += resync
-                if resync:
-                    deadline = time.monotonic()
-
-    def _on_feedback_ready(self) -> None:
-        obs = self._obs_slot.take()
-        if obs is not None:
-            self._publish(obs)
-
-    # ----------------------------------------------------------------- reset
-    def _reset_backend(self, seed: int, flushed: int) -> Observation:
-        """Reset the backend (physics thread in realtime; under the physics lock in lockstep).
-        The backend drops its prepared tick and a frame still being rendered and bumps the
-        epoch. Camera frames, LiDAR clouds and sensor values of the old epoch are dropped
-        here."""
-        obs = self.backend.reset(seed=int(seed))
-        if obs.machine is None:
-            raise RuntimeError("backend reset returned no machine feedback")
-        self._epoch_now = obs.stamp.epoch
-        self._last_obs = obs
-        if self._camout is not None:
-            self._camout.clear()
-            self._camout.collect(self.backend.drain_frames())  # the reset's own frame
-        if self._lidout is not None:
-            self._lidout.clear()
-            self._lidout.collect(self.backend.drain_lidar())  # none expected (no t = 0 scan)
-        self._take_frames()
-        self._take_gt()
-        with self._stats_lock:
-            self.resets += 1
-            self.commands_flushed += flushed
-        return obs
-
-    def _on_reset(self, req, res):
-        try:
-            if self.failed is not None:
-                res.success, res.message = False, f"bridge failed: {self.failed}"
-                return res
-            if self.config.mode is BridgeMode.LOCKSTEP:
-                # topics of the old epoch's last step first (no prepare of a tick of the old
-                # episode), then reset under the physics lock
-                self._flush_publish(prepare=False)
-                with self._physics_lock:
-                    # the old epoch's frame / scan still in progress, then its sync marker
-                    self._publish_sensor_tail()
-                    # queued commands dropped; their sequences restart; nothing is accepted
-                    # until the new epoch is known
-                    flushed = self._fifo.clear(epoch=CLOSED)
-                    self._prepare_due = False
-                    try:
-                        obs = self._reset_backend(int(req.seed), flushed)
-                    finally:
-                        if self._epoch_now is not None:
-                            self._fifo.set_epoch(self._epoch_now)
-                fb = self._publish(obs)  # feedback, /clock (0), the reset's camera frame, sync
-            else:
-                done, box = threading.Event(), {}
-                with self._reset_lock:
-                    if self._reset_req is not None:
-                        res.success, res.message = False, "a reset is already pending"
-                        return res
-                    self._reset_req = (int(req.seed), done, box)
-                t_end = time.monotonic() + RESET_WAIT_S
-                while not done.wait(0.05):
-                    timed_out = time.monotonic() > t_end
-                    if self.failed is None and not self._stop.is_set() and not timed_out:
-                        continue
-                    with self._reset_lock:
-                        pending = self._reset_req is not None and self._reset_req[1] is done
-                        if pending:  # not taken by the physics thread: withdrawn
-                            self._reset_req = None
-                    if done.is_set():
-                        break
-                    if not pending and timed_out and self.failed is None \
-                            and not self._stop.is_set():
-                        continue  # taken: the reset happens; wait for it, no deadline
-                    res.success = False
-                    res.message = ("reset not performed: "
-                                   f"{self.failed or 'stopping or timed out'}")
-                    return res
-                obs = box["obs"]
-                fb = self._feedback_msg(obs)
-            res.success, res.message = True, ""
-            res.epoch, res.feedback = int(obs.stamp.epoch), fb
-            return res
-        except Exception as e:  # noqa: BLE001 - answer the call, never raise into the executor
-            self._fail("reset service", e)
-            res.success, res.message = False, f"bridge failed: {self.failed}"
-            return res
-
-    def _publish_sensor_tail(self) -> int:
-        """Lockstep (under the physics lock): wait for the frame still being rendered (async:
-        a frame returns one render late, so the last camera tick of an episode would otherwise
-        never come back) and the LiDAR scan still running (`flush_lidar()`), hand them over in
-        their own epoch and publish them with another sync marker (stamp of the last
-        observation). Returns the frames + clouds published."""
-        if (self._cam is None and self._lid is None) or self._last_obs is None:
-            return 0
+    def _end_of_epoch(self) -> None:
+        """Wait for the frame still being rendered (async: a frame returns one render late, so
+        the last camera tick of an episode would otherwise never come back) and the LiDAR scan
+        still running (`flush_lidar()`), and publish them in their own epoch with another sync
+        marker (stamp of the last observation)."""
         flushed = False
         if self._cam is not None:
             flush = getattr(self.backend, "flush_render", None)
@@ -1010,34 +562,37 @@ class SimBridge:
             self._lidout.collect(self.backend.drain_lidar())
             flushed = True
         if not flushed:
-            return 0
-        obs = self._last_obs
+            return
         cam0, lid0 = self._cam_stats["published"], self._lid_stats["published"]
-        self._publish_sensors(obs)
-        nc = self._cam_stats["published"] - cam0
-        nl = self._lid_stats["published"] - lid0
-        self.camera_tail_published += nc
-        self.lidar_tail_published += nl
-        return nc + nl
+        self._publish_sensors(self._last_obs)
+        self.camera_tail_published += self._cam_stats["published"] - cam0
+        self.lidar_tail_published += self._lid_stats["published"] - lid0
 
-    def _publish_tf_static(self) -> None:
-        """One /tf_static message (transient local, depth 1: a second message would replace
-        the first for late subscribers): the sensor suite's mounts and the body-fixed cameras'
-        static mounts."""
-        from tf2_msgs.msg import TFMessage
-        msg = TFMessage()
-        if self._io is not None:
-            msg.transforms.extend(self._io.cv.tf_static_for(self.io_suite).transforms)
-        from . import sensor_convert as sc
-        if self._cam is not None:
-            ext = getattr(self.backend, "camera_extrinsics", None)
-            if callable(ext):
-                msg.transforms.extend(sc.camera_tf_static(ext()))
-        if self._lid is not None:  # LiDAR mounts: parent -> lidar_<name>
-            msg.transforms.extend(sc.lidar_tf_static(self.backend.lidar_extrinsics()))
-        self._tf_static.publish(msg)
+    # ----------------------------------------------------------------- services
+    def _of(self, machine: str, text: str) -> str:
+        return text
 
-    # ----------------------------------------------------------------- lockstep
+    def _late(self, want: Mapping[str, int]) -> str:
+        return f"timeout waiting for command sequence {want[self.config.machine]}"
+
+    async def _on_reset(self, req, res):
+        try:
+            if self.failed is not None:
+                res.success, res.message = False, f"bridge failed: {self.failed}"
+                return res
+            obs, fb = await self._reset_to(int(req.seed))
+            if obs is None:
+                res.success = False
+                res.message = f"reset not performed: {self.failed or 'the bridge is stopping'}"
+                return res
+            res.success, res.message = True, ""
+            res.epoch, res.feedback = int(fb[0].epoch), fb[0]
+            return res
+        except Exception as e:  # noqa: BLE001 - answer the call, never raise into the executor
+            self._fail("reset service", e)
+            res.success, res.message = False, f"bridge failed: {self.failed}"
+            return res
+
     async def _on_step(self, req: Step.Request, res: Step.Response) -> Step.Response:
         try:
             if req.ticks < 1:
@@ -1050,157 +605,45 @@ class SimBridge:
                                "profile, cameras or LiDAR a lockstep step may span at most "
                                f"{MAX_IO_STEP_TICKS} ticks (every sensor message of the step "
                                "must fit the queue / topic depth); split the step")
-                with self._physics_lock:
-                    res.feedback = self._feedback_msg(self.backend.observe())
+                res.feedback = self._feedback(self.scene.observe())[0]
                 return res
             if self.failed is not None:
                 res.success, res.message = False, f"bridge failed: {self.failed}"
                 return res
-            timeout = req.wait_timeout_s if req.wait_timeout_s > 0 else 1.0
-            if req.wait and not await self._wait_sequence(int(req.wait_sequence), timeout):
-                res.success = False
-                res.message = f"timeout waiting for command sequence {req.wait_sequence}"
-                return res
-            return self._step_service(req, res)
+            name = self.config.machine
+            refused, notes, fb = await self._advance(
+                int(req.ticks), [(name, req.command)] if req.with_command else [],
+                {name: int(req.wait_sequence)} if req.wait else {}, req.wait_timeout_s)
+            res.success = not refused
+            res.message = refused or (notes[-1][1] if notes else "")
+            if fb is not None:
+                res.feedback = fb[0]
+            return res
         except Exception as e:  # noqa: BLE001 - answer the call, never raise into the executor
             self._fail("step service", e)
             res.success, res.message = False, f"bridge failed: {self.failed}"
             return res
 
-    def _wake_waiters(self) -> None:
-        """Resolve the steps waiting for a sequence that has now been seen (executor thread).
-        `max_sequence` is read under `_waiters_lock`, after the fifo update: a waiter either is
-        registered already, or it reads the new value when it registers (no lost wakeup)."""
-        with self._waiters_lock:
-            if not self._waiters:
-                return
-            seen = self._fifo.max_sequence
-            keep = []
-            for seq, fut in self._waiters:
-                if seq <= seen:
-                    if not fut.done():
-                        fut.set_result(True)
-                else:
-                    keep.append((seq, fut))
-            self._waiters = keep
-
-    async def _wait_sequence(self, sequence: int, timeout_s: float) -> bool:
-        """True once a topic command with sequence >= `sequence` has been seen (queued, refused
-        or rejected), False after `timeout_s` (steady wall clock).
-
-        Single executor: awaits a future, the executor thread keeps taking commands. Multi
-        executor: blocks this pool thread (the previous behaviour). Awaiting is not used there:
-        rclpy's Task.__call__ drops a resume that a second thread schedules while the task is
-        still finishing the step that yielded (`_executing` / `_task_lock`), and the step would
-        never be answered."""
-        if self._multi:
-            return self._fifo.wait_for(sequence, timeout_s)
-        fut = Future()
-        with self._waiters_lock:
-            if self._fifo.max_sequence >= sequence:
-                return True
-            self._waiters.append((sequence, fut))
-
-        def expire() -> None:
-            with self._waiters_lock:
-                if not fut.done():
-                    fut.set_result(False)
-
-        # steady clock: the node clock would follow /clock under use_sim_time, and /clock only
-        # advances on steps, so a waiting step would never time out
-        timer = self.node.create_timer(timeout_s, expire, callback_group=self._wait_group,
-                                       clock=RosClock(clock_type=ClockType.STEADY_TIME))
-        try:
-            return bool(await fut)
-        finally:
-            timer.cancel()
-            self.node.destroy_timer(timer)
-            with self._waiters_lock:
-                self._waiters = [w for w in self._waiters if w[1] is not fut]
-
-    def _step_service(self, req: Step.Request, res: Step.Response) -> Step.Response:
-        with self._physics_lock:
-            ok, message = True, ""
-            for cmd in self._fifo.drain():
-                if not self._apply(cmd):
-                    message = f"queued command rejected: {self.last_reject_reason}"
-            if req.with_command:
-                cmd = self._convert(req.command)
-                if cmd is None or not self._apply(cmd):
-                    res.success = False
-                    res.message = f"request command rejected: {self.last_reject_reason}"
-                    res.feedback = self._feedback_msg(self.backend.observe())
-                    return res
-            obs = self._timed_step(int(req.ticks))  # any failure: _on_step marks it fatal
-            if self._multi:
-                fb = self._publish(obs)  # before the response (previous behaviour)
-            else:
-                fb = self._feedback_msg(obs)
-                self._prepare_due = self._prepare_fn is not None
-                self._defer_publish(obs, fb)
-        res.success, res.message, res.feedback = ok, message, fb
-        return res
-
-    def _defer_publish(self, obs: Observation, fb: MachineFeedbackMsg) -> None:
-        """Lockstep, single executor only: the topics (feedback, /clock, joint_states) of a step
-        are published by an executor task that runs after the step's response has been sent, so
-        the publishing overlaps the client's round trip instead of delaying the response. Steps
-        are queued in order and drained under a lock (topics keep the step order). The single
-        executor runs pending tasks before it waits again, so the topics of step k are out
-        before step k+1 is taken. (Not used with multi: there the task could overlap the next
-        step on another pool thread.)"""
-        with self._pending_lock:
-            self._pending_pub.append((obs, fb))
-        ex = self.executor
-        if ex is not None:  # None: stopping; stop() flushes what is left
-            ex.create_task(self._flush_publish)
-
-    def _flush_publish(self, prepare: bool = True) -> None:
-        try:
-            with self._flush_lock:
-                while True:
-                    with self._pending_lock:
-                        if not self._pending_pub:
-                            break
-                        obs, fb = self._pending_pub.popleft()
-                    self._publish(obs, fb)
-        except Exception as e:  # noqa: BLE001 - a task must not raise into the executor
-            self._fail("publish", e)
-            return
-        if prepare:
-            self._prepare_next()
-
-    def _prepare_next(self) -> None:
-        """Lockstep, single executor: after the step's response and topics, run the backend's
-        command-independent part of the next tick (`prepare_next_tick`, e.g. the Genesis
-        terrain interaction; not the wheel support), so that it overlaps the client's round trip
-        instead of following the next request. The next step applies its command first and
-        skips that part; results are the same. Runs on the executor thread under
-        the physics lock, never while stopping or after a failure."""
+    def _between_steps(self) -> None:
+        """Run the backend's command-independent part of the next tick (`prepare_next_tick`, e.g.
+        the Genesis terrain interaction; not the wheel support), so that it overlaps the client's
+        round trip instead of following the next request. The next step applies its command first
+        and skips that part; results are the same. Never while stopping or after a failure."""
         if not self._prepare_due or self._stop.is_set() or self.failed is not None:
             return
         self._prepare_due = False
-        try:
-            with self._physics_lock:
-                t0 = time.perf_counter()
-                self._prepare_fn()
-                dt = time.perf_counter() - t0
-            with self._stats_lock:
-                self.prepares += 1
-                self._prepare_s_sum += dt
-        except Exception as e:  # noqa: BLE001 - a task must not raise into the executor
-            self._fail("prepare next tick", e)
+        t0 = time.perf_counter()
+        self._prepare_fn()
+        with self._stats_lock:
+            self.prepares += 1
+            self._prepare_s_sum += time.perf_counter() - t0
 
     # ----------------------------------------------------------------- output
-    def _feedback_msg(self, obs: Observation) -> MachineFeedbackMsg:
-        if obs.machine is None:
-            raise RuntimeError("observation without machine feedback")
-        with self._stats_lock:
-            received, rejected, reason = self.received, self.rejected, self.last_reject_reason
-        return feedback_to_msg(obs.machine, self.schema, frame_id=self.config.machine,
-                               received=received, rejected=rejected,
-                               overwritten=self._cmd_slot.overwritten,
-                               last_reject_reason=reason)
+    def _apart(self) -> bool:
+        return self._cam is not None and not self._cam.transport.raw
+
+    def _publish_images(self) -> None:
+        self._cam.publish(self._last_obs)
 
     def _publish_sensors(self, obs: Observation, extra_sensors: bool = True) -> None:
         """Cameras and LiDAR handed over since the last call, then the machine I/O sensors and
@@ -1209,8 +652,8 @@ class SimBridge:
         counts = None
         if extra_sensors and (self._cam is not None or self._lid is not None):
             counts = {}
-            if self._cam_thread is not None:
-                self._cam_wake.set()  # realtime, compressed: the encoder thread publishes
+            if self._images is not None:
+                self._image_wake.set()  # realtime, compressed: the thread of the images
             elif self._cam is not None:
                 counts.update(self._cam.publish(obs))
             if self._lid is not None:
@@ -1222,26 +665,20 @@ class SimBridge:
             self._publish_sync(obs, counts)  # lockstep only
 
     def _publish_sync(self, obs: Observation, counts: dict[str, int]) -> None:
-        if self._sync_pub is None:
-            return
-        m = self._SensorSync()
-        m.header.stamp = ns_to_time(obs.stamp.ns)
-        m.stamp_ns, m.epoch = obs.stamp.ns, obs.stamp.epoch
-        m.sensor_names = list(counts)
-        m.published = [counts[n] for n in counts]
-        self._sync_pub.publish(m)
+        if self._sync is not None:
+            self._sync.publish(obs.stamp.ns, obs.stamp.epoch, counts)
 
-    def _publish(self, obs: Observation, fb: MachineFeedbackMsg | None = None,
-                 sensors: bool = True) -> MachineFeedbackMsg:
-        fb = self._feedback_msg(obs) if fb is None else fb
+    def _output(self, obs: Observations, sensors: bool = True) -> Output:
+        return self._feedback(obs), (obs[self.config.machine], sensors)
+
+    def _publish(self, output: Output) -> None:
+        (fb,), (obs, sensors) = output
         self._publish_sensors(obs, sensors)
-        self._fb_pub.publish(fb)
-        t = ns_to_time(obs.stamp.ns)
-        if self._clock_pub is not None:
-            self._clock_pub.publish(Clock(clock=t))
+        self.channel.fb_pub.publish(fb)
+        self._publish_clock(obs.stamp.ns)
         if self._js_pub is not None:
             js = JointState()
-            js.header.stamp = t
+            js.header.stamp = ns_to_time(obs.stamp.ns)
             if self._js_fn is not None:  # site machines: work joints, position and velocity
                 names, pos, vel = self._js_fn(obs)
                 js.name = list(names)
@@ -1252,25 +689,18 @@ class SimBridge:
                 s = obs.state
                 js.position = [s.articulation_angle, s.boom_angle, s.bucket_angle]
             self._js_pub.publish(js)
-        return fb
 
     def stats(self) -> dict[str, float]:
         """Run statistics (wall-clock step times of the backend, overruns). `step_ms_mean`
         includes the prepared parts of ticks (lockstep `prepare_next_tick`, also reported on
         their own as `prepare_ms_mean`, per prepare call), so it stays comparable with a
         backend stepped directly."""
+        out = super().stats()
         with self._stats_lock:
-            n = self._step_ticks
-            return {"ticks": self.ticks, "overruns": self.overruns, "resyncs": self.resyncs,
-                    "step_ms_mean": (1e3 * (self._step_s_sum + self._prepare_s_sum) / n
-                                     if n else 0.0),
-                    "prepares": self.prepares,
-                    "prepare_ms_mean": (1e3 * self._prepare_s_sum / self.prepares
-                                        if self.prepares else 0.0),
-                    "step_ms_max": 1e3 * self.step_s_max, "connect_s": self.connect_s,
-                    "received": self.received, "rejected": self.rejected,
-                    "overwritten": self._cmd_slot.overwritten, "resets": self.resets,
-                    "commands_flushed": self.commands_flushed}
+            n, extra, prepares = self.ticks, self._prepare_s_sum, self.prepares
+        out["step_ms_mean"] += 1e3 * extra / n if n else 0.0
+        return out | {"prepares": prepares,
+                      "prepare_ms_mean": 1e3 * extra / prepares if prepares else 0.0}
 
     def tick_profile_stats(self) -> dict:
         """Measurement only, opt-in (`BridgeConfig.tick_profile`, `--tick-profile`; {} when
@@ -1287,7 +717,7 @@ class SimBridge:
         if not self.config.tick_profile:
             return out
         with self._stats_lock:  # raw copy only: the physics thread takes this lock every tick
-            n = self._step_ticks
+            n = self.ticks
             snap = self._prof.snapshot() if self._prof is not None else None
         prof = summarize(snap) if snap is not None else None  # sorts: outside the lock
         if self._timing is not None and n:
@@ -1304,7 +734,7 @@ class SimBridge:
         (async: snapshot submit; sync: render start; physics-process perf_counter) to the return
         of the image's publish(), frames at simulation time 0 (connect / reset) excluded.
         convert / publish: per image, executor thread (realtime with a compressing transport:
-        the camera-encode thread; convert = encode + message build)."""
+        the thread of the images; convert = encode + message build)."""
         co = self._camout
         if co is None:
             return {}
@@ -1410,32 +840,15 @@ class SimBridge:
 
     def _publish_status(self, state: str = "") -> None:
         """bridge_status: level and statistics of the last window (wall clock)."""
-        now = time.monotonic()
-        with self._stats_lock:
-            t0, s0, n0, w0, o0 = self._win
-            ticks, ssum, nst, over = self.ticks, self._step_s_sum, self._step_ticks, self.overruns
-            wmax, self._win_max = self._win_max, 0.0
-            self._win = (ticks, ssum, nst, now, over)
-            failed = self.failed
-        dt = now - w0
-        rtf = (ticks - t0) * self.config.tick_ns / 1e9 / dt if dt > 0 else 0.0
-        dn = nst - n0
-        realtime = self.config.mode is BridgeMode.REALTIME
-        if failed is not None:
-            level, message = DiagnosticStatus.ERROR, f"failed: {failed}"
-        elif state == "stopped":
-            level, message = DiagnosticStatus.STALE, "stopped"
-        elif realtime and over > o0:
-            level, message = DiagnosticStatus.WARN, f"{over - o0} overruns in the last window"
-        else:
-            level, message = DiagnosticStatus.OK, state or "running"
-        st = self.stats()
+        st, w = self.stats(), self._window()
+        failed = self.failed
+        level, message = self._level(state, w["overruns"])
         values = {"backend": self.config.backend, "mode": self.config.mode.value,
                   "model": getattr(getattr(self.inner, "cfg", None), "model", ""),
-                  "ticks": ticks, "overruns": over, "resyncs": st["resyncs"],
-                  "window_s": round(dt, 3), "window_rtf": round(rtf, 3),
-                  "window_step_ms_mean": round(1e3 * (ssum - s0) / dn, 3) if dn else 0.0,
-                  "window_step_ms_max": round(1e3 * wmax, 3),
+                  "ticks": st["ticks"], "overruns": st["overruns"], "resyncs": st["resyncs"],
+                  "window_s": round(w["seconds"], 3), "window_rtf": round(w["rtf"], 3),
+                  "window_step_ms_mean": round(w["step_ms_mean"], 3),
+                  "window_step_ms_max": round(w["step_ms_max"], 3),
                   "step_ms_mean": round(st["step_ms_mean"], 3),
                   "step_ms_max": round(st["step_ms_max"], 3),
                   "connect_s": round(self.connect_s, 3),
@@ -1445,13 +858,13 @@ class SimBridge:
         values.update(self.tick_profile_stats())
         cam = self.camera_stats()
         values.update(cam)
-        if failed is None and state != "stopped" and cam and not realtime and (
+        if failed is None and state != "stopped" and cam and self.lockstep and (
                 cam["camera_queue_overflow"] or cam["camera_drain_dropped"]
                 or cam.get("depth_missing") or cam.get("depth_orphaned")):
             level, message = DiagnosticStatus.ERROR, "lockstep: camera frames dropped"
         lid = self.lidar_stats()
         values.update(lid)
-        if failed is None and state != "stopped" and lid and not realtime and (
+        if failed is None and state != "stopped" and lid and self.lockstep and (
                 lid["lidar_queue_overflow"] or lid["lidar_drain_dropped"]):
             level, message = DiagnosticStatus.ERROR, "lockstep: LiDAR clouds dropped"
         msg = DiagnosticStatus(level=level, name=f"coaria_sim_bridge/{self.config.machine}",
@@ -1462,30 +875,15 @@ class SimBridge:
             self._io.publish_status(failed)
 
 
-class _IoPublishers:
+class _IoPublishers(SuiteTopics):
     """Machine I/O topics of the bridge. Created in `_start_ros`; used on the
-    executor thread (and, lockstep multi, the service thread under the physics lock)."""
+    executor thread."""
 
     def __init__(self, bridge: SimBridge, node: Node, group) -> None:
-        from coaria_io_msgs.msg import MachineIoInfo, SensorSync
-
-        from .machine_io import convert
-        self.b, self.cv = bridge, convert
         cfg = bridge.config
-        self.ns = f"/{cfg.machine}"
-        self.specs = {s.name: s for s in convert.produced(bridge.io_suite)}
-        self.pubs = {name: node.create_publisher(convert.MSG_TYPES[s.type],
-                                                 convert.sensor_topic(self.ns, s), SENSOR_QOS,
-                                                 callback_group=group)
-                     for name, s in self.specs.items()}
-        self.info_pub = node.create_publisher(MachineIoInfo, cfg.topic("machine_io/info"),
-                                              INFO_QOS, callback_group=group)
-        self.status_pub = node.create_publisher(DiagnosticStatus, cfg.topic("machine_io/status"),
-                                                STATUS_QOS, callback_group=group)
-        self.sync_pub = (node.create_publisher(SensorSync, cfg.topic("machine_io/sensor_sync"),
-                                               SYNC_QOS, callback_group=group)
-                         if cfg.mode is BridgeMode.LOCKSTEP else None)
-        self.SensorSync = SensorSync
+        super().__init__(node, f"/{cfg.machine}", bridge.io_suite,
+                         lockstep=cfg.mode is BridgeMode.LOCKSTEP, group=group)
+        self.b = bridge
         self.gt_pub = None
         self.gt_topic = f"{EVAL_PREFIX}/{cfg.machine}/ground_truth/odom"
         if cfg.publish_eval_gt:
@@ -1493,16 +891,12 @@ class _IoPublishers:
             self.Odometry = Odometry
             self.gt_pub = node.create_publisher(Odometry, self.gt_topic, 10,
                                                 callback_group=group)
-        self.published = 0
         self.gt_published = 0
 
-    def publish_info(self, obs: Observation) -> None:
-        from coaria.core.contracts import INTERFACE_VERSION
+    def publish_start(self, obs: Observation) -> None:
         b = self.b
-        tm = {r.source: r.target for r in b.topic_map_active}  # names in the graph
-        self.info_pub.publish(self.cv.info_msg(b.io_profile, b.io_suite, INTERFACE_VERSION,
-                                               self.ns, obs.stamp.ns, schema=b.schema,
-                                               topic_map=tm))
+        self.publish_info(obs.stamp.ns, b.schema, b.io_profile,
+                          {r.source: r.target for r in b.topic_map_active})  # names in the graph
 
     def publish_step(self, obs: Observation, extra: dict[str, int] | None = None) -> None:
         """`extra`: cumulative counts of other sensors in this epoch (cameras), added to the
@@ -1513,20 +907,12 @@ class _IoPublishers:
             b._sensor_counts = dict.fromkeys(self.specs, 0)
         counts = b._sensor_counts
         for f in b._take_frames():
-            spec = self.specs.get(f.name)
-            if spec is None or f.stamp.epoch != obs.stamp.epoch:
+            if f.name not in self.specs or f.stamp.epoch != obs.stamp.epoch:
                 continue  # a frame of an older epoch (none with today's bridge: no reset)
-            self.pubs[f.name].publish(self.cv.frame_to_msg(f, spec))
+            self.publish(f)
             counts[f.name] += 1
-            self.published += 1
-        if self.sync_pub is not None:
-            m = self.SensorSync()
-            m.header.stamp = ns_to_time(obs.stamp.ns)
-            m.stamp_ns, m.epoch = obs.stamp.ns, obs.stamp.epoch
-            allc = {**counts, **(extra or {})}
-            m.sensor_names = list(allc)
-            m.published = [allc[n] for n in allc]
-            self.sync_pub.publish(m)
+        if self.sync is not None:
+            self.sync.publish(obs.stamp.ns, obs.stamp.epoch, {**counts, **(extra or {})})
         if self.gt_pub is not None:
             for gt in b._take_gt():
                 if gt is not None:
@@ -1548,43 +934,15 @@ class _IoPublishers:
         return m
 
     def publish_status(self, failed: str | None) -> None:
-        b = self.b
-        be = b.backend
-        health = be.sensor_health()
-        acquired = sum(h["acquired"] for h in health.values())
-        dropped = sum(h["dropped"] for h in health.values())
+        b, be = self.b, self.b.backend
         prof = b.io_profile  # None: a site suite on joint-level commands
-        cnt = getattr(be, "counters", {})
-        values = {"profile": prof.schema_id if prof is not None else "",
-                  "profile_sha256": prof.sha256 if prof is not None else "",
-                  "suite": b.io_suite.full_id, "raw_accepted": cnt.get("accepted", 0),
-                  "raw_rejected": cnt.get("rejected", 0),
-                  "raw_expired": cnt.get("expired", 0),
-                  "raw_last_reject": getattr(be, "last_reject", ""),
-                  "sensor_acquired": acquired, "sensor_dropped": dropped,
-                  "sensor_published": self.published, "sensor_queue_overflow":
-                  b.frames_overflow, "eval_gt_published": self.gt_published}
-        for name, h in health.items():
-            values[f"sensor.{name}"] = (f"acquired={h['acquired']} dropped={h['dropped']} "
-                                        f"unsupported={h['unsupported']}")
-        values["sensor_queue_max"] = b.sensor_queue_max
-        lockstep = b.config.mode is BridgeMode.LOCKSTEP
-        if failed is not None:
-            level, message = DiagnosticStatus.ERROR, f"bridge failed: {failed}"
-        elif lockstep and b.frames_overflow:  # lockstep promises every message of a step
-            level, message = DiagnosticStatus.ERROR, (f"lockstep: {b.frames_overflow} sensor "
-                                                      "frames dropped (queue overflow)")
-        elif self.gt_pub is not None:
-            level, message = DiagnosticStatus.WARN, (f"eval ground truth published on "
-                                                     f"{self.gt_topic} (evaluation only)")
-        elif b.frames_overflow or dropped:
-            level, message = DiagnosticStatus.WARN, "sensor frames dropped"
-        else:
-            level, message = DiagnosticStatus.OK, "running"
-        self.status_pub.publish(DiagnosticStatus(
-            level=level, name=f"coaria_machine_io/{b.config.machine}", message=message,
-            hardware_id="simulation",
-            values=[KeyValue(key=k, value=str(v)) for k, v in values.items()]))
+        warning = (f"eval ground truth published on {self.gt_topic} (evaluation only)"
+                   if self.gt_pub is not None else "")
+        self.publish_health(
+            be.sensor_health(), failed, overflow=b.frames_overflow, queue_max=b.sensor_queue_max,
+            profile=prof, commands=getattr(be, "counters", {}),
+            last_reject=getattr(be, "last_reject", ""), eval_gt_published=self.gt_published,
+            warning=warning)
 
 
 CAMERA_TIMING_MAX = 200_000  # --camera-timing-log rows kept (about 1.4 h of 2 cameras at 20 Hz)
@@ -1601,136 +959,42 @@ def _snapshot(d: deque) -> list:
     return []
 
 
-class _CameraPublishers:
+class _CameraPublishers(CameraTopics):
     """Camera topics of the bridge. Created in `_start_ros`; used on the executor
-    thread (lockstep multi: the service thread, under the physics lock; realtime with a
-    compressing transport: the bridge's camera-encode thread only)."""
+    thread (realtime with a compressing transport: the thread of the images only)."""
 
     def __init__(self, bridge: SimBridge, node: Node, group) -> None:
-        from coaria_io_msgs.msg import SensorFrameInfo
-
-        from . import sensor_convert as sc
-        self.b, self.sc = bridge, sc
         cfg = bridge.config
-        ns = f"/{cfg.machine}"
-        lockstep = cfg.mode is BridgeMode.LOCKSTEP
-        qos = camera_lockstep_qos(cfg.tick_ns, cfg.camera_hz) if lockstep else CAMERA_RT_QOS
-        from sensor_msgs.msg import CameraInfo, Image
-        # image transport: raw = sensor_msgs/Image on image_raw (as
-        # before); otherwise one encoder per camera and only the transport's topic
-        self.transport = cfg.camera_transport_options()
-        if self.transport.raw:
-            img_type = Image
-        elif self.transport.transport in ("h264", "hevc"):
-            from ffmpeg_image_transport_msgs.msg import FFMPEGPacket as img_type
-        else:
-            from sensor_msgs.msg import CompressedImage as img_type
-        self.img, self.info, self.meta, self.info_fields = {}, {}, {}, {}
-        self.enc: dict = {}
-        self.img_topic: dict[str, str] = {}
-        for cam in cfg.cameras:
-            self.img_topic[cam] = sc.camera_topic(ns, cam, self.transport.topic_leaf)
-            self.img[cam] = node.create_publisher(img_type, self.img_topic[cam], qos,
-                                                  callback_group=group)
-            if not self.transport.raw:
-                from .camera_encode import make_encoder
-                w, h = bridge.camera_info[cam]["res"]
-                self.enc[cam] = make_encoder(self.transport, int(w), int(h), cfg.camera_hz)
-            self.info[cam] = node.create_publisher(
-                CameraInfo, sc.camera_topic(ns, cam, "camera_info"), qos, callback_group=group)
-            self.meta[cam] = node.create_publisher(
-                SensorFrameInfo, sc.camera_topic(ns, cam, "frame_info"), qos,
-                callback_group=group)
-            ci = bridge.camera_info[cam]
-            self.info_fields[cam] = sc.camera_info_fields(ci["K"], ci["res"])
-        # depth of the opt-in cameras, same QoS; header / camera_info / frame_info
-        # are those of the colour image (published once per frame)
-        self.depth = {cam: node.create_publisher(Image, sc.camera_topic(ns, cam, "depth"), qos,
-                                                 callback_group=group)
-                      for cam in cfg.depth_cameras}
+        qos = (camera_lockstep_qos(cfg.tick_ns, cfg.camera_hz)
+               if cfg.mode is BridgeMode.LOCKSTEP else CAMERA_RT_QOS)
+        super().__init__(node, f"/{cfg.machine}", {c: bridge.camera_info[c] for c in cfg.cameras},
+                         cfg.camera_hz, qos, transport=cfg.camera_transport_options(),
+                         depth=cfg.depth_cameras, group=group, stats=bridge._cam_stats)
+        self.b = bridge
         self._epoch: int | None = None
-        self._enc_epoch: dict[str, int] = {}
         self.counts: dict[str, int] = {}
 
     def publish(self, obs: Observation) -> dict[str, int]:
         """Publish the frames handed over since the last call; returns the cumulative counts
         per sensor (`camera_<cam>`) in the observation's epoch."""
-        b, sc = self.b, self.sc
+        b = self.b
         if self._epoch != obs.stamp.epoch:
             self._epoch = obs.stamp.epoch
             self.counts = {f"camera_{c}": 0 for c in b.config.cameras}
-        st = b._cam_stats
         for it in b._camout.take():
             f = it.frame
-            if f.stamp.epoch != b._epoch_now:
-                st["stale_dropped"] += 1  # a frame of an older epoch (reset in between)
+            if f.stamp.epoch != b._epoch:
+                b._cam_stats["stale_dropped"] += 1  # of an older epoch (reset in between)
                 continue
-            fid = f.frame_id
-            t0 = time.perf_counter()
-            if self.transport.raw:
-                msgs = [sc.image_msg(f.payload, f.stamp.ns, fid)]
-            else:
-                msgs = self._encode(it, fid, st)
-            t1 = time.perf_counter()
-            for msg in msgs:
-                self.img[it.cam].publish(msg)
-            t2 = time.perf_counter()
+            t1, t2 = self.publish_frame(it.cam, f, it.sequence, it.depth)
             if b._cam_timing is not None and len(b._cam_timing) < CAMERA_TIMING_MAX:
                 b._cam_timing.append((it.cam, f.stamp.epoch, it.sequence, f.stamp.ns,
                                       it.t_capture, t1, t2))
-            if it.depth is not None and it.cam in self.depth:
-                # after t2 (the colour timings stay as before); same stamp / frame_id as the
-                # colour image (CameraOut paired them by stamp)
-                ta = time.perf_counter()
-                dmsg = sc.depth_image_msg(it.depth.payload, f.stamp.ns, fid)
-                tb = time.perf_counter()
-                self.depth[it.cam].publish(dmsg)
-                st["depth_convert_s"] += tb - ta
-                st["depth_publish_s"] += time.perf_counter() - tb
-                st["depth_published"] += 1
-            self.info[it.cam].publish(sc.camera_info_msg(self.info_fields[it.cam], f.stamp.ns,
-                                                         fid))
-            self.meta[it.cam].publish(sc.frame_info_msg(f.name, f.stamp.epoch, it.sequence,
-                                                        f.stamp.ns, fid))
-            st["convert_s"] += t1 - t0
-            st["publish_s"] += t2 - t1
-            st["published"] += 1
             if f.stamp.ns > 0:  # a connect / reset frame waits for the first step or tick
                 b._latency_ms.append(1e3 * (t2 - it.t_capture))
             if f.stamp.epoch == self._epoch:
                 self.counts[f.name] = self.counts.get(f.name, 0) + 1
         return dict(self.counts)
-
-    def _encode(self, it, fid: str, st: dict) -> list:
-        """The transport's messages of one frame (executor / camera-encode thread). H.264 / HEVC: a keyframe
-        first in every epoch (late joiners and a reset start decodable); the packet pts maps
-        back to the frame (one packet per frame with the low-latency settings)."""
-        f, sc, enc = it.frame, self.sc, self.enc[it.cam]
-        video = self.transport.transport in ("h264", "hevc")
-        if video and self._enc_epoch.get(it.cam) != f.stamp.epoch:
-            self._enc_epoch[it.cam] = f.stamp.epoch
-            enc.force_keyframe()
-        out = enc.encode(f.payload)
-        msgs = []
-        for e in out:
-            st["encode_s"] += e.encode_s
-            st["encode_ms"].append(1e3 * e.encode_s)
-            st["encoded_bytes"] += len(e.data)
-            st["encoded"] += 1
-            if video:
-                st["keyframes"] += e.keyframe
-                msgs.append(sc.ffmpeg_packet_msg(e.data, e.format, e.width, e.height, e.pts,
-                                                 e.flags, f.stamp.ns, fid))
-            else:
-                msgs.append(sc.compressed_image_msg(e.data, e.format, f.stamp.ns, fid))
-        if video and len(out) != 1:
-            st["packet_mismatch"] += 1  # not one packet for this frame (counted, published)
-        return msgs
-
-    def close(self) -> None:
-        for e in self.enc.values():
-            if hasattr(e, "close"):
-                e.close()
 
     def publish_sync(self, obs: Observation, counts: dict[str, int] | None) -> None:
         """The bridge's lockstep `sensors/sync` marker (kept for callers of the camera-only
@@ -1738,54 +1002,33 @@ class _CameraPublishers:
         self.b._publish_sync(obs, counts or {})
 
 
-class _LidarPublishers:
+class _LidarPublishers(LidarTopics):
     """LiDAR topics of the bridge. Created in `_start_ros`; used on the executor
-    thread (lockstep multi: the service thread, under the physics lock)."""
+    thread."""
 
     def __init__(self, bridge: SimBridge, node: Node, group) -> None:
-        from coaria_io_msgs.msg import SensorFrameInfo
-        from sensor_msgs.msg import PointCloud2
-
-        from . import sensor_convert as sc
-        self.b, self.sc = bridge, sc
         cfg = bridge.config
-        ns = f"/{cfg.machine}"
-        lockstep = cfg.mode is BridgeMode.LOCKSTEP
-        qos = camera_lockstep_qos(cfg.tick_ns, cfg.lidar_hz) if lockstep else CAMERA_RT_QOS
-        self.cloud, self.meta = {}, {}
-        for name in cfg.lidars:
-            topic = sc.lidar_topic(ns, name)
-            self.cloud[name] = node.create_publisher(PointCloud2, topic, qos,
-                                                     callback_group=group)
-            self.meta[name] = node.create_publisher(SensorFrameInfo, f"{topic}/frame_info", qos,
-                                                    callback_group=group)
+        qos = (camera_lockstep_qos(cfg.tick_ns, cfg.lidar_hz)
+               if cfg.mode is BridgeMode.LOCKSTEP else CAMERA_RT_QOS)
+        super().__init__(node, f"/{cfg.machine}", cfg.lidars, qos, group=group,
+                         stats=bridge._lid_stats)
+        self.b = bridge
         self._epoch: int | None = None
         self.counts: dict[str, int] = {}
 
     def publish(self, obs: Observation) -> dict[str, int]:
         """Publish the clouds handed over since the last call; returns the cumulative counts
         per sensor (`lidar_<name>`) in the observation's epoch."""
-        b, sc = self.b, self.sc
+        b = self.b
         if self._epoch != obs.stamp.epoch:
             self._epoch = obs.stamp.epoch
             self.counts = {f"lidar_{n}": 0 for n in b.config.lidars}
-        st = b._lid_stats
         for it in b._lidout.take():
             f = it.frame
-            if f.stamp.epoch != b._epoch_now:
-                st["stale_dropped"] += 1  # a cloud of an older epoch (reset in between)
+            if f.stamp.epoch != b._epoch:
+                b._lid_stats["stale_dropped"] += 1  # of an older epoch (reset in between)
                 continue
-            fid = f.frame_id
-            t0 = time.perf_counter()
-            msg = sc.pointcloud2_from_payload(f.payload, f.encoding, f.stamp.ns, fid)
-            t1 = time.perf_counter()
-            self.cloud[it.cam].publish(msg)
-            t2 = time.perf_counter()
-            self.meta[it.cam].publish(sc.frame_info_msg(f.name, f.stamp.epoch, it.sequence,
-                                                        f.stamp.ns, fid))
-            st["convert_s"] += t1 - t0
-            st["publish_s"] += t2 - t1
-            st["published"] += 1
+            self.publish_frame(it.cam, f, it.sequence)
             if f.stamp.epoch == self._epoch:
                 self.counts[f.name] = self.counts.get(f.name, 0) + 1
         return dict(self.counts)
@@ -1793,7 +1036,7 @@ class _LidarPublishers:
 
 def _cli_config(a) -> BridgeConfig:
     """BridgeConfig from the parsed CLI arguments (ValueError on invalid options)."""
-    return config_from_mapping({"machine": a.machine, "mode": a.mode, "executor": a.executor,
+    return config_from_mapping({"machine": a.machine, "mode": a.mode,
                                 "backend": a.backend, "tick_ns": a.tick_ns,
                                 "real_time_factor": a.rtf, "publish_clock": not a.no_clock,
                                 "publish_joint_states": not a.no_joint_states,
@@ -1849,7 +1092,6 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--machine", default="wheel_loader")
     p.add_argument("--mode", default=BridgeMode.REALTIME.value,
                    choices=[m.value for m in BridgeMode])
-    p.add_argument("--executor", default="single", choices=["single", "multi"])
     p.add_argument("--backend", default="mock", choices=list(BACKENDS))
     p.add_argument("--tick-ns", type=int, default=10_000_000)
     p.add_argument("--rtf", type=float, default=1.0, help="realtime pacing factor")
@@ -1932,24 +1174,7 @@ def main(argv: list[str] | None = None) -> int:
                    help="comma-separated subset of --cameras that also publish "
                         "sensors/camera/<cam>/depth (32FC1, metres along the optical axis, "
                         "+inf = no return; same header as image_raw); default none")
-    c.add_argument("--camera-transport", default="raw",
-                   choices=["raw", "jpeg", "png", "zstd", "h264", "hevc"],
-                   help="raw = sensor_msgs/Image rgb8 on image_raw "
-                        "(default); jpeg / png = CompressedImage on image_raw/compressed; zstd "
-                        "= image_raw/zstd; h264 / hevc = FFMPEGPacket on image_raw/ffmpeg "
-                        "(standard image_transport names; replaces image_raw)")
-    c.add_argument("--camera-quality", type=int, default=None,
-                   help="jpeg quality 1-100 (default 75) | png level 0-9 (1) | zstd level "
-                        "(1) | h264/hevc CRF or NVENC CQ (28 / 30, lower = better)")
-    c.add_argument("--camera-bitrate-kbps", type=int, default=0,
-                   help="h264/hevc: target bitrate instead of CRF/CQ (0 = CRF/CQ)")
-    c.add_argument("--camera-encoder", default="auto",
-                   help="h264/hevc: auto (NVENC if it opens, else libx264/libx265) or a name")
-    c.add_argument("--camera-preset", default="",
-                   help="h264/hevc: encoder preset (default ultrafast / NVENC p1)")
-    c.add_argument("--camera-gop-s", type=float, default=1.0,
-                   help="h264/hevc: seconds between keyframes (a lost packet breaks decoding "
-                        "until the next one)")
+    add_transport_options(c)
     c.add_argument("--camera-timing-log", default="",
                    help="measurement only, short benchmark runs: CSV of per-image capture / "
                         "encode / publish times (CLOCK_MONOTONIC), kept in memory and written "
@@ -2089,7 +1314,7 @@ def main(argv: list[str] | None = None) -> int:
         bridge.stop()
         return 1
     print(f"coaria sim bridge: ready after {bridge.connect_s:.1f} s, domain={bridge.domain_id} "
-          f"rmw={bridge.rmw} mode={cfg.mode.value} executor={cfg.effective_executor} "
+          f"rmw={bridge.rmw} mode={cfg.mode.value} "
           f"backend={cfg.backend} schema={bridge.schema.id} topics={cfg.topic('')}*"
           + (f" suite={bridge.io_suite.full_id}" if bridge.io_suite is not None else "")
           + (f" topic_map={bridge.topic_map.full_id} (provisional names; "

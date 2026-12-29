@@ -245,7 +245,7 @@ def test_lockstep_expiry_applies_fallback(lockstep):
 def test_lockstep_rejections_are_counted(lockstep):
     br, cl = lockstep
     fb = cl.step(1).feedback
-    stale0 = br._fifo.stale
+    stale0 = br.channel.fifo.stale
     cl.pub.publish(cl.command(5, fb, accelerator=0.1))
     cl.pub.publish(cl.command(4, fb, accelerator=0.1))  # sequence not increasing
     cl.pub.publish(cl.command(6, fb, epoch=fb.epoch + 1))  # other epoch
@@ -257,7 +257,7 @@ def test_lockstep_rejections_are_counted(lockstep):
     assert r.success  # queued commands are rejected one by one; the step still runs
     f = r.feedback
     assert f.last_sequence == 7 and f.commands_received == 4 and f.commands_rejected == 2
-    assert br._fifo.stale == stale0 + 1  # the other-epoch one, refused before the backend
+    assert br.channel.fifo.stale == stale0 + 1  # the other-epoch one, refused before the backend
     assert "sequence" in f.last_reject_reason  # seq 4, refused by the backend in the step
     # a rejected command in the request does not step
     r = cl.step(1, command=cl.command(8, f, epoch=f.epoch + 1))

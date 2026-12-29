@@ -4,8 +4,7 @@
 Measures command publish -> first feedback that reports the command as accepted
 (`last_sequence == seq`), on the host monotonic clock of the client process. Each case runs the
 bridge (`python3 -m coaria.adapters.ros2.bridge`, realtime mode, mock backend) and the client in
-separate processes. Cases: bridge executor single / multi x RMW (Fast DDS, CycloneDDS if
-installed). The latency includes the wait for the next physics tick (up to one tick, 10 ms at
+separate processes. Cases: RMW (Fast DDS, CycloneDDS if installed). The latency includes the wait for the next physics tick (up to one tick, 10 ms at
 100 Hz) and the hand-over to the executor; it is end-to-end, not DDS transport alone.
 
 Run inside the ROS 2 container (scripts/ros2_docker.sh bench [args]):
@@ -161,11 +160,11 @@ def client(seconds: float, rate: float, machine: str, valid_ms: float,
 
 
 # ------------------------------------------------------------------ orchestrator
-def run_case(rmw: str, executor: str, a: argparse.Namespace) -> dict:
+def run_case(rmw: str, a: argparse.Namespace) -> dict:
     env = dict(os.environ, RMW_IMPLEMENTATION=rmw, PYTHONUNBUFFERED="1")
     site = a.backend == "genesis" and is_site(a.model)
     br = subprocess.Popen([sys.executable, "-m", "coaria.adapters.ros2.bridge",
-                           "--machine", a.machine, "--executor", executor,
+                           "--machine", a.machine,
                            "--tick-ns", str(a.tick_ns), "--backend", a.backend,
                            "--model", a.model, "--scenario", a.scenario,
                            *(site_bridge_args(a) if site else []), *bridge_sensor_args(a)],
@@ -188,7 +187,7 @@ def run_case(rmw: str, executor: str, a: argparse.Namespace) -> dict:
             br.kill()
             br_out, _ = br.communicate()
     if cl.returncode != 0:
-        raise RuntimeError(f"client failed ({rmw}, {executor}):\n{cl.stderr}\n{br_out}")
+        raise RuntimeError(f"client failed ({rmw}):\n{cl.stderr}\n{br_out}")
     res = json.loads(cl.stdout.strip().splitlines()[-1])
     stats = {}
     for line in br_out.splitlines():
@@ -201,9 +200,8 @@ def run_case(rmw: str, executor: str, a: argparse.Namespace) -> dict:
     lat = res.pop("lat_ms")
     return {
         "date": dt.date.today().isoformat(),
-        "case": f"{'B05' if executor == 'single' else 'B06'}/"
-                f"{'B08' if 'fastrtps' in rmw else 'B09'}",
-        "rmw": rmw, "bridge_executor": executor, "rate_hz": a.rate, "seconds": a.seconds,
+        "case": f"B05/{'B08' if 'fastrtps' in rmw else 'B09'}",
+        "rmw": rmw, "bridge_executor": "single", "rate_hz": a.rate, "seconds": a.seconds,
         "tick_ns": a.tick_ns, **res,
         "p50_ms": round(pct(lat, 0.50), 3), "p90_ms": round(pct(lat, 0.90), 3),
         "p99_ms": round(pct(lat, 0.99), 3), "max_ms": round(max(lat), 3) if lat else "",
@@ -263,7 +261,6 @@ def main() -> int:
     p.add_argument("--machine", default=None,
                    help="bridge namespace (default wheel_loader; site machines: backhoe, dozer, "
                         "truck)")
-    p.add_argument("--executors", default="single,multi")
     p.add_argument("--rmws", default="auto", help="comma list or 'auto' (all installed)")
     p.add_argument("--out", default="docs/bench/ros2_bridge_latency.csv")
     p.add_argument("--note", default="")
@@ -312,12 +309,10 @@ def main() -> int:
     rmws = [r for r in RMWS if rmw_available(r)] if a.rmws == "auto" else a.rmws.split(",")
     rows = []
     note = a.note
-    cases = [(rep, rmw, ex) for rep in range(1, a.reps + 1) for rmw in rmws
-             for ex in a.executors.split(",")]
-    for rep, rmw, ex in cases:
+    for rep, rmw in [(rep, rmw) for rep in range(1, a.reps + 1) for rmw in rmws]:
         if a.reps > 1:
             a.note = f"{note} rep {rep}".strip()
-        row = run_case(rmw, ex, a)
+        row = run_case(rmw, a)
         rows.append(row)
         print(", ".join(f"{k}={row[k]}" for k in FIELDS if k not in ("date",)), flush=True)
     out = Path(a.out)

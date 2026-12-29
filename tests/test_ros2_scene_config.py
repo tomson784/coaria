@@ -102,3 +102,98 @@ def test_invalid_settings():
     for kw in ({"real_time_factor": 0}, {"lockstep_queue": 0}, {"status_period_s": 0}):
         with pytest.raises(ValueError, match="must be"):
             SceneBridgeConfig(**kw)
+
+
+def test_options_of_the_images_and_the_topics(tmp_path):
+    pytest.importorskip("numpy")
+    a = parse_args(["--config", FREE, "--cameras", "ego_digger_1,ego_loader_1", "--depth-cameras",
+                    "ego_digger_1", "--camera-transport", "jpeg", "--camera-quality", "60",
+                    "--device", "gpu", "--seed", "3", "--topic-map", "x.yaml", "--topic-map",
+                    "y.yaml"])
+    assert a.depth_cameras == ("ego_digger_1",) and (a.device, a.seed) == ("gpu", 3)
+    c = bridge_config(a)
+    assert (c.transport.transport, c.transport.quality) == ("jpeg", 60)
+    assert c.topic_maps == ("x.yaml", "y.yaml")
+    assert bridge_config(parse_args(["--config", FREE])).transport is None
+
+
+@pytest.mark.parametrize(("args", "why"), [
+    (["--viewer", "--backend", "mock"], "needs the Genesis backend"),
+    (["--viewer", "--cameras", "ego_loader_1"], "not supported together with cameras"),
+    (["--camera-transport", "jpeg"], "need --cameras"),
+    (["--camera-transport", "h264", "--cameras", "ego_loader_1", "--camera-res", "101x64"],
+     "even camera_res"),
+    (["--camera-gop-s", "2", "--cameras", "ego_loader_1"], "h264 / hevc")])
+def test_options_that_do_not_fit_together(args, why):
+    pytest.importorskip("numpy")
+    with pytest.raises(ValueError, match=why):
+        bridge_config(parse_args(["--config", FREE, *args]))
+
+
+def test_options_refused_by_the_parser(capsys):
+    for args, why in ((["--depth-cameras", "ego_loader_1"], "not among --cameras"),
+                      (["--joint-converter", "identity"], "MACHINE=SPEC"),
+                      (["--joint-converter", "a=identity", "--joint-converter", "a=package"],
+                       "once per machine")):
+        with pytest.raises(SystemExit) as e:
+            parse_args(["--config", FREE, *args])
+        assert e.value.code == 2 and why in capsys.readouterr().err
+
+
+def test_converters_of_the_file_and_the_command_line(tmp_path, monkeypatch):
+    pytest.importorskip("numpy")
+    pytest.importorskip("trimesh")
+    from coaria.robots.cad_models import CAD_MODELS
+    if not all(CAD_MODELS[m].available() for m in ("cad_wl", "cad_backhoe", "cad_dozer")):
+        pytest.skip("assets/models not present")
+    text = Path(FREE).read_text(encoding="utf-8")
+    for n in ("loader_1", "digger_1"):
+        text = text.replace(f'name  = "{n}"\n', f'name  = "{n}"\njoint_converter = "identity"\n', 1)
+    p = tmp_path / "converters.toml"
+    p.write_text(text, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    a = parse_args(["--config", str(p), "--motion", "kinematic", "--joint-converter",
+                    "loader_1=sample_wl_drive"])
+    scene = scene_from_args(a)
+    assert isinstance(scene, SceneBackend)
+    ids = {n: m.schema.id for n, m in scene.machines.items()}
+    assert ids["digger_1"] == ids["digger_2"] == "cad_backhoe_joints/0.1"
+    assert ids["loader_1"] not in ("cad_wl_joints/0.1", "")  # the typed one wins
+    lines = "\n".join(describe(a, scene))
+    assert f"schema={ids['loader_1']} (converter)" in lines
+    with pytest.raises(ValueError, match="unknown machine nobody"):
+        scene_from_args(parse_args(["--config", FREE, "--motion", "kinematic",
+                                    "--joint-converter", "nobody=identity"]))
+    with pytest.raises(ValueError, match="needs the Genesis backend"):
+        scene_from_args(parse_args(["--config", str(p), "--backend", "mock"]))
+
+
+def test_viewer_draws_in_the_step(monkeypatch):
+    from coaria.adapters.ros2 import scene_config
+    seen = {}
+    monkeypatch.setattr(scene_config, "make_scene", lambda *a, **k: seen.update(k))
+    for args, mode in (([], "deferred"), (["--viewer"], "sync")):
+        scene_from_args(parse_args(["--config", FREE, *args]))
+        assert (seen["render_mode"], seen["show_viewer"]) == (mode, bool(args))
+
+
+def test_options_reach_the_scene(monkeypatch):
+    from coaria.adapters.ros2 import scene_config
+    seen = {}
+    monkeypatch.setattr(scene_config, "make_scene", lambda *a, **k: seen.update(k))
+    cams = ("ego_digger_1", "ego_loader_1")
+    scene_from_args(parse_args(["--config", FREE, "--device", "gpu", "--seed", "3", "--cameras",
+                                ",".join(cams), "--depth-cameras", cams[0]]))
+    assert (seen["device"], seen["seed"]) == ("gpu", 3)
+    assert (seen["cameras"], seen["depth_cameras"]) == (cams, cams[:1])
+
+
+def test_viewer_shows_the_background_of_the_file(tmp_path):
+    p = tmp_path / "river.toml"
+    text = Path(FREE).read_text(encoding="utf-8")
+    p.write_text(text.replace('"pit" ', '"river"\nscenery = false ', 1),
+                 encoding="utf-8")
+    for args, used in (([], False), (["--viewer"], True), (["--cameras", "ego_loader_1"], True)):
+        a = parse_args(["--config", str(p), *args])
+        assert (a.field == "river", a.no_scenery) == (used, used)
+        assert ("world.field" in a.skipped) is not used

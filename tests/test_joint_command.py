@@ -174,6 +174,49 @@ def test_converting_backend_forwards_and_reports():
                           WheelLoaderDriveSample(INFO))
 
 
+def test_applied_inputs_change_with_the_step():
+    be = ConvertingBackend(FakeJointBackend(JS), WheelLoaderDriveSample(INFO))
+    be.connect()
+
+    def send(seq, rate):
+        now = be.inner._stamp()
+        be.send_command(be.schema.command(now, now.ns + 5 * TICK, seq, boom_rate=rate))
+        return be.observe().machine.applied_inputs
+    send(1, 0.1)
+    first = be.step(1).machine.applied_inputs
+    assert 0.1 in first
+    assert send(2, 0.2) == first  # sent, not taken by a step yet
+    assert 0.2 in be.step(1).machine.applied_inputs
+    assert 0.2 in be.observe().machine.applied_inputs
+
+
+class Dividing(WheelLoaderDriveSample):
+    def convert(self, values):
+        if values[1] > 0.25:
+            raise ZeroDivisionError("boom")
+        return super().convert(values)
+
+
+def test_an_exception_of_the_converter_refuses_the_command(monkeypatch):
+    inner = FakeJointBackend(JS)
+    be = ConvertingBackend(inner, Dividing(INFO))
+    be.connect()
+    now = be.observe().stamp
+    i = [c.name for c in be.schema.inputs]
+    with pytest.raises(ValueError, match="ZeroDivisionError: boom"):
+        be.send_command(be.schema.command(now, now.ns + TICK, 1, **{i[1]: 0.3}))
+    assert be.counters == {"accepted": 0, "rejected": 1} and not inner.received
+    assert "ZeroDivisionError" in be.last_reject
+
+    def factory(info):
+        raise KeyError("no_such_joint")
+    mod = types.ModuleType("my_failing_mod")
+    mod.F = factory
+    monkeypatch.setitem(sys.modules, "my_failing_mod", mod)
+    with pytest.raises(ValueError, match="my_failing_mod:F.*KeyError.*no_such_joint"):
+        load_converter("my_failing_mod:F", INFO)
+
+
 def test_bridge_config_joint_converter():
     BridgeConfig(backend="genesis", joint_converter="sample_wl_drive")
     with pytest.raises(ValueError, match="Genesis backend"):

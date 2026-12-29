@@ -3,7 +3,6 @@ backend factory. Runs without rclpy."""
 import importlib.util
 import os
 import re
-import threading
 from pathlib import Path
 
 import pytest
@@ -53,20 +52,16 @@ def test_sim_domain_accepted_and_localhost_discovery_set():
 
 
 def test_config():
-    c = config_from_mapping({"mode": "ros2_lockstep", "executor": "single", "tick_ns": "5000000",
+    c = config_from_mapping({"mode": "ros2_lockstep", "tick_ns": "5000000",
                              "publish_clock": "false"})
     assert c.mode is BridgeMode.LOCKSTEP and c.tick_ns == 5_000_000 and not c.publish_clock
-    assert c.effective_executor == "single"  # lockstep waits are awaited
-    assert BridgeConfig(mode=BridgeMode.LOCKSTEP).effective_executor == "single"
-    assert BridgeConfig(mode=BridgeMode.LOCKSTEP, executor="multi").effective_executor == "multi"
-    assert BridgeConfig().effective_executor == "single"
     assert BridgeConfig(machine="wl0").topic("command") == "/wl0/command"
     assert BridgeConfig().lockstep_prepare  # default on
     assert not config_from_mapping({"lockstep_prepare": "false"}).lockstep_prepare
     assert not BridgeConfig().tick_profile  # measurement only, opt-in (docs/ros2.md §16.7.2)
     assert config_from_mapping({"tick_profile": "true"}).tick_profile
     assert config_from_mapping({"tick_profile": True}).tick_profile
-    for bad in ({"executor": "x"}, {"tick_ns": "0"}, {"machine": "a/b"}, {"foo": 1},
+    for bad in ({"tick_ns": "0"}, {"machine": "a/b"}, {"foo": 1},
                 {"mode": "realtime"}):
         with pytest.raises(ValueError):
             config_from_mapping(bad)
@@ -81,17 +76,14 @@ def test_latest_slot_counts_overwrites():
     assert s.take() == 3 and s.take() is None and s.overwritten == 2
 
 
-def test_command_fifo_refuses_when_full_and_wakes_waiters():
+def test_command_fifo_refuses_when_full():
     q: CommandFifo[str] = CommandFifo(2)
     assert q.put(0, "a") and q.put(1, "b")
     assert not q.put(2, "c")  # refused, not dropping "a"
     assert q.max_sequence == 2 and len(q) == 2
     assert q.drain() == ["a", "b"] and len(q) == 0
-    assert not q.wait_for(5, 0.01)
-    t = threading.Timer(0.05, lambda: q.mark_seen(5))
-    t.start()
-    assert q.wait_for(5, 2.0)
-    t.join()
+    q.mark_seen(5)
+    assert q.max_sequence == 5 and len(q) == 0
 
 
 def test_backend_factory():
@@ -311,6 +303,26 @@ def test_injected_backend_guards():
                         ("cad_wl", 5_000_000)):
         with pytest.raises(ValueError):
             check_hosted_backend(SimpleNamespace(cfg=SimpleNamespace(model=model), tick_ns=tick))
+
+
+def test_a_backend_as_a_scene_of_one_machine():
+    from coaria.adapters.ros2.backend import OneMachineScene
+    from coaria.backends.mock_machine import MockMachineBackend
+
+    be = MockMachineBackend(tick_ns=10_000_000)
+    scene = OneMachineScene("loader", be)
+    scene.connect()
+    assert (scene.tick_ns, list(scene.machines)) == (be.tick_ns, ["loader"])
+    port = scene.machines["loader"]
+    assert (port.name, port.schema) == ("loader", be.schema)
+    obs = scene.step(3)
+    assert list(obs) == ["loader"] and obs["loader"].stamp == scene.stamp()
+    assert scene.stamp().ns == 3 * be.tick_ns
+    again = scene.reset(seed=1)["loader"].stamp
+    assert again.epoch == obs["loader"].stamp.epoch + 1
+    assert scene.observe()["loader"].stamp == again
+    scene.disconnect()
+    scene.disconnect()  # a second time does nothing
 
 
 @pytest.mark.skipif(not os.path.exists("/opt/coaria_entrypoint.sh"),
@@ -573,7 +585,7 @@ def test_bridge_config_motion_for_every_machine():
     # `model` given by position: a site machine keeps the old key's value
     from coaria.adapters.ros2.config import BridgeMode
     with pytest.warns(DeprecationWarning, match="'site_motion' is deprecated"):
-        pos = BridgeConfig("dozer", BridgeMode.REALTIME, "single", "genesis", 10_000_000,
+        pos = BridgeConfig("dozer", BridgeMode.REALTIME, "genesis", 10_000_000,
                            "cad_dozer", joint_converter="sample_skid_drive",
                            site_motion="dynamic")
     assert pos.model == "cad_dozer" and pos.motion == "dynamic"

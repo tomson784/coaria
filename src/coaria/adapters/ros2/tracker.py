@@ -62,9 +62,9 @@ from coaria.core.contracts import Action
 from coaria.core.machine import MachineFeedback
 from coaria.core.naming import LEGACY_MOTION
 
-from .bridge import FEEDBACK_QOS, REALTIME_COMMAND_QOS
 from .config import DomainError, check_sim_domain
 from .mapping import command_to_msg, msg_to_command, msg_to_feedback
+from .qos import FEEDBACK_QOS, REALTIME_COMMAND_QOS
 
 TARGET_QOS = QoSProfile(history=HistoryPolicy.KEEP_LAST, depth=10,
                         reliability=ReliabilityPolicy.RELIABLE)

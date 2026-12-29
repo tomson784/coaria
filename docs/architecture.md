@@ -80,7 +80,7 @@ flowchart LR
 |---|---|---|
 | `coaria.core` | Contract types (`Stamp`, `Observation`, `Action`, `MachineSchema` / `MachineCommand` / `MachineFeedback`, `JointDrive` / `JOINT_MODES` of joint commands), machine I/O profiles (`machine_io.py`: `ActuationProfile`), sensor suites (`sensors.py`), renamed names and their deprecated aliases (`naming.py`), protocols (`RobotBackend`, `SimulationBackend`, `CommandSimBackend`, `Policy`), configuration, direct-run loop | Standard library only (no NumPy either) |
 | `coaria.machines` | Machine-level drive models (`wheel_loader.py`: engine, hydraulics, traction), machine I/O names (`wheel_loader_io.py`, `site_machine_io.py`), machine packages (`package.py`: `$COARIA_MACHINE_PATH`, kind `custom` included), the machine-package check tool (`check.py`, `check_custom.py`) | Standard library only. Only the check tool (`python -m coaria.machines.check`) uses NumPy |
-| `coaria.joint_io` | Conversion into joint-level commands (`ConvertingBackend`; ROS 2 `--joint-converter`) | Standard library only |
+| `coaria.joint_io` | Conversion into joint-level commands (`ConvertingBackend`, for some machines of a scene `ConvertingScene`; ROS 2 `--joint-converter`) | Standard library only |
 | `coaria.machine_io` | Machine I/O: RAW profiles, simulation of sensor suites, `MachineIoBackend` ([machine_io.md](machine_io.md)) | Standard library only (PyYAML lazily imported only by the file loader) |
 | `coaria.terrain` | T0 height-field terrain and ledger (`heightfield.py`), payload in the truck bed (`vessel.py`) | NumPy (numba lazily imported; NumPy without it) |
 | `coaria.robots` | Machine descriptions (URDF generation and normalization, dimensions, kinematics, suspension) | NumPy (numba lazily imported; trimesh / fast_simplification are lazily imported only when generating CAD models) |
@@ -89,7 +89,7 @@ flowchart LR
 | `coaria.backends` | Mock and Genesis Backends, rendering setup, render worker | NumPy, trimesh. Genesis, numba and the particle patch's torch are lazily imported |
 | `coaria.backends.parts` | Parts shared by the Genesis Backends: `util` (small helpers), `unit` (protocols of a machine unit, §4), `tool` (one tool's interaction with the T0 terrain), `grain_pool` (rigid grain pool), `pool_scene` (grain pool and tool proxies in a scene), `grain_sources` (grains from a blade and from a tipped bed), `scene_draw` (display meshes), `wheel_support` (wheel support boxes), `loader_dynamics` / `loader_kinematics` (dynamic / kinematic wheel loader), `truck_body` (dump truck rigid body), `truck_bed` (material into and out of a truck bed), `taps` (what the sensors of a suite measure on a machine) | NumPy, trimesh. Genesis and numba are lazily imported |
 | `coaria.control` | Setpoint tracking (`TargetTracker`: the 4 `Action` values → `wheel_loader/0.1` inputs), short rule sequences (`RaiseLowerPolicy`), implement sequences (`FrontSequencer` / `make_sequencer`), path following (`PurePursuit` / `PathFollowerParams`). §11.3 | Standard library only |
-| `coaria.adapters` | Connections to the outside. ROS 2 SIM bridge and nodes (`adapters/ros2`, §11.2). Recordings for LeRobot datasets (`adapters/lerobot`) | ROS-free: `config`, `scene_config`, `buffers`, `backend`, `convert`, `camera_encode` / `camera_out`, `topic_map`, `tick_profile`, `shm` / `shm_host`. rclpy and `coaria_msgs`: `mapping` and the nodes (`bridge`, `scene_bridge`, `tracker`, `planner`, `machine_io/`, `samples/`, `ext_topics/`) |
+| `coaria.adapters` | Connections to the outside. ROS 2 SIM bridge and nodes (`adapters/ros2`, §11.2). Recordings for LeRobot datasets (`adapters/lerobot`) | ROS-free: `config`, `scene_config`, `buffers`, `backend`, `convert`, `camera_encode` / `camera_out`, `topic_map`, `tick_profile`, `shm` / `shm_host`. rclpy and `coaria_msgs`: `mapping`, `qos`, `sensor_topics` `host` and the nodes (`bridge`, `scene_bridge`, `tracker`, `planner`, `machine_io/`, `samples/`, `ext_topics/`) |
 | `scripts/` | Entry points for running, measurement, calibration and video making | Various |
 
 ### 2.2 Dependency direction
@@ -579,9 +579,11 @@ flowchart TD
 | `topic_map.py`, `tick_profile.py` | Topic renaming (`--topic-map`, opt-in), per-tick timing of the realtime loop | No |
 | `shm.py`, `shm_host.py` | Shared memory with the C++ front-end (`--frontend cpp`, `ros2/coaria_bridge_cpp`, experimental) and the physics host | No |
 | `mapping.py` | Conversion between core types and `coaria_msgs` | Yes |
-| `bridge.py` | `SimBridge` node. `python3 -m coaria.adapters.ros2.bridge` | Yes |
+| `host.py` | `BridgeHost`: the common part of the two bridges (rclpy node and executor thread, physics thread, commands, feedback, `/clock`, step and reset, failures). `Channel`: the commands and the feedback of one machine | Yes |
+| `bridge.py` | `SimBridge` node (a `BridgeHost` with one machine, its sensors and machine I/O). `python3 -m coaria.adapters.ros2.bridge` | Yes |
 | `scene_config.py` | Settings and command line of the scene bridge, `make_scene`: builds the `SceneBackend` that it hosts (`MachineScene` or `MockScene`) | No |
-| `scene_bridge.py` | `SceneBridge` node: a scene with several machines, topics by machine name. `python3 -m coaria.adapters.ros2.scene_bridge` | Yes |
+| `qos.py`, `sensor_topics.py` | QoS profiles, and the publishers of the camera, LiDAR and suite topics that both bridges use | Yes |
+| `scene_bridge.py` | `SceneBridge` node (a `BridgeHost`): a scene with several machines, topics by machine name. `python3 -m coaria.adapters.ros2.scene_bridge` | Yes |
 | `scene_sensors.py` | `MachineSensorTopics`: camera, LiDAR and suite topics of one machine of that scene | Yes |
 | `tracker.py` | `TrackerNode` (setpoints → commands). `python3 -m coaria.adapters.ros2.tracker` | Yes |
 | `planner.py` | `PlannerNode` (feedback → rules → setpoints) | Yes |
@@ -593,7 +595,7 @@ flowchart TD
 - Joint-level commands are received with `--joint-converter` (`coaria.joint_io`). Rendering: `--render-mode auto|sync|deferred|split` (default `auto`; `async` is a deprecated alias of `auto`). `auto` is the render worker for the wheel loader, and for the machines of `genesis_site` `split` in realtime and `deferred` in lockstep.
 - Threads:
   - realtime: the physics thread advances at a wall-clock period. Commands are received in a `LatestSlot`; state is handed to the executor through another `LatestSlot` and a guard condition, and publishing is done by the executor thread. The physics thread does not wait for ROS.
-  - lockstep: there is no physics thread. The `step` service applies the queued commands in arrival order, applies the command in the request, and advances. The executor is single by default, and waiting until the specified sequence arrives is done with `await`. `--executor multi` can also be chosen.
+  - lockstep: there is no physics thread. The `step` service applies the queued commands in arrival order, applies the command in the request, and advances. Waiting until the specified sequence arrives is done with `await` on the single-threaded executor.
 - The bridge and each node start only when `ROS_DOMAIN_ID` is the SIM domain (default 42) and the discovery range is `LOCALHOST`. Otherwise they stop with exit code 2.
 - Startup order: rclpy starts after the Backend connection (Genesis build) has finished. Nothing appears on ROS until it is ready.
 - Failures: `ValueError` / `RuntimeError` while applying a command are counted as rejections. Other exceptions (physics thread, `step`, executor) are logged, set `bridge_status` to ERROR, and stop the physics. It does not stop silently.

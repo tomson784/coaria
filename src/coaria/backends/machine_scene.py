@@ -295,6 +295,15 @@ class SceneMachine(MachineLink):
         self.unit.support(terrain)
         self._timing["terrain"] += time.perf_counter() - t0
 
+    def machine_info(self):
+        """What a `coaria.joint_io` converter may know about this machine (`MachineInfo`)."""
+        if self.kind == WHEEL_LOADER:
+            from coaria.joint_io import MachineInfo
+            return MachineInfo(self.model, self.schema, self.work_joints, self.drives,
+                               float(self.unit.spec.wheel_radius))
+        from coaria.backends.site_joint import machine_info_of
+        return machine_info_of(self.model)
+
     # ------------------------------------------------------------------ simulated body
     def add_body(self, scene, gs, cfg, hollow_bucket: bool, couple: bool | None = None) -> None:
         """The body of a dynamic machine into a Genesis scene that is not built yet. `couple`: whether
@@ -555,8 +564,10 @@ class MachineScene:
             cams = {}
             if f"ego_{m.name}" in c.cameras:
                 cams["ego"] = self._view.ego_calibration(m)
-            out[m.name] = (own[m.name].setup(cams, c.camera_hz, c.lidar_hz) if m.name in own
-                           else SensorSetup(cameras=cams, camera_hz=c.camera_hz))
+            s = (own[m.name].setup(cams, c.camera_hz, c.lidar_hz) if m.name in own
+                 else SensorSetup(cameras=cams, camera_hz=c.camera_hz))
+            out[m.name] = (replace(s, depth_cameras=("ego",)) if f"ego_{m.name}" in c.depth_cameras
+                           else s)
         return out
 
     def sensor_stats(self) -> dict[str, dict]:

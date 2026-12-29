@@ -322,6 +322,7 @@ Keys of the file:
 | | `motion` | Only in `free`. `dynamic`, `kinematic`; omitted = `method.motion` | – |
 | | `lidars` | Only in `free`. List of LiDAR mounts of the model, e.g. `["roof"]` (§4.5) | – |
 | | `sensor_suite` | Only in `free`. Sensor suite: an id such as `cad_wl_basic/0.1`, or the path of a `.yaml` file ([machine_io.md](machine_io.md) §5) | – |
+| | `joint_converter` | Only in `free`, for the ROS bridge ([ros2.md](ros2.md) §20.4); `run_scene.py` names it and goes on. Converter of the command signal: `identity`, `sample_wl_drive`, `sample_skid_drive`, `package`, `package.module:Factory` or `file.py:Factory` | – |
 | | `demo` | `{ cycles = 3 }` for an excavator, `{ passes = 2 }` for a wheel loader that loads a truck. Not in `free` | `--cycles`, `--passes` |
 | `[[piles]]` | `name`, `x`, `y`, `radius`, `height`, `top_radius`, `length` | Only in `free`. A pile (m): cone with `radius` at the ground; `top_radius` makes its top flat, `length` stretches it along y. The last two may be omitted (0) | – |
 | `[method]` | `motion` | `dynamic`, `kinematic` | `--motion` |
