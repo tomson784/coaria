@@ -284,22 +284,25 @@ class PhysicalSiteTruck:
     def bed_velocity(self) -> float:
         return float(_np(self.entity.get_dofs_velocity(self.bed_dof))[0])
 
-    def update_payload(self, vessel, density: float, min_change: float = 50.0) -> None:
+    def update_payload(self, vessel, density: float, min_change: float = 50.0,
+                       min_shift: float = 0.05) -> None:
         """Bed load onto the payload link (bed frame = vessel frame of the site; mass, centre of
-        mass at the load centroid, box inertia of the bed footprint)."""
+        mass at the load centroid, box inertia of the bed footprint). Set again when the mass
+        changed by `min_change` kg or the centroid of a load moved by `min_shift` m."""
         tr = self.truck
         m = max(1.0, vessel.volume * density)
-        if tr._payload_mass is not None and abs(m - tr._payload_mass) < min_change:
+        com = vessel.centroid()
+        if tr._payload_mass is not None and abs(m - tr._payload_mass) < min_change and (
+                m <= min_change or np.linalg.norm(com - self._payload_com) < min_shift):
             return
         (x0, x1), (y0, y1), _ = self.sim.spec.extra["vessel_box"]
         a, bb, c = x1 - x0, y1 - y0, 0.6
         inertia = np.diag([m * (bb * bb + c * c), m * (a * a + c * c), m * (a * a + bb * bb)]) / 12
-        com = vessel.centroid()
         e = self.entity
         e.set_links_mass(np.array([m]), [tr._payload_link])
         e.set_links_COM(com[None], [tr._payload_link])
         e.set_links_inertia(inertia[None], [tr._payload_link])
-        tr._payload_mass = m
+        tr._payload_mass, self._payload_com = m, com
 
     def payload_changed(self) -> None:
         """Set the mass at the next `update_payload`, however small the change. Not when the bed

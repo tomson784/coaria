@@ -118,7 +118,7 @@ class SceneGrains:
 
     def pour(self, member):
         """Grain hook of `truck_bed.pour_tipped` for the bed of `member`."""
-        def hook(out: float, lip: np.ndarray) -> float:
+        def hook(out: float, lip: np.ndarray, v_out: np.ndarray) -> float:
             self.pool.set_owner(self._owner[member.name])
             prev = self._lip_prev.get(member.name)
             self._lip_prev[member.name] = self._tick, lip.copy()
@@ -128,7 +128,7 @@ class SceneGrains:
                 if float(np.linalg.norm(v)) > POOL_JUMP_SPEED:
                     v = np.zeros(3)
             spec = member.unit.spec
-            return pour_grains(self.pool, out, member.bed.T[:3, :3], lip, v,
+            return pour_grains(self.pool, out, member.bed.T[:3, :3], lip, v + v_out,
                                spec.extra["vessel_box"][1])
         return hook
 

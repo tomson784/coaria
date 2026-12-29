@@ -2,8 +2,7 @@
 vessel frame with walls at the grid border (relaxation keeps material inside). Exact ledger.
 
 Without `wall_heights` the border acts as an infinitely tall wall: material dumped near a wall
-can pile against it to any height (the old behaviour, kept for vessels whose wall heights are not
-known). With `wall_heights`, `spill_over_rim()` caps every border cell at its wall top plus the
+can pile against it to any height. With `wall_heights`, `spill_over_rim()` caps every border cell at its wall top plus the
 repose slope over the distance from the cell centre to the inner wall face; the excess falls
 over the wall and is returned (vessel frame) so the caller can put it on the terrain.
 
@@ -121,16 +120,6 @@ class VesselLoad:
         for s in (np.arange(n) + 0.5) / n:
             p = a + s * (b - a)
             self.hf.deposit(float(p[0]), float(p[1]), vol / n, radius=0.15)
-
-    def remove(self, vol: float) -> float:
-        v = self.volume
-        if v <= 1e-12:
-            return 0.0
-        take = min(vol, v)
-        h = self.hf
-        h.height = h.base + (h.height - h.base) * (1 - take / v)
-        h.revision += 1
-        return take
 
     def surface(self, p: np.ndarray) -> float:
         return float(self.hf.height_at(float(p[0]), float(p[1])))

@@ -141,15 +141,15 @@ def test_pour_grains_leave_the_rear_lip_and_only_take_from_the_pour():
     V = sim.vessel_T()
     Rv = V[:3, :3]
     lip = V[:3, 3] + Rv @ np.asarray(sim.spec.extra["vessel_lip"])
-    out, v_lip, y = 0.005, np.array([0.0, 0.0, -0.3]), sim.spec.extra["vessel_box"][1]
-    taken = pour_grains(pool, out, Rv, lip, v_lip, y)
+    out, v, y = 0.005, np.array([0.0, 0.0, -0.3]) - 1.5 * Rv[:, 0], sim.spec.extra["vessel_box"][1]
+    taken = pour_grains(pool, out, Rv, lip, v, y)
     assert 0 < taken <= sim.cfg.grain_cut_fraction * out + 1e-15
     assert t.dynamic_volume == pytest.approx(taken)
     _, pos, vel = pool.placed[-1]
     back = Rv @ np.array([-1.0, 0.0, 0.0])
     assert np.all((pos - lip) @ back > 0.15)  # behind the lip, outside the bed
-    assert np.all(vel @ back > 0.5) and np.allclose(vel[:, 2], -0.3)
-    assert pour_grains(pool, 0.0, Rv, lip, v_lip, y) == 0.0
+    np.testing.assert_allclose(vel, np.broadcast_to(v, vel.shape))
+    assert pour_grains(pool, 0.0, Rv, lip, v, y) == 0.0
 
 
 def test_grains_over_the_bed_of_a_site_truck_go_to_the_terrain():

@@ -990,16 +990,43 @@ def test_site_reset_takes_over_a_changed_config(tmp_path):
     assert truck.vessel.hf.relaxation == "axis"
 
 
-def test_the_bed_of_a_site_truck_has_no_limit(tmp_path):
-    """No material falls over the boards of the bed, also after a reset."""
+def test_what_stands_above_the_boards_of_a_site_truck_falls_over_them(tmp_path):
+    """Onto the terrain beside the bed, also after a reset; a load below the boards stays."""
     sim = _site(tmp_path, "cad_truck")
-    for _ in range(2):
+    for vol, spills in ((3.0, False), (12.0, True)):
         v0 = sim.terrain.total_volume()
-        sim.vessel.add(np.array([2.3, 0.0]), 9.0)
+        sim.vessel.add(np.array([2.3, 0.0]), vol)
         sim.step(100)
-        assert sim.vessel.volume == pytest.approx(9.0)
-        assert sim.terrain.total_volume() == pytest.approx(v0)
+        over = sim.terrain.total_volume() - v0
+        assert (over > 0.5) == spills and (over == 0.0) != spills
+        assert sim.vessel.volume + over == pytest.approx(vol)
+        assert sim.gt.rim_overflow == pytest.approx(over)
         sim.reset()
+
+
+def test_the_payload_of_a_truck_follows_a_load_that_moves():
+    """The mass point is set when the mass or the centre of mass changed, not in every tick."""
+    from coaria.backends.site_physical import PhysicalSiteTruck
+    from coaria.terrain.heightfield import MATERIALS
+    from coaria.terrain.vessel import VesselLoad
+    box, calls = ((-0.35, 4.95), (-1.17, 1.17), 0.075), []
+    body = PhysicalSiteTruck.__new__(PhysicalSiteTruck)
+    body.truck = SimpleNamespace(_payload_mass=None, _payload_link=3)
+    body.sim = SimpleNamespace(spec=SimpleNamespace(extra={"vessel_box": box}))
+    body.entity = SimpleNamespace(set_links_mass=lambda m, i: calls.append(float(m[0])),
+                                  set_links_COM=lambda c, i: calls.append(c[0].copy()),
+                                  set_links_inertia=lambda *a: None)
+    load, density = VesselLoad(box, MATERIALS["soil"]), MATERIALS["soil"].density
+    body.update_payload(load, density)
+    assert calls[0] == 1.0 and len(calls) == 2
+    load.add(np.array([3.0, 0.0]), 1.0)
+    body.update_payload(load, density)
+    assert calls[2] == pytest.approx(density) and calls[3][0] == pytest.approx(3.0, abs=0.06)
+    body.update_payload(load, density)
+    assert len(calls) == 4
+    load.hf.height = np.roll(load.hf.height, -5, axis=0)  # 0.5 m to the rear
+    body.update_payload(load, density)
+    assert calls[5][0] == pytest.approx(calls[3][0] - 0.5) and len(calls) == 6
 
 
 def test_a_viewer_opens_before_the_bodies_are_built(monkeypatch, tmp_path):

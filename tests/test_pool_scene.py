@@ -309,11 +309,11 @@ def test_grains_of_a_pour_leave_with_the_velocity_of_the_lip(monkeypatch):
     want = {0: 0.0, 1: 2.0, 2: 0.0, 4: 0.0}  # tick -> speed [m/s] of the lip, 2 a jump, 3 no pour
     for tick, x in ((0, 0.0), (1, 0.02), (2, 0.5), (4, 0.51)):
         g._tick = tick
-        assert hook(0.1, lip + [x, 0.0, 0.0]) == 0.25
+        assert hook(0.1, lip + [x, 0.0, 0.0], np.array([-1.0, 0.0, -0.5])) == 0.25
         p, out, R, at, v, y = got.pop()
         assert p is pool and out == 0.1 and at[0] == 1.0 + x and y == (-1.0, 1.0)
         np.testing.assert_array_equal(R, bed.T[:3, :3])
-        np.testing.assert_allclose(v, [want[tick], 0.0, 0.0], atol=1e-9)
+        np.testing.assert_allclose(v, [want[tick] - 1.0, 0.0, -0.5], atol=1e-9)
     assert pool.log == [("owner", 1)] * 4
 
 

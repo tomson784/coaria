@@ -76,10 +76,12 @@ def check_report(r: dict, limits: dict | None = None) -> list[tuple[str, str]]:
     o = _num(r.get("outside_m3"))
     if o is not None and o > lim["outside_m3"]:
         out.append(("注意", f"地形の外へ出た量 {o:.3f} m³"))
-    # truck bed (run_truck_loading: one truck; run_fleet: truck_a / truck_b)
+    # truck bed (run_truck_loading, run_site: one truck; run_fleet: truck_a / truck_b)
     beds = []
     if _num(r.get("truck_load_m3")) is not None:
         beds.append(("荷台", r.get("truck_load_m3"), r.get("rim_overflow_m3")))
+    elif _num(r.get("max_vessel_m3")) is not None:
+        beds.append(("荷台", r.get("max_vessel_m3"), r.get("rim_overflow_m3")))
     for k in ("truck_a", "truck_b"):
         t = r.get(k)
         if isinstance(t, dict) and _num(t.get("load_m3")) is not None:

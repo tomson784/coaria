@@ -312,6 +312,7 @@ report = {
     "volume_rel_error": abs(v_now - sim.v0 - inflow) / max(sim.v0 + inflow, 1e-9),
     "max_payload_m3": max(r[cols.index("payload_m3")] for r in rows),
     "max_vessel_m3": max(r[cols.index("vessel_m3")] for r in rows),
+    "rim_overflow_m3": sim.gt.rim_overflow,  # over the boards of the bed, without the pour
     "timing_s": {kk: round(vv, 3) for kk, vv in sim.timing.items()},
     "terrain_origin": list(cfg.terrain_origin), "terrain_size": list(cfg.terrain_size),
     "control_period_s": 1.0 / control_hz,

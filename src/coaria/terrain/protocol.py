@@ -203,7 +203,7 @@ def validate_grain(name: str, g: GrainSpec) -> None:
 
 
 def validate_strength(name: str, s: SoilStrength) -> None:
-    """Raise ValueError for a shear strength the wedge resistance cannot use."""
+    """Raise ValueError for a shear strength the wedge resistance and the bed flow cannot use."""
     if not isinstance(s, SoilStrength):
         raise TypeError(f"{name}: strength must be a SoilStrength")
     for key in ("friction_deg", "tool_friction_deg", "cohesion", "adhesion", "edge_factor"):

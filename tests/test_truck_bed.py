@@ -312,33 +312,92 @@ def test_spill_beside_a_hinged_bed_is_near_on_every_side(x, y, near):
     assert bool(offered) != near
 
 
-def test_a_tipped_bed_pours_over_its_rear_edge():
-    down, t = _hinged(0.3, 1.0), _terrain()
-    down.tick(0.01, t)
-    assert down.load.volume == pytest.approx(1.0) and t.ground_volume() == 0.0
-    bed = _hinged(0.8, 1.0)
-    for _ in range(50):
+def _tick(bed, t, n):
+    for _ in range(n):
         bed.tick(0.01, t)
-    poured = 1.8 * (0.8 - 0.35) * 0.5
-    assert t.ground_volume() == pytest.approx(poured, abs=1e-9)
-    assert bed.load.volume == pytest.approx(1.0 - poured, abs=1e-9)
-    lip = (bed.T @ [*bed.unit.spec.extra["vessel_lip"], 1.0])[:2]
+
+
+def test_a_tipped_bed_pours_behind_its_rear_edge():
+    flat, t = _hinged(0.3, 1.0), _terrain()
+    _tick(flat, t, 200)  # less steep than the friction on the floor
+    assert flat.load.volume == pytest.approx(1.0) and t.ground_volume() == 0.0
+    bed = _hinged(0.8, 1.0)
+    _tick(bed, t, 60)
+    assert 0.0 < bed.load.volume < 1.0 and bed.flow.speed.any()
+    _tick(bed, t, 240)
+    assert bed.load.volume < 1e-3
+    assert t.ground_volume() + bed.load.volume == pytest.approx(1.0, abs=1e-9)
+    lip = (bed.T @ [*bed.unit.spec.extra["vessel_lip"], 1.0])[:3]
     i, j = np.nonzero(t.height > 1e-9)
     w = t.height[i, j]
-    assert (w @ t.xs[i] / w.sum(), w @ t.ys[j] / w.sum()) == pytest.approx(tuple(lip), abs=0.2)
-    for _ in range(200):
-        bed.tick(0.01, t)
-    assert bed.load.volume < 1e-6 and t.ground_volume() == pytest.approx(1.0, abs=1e-6)
+    x, y = w @ t.xs[i] / w.sum(), w @ t.ys[j] / w.sum()
+    assert lip[0] - 1.5 < x < lip[0] - 0.1 and y == pytest.approx(lip[1], abs=0.1)
+
+
+def test_the_load_of_a_lowered_bed_lies_still():
+    bed, t = _hinged(0.8, 3.0), _terrain()
+    _tick(bed, t, 60)
+    level = _hinged(0.0)
+    bed.unit.q, bed.unit.link_T = level.unit.q, level.unit.link_T
+    v = bed.load.volume
+    _tick(bed, t, 50)
+    assert not bed.flow.speed.any() and bed.load.volume == pytest.approx(v, abs=1e-12)
+
+
+def test_the_pour_lands_where_a_free_fall_meets_the_terrain():
+    bed, t = _hinged(0.8, 1.0), _terrain()
+    bed.flow.speed[:-1] = -2.0
+    bed.load.hf.height[:4] = bed.load.floor + 0.2
+    lip = bed.unit.spec.extra["vessel_lip"]
+    p, R = (bed.T @ [*lip, 1.0])[:3], bed.T[:3, :3]
+    t.relax_local = lambda *a, **k: 0.0
+    assert pour_tipped(bed.flow, bed.T, lip, 0.8, 0.01, t) > 0.0
+    v = bed.flow.speed[0] * R[:, 0]
+    fall = (v[2] + np.sqrt(v[2] ** 2 + 2 * 9.81 * p[2])) / 9.81
+    i = np.flatnonzero(t.height.sum(1) > 0.0)
+    assert t.xs[i].mean() == pytest.approx(p[0] + v[0] * fall, abs=t.cell)
+
+
+def test_the_pour_falls_across_the_bed_as_it_lies_in_it():
+    """Over the width of the load, on the side it lies on, also from a truck that is turned."""
+    bed, t = _hinged(0.8), _terrain()
+    T = np.array([[0.0, -1.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0],
+                  [0.0, 0.0, 0.0, 1.0]]) @ bed.T  # turned by 90 deg: the bed's y is -x
+    hf = bed.load.hf
+    hf.height[:4, hf.ys > 0.0] = bed.load.floor + 0.2
+    bed.flow.speed[:-1] = -2.0
+    t.relax_local = lambda *a, **k: 0.0
+    pour_tipped(bed.flow, T, bed.unit.spec.extra["vessel_lip"], 0.8, 0.01, t)
+    x = t.xs[t.height.sum(1) > 0.0]
+    assert x.max() < 0.3 and x.min() == pytest.approx(-1.17, abs=0.3)
+
+
+def test_a_tipped_bed_spills_over_its_side_boards_and_its_own_tailgate():
+    bed, t = _hinged(0.3), _terrain()
+    assert bed.flow.tailgate == bed.spec.side_height
+    for x in (0.0, 2.3):
+        bed.load.add(np.array([x, 0.0]), 6.0)
+    v0, x1 = bed.load.volume, bed.T[0, 3]
+    bed.flow.friction = 1e3  # nothing leaves under the tailgate
+    _tick(bed, t, 100)
+    behind = float(t.height[t.xs < x1 - 0.5].sum()) * t.cell_area
+    assert bed.overflow > 0.0 and bed.load.volume + t.ground_volume() == pytest.approx(v0)
+    assert t.ground_volume() > bed.overflow and behind > 0.0  # over the tailgate: not counted
 
 
 def test_a_part_of_the_pour_may_leave_as_grains():
     bed, t, at = _hinged(0.8, 1.0), _terrain(), []
+    bed.flow.speed[:-1] = -2.0
+    bed.load.hf.height[:4] = bed.load.floor + 0.2
+    v0, lip = bed.load.volume, bed.unit.spec.extra["vessel_lip"]
 
-    def grains(out, p):
-        at.append(p)
+    def grains(out, p, v):
+        at.append((p, v))
         return 0.25 * out
-    pour_tipped(bed.load, bed.T, (-0.45, 0.0, 0.1), 0.8, 0.1, t, grains)
-    out = 1.8 * 0.45 * 0.1
-    assert t.ground_volume() == pytest.approx(0.75 * out, abs=1e-9)
-    assert bed.load.volume == pytest.approx(1.0 - out, abs=1e-9)
-    np.testing.assert_allclose(at, [(bed.T @ [-0.45, 0.0, 0.1, 1.0])[:3]])
+    out = pour_tipped(bed.flow, bed.T, lip, 0.8, 0.1, t, grains)
+    assert out > 0.0 and bed.load.volume == pytest.approx(v0 - out, abs=1e-12)
+    assert t.ground_volume() == pytest.approx(0.75 * out, abs=1e-12)
+    (p, v), = at
+    np.testing.assert_allclose(p, (bed.T @ [*lip, 1.0])[:3])
+    np.testing.assert_allclose(v, bed.T[:3, 0] * bed.flow.speed[0])
+    assert v[0] < 0.0 and v[2] < 0.0

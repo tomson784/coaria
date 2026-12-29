@@ -1,6 +1,7 @@
 """Material that reaches the load of a dump-truck bed, or leaves it over a wall, the same rules
 for every scene: a tool's spill (`spill_into_beds`), a grain (`grain_into_bed`), the relaxation
-of the load (`settle_bed`) and the pour of a tipped bed (`pour_tipped`). No Genesis import.
+of the load (`settle_bed`) and the pour of a tipped bed (`pour_tipped`: `terrain.bed_flow`). No
+Genesis import.
 
 A bed is anything with `T` (frame of the load in the world, 4 x 4), `load` (`VesselLoad`) and
 `spec` (`DumpTruckSpec`): a `Bed` made for the call (in the truck frame, a bed that does not
@@ -15,6 +16,7 @@ import numpy as np
 
 from coaria.backends.parts.tool import tool_edge
 from coaria.robots.dump_truck import DumpTruckSpec, truck_spec
+from coaria.terrain.bed_flow import GRAVITY, LEVEL_TIP, BedFlow
 from coaria.terrain.heightfield import BucketGeometry, BucketPose, HeightfieldTerrain, Material
 from coaria.terrain.vessel import RIM_SPILL_RADIUS, VesselLoad
 
@@ -23,8 +25,7 @@ SPILL_EDGE_INSET = 0.15  # m, outermost end of the spill line inside each bucket
 BED_MARGIN = 0.05  # m, a fall line this close to a wall misses the bed
 NEAR_BED = (1.5, 1.0)  # m along / across: a miss this close to a bed is a side spill
 GRAIN_BELOW_FLOOR = 0.05  # m, a grain this far under the floor still lies on it
-POUR_TIP = 0.35  # rad, a bed tipped further than this pours over its rear edge
-POUR_RATE = 1.8  # m3/s per rad beyond POUR_TIP
+POUR_PART = 0.3  # m, the pour lands in parts this wide across the bed
 
 
 class Bed(NamedTuple):
@@ -36,12 +37,13 @@ class Bed(NamedTuple):
 
 class HingedBed:
     """Tipping bed of a dump truck (`unit`: a `site_unit.SiteUnit` of that kind) with its load in
-    the frame of the bed link, so the load tips with it. `rim`: what is heaped above a board falls
-    over it (from the next `clear` on); without it the load has no limit. `pours`: a tipped bed pours
-    (not while its load is particles). `overflow`: how much did
-    [m3] since the last `clear`. `settle_every`: ticks between two relaxations of the load."""
+    the frame of the bed link, so the load tips with it. What is heaped above a board falls over
+    it; `overflow`: how much did [m3] since the last `clear`, without what a tipped bed loses over
+    its tailgate (a part of the pour). `pours`: the load of a tipped bed
+    moves and pours (not while it is particles). `settle_every`: ticks between two relaxations
+    of the load of a level bed."""
 
-    rim = pours = True
+    pours = True
     settle_every = 1
 
     def __init__(self, unit, material: Material, relaxation: str = "isotropic") -> None:
@@ -53,8 +55,8 @@ class HingedBed:
         """An empty bed; the unit carries the mass of this load from now on."""
         self.load = self.unit.vessel = VesselLoad(
             self.unit.spec.extra["vessel_box"], self.material,
-            wall_heights=self.spec.wall_heights if self.rim else None,
-            relaxation=self.relaxation)
+            wall_heights=self.spec.wall_heights, relaxation=self.relaxation)
+        self.flow = BedFlow(self.load, self.spec.wall_heights[0])
         self.overflow = 0.0
         self._ticks = 0
 
@@ -68,15 +70,19 @@ class HingedBed:
         return -self.unit.q[self.unit.spec.joints["vessel"]]
 
     def tick(self, dt: float, terrain: HeightfieldTerrain, grains: Callable | None = None) -> None:
-        """The load of one tick: poured when tipped (`grains`: as in `pour_tipped`), then
-        relaxed."""
+        """The load of one tick: in a tipped bed it moves and pours (`grains`: as in
+        `pour_tipped`), in a level one its slopes relax."""
         due = self._ticks % self.settle_every == 0
         self._ticks += 1
         if self.load.volume <= 0.0:
             return
-        if self.pours:
-            pour_tipped(self.load, self.T, self.unit.spec.extra["vessel_lip"], self.tip, dt,
-                        terrain, grains)
+        tip = self.tip
+        if self.pours and tip > LEVEL_TIP:
+            pour_tipped(self.flow, self.T, self.unit.spec.extra["vessel_lip"], tip, dt, terrain,
+                        grains)
+            self.overflow += spill_over_boards(self, terrain, tailgate=False)
+            return
+        self.flow.stop()
         if due:
             self.overflow += settle_bed(self, terrain, iterations=2, rate=0.3)
 
@@ -135,33 +141,61 @@ def grain_into_bed(beds: Iterable, p: np.ndarray, vol: float):
 
 
 def settle_bed(bed, terrain: HeightfieldTerrain, *, iterations: int, rate: float) -> float:
-    """Relax a bed load (`iterations`, `rate`: `VesselLoad.settle`); what stands above a wall top
-    (+ repose slope) falls over the wall onto the terrain just outside it, at the bed's current
-    pose. Returns that volume (ledger: bed -> terrain, exact)."""
+    """Relax a bed load (`iterations`, `rate`: as in `VesselLoad.settle`), then
+    `spill_over_boards`."""
+    bed.load.hf.relax(iterations=iterations, rate=rate)
+    return spill_over_boards(bed, terrain)
+
+
+def spill_over_boards(bed, terrain: HeightfieldTerrain, *, tailgate: bool = True) -> float:
+    """What stands above a wall top (+ repose slope) falls over the wall onto the terrain just
+    outside it, at the bed's current pose. Returns that volume (ledger: bed -> terrain, exact), without
+    `tailgate` only what went over the other three walls."""
     spec = bed.spec
-    pts, vols = bed.load.settle(
-        iterations=iterations, rate=rate,
-        offset=spec.outer_half_width - spec.bed_y[1] + RIM_SPILL_RADIUS)
+    pts, vols = bed.load.spill_over_rim(
+        spec.outer_half_width - spec.bed_y[1] + RIM_SPILL_RADIUS)
     if not len(vols):
         return 0.0
     T = bed.T
     w = pts @ T[:2, :2].T + T[:2, 3]
     for (x, y), v in zip(w, vols):
         terrain.deposit_cone(float(x), float(y), float(v), radius=RIM_SPILL_RADIUS)
+    if not tailgate:
+        vols = vols[pts[:, 0] >= bed.load.box_x[0]]
     return float(vols.sum())
 
 
-def pour_tipped(load: VesselLoad, T: np.ndarray, lip, tip: float, dt: float,
+def pour_tipped(flow: BedFlow, T: np.ndarray, lip, tip: float, dt: float,
                 terrain: HeightfieldTerrain,
-                grains: Callable[[float, np.ndarray], float] | None = None) -> None:
-    """What a bed tipped by `tip` rad pours in `dt` over its rear edge onto the terrain. `T`: frame
-    of the load, `lip`: the edge in it. `grains(volume, edge in the world)`: the part that leaves
-    as grains instead."""
-    if tip <= POUR_TIP or load.volume <= 1e-6:
-        return
-    out = load.remove(POUR_RATE * (tip - POUR_TIP) * dt)
-    p = T[:3, 3] + T[:3, :3] @ np.asarray(lip)
+                grains: Callable[[float, np.ndarray, np.ndarray], float] | None = None) -> float:
+    """The load of a bed tipped by `tip` rad moves for `dt`; what leaves over the rear edge falls
+    onto the terrain, from the edge with the speed it slides at. `T`: frame of the load, `lip`:
+    the edge in it. `grains(volume, edge, velocity)` (world): the part that leaves as grains
+    instead. Returns the volume that left the bed."""
+    parts, speed = flow.step(tip, dt)
+    out = float(parts.sum())
+    if out <= 0.0:
+        return 0.0
+    R = T[:3, :3]
+    p, v = T[:3, 3] + R @ np.asarray(lip), -speed * R[:, 0]
     if grains is not None:
-        out -= min(max(grains(out, p), 0.0), out)
-    terrain.deposit(float(p[0]), float(p[1]), out, radius=0.5)
-    terrain.relax_local(p, half=3.0, max_iter=6)
+        parts = parts * (1.0 - min(max(grains(out, p, v), 0.0), out) / out)
+    land = _landing(p, v, terrain)
+    hf = flow.load.hf
+    n = max(round(hf.ny * hf.cell / POUR_PART), 1)
+    for idx in np.array_split(np.arange(hf.ny), n):
+        x, y = land[:2] + (float(hf.ys[idx].mean()) - lip[1]) * R[:2, 1]
+        terrain.deposit(float(x), float(y), float(parts[idx].sum()), radius=POUR_PART / 2)
+    terrain.relax_local(land, half=3.0, max_iter=6)
+    return out
+
+
+def _landing(p: np.ndarray, v: np.ndarray, terrain: HeightfieldTerrain) -> np.ndarray:
+    """Where a free fall from `p` with the velocity `v` meets the terrain (`p` when that is
+    higher)."""
+    z, q = float(terrain.height_at(p[0], p[1])), p
+    for _ in range(3):
+        t = (v[2] + np.sqrt(max(v[2] ** 2 + 2.0 * GRAVITY * (p[2] - z), 0.0))) / GRAVITY
+        q = p + v * max(t, 0.0)
+        z = float(terrain.height_at(q[0], q[1]))
+    return np.array([q[0], q[1], z])

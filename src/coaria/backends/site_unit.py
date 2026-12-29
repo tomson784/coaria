@@ -38,6 +38,7 @@ class SiteGroundTruth:
     vessel_volume: float = 0.0
     fed_volume: float = 0.0
     spilled_feed: float = 0.0
+    rim_overflow: float = 0.0  # over the boards of the truck bed (`HingedBed.overflow`)
     total_volume: float = 0.0
     tool_pos: np.ndarray = field(default_factory=lambda: np.zeros(3))
     tool_edge: np.ndarray = field(default_factory=lambda: np.zeros(3))

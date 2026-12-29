@@ -47,12 +47,12 @@ def blade_grains(pool, dv: float, geom: BucketGeometry, pose: BucketPose) -> flo
     return pool._spawn(dv * pool.be.cfg.grain_cut_fraction, n, positions)
 
 
-def pour_grains(pool, out: float, Rv: np.ndarray, lip: np.ndarray, v_lip: np.ndarray,
+def pour_grains(pool, out: float, Rv: np.ndarray, lip: np.ndarray, v: np.ndarray,
                 y: tuple[float, float]) -> float:
     """Part of the pour of a tipped bed (<= grain_cut_fraction of `out`) as grains behind the
     rear edge: 0.15 m + radius behind it, across the bed width `y`, above the T0 surface, with
-    the velocity `v_lip` of the edge plus 0.8 m/s backwards (bed -x, horizontal). `Rv`: rotation
-    of the bed, `lip`: the edge in the world. Returns the volume taken."""
+    the velocity `v` (of the edge and of the soil over it). `Rv`: rotation of the bed, `lip`: the
+    edge in the world. Returns the volume taken."""
     n = _grains_due(pool, 4)
     if n <= 0 or out <= 0:
         return 0.0
@@ -70,7 +70,7 @@ def pour_grains(pool, out: float, Rv: np.ndarray, lip: np.ndarray, v_lip: np.nda
         pw = lip[None] + (0.15 + r)[:, None] * back_h[None] + across[:, None] * side[None]
         h = t.heights_at(pw[:, 0], pw[:, 1])
         pw[:, 2] = np.maximum(pw[:, 2], h + r + 0.02)
-        return pw, v_lip[None] + 0.8 * back_h[None]
+        return pw, v[None]
     return pool._spawn(out * pool.be.cfg.grain_cut_fraction, n, positions)
 
 

@@ -58,9 +58,6 @@ class SiteScene(HostedScene):
         (self.member,) = self._members
         if self._grains is not None:
             self._grains.beds = ()  # grains that end over the bed go to the terrain
-        if self.member.bed is not None:
-            self.member.bed.rim = False
-            self.member.bed.clear()
         self.cameras = self._camera_ticks()
 
     def _camera_ticks(self) -> CameraTicks:
@@ -177,7 +174,7 @@ class SiteScene(HostedScene):
                 self._view.pace()
         gt = m.unit.gt
         if m.bed is not None:
-            gt.vessel_volume = m.bed.load.volume
+            gt.vessel_volume, gt.rim_overflow = m.bed.load.volume, m.bed.overflow
         if cv is not None:
             gt.fed_volume, gt.spilled_feed = cv.fed, cv.spilled
         self._note_particles()
