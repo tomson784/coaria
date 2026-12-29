@@ -31,18 +31,6 @@ def _drive(be, k, v=2.0, boom=0.0):
     return be.step(5)
 
 
-@pytest.mark.parametrize("kw, own", [
-    ({}, False), ({"grain_pool": 0}, False), ({"motion": "kinematic"}, False),
-    ({"cameras": ("side",)}, False), ({"cameras": ("side",), "render_mode": "async"}, False),
-    ({"cameras": ("side",), "render_mode": "deferred"}, False), ({"show_viewer": True}, False),
-    ({"control_mode": "joint"}, False), ({"lidars": ("roof",)}, False),
-    ({"device": "gpu"}, False), ({"renderer": "raytracer"}, False), ({"renderer": "nyx"}, True),
-    ({"granular": "mpm", "granular_scheme": "cut", "device": "gpu"}, False)])
-def test_the_class_of_a_configuration(tmp_path, kw, own):
-    be = GenesisWheelLoaderBackend(_cfg(tmp_path, **kw))
-    assert type(be) is (OwnSceneLoader if own else GenesisWheelLoaderBackend)
-
-
 def test_a_device_is_the_cpu_or_the_gpu(tmp_path):
     with pytest.raises(ValueError, match="'cpu' or 'gpu'"):
         GenesisWheelLoaderBackend(_cfg(tmp_path, device="cuda"))

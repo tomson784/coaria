@@ -25,10 +25,7 @@ Rigid grains (T1; default for every material with a `GrainSpec`, `FleetConfig.gr
 `scene_grains`. A grain belongs to the tool that cut or spilled it (`POOL_OWNERS`).
 
 Particles (EXPERIMENTAL; `FleetConfig.granular`): `scene_particles`, one patch for the excavator and
-the wheel loader.
-
-Nyx, which draws no particles, needs one Genesis scene for everything:
-`fleet_own_scene.OwnSceneFleet`, which `FleetSimulator(cfg)` picks (`needs_own_scene`)."""
+the wheel loader."""
 from __future__ import annotations
 
 import math
@@ -250,11 +247,6 @@ POOL_OWNERS = {"excavator": 0, "loader": 1}
 POOL_SHELF = ((-123.3, -7.0, -0.5), (16.0, 4.0, 1.0))
 
 
-def needs_own_scene(cfg: FleetConfig) -> bool:
-    """Whether `cfg` needs `fleet_own_scene.OwnSceneFleet`: Nyx, which draws no particles."""
-    return quality_of(cfg).renderer == "nyx"
-
-
 def add_pool_shelf(scene) -> None:
     """The fixed shelf under the parked grains (`POOL_SHELF`)."""
     import genesis as gs
@@ -267,12 +259,6 @@ class FleetSimulator:
     commands of a `policies.fleet_demo.FleetDirector`."""
 
     mirror = None  # what a renderer other than the rasterizer draws from: `OwnSceneFleet`
-
-    def __new__(cls, cfg: FleetConfig | None = None):
-        if cls is FleetSimulator and cfg is not None and needs_own_scene(cfg):
-            from coaria.backends.fleet_own_scene import OwnSceneFleet
-            return object.__new__(OwnSceneFleet)
-        return object.__new__(cls)
 
     def __init__(self, cfg: FleetConfig) -> None:
         if cfg.loader not in MODELS:

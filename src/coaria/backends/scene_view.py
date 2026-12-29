@@ -11,6 +11,7 @@ behind a machine, "ego_<name>" is fixed to its body (`robots.camera_mounts`); fu
 come from the configuration."""
 from __future__ import annotations
 
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -34,6 +35,7 @@ from coaria.backends.render_setup import (
     camera_kwargs,
     make_mirror,
     quality_of,
+    refuse_with_nyx,
     render_res,
     scene_kwargs,
     vis_options,
@@ -68,9 +70,9 @@ def check_view(cfg, members) -> None:
         raise ValueError(f"render_mode {cfg.render_mode!r} needs offscreen cameras "
                          "(no show_viewer)")
     q = quality_of(cfg)
-    if q.renderer == "nyx":
-        raise ValueError("a scene of several machines is drawn by the rasterizer or the ray "
-                         "tracer, not by 'nyx'")
+    refuse_with_nyx(q, {"particles": cfg.particles is not None,
+                        "render_mode='split'": cfg.render_mode == "split",
+                        "show_viewer": cfg.show_viewer})
     if q.renderer == "raytracer" and cfg.render_mode == "split":
         raise ValueError("render_mode 'split' needs the rasterizer (not the ray tracer)")
     if cfg.depth_cameras:
@@ -112,7 +114,8 @@ class SceneView:
         self.ticks = CameraTicks(self, cfg.render_mode, cfg.cameras, self.every, timing,
                                  cfg.depth_cameras)
         self.scene = None
-        self.mirror = None  # RayTraceMirror: the ray tracer draws the meshes from it
+        # RayTraceMirror or NyxMirror: the ray tracer and Nyx draw the meshes from it
+        self.mirror = None
         self.cams: dict = {}
         self._drawn: dict = {}
         self._drawn_T: dict = {}
@@ -223,7 +226,7 @@ class SceneView:
         pos, look = self.viewer_pose()
         scene = gs.Scene(
             sim_options=gs.options.SimOptions(dt=1.0 / c.physics_hz, gravity=(0.0, 0.0, 0.0)),
-            vis_options=vis_options(self.quality), **scene_kwargs(self.quality),
+            vis_options=vis_options(self.quality), **scene_kwargs(self.quality, nyx=True),
             **({} if self.particles is None else ParticlePicture.scene_options(self.particles)),
             viewer_options=gs.options.ViewerOptions(camera_pos=tuple(pos),
                                                     camera_lookat=tuple(look),
@@ -242,7 +245,8 @@ class SceneView:
                                  else ParticlePicture(scene, self.particles,
                                                       self.quality.renderer))
         self._add_cameras(scene)
-        scene.build()
+        with self._building():
+            scene.build()
         self.scene = scene
         if self._drawn_grains is not None:
             self._drawn_grains.post_build()
@@ -260,20 +264,34 @@ class SceneView:
                                 material=gs.materials.Kinematic())
 
     def _add_cameras(self, scene) -> None:
-        """`cams` and their image pipeline, before the scene is built."""
-        c = self.cfg
-        self.cams = {n: scene.add_camera(res=render_res(self.quality, c.camera_res),
-                                         pos=(0, -15, 5), lookat=(0, 0, 1),
-                                         fov=self.camera_fov(n), far=600,
-                                         **camera_kwargs(self.quality)) for n in c.cameras}
+        """`cams` and their image pipeline, before the scene is built; for Nyx also `mirror`."""
+        c, res = self.cfg, render_res(self.quality, self.cfg.camera_res)
+        if self.quality.renderer == "nyx":
+            from coaria.backends.nyx_mirror import NyxMirror, add_nyx_camera
+            # the static meshes, every terrain cell, room for the loads and the conveyor flow
+            self.mirror = NyxMirror(sum(len(m.faces) for _, m in self._static_meshes()
+                                        if m is not None)
+                                    + 2 * self.terrain.nx * self.terrain.ny + 50_000,
+                                    Path(c.out_dir) / "nyx")
+            self.cams = {n: add_nyx_camera(scene, self.quality, res, self.camera_fov(n), far=600.0)
+                         for n in c.cameras}
+        else:
+            self.cams = {n: scene.add_camera(res=res, pos=(0, -15, 5), lookat=(0, 0, 1),
+                                             fov=self.camera_fov(n), far=600,
+                                             **camera_kwargs(self.quality)) for n in c.cameras}
         self.pipe = CameraPipeline(self.quality, c.cameras, c.seed, depth=c.depth_cameras,
                                    far=600.0, res=c.camera_res)
+
+    def _building(self):
+        """Context for scene.build(): Nyx needs the place of its mirror in the built scene."""
+        return self.mirror.building() if self.mirror is not None else nullcontext()
 
     def _setup_display(self) -> None:
         """What stands still, and the look of what changes; the scene is built."""
         from coaria.backends import scene_assets as A
         c = self.cfg
-        self.mirror = make_mirror(self.scene, self.quality)
+        if self.mirror is None:
+            self.mirror = make_mirror(self.scene, self.quality)
         for key, mesh in self._static_meshes():
             self._replace(key, mesh)
         shape = self.terrain.height.shape
@@ -341,7 +359,11 @@ class SceneView:
         if self._drawn_grains is not None:
             pool, active = self._drawn_grains, self.grains.pool.active
             pool.active = active.copy()
-            idx = np.flatnonzero(active) if pool.show_active() else np.arange(pool.n)
+            if self.quality.renderer != "nyx":
+                hidden = pool.show_active()
+            elif hidden := pool.visibility is not None:
+                self.mirror.hide(e for e, on in zip(pool.entities, active, strict=True) if not on)
+            idx = np.flatnonzero(active) if hidden else np.arange(pool.n)
             if len(idx):  # hidden ones need no pose
                 pos, quat = self.grains.poses()
                 solver, links = self.scene.sim.rigid_solver, pool.links[idx]

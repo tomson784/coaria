@@ -303,6 +303,10 @@ class LoaderView(SceneView):
         self.vis = WLVisuals(scene, be.cfg, be.spec, be.material, be.truck_T)
         if self.cfg.cameras:
             self.vis.add_cameras()
+            self.mirror = self.vis.mirror  # NyxMirror
+
+    def _building(self):
+        return self.vis.building()
 
     def _setup_display(self) -> None:
         self.vis.setup()

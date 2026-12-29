@@ -396,7 +396,9 @@ def test_sample_policy_holds_and_swings_position_joints_around_their_start(tmp_p
     ({"cameras": ("top",), "render_mode": "deferred", "show_viewer": True}, "no show_viewer"),
     ({"cameras": ("top",), "render_mode": "split", "show_viewer": True}, "no show_viewer"),
     ({"cameras": ("top",), "depth_cameras": ("ego_m",)}, "depth_cameras"),
-    ({"cameras": ("top",), "renderer": "nyx"}, "not by 'nyx'"),
+    ({"cameras": ("top",), "renderer": "nyx", "render_mode": "split"}, "not offered with.*split"),
+    ({"cameras": ("top",), "renderer": "nyx", "show_viewer": True}, "not offered with show_viewer"),
+    ({"cameras": ("ego_m",), "renderer": "nyx", "depth_cameras": ("ego_m",)}, "depth_cameras: "),
     ({"cameras": ("top",), "renderer": "raytracer", "render_mode": "split"}, "not the ray tracer"),
     ({"cameras": ("top",), "terrain_size": (70.0, 50.0)}, "does not fit on the floor.*'pit'"),
 ])

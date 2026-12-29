@@ -10,7 +10,6 @@ from coaria.backends.genesis_fleet import (
     POOL_OWNERS,
     FleetConfig,
     FleetSimulator,
-    needs_own_scene,
 )
 from coaria.backends.machine_scene import MachineScene
 from coaria.robots.cad_models import CAD_MODELS
@@ -24,13 +23,6 @@ def _sim(tmp_path, monkeypatch=None, **kw):
     if monkeypatch is not None:  # without the bodies
         monkeypatch.setattr(FleetSimulator, "_build", lambda self: None)
     return FleetSimulator(FleetConfig(out_dir=str(tmp_path), **{"scenery": False, **kw}))
-
-
-def test_what_needs_a_scene_of_its_own():
-    assert not needs_own_scene(FleetConfig())
-    assert not needs_own_scene(FleetConfig(cameras=("overview",), render_quality="balanced"))
-    assert not needs_own_scene(FleetConfig(renderer="raytracer"))
-    assert needs_own_scene(FleetConfig(renderer="nyx"))
 
 
 @pytest.mark.parametrize("motion", ["kinematic", "dynamic"])
