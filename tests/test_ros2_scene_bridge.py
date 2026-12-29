@@ -198,6 +198,22 @@ def test_step_waits_for_the_topic_commands_of_several_machines(lockstep):
     assert "a 3" not in r.message and br.ticks == 1  # no step
 
 
+def test_a_waiting_step_is_answered_when_the_bridge_stops():
+    br, cl = hosted(BridgeMode.LOCKSTEP)
+    try:
+        fut = cl.step_cli.call_async(SceneStep.Request(
+            ticks=1, wait_machines=["a"], wait_sequences=[9], wait_timeout_s=30.0))
+        until(lambda: br._waiters, "the step waits")
+        t0 = time.monotonic()
+        br.stop()
+        assert time.monotonic() - t0 < 5.0 and br.ticks == 0
+        r = until(fut.done, "answer") and fut.result()
+        assert not r.success and r.message == "the bridge is stopping"
+    finally:
+        cl.close()
+        br.stop()
+
+
 def test_refused_requests_do_not_step(lockstep):
     br, cl = lockstep
     ok = cl.command("a", 0)

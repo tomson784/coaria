@@ -298,8 +298,9 @@ class BridgeHost:
         self._stop.set()
         busy = self._physics is not None and not self._joined(self._physics)
         t_end = time.monotonic() + 1.0
-        while self._reset_fut is not None and self._spinning and time.monotonic() < t_end:
-            self._status_guard.trigger()  # refuses a reset that nobody will do any more
+        while (self._reset_fut is not None or self._waiters) and self._spinning \
+                and time.monotonic() < t_end:
+            self._status_guard.trigger()  # refuses a reset or a step that nobody will do any more
             time.sleep(0.01)
         if self.executor is not None:  # first: no callback after the final status
             self.executor.shutdown(timeout_sec=2.0)
@@ -561,13 +562,16 @@ class BridgeHost:
         """One step request: wait for the topic commands `wait` (sequence by machine), apply the
         queued ones in arrival order, then `commands`, step and publish later. Returns why it did
         not step ("" if it did), the refused topic commands (machine, reason) and the feedback
-        (None after a timeout)."""
-        if wait and not await self._wait_sequences(dict(wait), timeout_s if timeout_s > 0
-                                                   else 1.0):
-            missing = {n: s for n, s in wait.items() if self.machines[n].fifo.max_sequence < s}
-            return self._late(missing or wait), [], None  # none: it came just after the timeout
+        (None after a timeout, a failure or at stop)."""
+        arrived = not wait or await self._wait_sequences(dict(wait), timeout_s if timeout_s > 0
+                                                         else 1.0)
         if self.failed is not None:  # while it waited
             return f"bridge failed: {self.failed}", [], None
+        if self._stop.is_set():
+            return "the bridge is stopping", [], None
+        if not arrived:
+            missing = {n: s for n, s in wait.items() if self.machines[n].fifo.max_sequence < s}
+            return self._late(missing or wait), [], None  # none: it came just after the timeout
         notes = [(n, f"queued command rejected: {m.last_reject_reason}")
                  for n, m in self.machines.items() for cmd in m.fifo.drain() if not m.apply(cmd)]
         # every message is converted before the first is applied
@@ -642,9 +646,12 @@ class BridgeHost:
                 return
 
     def _on_status(self) -> None:
-        if (self.failed is not None or self._stop.is_set()) and self._reset_fut is not None \
-                and not self._reset_fut.done():
-            self._reset_fut.set_result(None)  # no physics thread will answer it
+        if self.failed is not None or self._stop.is_set():
+            if self._reset_fut is not None and not self._reset_fut.done():
+                self._reset_fut.set_result(None)  # no physics thread will answer it
+            for _, fut in self._waiters:
+                if not fut.done():
+                    fut.set_result(False)
         self._publish_status()  # last: it may raise
 
     def stats(self) -> dict[str, Any]:

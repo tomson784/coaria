@@ -856,6 +856,7 @@ class GenesisWheelLoaderBackend(SensorHandover):
                          "GenesisWLConfig.resistance", c.model)
         self._refuse_double_resistance()
         t = self._new_episode()
+        self.gt = GroundTruth()
         self._prepared = None  # a prepared tick belongs to the old episode: dropped
         self._action = None
         self._last_sequence = -1
@@ -875,8 +876,6 @@ class GenesisWheelLoaderBackend(SensorHandover):
             t.spill_sink = self._spill_sink
             if self.grains is not None:
                 self.grains.vessel_sink = self._grain_to_bed
-            self.gt.truck_side_spill = 0.0
-            self.gt.truck_rim_overflow = 0.0
         self.terrain = t
         self.unit.reset(t)
         if self.kinematic:
@@ -887,7 +886,6 @@ class GenesisWheelLoaderBackend(SensorHandover):
                 self.proxy.drive(self._T_prev, self._T_prev, 1.0 / c.physics_hz)
         self._prev_edge = None
         if self.particles:
-            self.gt.activation_ms = 0.0
             load = 0.0 if self.truck_load is None else self.truck_load.volume
             self._host.particles.start(t, lambda: (load, 0.0))
         self.initial_volume = t.total_volume()
@@ -895,6 +893,7 @@ class GenesisWheelLoaderBackend(SensorHandover):
             self.vis.invalidate()
         self._update_bucket_state()
         self._update_support()
+        self._note_truth()
         self._draw(force=True)
         self._frames = {}
         if self._lidar is not None:  # no scan at t = 0: the first at the first LiDAR tick
@@ -1333,14 +1332,18 @@ class GenesisWheelLoaderBackend(SensorHandover):
                 np.cross(centroid - pose.origin, w)
             if not self.kinematic:  # kinematic: computed, not fed back
                 self.unit.apply_tool_wrench(f, torque)
-        g = self.gt
-        g.last = rep
+        self.gt.last, self.gt.capacity = rep, rep.capacity
+        self._note_truth()
+        return pose
+
+    def _note_truth(self) -> None:
+        """Volumes, grains, particles and the base pose of now into the ground truth."""
+        g, t = self.gt, self.terrain
         g.payload_volume = t.payload_volume
         g.payload_mass = t.payload_mass
         g.rocks_in_bucket_volume = self.grains.in_bucket_volume if self.grains else 0.0
         g.dynamic_volume = t.dynamic_volume
         g.active_rocks = int(self.grains.active.sum()) if self.grains else 0
-        g.capacity = rep.capacity
         g.ground_volume, g.total_volume = t.volumes()  # one pass over the grid
         if self.truck_load is not None:
             g.truck_volume = self.truck_load.volume
@@ -1356,7 +1359,6 @@ class GenesisWheelLoaderBackend(SensorHandover):
             g.particles_lost = p["particles_lost"]
         g.base_pos, Rb = self.base_pose()
         g.base_yaw = float(np.arctan2(Rb[1, 0], Rb[0, 0]))
-        return pose
 
     def base_pose(self) -> tuple[np.ndarray, np.ndarray]:
         """PRIVILEGED world position and rotation matrix of the base link (ground truth)."""

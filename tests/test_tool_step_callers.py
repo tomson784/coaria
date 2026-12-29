@@ -91,6 +91,7 @@ def test_wheel_loader_backend_relaxes_around_the_cutting_edge():
         _bucket_pose=lambda: BucketPose(T[:3, 3].copy(), T[:3, :3].copy()),
         base_pose=lambda: (np.zeros(3), np.eye(3)))
     be._update_bucket_state = lambda: GenesisWheelLoaderBackend._update_bucket_state(be)
+    be._note_truth = lambda: GenesisWheelLoaderBackend._note_truth(be)
     want = []
     for x in (2.0, 2.01):
         T[0, 3] = x

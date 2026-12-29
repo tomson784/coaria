@@ -9,9 +9,18 @@ pytest.importorskip("numpy")
 pytest.importorskip("trimesh")
 
 from coaria.core.contracts import ClockDomain, Observation, RobotState, Stamp
-from coaria.policies.site_scripts import DozerPushPolicy, DumpTruckLoadPolicy, DumpTruckScenario
+from coaria.policies.site_scripts import (
+    DozerPushPolicy,
+    DozerScenario,
+    DumpTruckLoadPolicy,
+    DumpTruckScenario,
+    ExcavatorDigPolicy,
+    ExcavatorScenario,
+)
 from coaria.policies.truck_loading import LoaderGeometry, LoadingParams, TruckLoadingPolicy
 from coaria.policies.wheel_loader_dig import DigParams, WheelLoaderDigPolicy
+from coaria.robots.clearance import TruckSite
+from coaria.robots.dump_truck import TRUCKS
 from coaria.robots.site_commands import SiteState
 from coaria.robots.site_machines import site_machine
 
@@ -82,6 +91,30 @@ def test_site_policies_time_out_stuck_phases():
     for k in range(20 * 11):  # never moves: approach would wait forever
         cr.act(_state(k / 20, vessel=0.0))
     assert cr.phase == "load" and cr.timeouts[0][0] == "approach"
+
+
+@pytest.mark.parametrize("make", [
+    lambda: ExcavatorDigPolicy(site_machine("cad_backhoe"), ExcavatorScenario(
+        truck=TruckSite(TRUCKS["cad_truck"], (0.3, 3.55, math.pi))), cycles=1),
+    lambda: DozerPushPolicy(site_machine("cad_dozer"), DozerScenario(stall_retry=True)),
+    lambda: DumpTruckLoadPolicy(site_machine("cad_truck"), DumpTruckScenario(5.0, 20.0))],
+    ids=["excavator", "dozer", "truck"])
+def test_a_reset_site_policy_repeats_its_commands(make):
+    def run(pol):
+        # a machine that slides and never gets anywhere: every phase runs into its timeout
+        out = []
+        for k in range(400):
+            s = _state(0.5 * k, swing=0.0, boom=0.1, arm=0.0, bucket=0.0, lift=0.2, vessel=0.0)
+            s = replace(s, x=0.001 * k)
+            out.append((pol.phase, pol.act(s)))
+        return out, pol.log, pol.timeouts
+    pol = make()
+    first = run(pol)
+    assert len(first[1]) > 3 and first[2]
+    pol.dump_ready = False
+    pol.reset()
+    assert (pol.phase, pol.log, pol.timeouts) == ("start", [], [])
+    assert run(pol) == first == run(make())
 
 
 def test_old_dump_truck_policy_names_still_import():

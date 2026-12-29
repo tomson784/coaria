@@ -29,6 +29,10 @@ class _Phased:
     phase_timeout: float | None = 60.0
 
     def __init__(self) -> None:
+        self.reset()
+
+    def reset(self) -> None:
+        """Back to the start of the script, for a new episode."""
         self.phase = "start"
         self.phase_t = 0.0
         self.log: list[tuple[str, float]] = []
@@ -156,9 +160,12 @@ class ExcavatorDigPolicy(_Phased):
 
     def __init__(self, spec: SiteMachineSpec, sc: ExcavatorScenario | None = None,
                  cycles: int = 3) -> None:
-        super().__init__()
         self.spec, self.sc, self.cycles = spec, sc or ExcavatorScenario(), cycles
         self.ik = ExcavatorIK(spec)
+        super().__init__()
+
+    def reset(self) -> None:
+        super().reset()
         self.cycle = 0
         # dispatch signal (e.g. "truck in place", from the fleet coordinator): a loaded bucket
         # is held at the curl pose until it is True
@@ -166,7 +173,7 @@ class ExcavatorDigPolicy(_Phased):
         self.clear = None
         if self.sc.truck is not None:
             from coaria.robots.clearance import ExcavatorClearance
-            self.clear = ExcavatorClearance(spec, self.sc.truck)
+            self.clear = ExcavatorClearance(self.spec, self.sc.truck)
         self._via_cache: dict = {}
         self._base0: tuple[float, float, float] | None = None  # base pose at the first act()
         # truck clearance statistics: control ticks with the swing held / a via target
@@ -361,8 +368,11 @@ class DozerPushPolicy(_Phased):
     """Push passes along a lane: lower blade, push to x_end, raise blade, reverse to start."""
 
     def __init__(self, spec: SiteMachineSpec, sc: DozerScenario | None = None) -> None:
-        super().__init__()
         self.spec, self.sc = spec, sc or DozerScenario()
+        super().__init__()
+
+    def reset(self) -> None:
+        super().reset()
         self.k = 0
         self.raise_offset = 0.0  # stall rule: blade raised this far above blade_down (rad)
         self.stall_retries: list[tuple[float, float]] = []  # (time, raise_offset after it)

@@ -617,7 +617,7 @@ def run_site(ticks: int, machine: str | None, motion: str, grains: int | None = 
         if ep > 0 and k == 0:
             before = {**site_record(sim, st), **site_extra(sim, record)}
             st = sim.reset()
-            _, policy = scenario()  # the site policies have no reset
+            policy.reset()
             out.setdefault("resets", []).append(
                 {"before": before, "after": {**site_record(sim, st), **site_extra(sim, record)}})
         cmd = policy.act(st)
@@ -832,9 +832,7 @@ def run_fleet(ticks: int, motion: str, cameras: tuple = (), render: str = "sync"
         return log.take(sim.frames, None if render == "sync" else sim.frame_stamps)
     for ep, k in _episode_steps(episodes, ticks):
         if ep > 0 and k == 0:
-            before, pol = state(), sim.exc_policy
-            # the excavator's policy has no reset: a new one
-            sim.exc_policy = type(pol)(pol.spec, pol.sc, cycles=pol.cycles)
+            before = state()
             sim.reset()
             out.setdefault("resets", []).append({"before": before, "after": state()})
         sim.step()
