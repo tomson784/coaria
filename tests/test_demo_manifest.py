@@ -315,7 +315,7 @@ def test_scene_default_cells_are_the_config_defaults():
     src = dm.REPO / "src/coaria/backends"
     for scene, mod, cls in (("dig", "genesis_wl.py", "GenesisWLConfig"),
                             ("truck_loading", "genesis_wl.py", "GenesisWLConfig"),
-                            ("site", "genesis_site.py", "SiteConfig"),
+                            ("site", "site_config.py", "SiteConfig"),
                             ("fleet", "genesis_fleet.py", "FleetConfig")):
         text = (src / mod).read_text()
         body = text[text.index(f"class {cls}"):]

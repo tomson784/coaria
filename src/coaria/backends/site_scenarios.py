@@ -8,13 +8,16 @@ from dataclasses import replace
 
 import numpy as np
 
-from coaria.backends.genesis_site import (
+from coaria.backends.genesis_site import SiteSimulator
+from coaria.backends.parts.conveyor import ConveyorConfig
+from coaria.backends.site_config import (  # noqa: F401 - re-exported
+    PACKAGE_START_JOINTS,
     SITE_GRANULAR_SCENES,
-    ConveyorConfig,
+    START_JOINTS,
     Pile,
     SiteConfig,
-    SiteSimulator,
     granular_scenes,
+    start_joints,
 )
 from coaria.core.naming import motion_arg
 from coaria.policies.site_scripts import (
@@ -28,23 +31,6 @@ from coaria.policies.site_scripts import (
 from coaria.robots.registry import default_motion
 from coaria.robots.site_machines import CAD_SITE_MACHINES as SITE_MACHINE_NAMES
 from coaria.robots.site_machines import site_machine
-
-# start joints (role -> value) of the site machines, and of a machine package by its kind
-START_JOINTS = {"cad_backhoe": {"boom": 0.4, "arm": -0.6, "bucket": 1.2},
-                "cad_backhoe20": {"boom": 0.4, "arm": -0.45, "bucket": 1.2},
-                "cad_dozer": {"lift": -0.3}}
-PACKAGE_START_JOINTS = {"excavator": START_JOINTS["cad_backhoe"],
-                        "dozer": START_JOINTS["cad_dozer"]}
-
-
-def start_joints(machine: str) -> dict[str, float]:
-    """Start joints (role -> value) of a site machine; a machine package: those of its kind with
-    its [demo] init_joints. Joints without an entry start at 0."""
-    from coaria.machines.package import find
-    pkg = find(machine) if machine not in SITE_MACHINE_NAMES else None
-    if pkg is None:
-        return dict(START_JOINTS.get(machine, {}))
-    return {**PACKAGE_START_JOINTS.get(pkg.kind, {}), **pkg.demo.get("init_joints", {})}
 
 
 def build_scenario(machine: str, cycles: int = 3, **common):
@@ -73,25 +59,7 @@ def build_scenario(machine: str, cycles: int = 3, **common):
     if pkg is not None:
         return _package_scenario(pkg, spec, common, gscene, cycles)
     if machine == "cad_backhoe":
-        # mini excavator class (assets/models, about 3.9 t)
-        pile = {"pile_center": (3.6, 0.0), "pile_radius": 2.0, "pile_height": 1.1,
-                "pile_top_radius": 0.5}
-        if gscene == "small_pile":  # about 2.0 m3: fits the particle budget (24576 x 0.05^3)
-            pile = {"pile_center": (3.6, 0.0), "pile_radius": 1.4, "pile_height": 0.7,
-                    "pile_top_radius": 0.4}
-            common.update(granular_region=(-0.5, -2.0, 5.6, 4.5), granular_z=(0.0, 3.2))
-        sc = ExcavatorScenario(**pile, dump_r=3.2, dump_z=2.3, depth0=0.25,
-                               depth_step=0.2, dig_r0=3.9, dig_r1=2.2, dig_speed=0.5, size=0.55,
-                               bucket_angles=(-0.2, 1.0, 1.6, -0.6, 1.4), home_rz=(2.6, 1.4))
-        cfg = SiteConfig(**common, terrain_origin=(-3.0, -5.0), terrain_size=(10.0, 10.0),
-                         piles=(Pile(sc.pile_center, sc.pile_radius, sc.pile_height,
-                                     sc.pile_top_radius),),
-                         start=(0.0, 0.0, 0.0),
-                         init_joints=start_joints(machine),
-                         camera_fixed={"side": ((2.0, -8.0, 3.5), (2.0, 1.0, 1.0)),
-                                       "front": ((8.5, 4.5, 4.5), (1.5, 1.0, 1.0)),
-                                       "overview": ((-7.5, -10.0, 9.0), (2.0, 1.0, 0.0))})
-        return cfg, ExcavatorDigPolicy(spec, sc, cycles=cycles)
+        return _excavator_scenario(machine, spec, common, gscene, cycles)
     if machine == "cad_backhoe20":
         # 20 t class: the cad_backhoe cycle scaled by k = 2.2,
         # the ratio of the boom + arm lengths at q = 0 (boom pivot -> arm pivot -> bucket pin:
@@ -130,24 +98,7 @@ def build_scenario(machine: str, cycles: int = 3, **common):
                                        "overview": ((-16.5, -22.0, 19.8), (4.4, 2.2, 0.0))})
         return cfg, ExcavatorDigPolicy(spec, sc, cycles=cycles)
     if machine == "cad_dozer":
-        # windrow of crushed stone about one blade wide, pushed into a stockpile (blade lift:
-        # positive lowers); the dynamic dozer can stall against the berm: the stall rule of the plan (DozerScenario.stall_retry)
-        retry = common["motion"] == "dynamic"
-        sc = DozerScenario(stall_retry=retry)
-        piles = tuple(Pile((float(x), 0.0), 1.5, 0.8, 0.3) for x in np.arange(3.5, 8.6, 1.0))
-        if gscene == "small_windrow":
-            # about 2.6 m3 windrow, one push pass (cutting edge from x 2.4 to 9.4), then the
-            # raised blade backs out of the region (the particles go back to T0 there)
-            sc = DozerScenario(passes=((0.0, 7.0),), stall_retry=retry)
-            piles = tuple(Pile((float(x), 0.0), 1.1, 0.55, 0.3) for x in (3.5, 4.25, 5.0, 5.75))
-            common.update(granular_region=(2.0, -2.5, 12.5, 2.5), granular_z=(0.0, 2.0))
-        cfg = SiteConfig(**common, terrain_origin=(-4.0, -7.0), terrain_size=(28.0, 14.0),
-                         piles=piles,
-                         start=(-1.0, 0.0, 0.0), init_joints=start_joints(machine),
-                         camera_fixed={"side": ((9.0, -13.0, 5.0), (9.0, 0.0, 1.0)),
-                                       "front": ((25.0, 7.0, 6.0), (10.0, 0.0, 1.0)),
-                                       "overview": ((-8.0, -18.0, 15.0), (9.0, 0.0, 0.0))})
-        return cfg, DozerPushPolicy(spec, sc)
+        return _dozer_scenario(machine, spec, common, gscene)
     if machine == "cad_truck":
         return _truck_scenario(spec, common, gscene)
     raise ValueError(f"unknown site machine {machine!r}")
@@ -192,6 +143,10 @@ def _scaled(v, k: float):
     return tuple(_scaled(x, k) for x in v) if isinstance(v, tuple) else v * k
 
 
+def _scaled_views(views: dict, k: float) -> dict:
+    return {name: _scaled(v, k) for name, v in views.items()}
+
+
 def _scenario(cls, defaults: dict, over: dict, src):
     """`cls(**defaults)` with the manifest's [demo.scenario] keys (unknown keys: ValueError)."""
     import dataclasses
@@ -226,65 +181,73 @@ def _custom_scenario(pkg, spec, common: dict):
     return cfg, IdleSitePolicy()
 
 
+def _excavator_scenario(machine: str, spec, common: dict, gscene: str, cycles: int,
+                        k: float = 1.0, over: dict | None = None, src=None):
+    """Digging at a pile and dumping beside it: the scene of cad_backhoe (mini excavator class,
+    about 3.9 t), lengths scaled by `k`. `over`: a package's [demo.scenario]."""
+    d = {"pile_center": (3.6, 0.0), "pile_radius": 2.0, "pile_height": 1.1,
+         "pile_top_radius": 0.5, "dump_r": 3.2, "dump_z": 2.3, "depth0": 0.25,
+         "depth_step": 0.2, "dig_r0": 3.9, "dig_r1": 2.2, "dig_speed": 0.5, "size": 0.55,
+         "home_rz": (2.6, 1.4)}
+    if gscene == "small_pile":  # about 2.0 m3: fits the particle budget (24576 x 0.05^3)
+        d.update(pile_radius=1.4, pile_height=0.7, pile_top_radius=0.4)
+        common.update(granular_region=_scaled((-0.5, -2.0, 5.6, 4.5), k),
+                      granular_z=_scaled((0.0, 3.2), k))
+    d = {n: _scaled(v, k) for n, v in d.items()}
+    d["bucket_angles"] = (-0.2, 1.0, 1.6, -0.6, 1.4)
+    sc = _scenario(ExcavatorScenario, d, over or {}, src)
+    cfg = SiteConfig(**common, terrain_origin=_scaled((-3.0, -5.0), k),
+                     terrain_size=_scaled((10.0, 10.0), k),
+                     piles=(Pile(sc.pile_center, sc.pile_radius, sc.pile_height,
+                                 sc.pile_top_radius),),
+                     start=(0.0, 0.0, 0.0), init_joints=start_joints(machine),
+                     camera_fixed=_scaled_views({"side": ((2.0, -8.0, 3.5), (2.0, 1.0, 1.0)),
+                                                 "front": ((8.5, 4.5, 4.5), (1.5, 1.0, 1.0)),
+                                                 "overview": ((-7.5, -10.0, 9.0),
+                                                              (2.0, 1.0, 0.0))}, k))
+    return cfg, ExcavatorDigPolicy(spec, sc, cycles=cycles)
+
+
+def _dozer_scenario(machine: str, spec, common: dict, gscene: str, k: float = 1.0,
+                    over: dict | None = None, src=None):
+    """A windrow about one blade wide, pushed into a stockpile (blade lift: positive lowers): the
+    scene of cad_dozer, lengths scaled by `k`. `over`: a package's [demo.scenario]. The dynamic
+    dozer can stall against the berm: the stall rule of the plan (DozerScenario.stall_retry)."""
+    passes = ((0.0, 13.0), (0.0, 14.5))
+    xs, size = (3.5, 4.5, 5.5, 6.5, 7.5, 8.5), (1.5, 0.8, 0.3)
+    if gscene == "small_windrow":
+        # about 2.6 m3 windrow, one push pass (cutting edge from x 2.4 to 9.4), then the
+        # raised blade backs out of the region (the particles go back to T0 there)
+        passes = ((0.0, 7.0),)
+        xs, size = (3.5, 4.25, 5.0, 5.75), (1.1, 0.55, 0.3)
+        common.update(granular_region=_scaled((2.0, -2.5, 12.5, 2.5), k),
+                      granular_z=_scaled((0.0, 2.0), k))
+    sc = _scenario(DozerScenario, {"passes": _scaled(passes, k),
+                                   "stall_retry": common["motion"] == "dynamic"}, over or {}, src)
+    cfg = SiteConfig(**common, terrain_origin=_scaled((-4.0, -7.0), k),
+                     terrain_size=_scaled((28.0, 14.0), k),
+                     piles=tuple(Pile((x * k, 0.0), *_scaled(size, k)) for x in xs),
+                     start=(-1.0 * k, 0.0, 0.0), init_joints=start_joints(machine),
+                     camera_fixed=_scaled_views({"side": ((9.0, -13.0, 5.0), (9.0, 0.0, 1.0)),
+                                                 "front": ((25.0, 7.0, 6.0), (10.0, 0.0, 1.0)),
+                                                 "overview": ((-8.0, -18.0, 15.0),
+                                                              (9.0, 0.0, 0.0))}, k))
+    return cfg, DozerPushPolicy(spec, sc)
+
+
 def _package_scenario(pkg, spec, common: dict, gscene: str, cycles: int):
     """Demo scene of a machine package: the built-in demo of its kind (excavator:
     cad_backhoe's dig, dozer: cad_dozer's push), lengths scaled by [demo] scale; [demo]
     init_joints and [demo.scenario] (fields of the scenario dataclass) override. Demo data,
     not site data."""
-    demo = pkg.demo
-    k = float(demo.get("scale", 1.0))
-    over = demo.get("scenario", {})
+    k = float(pkg.demo.get("scale", 1.0))
+    over = pkg.demo.get("scenario", {})
     if pkg.kind == "excavator":
-        d = {"pile_center": (3.6, 0.0), "pile_radius": 2.0, "pile_height": 1.1,
-             "pile_top_radius": 0.5, "dump_r": 3.2, "dump_z": 2.3, "depth0": 0.25,
-             "depth_step": 0.2, "dig_r0": 3.9, "dig_r1": 2.2, "dig_speed": 0.5, "size": 0.55,
-             "home_rz": (2.6, 1.4)}
-        if gscene == "small_pile":  # the particle scene: cad_backhoe's small pile, scaled
-            d.update(pile_radius=1.4, pile_height=0.7, pile_top_radius=0.4)
-            common.update(granular_region=_scaled((-0.5, -2.0, 5.6, 4.5), k),
-                          granular_z=_scaled((0.0, 3.2), k))
-        d = {n: _scaled(v, k) for n, v in d.items()}
-        d["bucket_angles"] = (-0.2, 1.0, 1.6, -0.6, 1.4)
-        sc = _scenario(ExcavatorScenario, d, over, pkg.manifest)
-        init = start_joints(pkg.name)
-        cfg = SiteConfig(**common, terrain_origin=_scaled((-3.0, -5.0), k),
-                         terrain_size=_scaled((10.0, 10.0), k),
-                         piles=(Pile(sc.pile_center, sc.pile_radius, sc.pile_height,
-                                     sc.pile_top_radius),),
-                         start=(0.0, 0.0, 0.0), init_joints=init,
-                         camera_fixed={"side": (_scaled((2.0, -8.0, 3.5), k),
-                                                _scaled((2.0, 1.0, 1.0), k)),
-                                       "front": (_scaled((8.5, 4.5, 4.5), k),
-                                                 _scaled((1.5, 1.0, 1.0), k)),
-                                       "overview": (_scaled((-7.5, -10.0, 9.0), k),
-                                                    _scaled((2.0, 1.0, 0.0), k))})
-        return cfg, ExcavatorDigPolicy(spec, sc, cycles=cycles)
+        return _excavator_scenario(pkg.name, spec, common, gscene, cycles, k, over, pkg.manifest)
     if pkg.kind == "dozer":
-        retry = common["motion"] == "dynamic"
-        sc = _scenario(DozerScenario, {"passes": ((0.0, 13.0 * k), (0.0, 14.5 * k)),
-                                       "stall_retry": retry}, over, pkg.manifest)
-        xs = np.arange(3.5, 8.6, 1.0)
-        size = (1.5, 0.8, 0.3)
-        if gscene == "small_windrow":
-            sc = _scenario(DozerScenario, {"passes": ((0.0, 7.0 * k),), "stall_retry": retry},
-                           over, pkg.manifest)
-            xs, size = np.array([3.5, 4.25, 5.0, 5.75]), (1.1, 0.55, 0.3)
-            common.update(granular_region=_scaled((2.0, -2.5, 12.5, 2.5), k),
-                          granular_z=_scaled((0.0, 2.0), k))
-        piles = tuple(Pile((float(x) * k, 0.0), *_scaled(size, k)) for x in xs)
-        init = start_joints(pkg.name)
-        cfg = SiteConfig(**common, terrain_origin=_scaled((-4.0, -7.0), k),
-                         terrain_size=_scaled((28.0, 14.0), k), piles=piles,
-                         start=(-1.0 * k, 0.0, 0.0), init_joints=init,
-                         camera_fixed={"side": (_scaled((9.0, -13.0, 5.0), k),
-                                                _scaled((9.0, 0.0, 1.0), k)),
-                                       "front": (_scaled((25.0, 7.0, 6.0), k),
-                                                 _scaled((10.0, 0.0, 1.0), k)),
-                                       "overview": (_scaled((-8.0, -18.0, 15.0), k),
-                                                    _scaled((9.0, 0.0, 0.0), k))})
-        return cfg, DozerPushPolicy(spec, sc)
+        return _dozer_scenario(pkg.name, spec, common, gscene, k, over, pkg.manifest)
     if pkg.kind == "dump_truck":  # cad_truck's conveyor scene; the points follow the bed
-        return _truck_scenario(spec, common, gscene, demo.get("scenario", {}), pkg.manifest)
+        return _truck_scenario(spec, common, gscene, over, pkg.manifest)
     if pkg.kind == "custom":
         return _custom_scenario(pkg, spec, common)
     raise ValueError(f"{pkg.manifest}: no demo scene for kind {pkg.kind!r}")

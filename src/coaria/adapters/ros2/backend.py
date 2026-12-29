@@ -454,7 +454,8 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
         from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfig
         kw = scene | ({"pile_center": FLAT_PILE_CENTER} if scenario == "flat" else {})
         if scenario in TRUCK_SCENARIOS:
-            kw.update(_truck_loading_layout(resolve_truck(scenario, truck)))
+            from coaria.policies.truck_loading_site import loading_layout
+            kw.update(loading_layout(resolve_truck(scenario, truck)))
         if cameras:
             kw.update(camera_res=tuple(camera_res), camera_hz=camera_hz,
                       render_mode=WL_RENDER_MODES.get(render_mode, render_mode),
@@ -468,20 +469,6 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
                               **_known_fields(GenesisWLConfig, {**lkw, **vkw}), **kw)
         return GenesisWheelLoaderBackend(cfg)
     raise ValueError(f"unknown backend {name!r} (choose from {BACKENDS})")
-
-
-def _truck_loading_layout(truck: str) -> dict:
-    """GenesisWLConfig fields of the truck-loading layout (as truck_scenario.truck_loading_config;
-    the pile stays the default one)."""
-    from coaria.policies.truck_loading_site import (
-        CAMERAS,
-        TERRAIN_ORIGIN,
-        TERRAIN_SIZE,
-        TRUCK_POSE,
-    )
-    from coaria.robots.dump_truck import TRUCKS
-    return {"terrain_origin": TERRAIN_ORIGIN, "terrain_size": TERRAIN_SIZE,
-            "truck": TRUCKS[truck], "truck_pose": TRUCK_POSE, "camera_fixed": dict(CAMERAS)}
 
 
 def _site_render_mode(render_mode: str, render_wait: bool = True) -> str:

@@ -35,7 +35,6 @@ from pathlib import Path
 
 import numpy as np
 
-from coaria.backends.genesis_site import Pile
 from coaria.backends.parts.grain_pool import GrainPool, resolve_pool_size  # noqa: F401 - re-export
 from coaria.backends.parts.loader_kinematics import (  # noqa: F401 - re-exports
     POOL_JUMP_SPEED,
@@ -60,6 +59,7 @@ from coaria.backends.parts.util import (  # noqa: F401 - re-exports
     _write_atomic,
 )
 from coaria.backends.render_setup import RENDER_MODES, quality_of, refuse_with_nyx
+from coaria.backends.site_config import Pile
 from coaria.core.contracts import ClockDomain, Stamp
 from coaria.core.naming import (
     GRAIN_POOL_FIELDS,
