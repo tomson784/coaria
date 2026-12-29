@@ -208,6 +208,10 @@ The render mode (`--render`) does not change the pixels. It changes when the ima
 ### 6.4 Nyx and Madrona
 
 - **Nyx** is "a GPU-accelerated path tracer built in-house for Genesis World" [27], attached to a camera as a sensor with its own renderer [28]. It is a Genesis plugin (`gs-nyx-plugin` / `gs-nyx`) and runs on Vulkan. In COARIA it is an experimental opt-in (`--renderer nyx`) that needs native Linux and a separate venv or the Docker image ([architecture.md §8.5](architecture.md#85-nyx-experimental)). It cannot be used on WSL2 (no Vulkan GPU device / no ray tracing extensions). Debug meshes are mirrored into it, as for LuisaRender.
+
+  ![Nyx and the rasterizer](images/nyx_compare.jpg)
+
+  The same moment of the cad_wl digging soil with both renderers (left: `--renderer nyx`, right: `--renderer rasterizer`, each at its default quality; dynamic motion model). Only the picture differs: the motion of the machine and the soil is the same.
 - **BatchRenderer** renders "many parallel environments together on the GPU, for large-scale data collection" [26]. It is based on Madrona, a many-world simulation engine [29], through the `gs_madrona` package. The package is installed, but COARIA does not use it and batch rendering is not verified.
 
 ### 6.5 Rendering without a display (EGL)
