@@ -51,6 +51,7 @@
 
 - **自分の信号が、機械への最終的な指令**（組み込みのシステムが受ける値: レバーのカウント、走行と関節の角速度、CAN の値）で、関節を直接動かしたい: **関節の指令の変換** を書きます。「自分のロボット用のプラグインを書く」にいちばん近い形で、§3 で手順を説明します。
 - **COARIA の駆動モデルを使い、その手前に自分の信号の形を置きたい**（レバーのストローク・ジョイスティックの軸・ペダルの % を較正の曲線で変換、tick ごとのアクチュエータの遅れと応答、CAN の符号化）うえ、センサーのセットも固定したい: **machine_io のプロファイル** を書きます（[../machine_io.ja.md](../machine_io.ja.md) §9）。プロファイルと関節の指令の変換は同時には使えません。cad_backhoe、cad_backhoe20、cad_dozer、cad_truck では、関節の指令の変換にセンサーのセットだけを足せます（`--sensor-suite cad_backhoe_basic/0.1`、[../machine_io.ja.md](../machine_io.ja.md) §4.8）。
+- **関節の動きに遅れを付けたい**（むだ時間、一次遅れ）: 変換は要りません。`actuators` を設定します（[../manual.ja.md](../manual.ja.md) 4.6節）。変換の後の、関節の指令に効きます。
 - SIM ブリッジのトピックの名前を変えたいだけなら、SIM ブリッジの `--topic-map` で変えられます（表は `configs/machine_io/remaps/`、[../machine_io.ja.md](../machine_io.ja.md) §7.3）。
 - プロファイルの逆向き、つまり機械へ向かう RAW の指令の接続口は `RawCommandSink` です（`coaria.core.machine_io`。`schema` と `write(cmd)`）。COARIA は Protocol だけを決めていて、実装は開発者が書きます（[../machine_io.ja.md](../machine_io.ja.md) §10）。
 
@@ -116,7 +117,7 @@ COARIA が確かめること:
 
 - 読み込むとき（`check_converter`）: `schema`、`joint_schema`、`convert` があること。`joint_schema` が機械のものと同じこと。`schema.outputs` が `joint_schema.outputs` と同じこと。中立と fallback の入力を変換すると関節の上限の中に入ること。fallback の入力を変換すると関節のスキーマの fallback になること。どれかが外れると、ブリッジは起動時にエラーで止まります。
 - 指令ごと（`ConvertingBackend.send_command`）: `schema_id` が合うこと、入力が自分の範囲の中にあること（外れれば拒否）、変換した値が関節の上限の中にあること（外れればその指令を拒否。上限を超えうる変換は、出力を自分で制限してください）。時刻の領域、epoch、期限、sequence は、変換の後ろのバックエンドが確かめます。
-- `convert` は受け付けた指令ごとに 1 回動きます。tick ごとの動き（フィルター、ランプ、むだ時間）はここには入れません。それは machine_io のプロファイルのアクチュエータのモデルの役目です。
+- `convert` は受け付けた指令ごとに 1 回動きます。tick ごとの動き（フィルター、ランプ、むだ時間）はここには入れません。`actuators` を使ってください（[../manual.ja.md](../manual.ja.md) 4.6節）。machine_io のプロファイルを使うときは、そのアクチュエータのモデルの役目です。
 - 期限が切れると、バックエンドは関節の fallback（組み込みの機械ではすべて 0）を使い、フィードバックの `applied_inputs` には自分のスキーマの fallback が入ります。
 
 ### 3.3 サンプルを写して書き換える

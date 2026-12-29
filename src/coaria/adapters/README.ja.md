@@ -31,9 +31,9 @@
 
 ## LeRobot（`lerobot/`、暫定）
 
-- `recording.py`（NumPy だけ）: 関節レベルの指令で動かした 1 回分を、1 つのフォルダに記録します。入れるのは、関節のフィードバック、指令、カメラの画像、時刻、作業の説明の文です。真値（Ground Truth）は入れません。作業の成績は別の `result.json` に書き、変換では読みません。
-- `scripts/record_dig_episode.py`: 内蔵の掘削の動き（cad_wl、20 Hz、機械に固定した前向きカメラ）を記録します。
-- `scripts/lerobot_convert.py`: 記録を LeRobot のデータセットに変換し、読み戻して確かめます。LeRobot の環境で実行します（COARIA とは PyAV の版が合わないので、環境を分けます）。確認した版は lerobot 0.7.1（データセットの書式 v3.0）です。外部には送りません。
+- `recording.py`（NumPy だけ）: 関節レベルの指令で動かした 1 回分を、1 つのフォルダに記録します。入れるのは、関節のフィードバック、指令、カメラの画像、時刻、作業の説明の文、機械の指令への応答（`actuators`、[manual.ja.md](../../../docs/manual.ja.md) 4.6節）です。真値（Ground Truth）は入れません。作業の成績は別の `result.json` に書き、変換では読みません。
+- `scripts/record_dig_episode.py`: 内蔵の掘削の動き（cad_wl、20 Hz、機械に固定した前向きカメラ）を記録します。`--actuators` で、機械の動きに遅れを付けられます。
+- `scripts/lerobot_convert.py`: 記録を LeRobot のデータセットに変換し、読み戻して確かめます。応答の違う機械の記録は、1 つのデータセットに混ぜません。LeRobot の環境で実行します（COARIA とは PyAV の版が合わないので、環境を分けます）。確認した版は lerobot 0.7.1（データセットの書式 v3.0）です。外部には送りません。
 
 ```bash
 python scripts/record_dig_episode.py --out EPISODE            # COARIA の環境

@@ -19,7 +19,7 @@
   - [8.2 ホイールローダー](#82-ホイールローダー)
 - [9. `[bed]`: ダンプトラック](#9-bed-ダンプトラック)
 - [10. `[demo]`、`[granular]`](#10-demogranular)
-- [11. `[control]`](#11-control)
+- [11. `[control]`、`[actuators]`](#11-controlactuators)
 - [12. 符号と座標系](#12-符号と座標系)
 - [13. 種類 `custom`: 独自の機構の機械（format 2）](#13-種類-custom-独自の機構の機械format-2)
   - [13.1 `[joints.<role>]`](#131-jointsrole)
@@ -268,12 +268,24 @@ COARIA は床の箱を、ヒンジ（`vessel` の関節の原点）を通して�
 
 ---
 
-## 11. `[control]`
+## 11. `[control]`、`[actuators]`
 
 | キー | 意味 |
 |---|---|
 | `converter` | `"<file>.py:<factory>"`: 関節指令の変換。ブリッジは `--joint-converter package` で読む |
 | `suites` | [`<file>.yaml`, ...]: センサー構成。その ID（ファイル名）を `--sensor-suite <id>/<version>` に渡せる。ファイルの `suite.machine` はパッケージの名前 |
+
+`[actuators]` には、指令への応答を書きます（[../manual.ja.md](../manual.ja.md) 4.6節）。この機械の既定になります。`--actuators` と、設定ファイルの `actuators` が優先です。
+
+```toml
+[actuators]
+model = "per_joint"        # 省ける。自作のクラスは "<file>.py:<Class>"
+[actuators.channels]       # 役割、関節の名前、"travel"、"default" のどれか
+default = { deadtime_s = 0.1, tau_s = 0.1 }
+boom = { deadtime_s = 0.2, tau_s = 0.1 }
+```
+
+値の横に、出どころ（測定、文献、仮の値）を書いてください。`[actuators]` を書くとき、custom の機械（§13）の役割に `default` と `travel` という名前は使えません。ホイールローダーのレバーの指令は、この節を使いません。
 
 ---
 
@@ -303,7 +315,7 @@ COARIA は床の箱を、ヒンジ（`vessel` の関節の原点）を通して�
 
 `kind = "custom"` には `format = 2` が要る。format 1 のパッケージは `format = 2` でも読め、同じ機械になる。手順: [tutorial_own_machine.ja.md](tutorial_own_machine.ja.md) §12、サンプル [sample_mucking_loader](../../examples/machine_package/sample_mucking_loader)。
 
-独自の機械のパッケージの節: トップレベル（§3）、`[model]`（§4）、`[joints.<role>]` と `[locomotion]`（下）、`[tool]`（§6、必須）、`[cameras.<name>]` / `[lidars.<name>]`（§7）、`[dynamic]` と `[demo]`（下）、`[control]`（§11）。`[joint_speed]`、`[travel]`、`[bed]` はエラー。`[granular] particles` は false だけ（粒子の場面はない）。
+独自の機械のパッケージの節: トップレベル（§3）、`[model]`（§4）、`[joints.<role>]` と `[locomotion]`（下）、`[tool]`（§6、必須）、`[cameras.<name>]` / `[lidars.<name>]`（§7）、`[dynamic]` と `[demo]`（下）、`[control]` と `[actuators]`（§11）。`[joint_speed]`、`[travel]`、`[bed]` はエラー。`[granular] particles` は false だけ（粒子の場面はない）。
 
 ### 13.1 `[joints.<role>]`
 

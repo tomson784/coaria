@@ -318,6 +318,7 @@ Keys of the file:
 | | `material` | `soil`, `crushed_stone`, `coarse_rock` | `--material` |
 | `[[machines]]` | `name` | Required. Letters, digits and `_`; each name once | – |
 | | `model` | Required. Built-in model or machine package | `--machine`, `--truck` |
+| | `actuators` | Response of the machine to its commands (§4.6): a model name or `{ model = ..., channels = { ... } }`. Omitted: that of the machine package, else none. Not for the parked truck of `truck_loading` | `--actuators` |
 | | `pose` | Only in `free`, required there. `{ x = 0.0, y = 8.0, yaw_deg = 90.0 }` (m, degrees; 0 looks along +x). Point between the tracks or wheels; for a wheel loader the middle of the rear axle | – |
 | | `motion` | Only in `free`. `dynamic`, `kinematic`; omitted = `method.motion` | – |
 | | `lidars` | Only in `free`. List of LiDAR mounts of the model, e.g. `["roof"]` (§4.5) | – |
@@ -433,6 +434,7 @@ PYTHONPATH=src python scripts/run_dig.py --cameras side,front,chase,closeup --qu
 | `--motion` | `dynamic` | Motion model: `dynamic` (Genesis rigid bodies), `kinematic` (pose set directly from the same command; terrain reaction force is not fed back). Table in §4 |
 | `--resistance` | `auto` | Digging resistance model: `auto`, `simple`, or `wedge` (soil wedge in front of the tool, uncalibrated soil values). `auto` is `wedge` where its force acts on the machine, else `simple`. In the kinematic motion model the force of `wedge` is only logged. In the dynamic motion model `wedge` is available for `cad_wl`, `cad_backhoe`, `cad_backhoe20` and `cad_dozer`, and acts on the machine. With `wedge`, `log.csv` has the parts of the force (§9.6) |
 | `--relaxation` | `isotropic` | How slopes steeper than the angle of repose collapse: `isotropic` or `axis`. With `isotropic` the angle is the same in every direction; with `axis` a slope diagonal to the grid can stay steeper ([algorithms.md](algorithms.md) §1.8). It also holds for the loads of truck beds |
+| `--actuators` | None | Response of the machines to their commands: `none`, `DEADTIME,TAU` (s) or a `.toml` file (§4.6) |
 | `--cell` | scene default | Grid of the T0 height field (m). Default 0.1 m. A coarser grid means fewer cells to dig, collapse and draw, so it runs faster, and the terrain appearance and dig marks become coarser ("T0 grid size" in GALLERY.md). Tried: 0.1, 0.2 and 0.3 m |
 | `--no-plots` | none | Does not create plots |
 | `--out`, `--tag` | `outputs/dig`, none | Output goes to `<out>/<machine>_<material>[_<tag>]/` |
@@ -465,6 +467,7 @@ Differences from `run_dig.py`:
 | `--motion` | `dynamic` | Same as `run_dig.py`. With `kinematic`, the dead-reckoning yaw-rate correction `yaw_rate_scale` is set to 1.0 (no slip, same as fleet) |
 | `--resistance` | `auto` | Same as `run_dig.py`. This script logs no digging force |
 | `--relaxation` | `isotropic` | How slopes steeper than the angle of repose collapse: `isotropic` or `axis`. With `isotropic` the angle is the same in every direction; with `axis` a slope diagonal to the grid can stay steeper ([algorithms.md](algorithms.md) §1.8). It also holds for the loads of truck beds |
+| `--actuators` | None | Response of the machines to their commands: `none`, `DEADTIME,TAU` (s) or a `.toml` file (§4.6) |
 | `--cell` | scene default | Grid of the T0 height field (m). Default 0.1 m. A coarser grid means fewer cells to dig, collapse and draw, so it runs faster, and the terrain appearance and dig marks become coarser ("T0 grid size" in GALLERY.md). Tried: 0.1, 0.2 and 0.3 m |
 | `--no-truck-walls` | none | Does not place the 4 bed walls as collision shapes (`truck_wall_colliders` in §9.2, [contacts.md](contacts.md)) |
 | `--out` | `outputs/truck` | |
@@ -516,6 +519,7 @@ The output goes to `outputs/site/<machine>[_<tag>]/`. It contains `site_grid.mp4
 | `--motion` | `dynamic` | Motion model: `dynamic`, `kinematic` (below the table in §4). Can be combined with `--granular mpm` and `--granular-config` (below the table in §4) |
 | `--resistance` | `auto` | Digging resistance model: `auto`, `simple`, or `wedge` (soil wedge in front of the tool, uncalibrated soil values). `auto` is `wedge` where its force acts on the machine, else `simple`. In the kinematic motion model the force of `wedge` is only logged. In the dynamic motion model `wedge` is available for `cad_wl`, `cad_backhoe`, `cad_backhoe20` and `cad_dozer`, and acts on the machine. `wedge` with `cad_dozer` in the dynamic motion model is slow on the GPU. Use `--device cpu` (the default). With `wedge`, `log.csv` has the parts of the force (§9.6) |
 | `--relaxation` | `isotropic` | How slopes steeper than the angle of repose collapse: `isotropic` or `axis`. With `isotropic` the angle is the same in every direction; with `axis` a slope diagonal to the grid can stay steeper ([algorithms.md](algorithms.md) §1.8). It also holds for the loads of truck beds, except while a bed is tipped |
+| `--actuators` | None | Response of the machines to their commands: `none`, `DEADTIME,TAU` (s) or a `.toml` file (§4.6) |
 | `--grains`, `--grain-cohesion` | auto, 1.0 | Rigid grain pool. Auto = 60 when the material has a grain setting and `--granular` is `t0`, otherwise 0. `--grains 0` for the height field (T0) only |
 | `--cell` | scene default | Grid of the T0 height field (m). Default 0.1 m. A coarser grid means fewer cells to dig, collapse and draw, so it runs faster, and the terrain appearance and dig marks become coarser ("T0 grid size" in GALLERY.md). Tried: 0.1, 0.2 and 0.3 m |
 | `--device` | `cpu` | Genesis backend. The particles (`--granular mpm`) need `gpu` |
@@ -554,6 +558,7 @@ PYTHONPATH=src python scripts/run_fleet.py --cameras overview,excavator,loader,f
 | `--motion` | `dynamic` | Motion model of the excavator and the wheel loader. Below the table in §4. Can be combined with `--granular-config` |
 | `--resistance` | `auto` | Digging resistance model of the excavator and the wheel loader: `auto`, `simple`, or `wedge`. `auto` is `wedge` where its force acts on the machine, else `simple`. In the kinematic motion model the force of `wedge` is only logged; in the dynamic one it acts on both machines. Not together with particles of a tool `region` (`auto` is then `simple`). With `--telemetry`, `telemetry.csv` also has the parts of the force (`exc_R_*`, `wl_R_*`) |
 | `--relaxation` | `isotropic` | How slopes steeper than the angle of repose collapse: `isotropic` or `axis`. With `isotropic` the angle is the same in every direction; with `axis` a slope diagonal to the grid can stay steeper ([algorithms.md](algorithms.md) §1.8). It also holds for the loads of truck beds |
+| `--actuators` | None | Response of the machines to their commands: `none`, `DEADTIME,TAU` (s) or a `.toml` file (§4.6) |
 | `--cell` | scene default | Grid of the T0 height field (m). Default 0.2 m (`FleetConfig.cell`). A coarser grid means fewer cells to dig, collapse and draw, so it runs faster, and the terrain appearance and dig marks become coarser ("T0 grid size" in GALLERY.md). Tried: 0.1, 0.2 and 0.3 m |
 | `--material` | `crushed_stone` | Terrain material (§6) |
 | `--grains`, `--grain-cohesion` | auto, 1.0 | Same as `run_dig.py` (rigid grain pool) |
@@ -645,6 +650,7 @@ print(digger.schema.named(obs["digger_1"].machine.values, outputs=True))
 | `--lidar-fields` | `xyzi` | `xyzi`; `xyzirt` adds ring and time |
 | `--lidar-objects` | `off` | What a LiDAR sees besides the terrain: `off`, `scene` (the other machines, loads of truck beds, grains), `all` (also its own machine) |
 | `--resistance`, `--relaxation` | `auto`, `isotropic` | As for `run_site.py` (§4.3). `auto` is `wedge` if every dynamic machine with a tool takes it, else `simple`. `--resistance wedge` holds for every machine with a tool; a model that does not take it stops the run with a message |
+| `--actuators` | None | Response to the commands, for every machine (§4.6). Per machine: `actuators` in the file |
 | `--viewer`, `--realtime` | None | Interactive window; not faster than the wall clock |
 | `--render` | `deferred` (`sync` with `--viewer`) | `sync`, `deferred` (§5.3) |
 | `--material`, `--cell`, `--field`, `--no-scenery`, `--res`, `--camera-hz`, `--renderer`, `--quality`, `--quality-set`, `--randomize-camera`, `--machine-file`, `--out`, `--tag` | | As above. `--cell` is 0.2 m; `--camera-hz` must divide 20. `--machine` and `--truck` are refused: the machines come from the file |
@@ -688,6 +694,47 @@ for f in obs["loader_1"].sensors:
 - `stamp` is the time of the measurement. A sensor with a delay, such as GNSS, comes later than its `stamp`.
 - With a sensor suite, `Observation.state` of that machine is empty: the policy gets the sensor values and the feedback, not the exact pose.
 - For the camera of a machine add `ego_<name>` to the cameras. The observation holds the latest image; `all_images=True` in the configuration gives every image since the previous observation.
+
+### 4.6 Response to commands (`actuators`)
+
+`actuators` puts a delay between a command and the motion: a dead time, a first-order lag and a limit on how fast the command may change, for each work joint and for the travel. It works for every machine and in both motion models. Without it a command acts in the tick in which it arrives (`none`, the default). The shipped machines come without values, because none have been measured.
+
+```bash
+# every joint and the travel: 0.1 s dead time, then a lag with a time constant of 0.1 s
+PYTHONPATH=src .venv/bin/python scripts/run_dig.py --actuators 0.1,0.1
+# values per joint, from a file
+PYTHONPATH=src .venv/bin/python scripts/run_site.py --machine cad_backhoe --actuators lag.toml
+```
+
+```toml
+# lag.toml (example values)
+model = "per_joint"        # may be omitted
+[channels]
+default = { deadtime_s = 0.1, tau_s = 0.1 }
+swing   = { deadtime_s = 0.2, tau_s = 0.1, rate_limit_per_s = 1.0 }
+travel  = { deadtime_s = 0.1, tau_s = 0.3 }
+```
+
+There are three places for the settings. The first one that is given counts:
+
+1. `--actuators`: `none`, `DEADTIME,TAU` in seconds, or a `.toml` file. It counts for every machine of the scene.
+2. `actuators` of a machine in the configuration file (§4), with the same keys: `actuators = { channels = { default = { tau_s = 0.1 } } }`.
+3. `[actuators]` of a machine package ([machine_package_format.md](extending/machine_package_format.md) §11).
+
+| Key | Meaning |
+|---|---|
+| `model` | `per_joint` (every channel on its own), `none`, or a class of your own: `package.module:Class` or `file.py:Class` (path relative to the file) |
+| `channels` | Values by the name of a joint, its role (`swing`, `boom`, `arm`, `bucket`, `lift`, `tilt`, `vessel`, `steer`), `travel` or `default`. The first of joint name, role and `default` that is given counts. A name that the machine does not have is an error |
+| `deadtime_s` | Dead time (s), rounded to physics ticks |
+| `tau_s` | Time constant of the lag (s) |
+| `rate_limit_per_s` | Largest change of a velocity or torque command per second (rad/s², N m/s). Position commands and the travel do not take it; use `tau_s` of `travel` for a gradual start |
+| `params` | Values for a class of your own |
+
+- **Stopping takes the same time.** A command 0 and an expired command go through the response too. A joint that moves at 0.5 rad/s with 0.1 s dead time and 0.1 s time constant goes on for about 0.1 rad. Joints with position or torque commands hold at once when the command expires.
+- `applied_inputs` of the feedback is the accepted command, not the delayed one.
+- The lever commands of the wheel loader (`control_mode="machine"`, the default of the ROS bridge for `cad_wl`) have their own drive model with a response. `actuators` together with them is an error; values from a machine package are not used there.
+- `report.json` and the recordings for LeRobot hold the response that was used.
+- A class of your own derives from `JointResponse` in [`joint_response.py`](../src/coaria/core/joint_response.py). Its `step` gets the commands, positions and velocities of all channels in every physics tick and returns the commands that act, so channels can depend on each other (for example joints that share a pump).
 
 ---
 
@@ -1132,7 +1179,7 @@ Run with `cad_wl`, this example prints `camera_chase rgb8 (180, 320, 3) 2.0`.
 
 | Category | Fields (defaults) |
 |---|---|
-| Machine and material | `model="cad_wl"`, `material="soil"` |
+| Machine and material | `model="cad_wl"`, `material="soil"`, `actuators=None` (response to the commands: `"none"` or an `ActuatorConfig`; `None`: that of the machine package, §4.6) |
 | Rates | `physics_hz=100`, `substeps=2`, `terrain_hz=20`, `camera_hz=20` |
 | Terrain | `terrain_origin=(-4,-10)`, `terrain_size=(24,20)`, `cell=0.1`, pile shape `pile_center`, `pile_radius`, `pile_height`, `pile_top_radius`, `pile_length`, `resistance="auto"`\|`"simple"`\|`"wedge"` (digging resistance model; `"auto"` is `"wedge"` where its force acts on the machine, else `"simple"`, and `cfg.resistance` of the simulator then names the chosen model; `"wedge"` with `motion="dynamic"` is available for `cad_wl`, `cad_backhoe`, `cad_backhoe20` and `cad_dozer`, ValueError otherwise, at creation and at each reset. Once the scene of a dynamic `cad_backhoe20` or `cad_dozer` is built, a reset with another `resistance` is also a ValueError: make a new simulator. With a dynamic `cad_wl`, `max_terrain_force` limits only the resistance of `"wedge"`, not the payload weight, and `"wedge"` with the particle scheme `region` is a ValueError), `relaxation="isotropic"`\|`"axis"` (how slopes collapse) |
 | Grains | `grain_pool=None` (auto: 60 / 0), `grain_cohesion=1.0`, `hide_parked_grains=True`, `grain_spawn_rate=60`, `grain_cut_fraction=0.5`, `grain_settle_time=0.8`, `grain_bucket_max=12` |
@@ -1204,6 +1251,7 @@ ta, tb = sim.trucks                            # FleetTruck: phase, load.volume,
 | `motion`, `terrain_reaction_fed_back` | Motion model (`dynamic` or `kinematic`) and whether the terrain reaction force was fed back to the machine. The kinematic genesis_wl also writes `proxy` (tracking error of the bucket proxy, pose jumps) |
 | `resistance` | Digging resistance model used (`simple` or `wedge`) |
 | `relaxation` | How slopes collapse (`isotropic` or `axis`) |
+| `actuators` | Response of the machine to its commands that was used (§4.6); `run_fleet.py`: by machine name, `run_scene.py`: in the entry of each machine |
 | `phase_timeouts` | Phases of the work sequence that ended by timeout (time and phase). Empty means none fired |
 | `machine_contacts` | `run_fleet.py`, `run_truck_loading.py`: contact monitor between the machines' work tools and the dump trucks (report only, [contacts.md](contacts.md) §3). Per pair: `contact_ticks`, `max_depth_m` (depth to which points of the work tool collision shape entered the box of a dump truck part), `worst`, `box_overlap_ticks` (conservative box overlap; not contact). The dynamic variant of multi-machine has `physics` (number of ticks with contact forces that the physics engine produced on the excavator work tool collision shape, and the maximum force) |
 | `truck_wall_colliders` | `run_truck_loading.py`: whether the 4 walls of the bed were placed as fixed collision shapes (`GenesisWLConfig.truck_walls`; removed with `--no-truck-walls`). The kinematic loader does not hit the walls (the grains and the dynamic loader do) |

@@ -205,6 +205,7 @@ Neither motion model predicts the behavior of a real machine. The differences ar
 
 ### 3.2 Hydraulics and engine
 
+- Every machine, both motion models: a delay between command and motion (dead time, first-order lag, limit on the change) can be set with `actuators` ([manual.md](manual.md) §4.6). It is off by default, there are no measured values, and joints do not influence each other through it (no shared pump).
 - Kinematic motion model: speed limits only.
 - Dynamic motion model, digging and truck loading (action mode): no hydraulics and no engine. Stiff position PD. Whether joints stall under digging resistance has not been measured in this motion model (not verified). We think they rarely stall because the PD is stiff, but this is an estimate from the code.
 - Dynamic motion model, wheel loader control_mode "machine" (the ROS 2 default): there is a first-order-lag drive model (engine lag and speed drop, one pump, spool dead band and lag, steering priority, pressure estimate, torque-converter-like traction, brakes). No cylinders, linkage dynamics, transmission or differential. All values are provisional. In the measurement with cad_wl (CPU, one run per case; angular velocity commands of `wl_joint_rate_example`, `scripts/measure_dig_stall.py`, [algorithms.md §7.6](algorithms.md)), the joints do not stall under T0 resistance; only the travel speed drops (1.5 → 0.99 m/s on a high pile).
@@ -254,7 +255,7 @@ Neither motion model predicts the behavior of a real machine. The differences ar
 - Rates: physics 100 Hz (substeps 2), control 20 Hz, camera 20 Hz, T0 interaction every tick, collapse 20 Hz, LiDAR 10 Hz. Each sensor of a sensor suite samples at the rate written in the suite (example suite: IMU 100 Hz, GNSS 10 Hz, articulation encoder 100 Hz, wheel speed 50 Hz; machine_io.md §5). These are not agreed with real-machine rates.
 - With deferred readback, images arrive one render late. Images carry the acquisition time.
 - Machines in the dynamic motion model (site and multi-machine crawlers; digging, truck loading and multi-machine wheel loaders) interact with T0 using the pose of the previous step, and the reaction force takes effect in the next step (1-tick delay; `_terrain_part` in `genesis_wl.py`).
-- cad_backhoe, cad_backhoe20, cad_dozer and cad_truck have no actuator delay (there is no RAW profile for the hydraulic excavator; machine_io.md).
+- Joint commands act without an actuator delay by default. One can be set for every machine with `actuators` (§3.2).
 - RTF values are recorded values, mostly from one run. With cameras, some conditions fall below 1 (example: multi-machine with 4 cameras, kinematic motion model 0.77 to 0.92, dynamic motion model 0.53; §2.3).
 - The RTF drop due to lockstep in the ROS 2 bridge exceeds the 10% target in many conditions (§2.2).
 

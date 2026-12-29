@@ -19,7 +19,7 @@ Audience: developers who write a machine package for their own machine. The step
   - [8.2 Wheel loader](#82-wheel-loader)
 - [9. `[bed]`: dump truck](#9-bed-dump-truck)
 - [10. `[demo]`, `[granular]`](#10-demo-granular)
-- [11. `[control]`](#11-control)
+- [11. `[control]`, `[actuators]`](#11-control-actuators)
 - [12. Signs and frames](#12-signs-and-frames)
 - [13. Kind `custom`: a machine with its own mechanism (format 2)](#13-kind-custom-a-machine-with-its-own-mechanism-format-2)
   - [13.1 `[joints.<role>]`](#131-jointsrole)
@@ -268,12 +268,24 @@ Wheel loader `[demo]`:
 
 ---
 
-## 11. `[control]`
+## 11. `[control]`, `[actuators]`
 
 | Key | Meaning |
 |---|---|
 | `converter` | `"<file>.py:<factory>"`: joint converter; the bridge loads it with `--joint-converter package` |
 | `suites` | [`<file>.yaml`, ...]: sensor suites; their id (file name) works with `--sensor-suite <id>/<version>`. `suite.machine` in the file is the package name |
+
+`[actuators]` gives the response of the machine to its commands ([../manual.md](../manual.md) §4.6). It is the default of this machine; `--actuators` and `actuators` in a configuration file override it.
+
+```toml
+[actuators]
+model = "per_joint"        # may be omitted; a class of your own: "<file>.py:<Class>"
+[actuators.channels]       # by role, joint name, "travel" or "default"
+default = { deadtime_s = 0.1, tau_s = 0.1 }
+boom = { deadtime_s = 0.2, tau_s = 0.1 }
+```
+
+Write next to the values where they come from (measurement, literature, assumption). With `[actuators]`, the roles of a custom machine (§13) cannot be named `default` or `travel`. The lever commands of a wheel loader do not use the section.
 
 ---
 
@@ -303,7 +315,7 @@ Frames: x forward, y left, z up. Use `flip` when your URDF runs the other way; t
 
 `kind = "custom"` needs `format = 2`. A format 1 package also loads with `format = 2` and gives the same machine. Walk-through: [tutorial_own_machine.md](tutorial_own_machine.md) §12, sample [sample_mucking_loader](../../examples/machine_package/sample_mucking_loader).
 
-Sections of a custom package: the top level (§3), `[model]` (§4), `[joints.<role>]` and `[locomotion]` (below), `[tool]` (§6, required), `[cameras.<name>]` / `[lidars.<name>]` (§7), `[dynamic]` and `[demo]` (below), `[control]` (§11). `[joint_speed]`, `[travel]` and `[bed]` are errors; `[granular] particles` can only be false (no particle scene).
+Sections of a custom package: the top level (§3), `[model]` (§4), `[joints.<role>]` and `[locomotion]` (below), `[tool]` (§6, required), `[cameras.<name>]` / `[lidars.<name>]` (§7), `[dynamic]` and `[demo]` (below), `[control]` and `[actuators]` (§11). `[joint_speed]`, `[travel]` and `[bed]` are errors; `[granular] particles` can only be false (no particle scene).
 
 ### 13.1 `[joints.<role>]`
 
