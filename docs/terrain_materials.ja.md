@@ -296,7 +296,6 @@ soil・crushed_stone は剛体の密度を嵩密度 / (1 − porosity) にする
 - 道具の URDF は粒と衝突しないので、粒子モードと同じ非表示の代理（`ToolProxy`、`tool_plates.bucket_plates`）を作り、物理の毎 tick に道具の姿勢で動かします（動力学的な型のホイールローダーには作りません。バケット自身が粒に当たります）。代理は contype `PROXY_MASK`（1<<16）・conaffinity 0、粒は conaffinity 0xFFFF | `PROXY_MASK` で、代理・採石場の衝突用の高さ場（§3）・トラックと当たります。
 - 発生の位置は道具の向きによらない規則（`generic_opening`: 開口の弦の内向きの法線に沿って内側）。こぼれは、荷台に入る分を除いたあと、どのトラックの近くでもないときだけ粒にします。
 - ローダーの姿勢が 1 tick で 4 m/s 相当を超えて跳ぶとき（縦の傾きの段差）は、そのバケットの中の粒を一緒に動かし（`SceneGrains._carry`）、その tick に生まれる粒の速度に跳びの速度を使いません（`_calm_pose`）。
-- 退避位置の下に固定の箱（`POOL_SHELF`）を置きます（衝突用の高さ場は採石場の中心 ±75 m だけのため）。
 
 **site（`genesis_site.py`、`run_site.py`）**
 - cad_backhoe・cad_backhoe20・cad_dozer・cad_truck だけ。`run_site.py --grains` の既定は自動（60）、`--grains 0` で T0 だけ、`--granular mpm` では自動で 0。`SiteConfig.grain_pool` のライブラリの既定は 0（外部トピックブリッジなどでヘッドレスに使うため）。

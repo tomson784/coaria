@@ -9,6 +9,7 @@ from scene_haul import check_haul, haul_config, run_haul
 
 from coaria.backends.genesis_site import Pile
 from coaria.backends.machine_scene import MachineEntry, MachineScene, MachineSceneConfig
+from coaria.backends.parts.util import _np
 from coaria.robots.cad_models import CAD_MODELS
 from coaria.robots.registry import list_machines
 
@@ -90,6 +91,39 @@ def test_dynamic_blade_and_bucket_a_reset_and_pictures(tmp_path):
     for again in (_dig(scene, 80), _dig(seen, 80)):
         for a, b in zip(first, again, strict=True):
             assert a[0] == b[0] and np.array_equal(a[1], b[1]) and a[2:] == b[2:]
+
+
+def test_parked_grains_float_and_used_ones_fall(tmp_path):
+    """Parked grains touch nothing and stay where they are; a used one has its weight, until it
+    is parked again. A reset parks all of them."""
+    pytest.importorskip("genesis")
+    scene = _scene(tmp_path, DOZER, grain_pool=12)
+    scene.connect()
+    scene.reset()
+    pool, solver = scene._grains.pool, scene._physics.scene.sim.rigid_solver
+
+    def place(idx, at):
+        pool._set(idx, at, np.zeros((len(idx), 3)))
+
+    def fall(ticks=20):
+        z = _np(solver.get_links_pos(pool.links))[:, 2].copy()
+        for _ in range(ticks):
+            scene._physics.scene.step()
+        return z - _np(solver.get_links_pos(pool.links))[:, 2]
+
+    used, idle = np.arange(3), np.arange(3, 12)
+    half_g_t2 = 0.5 * 9.81 * (20 / scene.cfg.physics_hz) ** 2
+    assert fall() == pytest.approx(0.0, abs=1e-5)
+    place(used, pool.park[used] + [0.0, 0.0, 3.0])
+    down = fall()
+    assert down[used] == pytest.approx(half_g_t2, rel=0.1)
+    assert down[idle] == pytest.approx(0.0, abs=1e-5)
+    place(used, pool.park[used])
+    assert fall() == pytest.approx(0.0, abs=1e-5)
+    place(used, pool.park[used] + [0.0, 0.0, 3.0])
+    scene.reset()
+    assert fall() == pytest.approx(0.0, abs=1e-5)
+    assert _np(solver.get_links_pos(pool.links)) == pytest.approx(pool.park, abs=1e-4)
 
 
 def test_grains_are_drawn_where_they_are(tmp_path):

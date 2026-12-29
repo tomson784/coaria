@@ -26,6 +26,7 @@ from coaria.backends.site_physical import (
     crawler_urdf,
     dissipative_reaction,
     holding_torques,
+    joint_mass_matrix,
     lump_groups,
     parse_inertials,
     roller_positions,
@@ -445,6 +446,27 @@ def test_reset_after_a_run_starts_without_a_false_edge_velocity(machine, tmp_pat
     sim.unit.track_tool = recorded
     sim.step(5)
     assert len(speeds) == 5 and max(speeds) < 0.5  # m/s
+
+
+@pytest.mark.parametrize("machine", ["cad_backhoe", "cad_backhoe20", "cad_dozer"])
+def test_joint_mass_matrix_is_the_one_of_genesis(machine, tmp_path):
+    """At the start and after the joints and the machine have moved."""
+    pytest.importorskip("genesis")
+    cfg, _ = build_scenario(machine, motion="dynamic", scenery=False, grain_pool=0,
+                            out_dir=str(tmp_path))
+    sim = SiteSimulator(replace(cfg, piles=()))
+    sim.reset()
+    sim.step(1)  # builds the scene
+    ph, seen = sim.unit.phys, []
+    sim.send(SiteDriveCommand(0.5, 0.2, dict.fromkeys(ph.roles, 0.2)))
+    for _ in range(2):
+        want = _np(ph.entity.get_mass_mat())[np.ix_(ph.jdof, ph.jdof)]
+        got = joint_mass_matrix(sim.unit.kin, ph.driven, sim.unit.q, ph.props, ph.armature)
+        assert got == pytest.approx(want, abs=1e-5 * float(np.abs(want).max()))
+        seen.append(got)
+        sim.step(100)
+    if machine != "cad_dozer":  # its lift does not see where the blade is tilted to
+        assert np.abs(seen[1] - seen[0]).max() > 1e-3 * np.abs(seen[0]).max()
 
 
 def test_no_support_plate_stays_where_the_machine_stood_at_a_reset(tmp_path):

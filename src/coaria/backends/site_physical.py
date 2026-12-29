@@ -831,6 +831,31 @@ def _holding_torques_nb(nb, kin, driven, q, base_T, props, loads, gravity) -> np
     return tau
 
 
+def joint_mass_matrix(kin, driven: list[str], q: dict, props: dict,
+                      armature: np.ndarray) -> np.ndarray:
+    """Mass matrix (kg m^2) of the driven revolute joints at joint values q: the lumped links
+    `props` (`lump_groups`) that they carry, on a base that stands still, and the `armature` of
+    the joints on the diagonal. The block of these joints in the matrix of Genesis
+    (`get_mass_mat`, which computes it for all bodies of the scene)."""
+    base = np.eye(4)
+    frames = [kin.link_transform(kin.joints[jn].parent, q, base) @ kin.joints[jn].origin
+              for jn in driven]
+    axes = [F[:3, :3] @ (kin.joints[jn].axis / np.linalg.norm(kin.joints[jn].axis))
+            for F, jn in zip(frames, driven, strict=True)]
+    M = np.diag(np.asarray(armature, float))
+    for link, (m, c, inertia) in props.items():
+        above = [driven.index(jn) for jn in joint_ancestors(kin, link, driven)] if m > 0 else []
+        if not above:
+            continue
+        T = kin.link_transform(link, q, base)
+        x = T[:3, :3] @ c + T[:3, 3]
+        turn = np.array([axes[k] for k in above])
+        move = np.array([np.cross(axes[k], x - frames[k][:3, 3]) for k in above])
+        spin = turn @ T[:3, :3]
+        M[np.ix_(above, above)] += m * move @ move.T + spin @ inertia @ spin.T
+    return M
+
+
 def track_plate_poses(t, T_base: np.ndarray, gauge: float, width: float,
                       plate_length: float, thick: float, threshold: float,
                       prev_top: np.ndarray, rise: float, park,
@@ -1059,6 +1084,7 @@ class PhysicalSiteCrawler:
         self.work_idx = [e.get_link(nm).idx_local for nm in getattr(self, "work_links", [])]
         self.tool_idx = e.get_link(self.tool_link).idx
         self.mass = float(np.sum(_np(e.get_mass())))
+        self.armature = _np(e.get_dofs_armature(self.jdof)).astype(float)
         nr = len(self.rdof)
         # P2 / P6: per-roller torque limit = drawbar W r / (2N), kv = limit / slip_rad
         self.roller_tau = p.drawbar * self.mass * GRAVITY * p.roller_radius / nr
@@ -1145,7 +1171,7 @@ class PhysicalSiteCrawler:
         other."""
         lever = holding_torques(self.sim.kin, self.driven, self.sim.q, self.sim.base_T(),
                                 self.props, [(self.tool_link, edge, direction)], gravity=0.0)
-        M = _np(self.entity.get_mass_mat())[np.ix_(self.jdof, self.jdof)].astype(float)
+        M = joint_mass_matrix(self.sim.kin, self.driven, self.sim.q, self.props, self.armature)
         return 1.0 / (1.0 / self.mass + float(lever @ np.linalg.solve(M, lever)))
 
     def _wedge_reaction(self, rep, parts, pose, edge, centroid, dt: float) -> np.ndarray:

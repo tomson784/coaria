@@ -16,7 +16,6 @@ from coaria.backends.genesis_fleet import (
     EXCAVATOR_GROUPS,
     LOADER_PILE,
     LOADER_START,
-    add_pool_shelf,
     add_quarry_collision,
 )
 from coaria.backends.hosted_scene import HostedScene
@@ -147,8 +146,6 @@ class FleetPhysics(ScenePhysics):
             return
         ctr = tuple(o + s / 2 for o, s in zip(cfg.terrain_origin, cfg.terrain_size, strict=True))
         add_quarry_collision(self.scene, ctr, cfg.seed, field=cfg.scenery_field)
-        if self.particles is None:
-            add_pool_shelf(self.scene)
 
 
 class FleetGrains(SceneGrains):
