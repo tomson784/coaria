@@ -88,7 +88,7 @@ scripts/ros2_docker.sh shell    # ROS を読み込んだシェル
 ブリッジを手で起動する例（shell の中）:
 
 ```bash
-python3 -m coaria.adapters.ros2.bridge --mode ros2_realtime --executor single
+python3 -m coaria.adapters.ros2.bridge --mode ros2_realtime
 python3 -m coaria.adapters.ros2.bridge --mode ros2_lockstep
 RMW_IMPLEMENTATION=rmw_cyclonedds_cpp python3 -m coaria.adapters.ros2.bridge
 ```
@@ -97,7 +97,6 @@ RMW_IMPLEMENTATION=rmw_cyclonedds_cpp python3 -m coaria.adapters.ros2.bridge
 |---|---|---|
 | `--machine` | `wheel_loader` | トピックの名前空間 |
 | `--mode` | `ros2_realtime` | `ros2_realtime` / `ros2_lockstep` |
-| `--executor` | `single` | rclpy の executor（`single` / `multi`）。lockstep も既定は single |
 | `--backend` | `mock` | `mock` / `genesis`（§12） |
 | `--tick-ns` | 10000000 | 物理の刻み（100 Hz） |
 | `--rtf` | 1.0 | realtime のペース（シミュレーション時間 / 壁時計） |
@@ -209,15 +208,13 @@ RMW_IMPLEMENTATION=rmw_cyclonedds_cpp python3 -m coaria.adapters.ros2.bridge
 - トピックの指令は、上限つきの FIFO（既定 1024）に入ります。満杯のときは**拒否して数えます**。古いものを黙って捨てません。
 - `step` は、FIFO の指令を届いた順にすべて適用し、次に要求の中の指令を適用し、それから進めます。
 - トピックとサービスの到着順は保証されないので、`wait` で待つか、`with_command` を使ってください。
-- executor の既定は single です。`--executor multi` も選べます。
-- single では、`wait` の待ちはスレッドを止めません。`step` のコールバックはコルーチンで、future を待ちます。指令のコールバックか、時間切れのタイマー（steady clock）が future を終えます。待っている間も指令を受け取ります。
-- single では、feedback・`/clock`・`joint_states` の topic を、`step` の応答を送った**後**に publish します。順番は刻みの順のままです。次の `step` を取り出す前に出します。
+- ブリッジのコールバックは、すべて 1 つのスレッド（single-threaded の executor）で動きます。`wait` の待ちはスレッドを止めません。`step` のコールバックはコルーチンで、future を待ちます。指令のコールバックか、時間切れのタイマー（steady clock）が future を終えます。待っている間も指令を受け取ります。
+- feedback・`/clock`・`joint_states` の topic を、`step` の応答を送った**後**に publish します。順番は刻みの順のままです。次の `step` を取り出す前に出します。
   - そのため、応答を受け取った直後に `/feedback`（depth 1）や `/clock` を読むと、前の刻みの値のことがあります。最新の状態は応答の feedback を使ってください。
-- multi では、待ちはプールのスレッドを止めて待ち、topic は応答の前に publish します。
 
 ![上: 容量 8 の CommandFifo に指令がたまり、満杯のときは拒否され、step で全部適用される。下: step の処理の順番](images/ros2/fifo_lockstep.png)
 
-*上: FIFO の中の指令の数。満杯のときの指令は赤の×で、拒否として数えます（古いものを捨てません）。紫の線が `step` で、下の数字はそのとき適用した数です。図では容量を 8 にしています（ブリッジの既定は 1024）。指令と `step` の時刻は作った値で、`CommandFifo` は本物のクラスです。下: single の executor での `step` の順番（模式図）。`scripts/docs_figures/ros2.py fifo_lockstep` で作成。*
+*上: FIFO の中の指令の数。満杯のときの指令は赤の×で、拒否として数えます（古いものを捨てません）。紫の線が `step` で、下の数字はそのとき適用した数です。図では容量を 8 にしています（ブリッジの既定は 1024）。指令と `step` の時刻は作った値で、`CommandFifo` は本物のクラスです。下: `step` の順番（模式図）。`scripts/docs_figures/ros2.py fifo_lockstep` で作成。*
 
 ## 7. ルールベースの制御（M4）
 
@@ -290,7 +287,7 @@ python3 -m coaria.adapters.ros2.planner --policy truck_loading --period-ns 50000
 ## 8. 遅れの計測（`scripts/bench_ros2_bridge.py`）
 
 - 指令を publish してから、その sequence を `last_sequence` に含む feedback を受け取るまでの時間を、クライアントの単調時計で測ります。p50 / p90 / p99 / 最大を CSV（`docs/bench/ros2_bridge_latency.csv`）に書きます。
-- 組み合わせ: ブリッジの executor（single = B05、multi = B06）× RMW（Fast DDS = B08、CycloneDDS = B09）。ブリッジとクライアントは別のプロセスです。
+- 組み合わせ: RMW（Fast DDS = B08、CycloneDDS = B09）。ブリッジの executor は single-threaded です（B05）。ブリッジとクライアントは別のプロセスです。
 - 遅れには、次の物理の刻みまでの待ち（100 Hz なら最大 10 ms）が入ります。DDS の転送だけの時間ではありません。
 - 指令の周期と物理の周期が同じ（100 Hz）ので、両者の位相で遅れが変わります。比べるときは、`--tick-ns 1000000` の計測もしてください。
 
@@ -306,31 +303,25 @@ scripts/ros2_docker.sh bench --seconds 30 --rate 100 --tick-ns 10000000 --out do
 scripts/ros2_docker.sh bench --seconds 30 --rate 100 --tick-ns 1000000  --out docs/bench/<file>.csv --note "rep N"
 ```
 
-- CSV: `docs/bench/ros2_bridge_latency.csv`（24 行。`note` が回の番号）。
+- CSV: `docs/bench/ros2_bridge_latency.csv`（24 行。表は `bridge_executor` が `single` の 12 行。`note` が回の番号）。
 - 表の値は、3 回の値をそのまま並べたもの（ms）。「受理」は 3000 件のうち、自分の sequence が feedback に出た数です。
 
-| 物理の刻み | RMW | executor | p50 | p99 | 最大 | 受理 / 3000 | 物理の遅れ（overrun） |
-|---|---|---|---|---|---|---|---|
-| 10 ms | Fast DDS | single（B05/B08） | 3.07 / 3.89 / 2.74 | 3.77 / 4.56 / 3.47 | 4.1 / 5.4 / 4.3 | 3000 ×3 | 0 ×3 |
-| 10 ms | Fast DDS | multi（B06/B08） | 9.51 / 9.08 / 8.97 | 98.1 / 98.0 / 98.5 | 181 / 571 / 160 | 1425 / 1474 / 1536 | 787 / 668 / 664 |
-| 10 ms | CycloneDDS | single（B05/B09） | 3.15 / 3.30 / 2.40 | 3.63 / 3.94 / 3.08 | 4.3 / 4.7 / 3.8 | 3000 ×3 | 0 ×3 |
-| 10 ms | CycloneDDS | multi（B06/B09） | 2.64 / 9.59 / 3.13 | 3.67 / 10.95 / 3.77 | 5.4 / 11.2 / 4.8 | 3000 ×3 | 0 ×3 |
-| 1 ms | Fast DDS | single | 1.21 / 0.54 / 0.63 | 1.30 / 0.74 / 0.83 | 1.6 / 2.7 / 1.3 | 3000 ×3 | 2 / 3 / 2 |
-| 1 ms | Fast DDS | multi | 7.73 / 8.02 / 6.83 | 98.1 / 97.7 / 97.7 | 161 / 237 / 167 | 1975 / 1963 / 1885 | 1759 / 1730 / 1599 |
-| 1 ms | CycloneDDS | single | 0.88 / 0.94 / 0.59 | 1.01 / 1.13 / 0.75 | 2.7 / 2.3 / 2.7 | 3000 ×3 | 4 / 8 / 4 |
-| 1 ms | CycloneDDS | multi | 0.71 / 0.78 / 0.90 | 0.87 / 0.94 / 1.07 | 1.1 / 3.2 / 3.7 | 3000 ×3 | 0 / 1 / 3 |
+| 物理の刻み | RMW | p50 | p99 | 最大 | 受理 / 3000 | 物理の遅れ（overrun） |
+|---|---|---|---|---|---|---|
+| 10 ms | Fast DDS（B05/B08） | 3.07 / 3.89 / 2.74 | 3.77 / 4.56 / 3.47 | 4.1 / 5.4 / 4.3 | 3000 ×3 | 0 ×3 |
+| 10 ms | CycloneDDS（B05/B09） | 3.15 / 3.30 / 2.40 | 3.63 / 3.94 / 3.08 | 4.3 / 4.7 / 3.8 | 3000 ×3 | 0 ×3 |
+| 1 ms | Fast DDS | 1.21 / 0.54 / 0.63 | 1.30 / 0.74 / 0.83 | 1.6 / 2.7 / 1.3 | 3000 ×3 | 2 / 3 / 2 |
+| 1 ms | CycloneDDS | 0.88 / 0.94 / 0.59 | 1.01 / 1.13 / 0.75 | 2.7 / 2.3 / 2.7 | 3000 ×3 | 4 / 8 / 4 |
 
-![指令から feedback までの往復の p50 と p99。左が Mock（刻み 10 ms と 1 ms）、右が Genesis の cad_wl。Fast DDS と multi の組み合わせだけ p99 が 100 ms 以上](images/ros2/latency.png)
+![指令から feedback までの往復の p50 と p99。左が Mock（刻み 10 ms と 1 ms）、右が Genesis の cad_wl](images/ros2/latency.png)
 
-*縦軸は対数です。点は 1 回ずつ（各条件 3 回）。赤の帯の Fast DDS と multi だけ、p99 が 100 ms 以上になっています。左は `docs/bench/ros2_bridge_latency.csv`（Mock）、右は `docs/bench/ros2_bridge_genesis_cad_wl.csv`（§12.5）。`scripts/docs_figures/ros2.py latency` で作成。*
+*縦軸は対数です。点は 1 回ずつ（各条件 3 回）。左は `docs/bench/ros2_bridge_latency.csv`（Mock）、右は `docs/bench/ros2_bridge_genesis_cad_wl.csv`（§12.5）。`scripts/docs_figures/ros2.py latency` で作成。*
 
 読み方:
 
-- 刻み 10 ms の遅れの大部分は、次の物理の刻みまでの待ちです。指令の周期と刻みが同じなので、位相で値が決まります（CycloneDDS multi の 2 回目の p50 9.6 ms は、位相が悪かった回と考えています。確かめてはいません）。
-- 刻み 1 ms にすると、single の executor では p50 0.5〜1.2 ms、p99 0.7〜1.3 ms でした。これがブリッジ（rclpy、Mock）と DDS の往復の目安です。
-- **Fast DDS と multi-threaded executor の組み合わせは悪い**結果でした。3 回とも、指令の約半分が使われる前に置き換えられ（overwritten）、物理のスレッドが遅れ（同じ時間で、single は約 3090 刻み、multi は約 2600 刻み）、p99 が約 98 ms でした。CycloneDDS の multi ではこれは起きませんでした。原因（GIL の取り合い、Fast DDS の待ちの仕方など）は調べていません。
-  - そのため、realtime と lockstep の既定の executor は single です。
-- 1 ms の刻みでも、single では物理の遅れはわずか（30 秒で 2〜8 回）でした。Mock なので、Genesis を載せたときの値ではありません。
+- 刻み 10 ms の遅れの大部分は、次の物理の刻みまでの待ちです。指令の周期と刻みが同じなので、位相で値が決まります。
+- 刻み 1 ms にすると、p50 0.5〜1.2 ms、p99 0.7〜1.3 ms でした。これがブリッジ（rclpy、Mock）と DDS の往復の目安です。
+- 1 ms の刻みでも、物理の遅れはわずか（30 秒で 2〜8 回）でした。Mock なので、Genesis を載せたときの値ではありません。
 - 計測したのは、指令 → 受理の feedback の往復だけです。Genesis を載せた遅れと RTF（cad_backhoe・cad_dozer・cad_truck）は §16.7 にあります。
 
 ## 9. SIM と実機の domain の分離
@@ -375,7 +366,7 @@ scripts/ros2_docker.sh test tests/test_ros2_config.py tests/test_ros2_bridge.py 
 
 ## 11. 未確認・未実装
 
-- 通信性能（[DEVELOPMENT_ROADMAP.ja.md](../DEVELOPMENT_ROADMAP.ja.md) の B05〜B12）: B05、B06、B08、B09 は Mock で測りました（§8）。B07（C++ / SHM）は実験的な `--frontend cpp` です（§13）。B10（Zenoh）、B11（RViz）、B12（MCAP）は測っていません。Genesis を載せた遅れ・RTF・Bridge による低下は §16.7（cad_backhoe・cad_dozer・cad_truck）と [rtf_matrix.ja.md](rtf_matrix.ja.md) §9 にあります。ホイールローダー（cad_wl）の値は §12.5、§12.6、§12.10.1、§15.7 にあります。Fast DDS と multi の悪い結果の原因は未調査です。
+- 通信性能（[DEVELOPMENT_ROADMAP.ja.md](../DEVELOPMENT_ROADMAP.ja.md) の B05〜B12）: B05、B08、B09 は Mock で測りました（§8）。B07（C++ / SHM）は実験的な `--frontend cpp` です（§13）。B10（Zenoh）、B11（RViz）、B12（MCAP）は測っていません。Genesis を載せた遅れ・RTF・Bridge による低下は §16.7（cad_backhoe・cad_dozer・cad_truck）と [rtf_matrix.ja.md](rtf_matrix.ja.md) §9 にあります。ホイールローダー（cad_wl）の値は §12.5、§12.6、§12.10.1、§15.7 にあります。
 - Genesis を載せたブリッジの未確認のこと（GPU、岩の材料など）は §12 にあります。
 - M4 の追従制御の、坂や積んだバケットでの確認。Genesis の山では、掘削サイクルが終わることと、トラックへの積込みの手順が done まで進むこと（荷台を外す。§7）を確かめました。
 - 目標値の専用のメッセージ（今は汎用の `MachineCommand` に `wheel_loader_target/0.1` を載せています）。
@@ -517,19 +508,16 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --config configs/sim/ba
 - 条件: Genesis の cad_wl、平地、CPU、ブリッジの既定（`--grains` なし）、realtime、RTF 1、刻み 10 ms。指令は 100 Hz、有効期限 100 ms、30 秒、ブレーキをかけてその場に止める（`--inputs hold`、Genesis の既定）。ブリッジとクライアントは別のプロセス。順番は rep 1 の 4 条件 → rep 2 → rep 3（ほかの計測と重ねていない）。
 - 環境: イメージ `coaria:ros2-genesis`、WSL2。表の値は 3 回をそのまま並べたもの（ms）。1 回のセッションで、目安です。
 
-| RMW | executor | p50 | p99 | max | 受理 / 3000 | overrun | resync | step 平均 |
-|---|---|---|---|---|---|---|---|---|
-| Fast DDS | single | 10.09 / 6.05 / 4.81 | 12.09 / 7.49 / 6.41 | 14.9 / 9.5 / 8.1 | 3000 ×3 | 0 ×3 | 0 ×3 | 3.14 / 2.63 / 2.65 |
-| Fast DDS | multi | 11.15 / 12.22 / 10.32 | 175.9 / 114.9 / 130.3 | 346 / 258 / 223 | 1226 / 1359 / 1159 | 984 / 1122 / 1125 | 123 / 111 / 137 | 12.0 / 10.9 / 12.5 |
-| CycloneDDS | single | 3.66 / 5.99 / 11.62 | 5.03 / 7.49 / 13.12 | 7.0 / 12.3 / 14.8 | 3000 ×3 | 0 ×3 | 0 ×3 | 2.60 / 2.61 / 3.01 |
-| CycloneDDS | multi | 6.47 / 12.33 / 8.24 | 8.03 / 14.15 / 10.30 | 10.2 / 18.3 / 16.4 | 3000 ×3 | 0 / 0 / 1 | 0 ×3 | 2.66 / 3.31 / 2.67 |
+| RMW | p50 | p99 | max | 受理 / 3000 | overrun | resync | step 平均 |
+|---|---|---|---|---|---|---|---|
+| Fast DDS | 10.09 / 6.05 / 4.81 | 12.09 / 7.49 / 6.41 | 14.9 / 9.5 / 8.1 | 3000 ×3 | 0 ×3 | 0 ×3 | 3.14 / 2.63 / 2.65 |
+| CycloneDDS | 3.66 / 5.99 / 11.62 | 5.03 / 7.49 / 13.12 | 7.0 / 12.3 / 14.8 | 3000 ×3 | 0 ×3 | 0 ×3 | 2.60 / 2.61 / 3.01 |
 
 読み方:
 
-- single の executor では、物理が壁時計に追いついた（3090〜3123 刻みで overrun 0）。`backend.step` の平均は 2.6〜3.1 ms。
+- 物理が壁時計に追いついた（3090〜3123 刻みで overrun 0）。`backend.step` の平均は 2.6〜3.1 ms。
 - p50 は 3.7〜11.6 ms で、回ごとに大きく変わった。指令の周期と刻みが同じ周期なので、両者の位相で決まると考えている（確かめていない）。3 回では Fast DDS と CycloneDDS の差は言えない。
-- 仮の目標「指令の届くまでの P99 が 5 ms 以内」は満たさない（single の p99 は 5.0〜13.1 ms。次の刻みまでの最大 10 ms の待ちを含む）。
-- **Fast DDS と multi は 3 回とも悪かった**。物理が遅れ（30 秒あまりで 1845〜2052 刻み、overrun 984〜1125、resync 111〜137）、3000 のうち 1159〜1359 しか受理されず、p99 は 115〜176 ms。原因は調べていない。single の executor（既定）を使う。
+- 仮の目標「指令の届くまでの P99 が 5 ms 以内」は満たさない（p99 は 5.0〜13.1 ms。次の刻みまでの最大 10 ms の待ちを含む）。
 - 接続の時間（シーンの構築とコンパイル、キャッシュあり）は 8.6〜10.4 s。
 - cad_backhoe・cad_dozer・cad_truck の遅れは §16.7 にあります。
 
@@ -541,8 +529,8 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --config configs/sim/ba
   - 指令の列（`lever_values`）: ブレーキをかけたまま、アクセル 0.5、ブームのレバー ±0.6（100 指令ごとに符号を変える）、バケットのレバー ±0.5（50 指令ごと）。
 - 3 つの動かし方:
   - **direct**: ROS なし。同じコンテナの別のプロセスで `send_command` と `step` を呼びます。
-  - **lockstep**: ブリッジを別のプロセスで起動（`--mode ros2_lockstep`）。クライアントが `step` サービスを、指令を要求に入れて、待たずに次々と呼びます（速度の制限なし）。ブリッジの executor は `--executor` の値です（既定 single）。
-  - **realtime**: ブリッジを RTF 1 で起動（`--mode ros2_realtime`、executor single）。クライアントが同じ指令の列を topic で送ります。
+  - **lockstep**: ブリッジを別のプロセスで起動（`--mode ros2_lockstep`）。クライアントが `step` サービスを、指令を要求に入れて、待たずに次々と呼びます（速度の制限なし）。
+  - **realtime**: ブリッジを RTF 1 で起動（`--mode ros2_realtime`）。クライアントが同じ指令の列を topic で送ります。
 - 1 回 3000 刻み（シミュレーション 30 秒）。指令 1 つあたり 2 刻み（50 Hz の指令、tracker の既定）と 1 刻み（100 Hz）。
 - RTF は、進めたシミュレーション時間 / その壁時計の時間です。接続（ビルドとコンパイル）の時間は別に測り、RTF には入れていません。
   - lockstep の刻みの数は、最初と最後の feedback の stamp の差から数えます（拒否された要求は進まないため）。
@@ -575,15 +563,14 @@ scripts/ros2_docker.sh rtf-genesis --modes realtime --reps 3 --ticks 3000 --tick
 - GPU（`--device gpu`）と岩の材料（`coarse_rock`）をブリッジに載せること。
 - 長時間の realtime（30 秒より長いもの）、ネイティブの Linux。
 - Bridge の中の時間の内訳の、センサーを載せたとき（内訳はセンサーなしで測った）。
-- Fast DDS と multi の悪い結果の原因。
 - 剛体粒プールありでは、同じバックエンドを `disconnect` して `connect` し直すと、最初の接続と同じ結果にならない（山の掘削で `curl` の始まりが 0.02 s 遅れる。`grain_pool=0` では一致する）。原因は調べていない。
 - 固定長の配列を持つメッセージ（`sensor_msgs/Imu` など）を NumPy 2 の venv から送ること。
 - apt の依存の固定（スナップショットのリポジトリ）、pip のハッシュの確認。
 
 ### 12.8 lockstep の executor
 
-- lockstep の既定の executor は single です。`wait` は `await` で待ち、single では feedback・`/clock`・`joint_states` の topic を応答の後に publish します（§6）。
-- multi では、待ちをスレッドを止める形のままにしています。rclpy 7.1.13 では、実行中のコルーチンへ別のスレッドから予約した再開が捨てられることがあり、`step` が答えないまま止まりうるためです。multi では publish が次の `step` と重なりうるので、「次の step の前に topic を出す」も保てません。
+- executor は single-threaded の 1 種類だけです（realtime も同じ）。`wait` は `await` で待ち、feedback・`/clock`・`joint_states` の topic を応答の後に publish します（§6）。
+- multi-threaded の executor を使わない理由: rclpy 7.1.13 では、実行中のコルーチンへ別のスレッドから予約した再開が捨てられることがあり、`step` が答えないまま止まりえます。publish が次の `step` と重なりうるので、「次の step の前に topic を出す」も保てません。
 
 ### 12.9 lockstep のクライアントの待ち方
 
@@ -594,8 +581,8 @@ scripts/ros2_docker.sh rtf-genesis --modes realtime --reps 3 --ticks 3000 --tick
 
 - 仕組み:
   - `GenesisWheelLoaderBackend.prepare_next_tick()`: 次の刻みの地形の処理（バケットの位置、掘削と盛り、バケットへの外力）を先に済ませる。次の `step` は、指令を当ててから、その刻みの地形の処理を飛ばす。車輪の支えの箱と岩は、今までどおり `step` の中で指令の後に動く。
-  - lockstep のブリッジ（single の executor）と C++ 前段の物理ホストは、`step` に答えた後に、これを呼ぶ。応答の送信と、クライアントが次の要求を作って送る間に、物理の側が地形の分を進める。
-  - 既定で有効。`--no-lockstep-prepare`（`BridgeConfig.lockstep_prepare=False`）で止める。multi の executor と realtime では使わない。
+  - lockstep のブリッジと C++ 前段の物理ホストは、`step` に答えた後に、これを呼ぶ。応答の送信と、クライアントが次の要求を作って送る間に、物理の側が地形の分を進める。
+  - 既定で有効。`--no-lockstep-prepare`（`BridgeConfig.lockstep_prepare=False`）で止める。realtime では使わない。
   - どちらのホストも、コマンドラインから起動したとき（`freeze_gc=True`）だけ、Backend の接続の後に 1 回 GC を回してから `gc.freeze()` する（凍らせないと、3000 回の `step` の中で約 100 ms の世代 2 の GC が 1 回ある。direct にはない）。プロセス全体に効くので、ライブラリとしての利用では凍らせず、凍らせたブリッジは `stop()` で `gc.unfreeze()` する（ほかが先に凍らせていたときはそのまま）。
 - 結果は同じか:
   - 指令と地形の処理は、別の状態を触る（指令: 駆動のモデル、アクチュエータの目標と力。関節の状態から読む。地形: 地形、バケットへの外力。バケットのリンクの位置から読む）。
@@ -743,7 +730,7 @@ python3 -m coaria.adapters.ros2.bridge --frontend cpp --mode ros2_lockstep \
 | `--publish-tf-static` | センサーの取付を `/tf_static` に出す |
 | `--publish-eval-gt` | 評価用の真値を `/coaria_eval/<machine>/ground_truth/odom` に出す。環境変数 `COARIA_EVAL_GT=1` も要る（片方だけなら終了コード 2） |
 
-- 物理のスレッドは、センサー値を有界の待ち行列（少なくとも 2000 件。センサーセットから、100 tick の step の 4 倍の件数）に入れるだけで、ROS を待たない。あふれたら古いものから捨てて数える（`machine_io/status` の `sensor_queue_overflow`。lockstep では ERROR）。lockstep では、その step のセンサー値を応答の後（single executor）か前（multi）にフィードバックと同じ順の規則で出し、最後に `sensor_sync`（latched、深さ 1）を出す。
+- 物理のスレッドは、センサー値を有界の待ち行列（少なくとも 2000 件。センサーセットから、100 tick の step の 4 倍の件数）に入れるだけで、ROS を待たない。あふれたら古いものから捨てて数える（`machine_io/status` の `sensor_queue_overflow`。lockstep では ERROR）。lockstep では、その step のセンサー値を応答の後にフィードバックと同じ順の規則で出し、最後に `sensor_sync`（latched、深さ 1）を出す。
 - プロファイルを使う lockstep では、1 回の step は 100 tick（1 秒）まで。超えると拒否する（`success=false`。分けて呼ぶ）。センサーのトピックの深さは 200。
 - `--frontend cpp` とは同時に使えない（終了コード 2）。
 - 新しいメッセージは `ros2/coaria_io_msgs`（`MachineIoInfo`、`SensorSync`）。イメージは `coaria:ros2-mio`（`docker/Dockerfile.ros2-mio`、`coaria:ros2-genesis` の上にこのパッケージだけを足す）。`coaria:ros2-jazzy` / `coaria:ros2-genesis` にはこのパッケージが無いので、プロファイルを使うブリッジはそこでは起動しない（プロファイルなしは動く）。
@@ -798,7 +785,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --mode ros2_lockstep \
 
 - バックエンドの `drain_frames()` が、受け入れたフレームを取得の順にすべて渡す（`observe()` は最新の 1 枚だけで、5 tick を超える step では途中を失う）。物理のスレッドは、そのフレームの参照を `CameraOut` に移すだけ。変換と publish は executor のスレッド。
 - realtime: カメラごとの最新優先の枠。描画は非同期で `render_wait=False`（忙しければそのカメラの刻みを飛ばす）。
-- lockstep: 有界の FIFO。step の応答の後に、その step の間に戻った画像、同期の印の順に出す（single executor）。非同期の描画は `render_wait=True` で、カメラの刻みで前の画像を待つ。画像は 1 回の描画の分遅れて届くので、step の終わりの時刻の画像は、次のカメラの刻みまでに出る。カメラありの lockstep の step は 100 tick まで。
+- lockstep: 有界の FIFO。step の応答の後に、その step の間に戻った画像、同期の印の順に出す。非同期の描画は `render_wait=True` で、カメラの刻みで前の画像を待つ。画像は 1 回の描画の分遅れて届くので、step の終わりの時刻の画像は、次のカメラの刻みまでに出る。カメラありの lockstep の step は 100 tick まで。
 - エピソードの最後には次のカメラの刻みがないので、lockstep のリセットと停止では、描画中の画像をバックエンドの `flush_render()` で待ち、その epoch のまま出して、同じ時刻の同期の印をもう一度出す（`camera_tail_published` に数える）。realtime のリセットで捨てる描画中の画像は `camera_reset_dropped` に数える。
 - 接続のとき（t = 0）の画像は、最初の step（realtime は最初の tick）と一緒に出す（起動の時点では、まだ購読者がいないため）。
 - コピー（ゼロコピーではない）: 描画器の出力 → 共有メモリ（ワーカー）→ 新しい配列（物理のプロセス、`poll()`）→ `Image.data`（executor、1 回）→ rclpy のシリアライズ。同期の描画では、渡すフレームを 1 回コピーする（描画器が出力を使い回すかを確かめた範囲では使い回していなかった: `tests/test_genesis_camera_drain.py` の出力 `aliases ... False`）。
@@ -807,7 +794,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --mode ros2_lockstep \
 
 `/<m>/reset`（`coaria_msgs/srv/Reset`、`seed` → `success`、`message`、`epoch`、`feedback`）。
 
-- realtime: コールバックが物理のスレッドに頼み、tick の境目で行うのを待つ（single executor では、その間 executor は止まる）。物理のスレッドが 120 s のうちに受け取らなければ、頼みを取り下げて失敗と答える。受け取った後は、120 s を過ぎても終わるまで待つ（失敗と答えたのにリセットされた、を防ぐ）。指令の枠を捨てて（`commands_flushed`）、`backend.reset(seed)`、カメラの枠を空にし、締め切りを今にする。`stop()` は、リセット中の物理のスレッドを最大 125 s 待ち、まだ動いていればバックエンドを切断しない。
+- realtime: コールバックが物理のスレッドに頼み、tick の境目で行うのを待つ（`await` なので、その間も executor は動く）。終わるまで待ってから答える。物理が失敗したときと、停止するときは、失敗と答える。指令の枠を捨てて（`commands_flushed`）、`backend.reset(seed)`、カメラの枠を空にし、締め切りを今にする。`stop()` は、step かリセットの途中のスレッド（realtime は物理、lockstep は executor）を最大 125 s 待ち、まだ動いていればバックエンドを切断しない。
 - lockstep: `step` と同じ排他のコールバックグループ。前の step のトピックと描画中の画像（上）を出してから、物理のロックの中で、指令の FIFO（と見た sequence）を捨て、リセットし、新しい feedback、`/clock`（0）、リセットの画像（t = 0、sequence 0）、同期の印を出す。
 - lockstep の指令のトピックは、今の epoch に結び付ける（リセットの間はどの epoch も受け付けない）。ほかの epoch の指令は届いたときに拒否し、その sequence は「見た」に入れない。リセットの後に executor が取った古い epoch の指令（sequence が大きい）が、新しい epoch の `wait_sequence = 0` の待ちを満たし、新しい指令なしで tick が進む、を防ぐ。
 - その後、古い epoch の指令は拒否される。`/clock` は 0 に戻る（`use_sim_time` のノードには時刻が戻って見える）。
@@ -829,7 +816,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --mode ros2_lockstep \
   - **S0**: センサーなし。プールは既定（60 粒）。
   - **R0**: センサーなし、`--grains 0`（高さ場だけ。§12.10.1 と同じ地形の条件）。
   - プールの粒数は CSV の `rock_pool` の列。`--scenario flat`（土山を外へ動かしたもの）なので、掘削はなく、粒は駐車したまま。
-- 条件: cad_wl、3000 tick、Fast DDS、rclpy の既定のブリッジ（single executor、`lockstep_prepare` あり）、Python のクライアント（spin）、指令 100 Hz（`--ticks-per-command 1`）と 50 Hz（2）、準備運転 20 指令（計時の外）。各 3 回。rep ごと・周期ごとのブロックの中で 7 つの実行（S3 の direct / lockstep / realtime、S0 と R0 の direct / lockstep）の順を `shuf` で決め、周期の順も rep ごとに `shuf` した。1 回ごとに新しいコンテナとプロセスで、ほかの計測と重ねていない。WSL2。1 回のセッションで、目安。
+- 条件: cad_wl、3000 tick、Fast DDS、rclpy の既定のブリッジ（`lockstep_prepare` あり）、Python のクライアント（spin）、指令 100 Hz（`--ticks-per-command 1`）と 50 Hz（2）、準備運転 20 指令（計時の外）。各 3 回。rep ごと・周期ごとのブロックの中で 7 つの実行（S3 の direct / lockstep / realtime、S0 と R0 の direct / lockstep）の順を `shuf` で決め、周期の順も rep ごとに `shuf` した。1 回ごとに新しいコンテナとプロセスで、ほかの計測と重ねていない。WSL2。1 回のセッションで、目安。
 - direct: 同じバックエンドの設定（カメラありは `render_wait=True`）を同じプロセスで動かし、`drain_frames()` ですべての画像を受け取るだけ（ROS も変換もない）。lockstep / realtime のクライアントは、すべてのセンサーのトピックを購読して数える。
 - CSV: [bench/ros2_bridge_genesis_rtf_sensors_cad_wl.csv](bench/ros2_bridge_genesis_rtf_sensors_cad_wl.csv)（42 行。`note` は `<条件>-<モード>-tpc<1|2>-r<rep>-p<ブロックの中の順番>`）。
 - コマンド（1 回分）:
@@ -969,8 +956,8 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_wl --scenar
 #### 15.8.3 スレッドと取りこぼし
 
 - 物理のスレッドでは圧縮しない。
-- **realtime: 専用の `camera-encode` スレッド**で圧縮して publish する。executor は machine の feedback・`/clock`・`joint_states` を出した後、このスレッドを起こすだけで、圧縮を待たない。カメラごとの最新優先の枠で上書きされた画像は **圧縮する前に** 捨てる（数える）。H.264 の流れは壊れない。raw は executor で出す。
-  - 確かめ（Mock、realtime、1280×720、ego と side、6 s、各 2 回）: 受信した feedback は raw 100.0 通/s（間隔 p99 19.7 ms、最大 20.5 ms）、JPEG 100.0〜100.2 通/s（p99 14.0〜14.6 ms、最大 15.5 ms）、PNG 100.0 通/s（p99 12.5 ms、最大 13.2 ms）、H.264 libx264 640×360 100.0 通/s（p99 11.6 ms）。圧縮は 4 方式とも `camera-encode` スレッドだけで走った。raw の変換と publish は executor にある。
+- **realtime: 専用の `images` スレッド**で圧縮して publish する。executor は machine の feedback・`/clock`・`joint_states` を出した後、このスレッドを起こすだけで、圧縮を待たない。カメラごとの最新優先の枠で上書きされた画像は **圧縮する前に** 捨てる（数える）。H.264 の流れは壊れない。raw は executor で出す。
+  - 確かめ（Mock、realtime、1280×720、ego と side、6 s、各 2 回）: 受信した feedback は raw 100.0 通/s（間隔 p99 19.7 ms、最大 20.5 ms）、JPEG 100.0〜100.2 通/s（p99 14.0〜14.6 ms、最大 15.5 ms）、PNG 100.0 通/s（p99 12.5 ms、最大 13.2 ms）、H.264 libx264 640×360 100.0 通/s（p99 11.6 ms）。圧縮は 4 方式とも `images` スレッドだけで走った。raw の変換と publish は executor にある。
 - lockstep: executor のスレッドで、step の後のトピックの publish の中で圧縮する（`sync` の印は画像の後に出す必要があるため）。lockstep の応答は feedback を含むので、トピックの feedback が遅れても step は遅れない。
 - OpenCV の JPEG / PNG は、RGB → BGR を `cv2.cvtColor`（GIL を放して変換する）でしてから `imencode` に渡す。
 - **best effort の通信でパケットを失うと、H.264 / HEVC の受け手は次のキーフレームまで復号できない**（`--camera-gop-s`、既定 1 s。送り手は失ったことを知らない）。JPEG / PNG / zstd は 1 枚ずつ独立。
@@ -1043,7 +1030,7 @@ docker compose -f docker/compose.ros2-mio.yaml -f docker/compose.ros2-camcomp.ya
 
 - 「失った」= 計時の間にブリッジが publish した画像（`--camera-timing-log`）のうち、受け手に届かなかったもの。同じ時刻の小さな `frame_info` はすべて届いた。**best effort の DDS で落ちたのは大きいメッセージ（raw、それより少なく zstd）だけ**で、JPEG / H.264 / HEVC は 0 枚だった。raw は 1280×720 の 1 台で 5 回とも 11〜24 枚（約 2〜4%。`--tick-profile` の回を含む）、2 台で 35〜46 枚。
 - RTF は 20 行とも 0.9999〜1.0001。上書きは 0。描画器の飛ばしは 1280×720 の 2 台の NVENC で 8 枚、ほかは 0〜1。
-- **feedback**: 20 行とも 100.0 通/s（間隔 p99 11〜17 ms）。圧縮のある行の間隔 p99（11〜12 ms、zstd 15.5 ms）は raw（15〜17 ms）より小さい。raw の変換と publish は executor にあり、圧縮は `camera-encode` スレッドに移ったため（§15.8.3）。
+- **feedback**: 20 行とも 100.0 通/s（間隔 p99 11〜17 ms）。圧縮のある行の間隔 p99（11〜12 ms、zstd 15.5 ms）は raw（15〜17 ms）より小さい。raw の変換と publish は executor にあり、圧縮は `images` スレッドに移ったため（§15.8.3）。
 - **取得から受信までの遅れの絶対の値は、回によって変わる**: この表では 1280×720 の 1 台で p50 32〜36 ms。描画と tick（10 ms 刻み）の位相と考えているが、確かめていない。**比べるのは同じ組の中だけ**にする: 同じ組の中では、JPEG と x264 は raw とほぼ同じ（−1.6〜+0.4 ms）、NVENC は 2.4 ms 遅い（1280×720 の 1 台）。圧縮の時間は、raw の DDS の受け渡し（720p で publish → 受信 2.5 ms、圧縮は 0.14〜0.18 ms）とほぼ相殺する。zstd は圧縮に 12 ms かかり、約 10 ms 遅くなった。2 台では、同じスレッドで 2 枚を順に圧縮するので、後の 1 枚の publish → 受信が延びる（JPEG で p50 3.0 ms）。
 - **overrun（ブリッジの一生、接続と準備を含む約 3,314 tick あたり）: JPEG だけが多い**。6 回で 17〜29、raw・H.264・HEVC は 2〜4、zstd は 10。tick の 1% 未満で、RTF と feedback の数は落ちていない。`--tick-profile` の 1 回ずつ（1280×720 の 1 台）: JPEG の 29 回は全部カメラの tick で、遅れの平均 12.8 ms（最大 33 ms）、その内訳は物理のスレッドの起き遅れ（wake）が平均 12.6 ms、step は 9.9 ms。raw（2 回、wake 3.7 ms）や NVENC（3 回、wake 4.7 ms）より起き遅れが大きい。圧縮の CPU 時間（1.4 ms）は x264 より短く、JPEG の圧縮が直接の原因とは言えない。OpenCV の並列のスレッドを 1 本にしても（`cv2.setNumThreads(1)`、2 回）、overrun の数は 19 と 17 で変わらなかった。**原因は分かっていない**。
 - CPU は `/proc` の utime + stime を計時の間だけ取り、壁時計で割った。圧縮しても、ブリッジの CPU は raw より 0.0〜0.3 コア多いだけ。
@@ -1081,14 +1068,14 @@ docker compose -f docker/compose.ros2-mio.yaml -f docker/compose.ros2-camcomp.ya
 
 #### 15.8.6 GPU を速くすれば速くなるか（未計測）
 
-- カメラの 1 枚は、描画（GPU、WSL では Mesa D3D12）→ GPU から CPU への読み戻し（`glReadPixels`）→ 共有メモリ → 変換（raw は executor でコピー、圧縮は realtime では `camera-encode` スレッドの CPU、NVENC は RGB → YUV の変換が CPU で符号化が GPU）→ DDS。GPU を速くして縮むのは描画と NVENC の符号化の部分だけで、読み戻し・コピー・JPEG / x264 の圧縮・DDS は CPU と回線で決まる。別の GPU では測っていないので、どれだけ速くなるかは分からない。
+- カメラの 1 枚は、描画（GPU、WSL では Mesa D3D12）→ GPU から CPU への読み戻し（`glReadPixels`）→ 共有メモリ → 変換（raw は executor でコピー、圧縮は realtime では `images` スレッドの CPU、NVENC は RGB → YUV の変換が CPU で符号化が GPU）→ DDS。GPU を速くして縮むのは描画と NVENC の符号化の部分だけで、読み戻し・コピー・JPEG / x264 の圧縮・DDS は CPU と回線で決まる。別の GPU では測っていないので、どれだけ速くなるかは分からない。
 
 #### 15.8.7 テスト
 
 | ファイル | 場所 | 内容 |
 |---|---|---|
 | `tests/test_camera_encode.py` | ホスト（OpenCV / PyAV がなければスキップ） | オプションの検査、zstd の頭の並び、JPEG / PNG の往復と色の順、zstd が gzip で可逆、H.264 / HEVC が 1 フレーム 1 パケット・キーフレームの間隔・強制キーフレーム・途中からの復号、NVENC が開けないときの切り替え |
-| `tests/test_ros2_camera_transport.py` | `coaria:ros2-camcomp`（Mock） | 既定の raw が変わらないこと、各方式のトピック名と型・format・stamp・sequence、H.264 のキーフレーム（epoch ごとの最初）と pts、realtime の圧縮が `camera-encode` スレッドだけで走ること、`ros2 run image_transport republish` での復号（JPEG・PNG・zstd・H.264・HEVC（320×240）のソフトウェアのデコーダは画素と stamp まで、`h264_cuvid` の既定は画像が出ることだけ。realtime の JPEG を best effort の QoS の上書きで受けること） |
+| `tests/test_ros2_camera_transport.py` | `coaria:ros2-camcomp`（Mock） | 既定の raw が変わらないこと、各方式のトピック名と型・format・stamp・sequence、H.264 のキーフレーム（epoch ごとの最初）と pts、realtime の圧縮が `images` スレッドだけで走ること、`ros2 run image_transport republish` での復号（JPEG・PNG・zstd・H.264・HEVC（320×240）のソフトウェアのデコーダは画素と stamp まで、`h264_cuvid` の既定は画像が出ることだけ。realtime の JPEG を best effort の QoS の上書きで受けること） |
 
 **未確認**: ばらつき（ほとんど 1〜2 回）。JPEG の realtime の overrun の多さの原因（物理のスレッドの起き遅れ）。lockstep の RTF の低下を、lockstep でも専用のスレッドにして減らせるか（`sync` の印の順を守る必要がある）。購読者がいないときに圧縮しないこと。`h264_cuvid` で lockstep の束で届いたときに stamp と画素が合わない原因。rqt_image_view と RViz での表示。CycloneDDS、ネイティブの Linux、実機の回線。深度の圧縮。C++ の前段。
 

@@ -579,10 +579,11 @@ flowchart TD
 | `topic_map.py`、`tick_profile.py` | トピック名の付け替え（`--topic-map`、opt-in）、実時間ループの刻みごとの時間の計測 | なし |
 | `shm.py`、`shm_host.py` | C++ のフロントエンド（`--frontend cpp`、`ros2/coaria_bridge_cpp`、実験）との共有メモリと、物理のホスト | なし |
 | `mapping.py` | Core の型と `coaria_msgs` の変換 | あり |
-| `bridge.py` | `SimBridge` ノード。`python3 -m coaria.adapters.ros2.bridge` | あり |
+| `host.py` | `BridgeHost`: 2 つのブリッジの共通の部分（rclpy のノードと executor のスレッド、物理のスレッド、指令、feedback、`/clock`、step とリセット、失敗の扱い）。`Channel`: 機械 1 台の指令と feedback | あり |
+| `bridge.py` | `SimBridge` ノード（機械 1 台の `BridgeHost` に、センサーと機械 I/O を足したもの）。`python3 -m coaria.adapters.ros2.bridge` | あり |
 | `scene_config.py` | 場面のブリッジの設定とコマンドライン。`make_scene`: 載せる `SceneBackend`（`MachineScene` か `MockScene`）を作る | なし |
 | `qos.py`、`sensor_topics.py` | QoS の設定と、カメラ・LiDAR・センサーセットのトピックの送信。両方のブリッジが使う | あり |
-| `scene_bridge.py` | `SceneBridge` ノード。複数の機械の場面を載せ、トピックは機械の名前ごと。`python3 -m coaria.adapters.ros2.scene_bridge` | あり |
+| `scene_bridge.py` | `SceneBridge` ノード（`BridgeHost`）。複数の機械の場面を載せ、トピックは機械の名前ごと。`python3 -m coaria.adapters.ros2.scene_bridge` | あり |
 | `scene_sensors.py` | `MachineSensorTopics`: その場面の機械 1 台のカメラ・LiDAR・センサーセットのトピック | あり |
 | `tracker.py` | `TrackerNode`（目標値 → 指令）。`python3 -m coaria.adapters.ros2.tracker` | あり |
 | `planner.py` | `PlannerNode`（feedback → ルール → 目標値） | あり |
@@ -594,7 +595,7 @@ flowchart TD
 - 関節レベルの指令は `--joint-converter`（`coaria.joint_io`）で受けます。描画は `--render-mode auto|sync|deferred|split`（既定 `auto`。`async` は `auto` の非推奨の別名）。`auto` は、ホイールローダーでは描画ワーカー、`genesis_site` の機械では realtime で `split`、lockstep で `deferred` です。
 - スレッド:
   - realtime: 物理のスレッドが壁時計の周期で進みます。指令は `LatestSlot` で受け、状態は別の `LatestSlot` と guard condition で executor に渡し、publish は executor のスレッドが行います。物理のスレッドは ROS を待ちません。
-  - lockstep: 物理のスレッドはありません。`step` サービスが、キューの指令を届いた順に適用し、要求の中の指令を適用し、進めます。executor の既定は single で、指定の sequence が届くまでの待ちは `await` で行います。`--executor multi` も選べます。
+  - lockstep: 物理のスレッドはありません。`step` サービスが、キューの指令を届いた順に適用し、要求の中の指令を適用し、進めます。指定の sequence が届くまでの待ちは、single-threaded の executor の上の `await` で行います。
 - ブリッジと各ノードは、`ROS_DOMAIN_ID` が SIM の domain（既定 42）で、発見の範囲が `LOCALHOST` のときだけ起動します。それ以外は終了コード 2 で止まります。
 - 起動の順序: Backend の接続（Genesis のビルド）が終わってから rclpy を始めます。準備ができるまで ROS には何も出ません。
 - 失敗: 指令の適用の `ValueError` / `RuntimeError` は拒否として数えます。それ以外の例外（物理のスレッド、`step`、executor）は、ログに出し、`bridge_status` を ERROR にし、物理を止めます。黙って止まりません。

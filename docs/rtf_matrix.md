@@ -959,7 +959,6 @@ The current values that [ros2.md](ros2.md) gives for the ROS 2 bridge (SIM), col
 - RTF 1.000 was kept in the realtime runs of ros2.md §12.6, §15.7 and §16.7 (`cad_wl` with and without sensors, `cad_backhoe`, `cad_dozer` and `cad_truck`, kinematic and dynamic). Overruns are the measure to watch (below).
 - `cad_backhoe`, `cad_dozer` and `cad_truck` with a camera: with the realtime default `split`, overruns almost disappear without depth (0 to 1 per run) and are 0.03 to 2.9% of ticks with depth (kinematic / dynamic `cad_backhoe`). With `--render-mode deferred` they are about 2 to 10% of ticks, and about 19% with depth (ros2.md §16.7, §16.7.2, §16.7.3, §16.7.4, §18.5).
 - Latency from command to accepted feedback: p99 15 ms or less for `cad_backhoe`, `cad_dozer`, `cad_truck` and `cad_wl` with the single executor (including the wait for one 10 ms physics tick). The provisional target "P99 within 5 ms" is not met (ros2.md §12.5, §16.7).
-- Use the single executor (default). Fast DDS with the multi executor gave bad results (ros2.md §8, §12.5).
 
 ### 9.3 Recommended settings
 

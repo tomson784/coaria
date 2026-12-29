@@ -959,7 +959,6 @@ python scripts/rtf_sweep.py collect --priority optional --out-root OUT2 --csv OU
 - ros2.ja.md §12.6・§15.7・§16.7 の realtime の実行（センサーあり・なしの `cad_wl`、`cad_backhoe`・`cad_dozer`・`cad_truck` の運動学的・動力学的）では、RTF 1.000 を保ちました。見るべきは超過です（下）。
 - カメラ付きの `cad_backhoe`・`cad_dozer`・`cad_truck`: realtime の既定の `split` では、depth なしでは超過はほぼなくなり（1 回あたり 0〜1 回）、depth ありでは刻みの 0.03〜2.9% です（運動学的 / 動力学的の `cad_backhoe`）。`--render-mode deferred` では刻みの約 2〜10%、depth ありで約 19% です（ros2.ja.md §16.7、§16.7.2、§16.7.3、§16.7.4、§18.5）。
 - 指令から、それを受け付けた feedback までの遅れ: single の executor で、`cad_backhoe`・`cad_dozer`・`cad_truck`・`cad_wl` の p99 は 15 ms 以下（物理の 10 ms の刻み 1 回分の待ちを含む）。「P99 5 ms 以内」の暫定目標は満たしていません（ros2.ja.md §12.5、§16.7）。
-- executor は single（既定）を使います。Fast DDS と multi の executor の組み合わせは悪い結果でした（ros2.ja.md §8、§12.5）。
 
 ### 9.3 勧める設定
 
