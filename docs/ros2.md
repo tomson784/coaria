@@ -1270,7 +1270,7 @@ When the bed payload is first written to the `payload` link on the first tick af
 | Latency: connect | 9.4–9.8 s |
 
 - The final bed angle was the same for direct and lockstep (−0.1019). Zero rejections.
-- Not verified: the connect time and first tick with a cold kernel cache (new volume). The fleet dynamic dump truck (`DumpTruck.update_payload`; not on the bridge) probably has the same kind of first-time compilation, but this was not investigated.
+- Not verified: the connect time and first tick with a cold kernel cache (new volume).
 
 #### 16.7.2 Overrun breakdown and the fixed cost of the bridge
 

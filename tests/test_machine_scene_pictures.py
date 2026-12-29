@@ -5,7 +5,7 @@ np = pytest.importorskip("numpy")
 pytest.importorskip("trimesh")
 pytest.importorskip("genesis")
 
-from coaria.backends.genesis_site import Pile, SiteConfig, needs_own_scene
+from coaria.backends.genesis_site import Pile
 from coaria.backends.machine_scene import MachineEntry, MachineScene, MachineSceneConfig
 from coaria.backends.parts.conveyor import ConveyorConfig
 from coaria.robots.cad_models import CAD_MODELS
@@ -185,13 +185,6 @@ def test_the_flush_of_a_split_scene_keeps_every_image(tmp_path):
     assert scene.flush_render() == 2
     got += [f.stamp.ns for f in scene.observe()["d"].sensors]
     assert got == [10_000_000, 20_000_000, 30_000_000]
-
-
-@pytest.mark.parametrize("kw, own", [
-    ({}, False), ({"motion": "dynamic"}, False), ({"grain_pool": 5}, False),
-    ({"device": "gpu"}, False), ({"device": "gpu", "granular": "mpm"}, False), ({"renderer": "nyx"}, True), ({"renderer": "raytracer"}, False)])
-def test_the_scene_a_site_simulator_needs(kw, own):
-    assert needs_own_scene(SiteConfig(**kw)) is own
 
 
 def test_a_site_simulator_without_shadows(tmp_path):

@@ -9,12 +9,12 @@ import pytest
 np = pytest.importorskip("numpy")
 pytest.importorskip("trimesh")
 
-from coaria.backends import fleet_own_scene, genesis_fleet, genesis_wl
+from coaria.backends import genesis_wl, scene_grains
+from coaria.backends.fleet_scene import GRAIN_WARMUP_XY, FleetGrains
 from coaria.backends.genesis_tool_proxy import PROXY_MASK
+from coaria.backends.machine_scene import MachineSceneConfig
 from coaria.backends.parts import pool_scene as PS
-from coaria.backends.parts.loader_kinematics import POOL_JUMP_SPEED
-from coaria.backends.site_own_scene import OwnSceneSite
-from coaria.backends.site_scenarios import build_scenario
+from coaria.backends.scene_grains import SceneGrains
 from coaria.robots.cad_models import CAD_MODELS
 from coaria.robots.site_machines import site_machine
 from coaria.robots.wheel_loader import MODELS
@@ -89,6 +89,9 @@ class _Pool:
     def update_tools(self, tools, dt):
         self.log.append(("update", dt))
 
+    def set_owner(self, owner):
+        self.log.append(("owner", owner))
+
     def cut_sink(self, dv, geom, pose):
         self.cuts.append((dv, pose.velocity))
         return 0.25 * dv
@@ -112,20 +115,30 @@ def _needs(*machines):
             pytest.skip(f"assets/models ({m}) not present")
 
 
-def _site(machine, **kw):
-    _needs(machine)
-    return OwnSceneSite(build_scenario(machine, grain_pool=0,
-                                       **{"motion": "kinematic", **kw})[0])
+def _member(name, kind, T=None, dynamic=False, bed=None):
+    """A machine of a scene as its grains see it. The tool is at `T`, which can be changed."""
+    model = {"excavator": "cad_backhoe", "dozer": "cad_dozer", "wheel_loader": "cad_wl"}.get(kind)
+    if model:
+        _needs(model)
+    geom = (None if model is None else MODELS[model].bucket if kind == "wheel_loader"
+            else site_machine(model).tool.geometry)
+    m = SimpleNamespace(name=name, kind=kind, dynamic=dynamic, bed=bed, T=_T() if T is None else T,
+                        slot=SimpleNamespace(payload_volume=0.0))
+    m.unit = SimpleNamespace(tool_geometry=geom, tool_T=lambda: m.T, spec=SimpleNamespace(
+        extra={"vessel_box": ((0.0, 4.0), (-1.0, 1.0), 0.0)}))
+    return m
 
 
-def _fleet(physical=False, **kw):
-    sim = object.__new__(fleet_own_scene.OwnSceneFleet)
-    sim.cfg = genesis_fleet.FleetConfig(excavator="cad_backhoe", loader="cad_wl",
-                                        motion="kinematic")
-    sim.physical, sim.proxies, sim.pool = physical, {}, None
-    sim.dt = DT
-    sim.__dict__.update(kw)
-    return sim
+def _grains(*members, pool=None, cls=SceneGrains, n=7):
+    """The grains of a scene with `members`; with a `pool` attached to a terrain."""
+    g = cls(MachineSceneConfig(terrain_origin=(-10.0, -15.0)), n, members, MATERIALS["soil"])
+    if pool is not None:
+        g.pool, g.scene = pool, pool.scene
+        g.proxies = {m.name: _Proxy(log=pool.log) for m in members
+                     if m.kind != "dump_truck" and not m.dynamic}
+        g.restart(SimpleNamespace(cut_sink="old", spill_sink="spill", dynamic_volume=0.0))
+        pool.log.clear()
+    return g
 
 
 # ---------------------------------------------------------------- shared steps
@@ -204,37 +217,38 @@ def scene_log(monkeypatch):
     return log
 
 
-@pytest.mark.parametrize("physical", [False, True])
-def test_fleet_adds_its_proxies_then_the_pool_then_the_shelf(scene_log, tmp_path, physical):
-    _needs("cad_backhoe", "cad_wl")
-    sim = _fleet(physical, out=tmp_path, n_grains=7,
-                 exc=SimpleNamespace(tool_geometry=site_machine("cad_backhoe").tool.geometry),
-                 loader=SimpleNamespace(tool_geometry=MODELS["cad_wl"].bucket),
-                 scene=SimpleNamespace(add_entity=lambda m: scene_log.append(("body", m))))
-    sim._add_pool_entities()
-    plates = {"excavator": TP.bucket_plates(site_machine("cad_backhoe").tool.geometry),
+@pytest.mark.parametrize("dynamic", [False, True])
+def test_a_scene_adds_a_proxy_for_every_tool_then_the_pool(scene_log, dynamic):
+    kinds = {"digger": "excavator", "pusher": "dozer", "loader": "wheel_loader",
+             "truck": "dump_truck"}
+    g = _grains(*(_member(n, k, dynamic=dynamic) for n, k in kinds.items()))
+    g.add_entities(None)
+    tools = ["digger", "pusher"] + ["loader"] * (not dynamic)  # dynamic: its bucket is hollow
+    plates = {"digger": TP.bucket_plates(site_machine("cad_backhoe").tool.geometry),
+              "pusher": PS.proxy_plates("dozer", site_machine("cad_dozer").tool.geometry),
               "loader": TP.bucket_plates(MODELS["cad_wl"].bucket)}
-    tools = ["excavator"] if physical else ["excavator", "loader"]  # its bucket is hollow
-    assert list(sim.proxies) == tools
-    assert scene_log[:-2] == [("proxy", f"{n}_proxy", repr(list(plates[n]))) for n in tools]
-    assert scene_log[-2] == ("pool", sim, 7, 0xFFFF | PROXY_MASK)
-    assert sim.pool.generic_opening is True
-    assert scene_log[-1][0] == "body" and scene_log[-1][1]["pos"] == genesis_fleet.POOL_SHELF[0]
+    assert list(g.proxies) == tools
+    assert scene_log == [*(("proxy", f"{n}_tool_proxy", repr(list(plates[n]))) for n in tools),
+                         ("pool", g, 7, 0xFFFF | PROXY_MASK)]
+    assert g.pool.generic_opening is True
 
 
-@pytest.mark.parametrize("machine, proxy", [("cad_backhoe", "bucket_proxy"),
-                                            ("cad_dozer", "blade_proxy"), ("cad_truck", None)])
-def test_site_adds_its_proxies_then_the_pool(scene_log, tmp_path, machine, proxy):
-    sim = _site(machine, out_dir=str(tmp_path))
-    sim.scene, sim.n_grains = None, 9
-    sim._add_pool_entities()
-    want = []
-    if proxy:
-        plates = repr(list(PS.proxy_plates(sim.spec.kind, sim.spec.tool.geometry)))
-        want = [("proxy", proxy, plates)]
-    assert list(sim.proxies) == ([proxy] if proxy else [])
-    assert scene_log == [*want, ("pool", sim, 9, 0xFFFF | PROXY_MASK)]
-    assert sim.pool.generic_opening is True
+@pytest.mark.parametrize("scenery", [True, False])
+def test_the_parked_grains_of_the_fleet_have_a_shelf_beside_the_quarry_floor(monkeypatch, scenery):
+    from coaria.backends import fleet_scene
+    from coaria.backends.genesis_fleet import POOL_SHELF
+    added, floor = [], []
+    monkeypatch.setattr(fleet_scene, "add_quarry_collision", lambda *a, **k: floor.append(a))
+    gs = SimpleNamespace(morphs=SimpleNamespace(Box=lambda **kw: kw, Plane=lambda **kw: "plane"))
+    monkeypatch.setitem(sys.modules, "genesis", gs)
+    physics = object.__new__(fleet_scene.FleetPhysics)
+    physics.scene, physics.particles = SimpleNamespace(add_entity=added.append), None
+    physics._add_ground(gs, MachineSceneConfig(scenery=scenery))
+    if scenery:
+        box, = added
+        assert (box["pos"], box["size"], box["fixed"]) == (*POOL_SHELF, True) and len(floor) == 1
+    else:  # the plane is under them too
+        assert added == ["plane"] and floor == []
 
 
 # ---------------------------------------------------------------- warm-up of each scene
@@ -243,20 +257,12 @@ def _warm_xy(pool):
 
 
 def test_the_warm_up_grains_fall_clear_of_each_scene():
-    pool = _Pool()
-    sim = _fleet(pool=pool, scene=pool.scene, proxies={"loader": _Proxy(log=pool.log)})
-    sim._pool_attach = lambda: pool.log.append("attach")
-    sim._pool_post_build()
-    assert _warm_xy(pool) == (3.0, -12.0) and pool.log[-2:] == ["scene.reset", "attach"]
-    assert pool.log[0] == "p.post_build" and sim.proxies["loader"].stats["drives"] == 0
-
-    pool = _Pool()
-    sim = _site("cad_backhoe")
-    sim.pool, sim.scene, sim.proxies = pool, pool.scene, {"bucket_proxy": _Proxy(log=pool.log)}
-    sim._pool_attach = lambda: pool.log.append("attach")
-    sim._pool_post_build()
-    assert _warm_xy(pool) == (-60.0, -60.0) and pool.log[-2:] == ["scene.reset", "attach"]
-    assert pool.log[0] == "p.post_build" and sim.proxies["bucket_proxy"].stats["drives"] == 0
+    for cls, xy in ((SceneGrains, (-30.0, -35.0)), (FleetGrains, GRAIN_WARMUP_XY)):
+        pool = _Pool()
+        g = _grains(_member("digger", "excavator"), pool=pool, cls=cls)
+        g.post_build()
+        assert _warm_xy(pool) == xy and pool.log[-1] == "scene.reset"
+        assert pool.log[0] == "p.post_build" and g.proxies["digger"].stats["drives"] == 0
 
     pool = _Pool()
     be = object.__new__(genesis_wl.GenesisWheelLoaderBackend)
@@ -267,89 +273,80 @@ def test_the_warm_up_grains_fall_clear_of_each_scene():
 
 
 # ---------------------------------------------------------------- sinks of each scene
-@pytest.mark.parametrize("machine", ["cad_backhoe", "cad_dozer", "cad_truck"])
-def test_site_sinks_by_machine_kind(machine):
-    sim, pool = _site(machine), _Pool()
-    sim.pool, sim._proxy_def, t = pool, {}, sim.terrain
-    sim._blade_sink = lambda *a: "blade"
-    sim._pool_attach()
-    assert pool.log == ["pool.reset"]
-    assert pool.vessel_sink is None and pool.payload_sink is None
-    geom, pose = sim.spec.tool and sim.spec.tool.geometry, BucketPose(np.zeros(3), np.eye(3), FAST)
-    if machine == "cad_backhoe":
-        assert t.cut_sink(0.4, geom, pose) == 0.1 and t.spill_sink(0.3, geom, pose) == 0.15
-        (dv, v), (out, w) = pool.cuts[0], pool.spills[0]
-        assert (dv, out) == (0.4, 0.3) and np.all(v == 0) and np.all(w == 0)
-    else:
-        assert t.spill_sink is None
-        assert t.cut_sink is None if machine == "cad_truck" else t.cut_sink() == "blade"
-
-
-def test_fleet_sinks():
-    pool, own = _Pool(), object()
-    t = SimpleNamespace(cut_sink=own, spill_sink=None)
-    loader = SimpleNamespace(slot=SimpleNamespace(payload_volume=0.0))
-    sim = _fleet(pool=pool, terrain=t, trucks=[], material=MATERIALS["soil"], stats={},
-                 loader=loader, exc_slot=SimpleNamespace(payload_volume=0.0),
-                 _proxy_targets=dict)
-    sim._pool_attach()
-    assert pool.log == ["pool.reset"] and t.cut_sink is own  # set per tool by _hook
-    pool.payload_sink(1, 0.2)
-    pool.payload_sink(0, 0.1)
-    assert (loader.slot.payload_volume, sim.exc_slot.payload_volume) == (0.2, 0.1)
-    assert pool.vessel_sink(np.zeros(3), 0.1) is False  # no truck
+def test_sinks_of_a_scene_follow_the_machine_at_work(monkeypatch):
+    monkeypatch.setattr(scene_grains, "blade_grains", lambda pool, dv, g, pose: (dv, pose.velocity))
+    ms = [_member("digger", "excavator"), _member("pusher", "dozer"),
+          _member("loader", "wheel_loader"), _member("truck", "dump_truck")]
+    pool = _Pool()
+    g = _grains(*ms, pool=pool)
+    t = g.terrain
+    assert t.cut_sink is None and t.spill_sink == "spill"  # the hook of the scene stays
     pose = BucketPose(np.zeros(3), np.eye(3), FAST)
-    assert t.spill_sink(0.4, MODELS["cad_wl"].bucket, pose) == 0.2
-    assert np.all(pool.spills[0][1] == 0) and pool.cuts == []
+    for k, m in enumerate(ms):
+        g.source(m)
+        assert pool.log.pop() == ("owner", k)
+        geom = m.unit.tool_geometry
+        if m.kind in ("excavator", "wheel_loader"):
+            assert t.cut_sink(0.4, geom, pose) == 0.1 and g.spill(0.3, geom, pose) == 0.15
+            (dv, v), (out, w) = pool.cuts.pop(), pool.spills.pop()
+            assert (dv, out) == (0.4, 0.3) and np.all(v == 0) and np.all(w == 0)  # a pose jump
+        else:
+            assert g.spill(0.3, geom, pose) == 0.0 and pool.spills == []
+            if m.kind == "dozer":
+                dv, v = t.cut_sink(0.4, geom, pose)
+                assert dv == 0.4 and np.all(v == 0)
+            else:
+                assert t.cut_sink is None
+    g.source(None)  # between the tools
+    assert t.cut_sink is None and g.spill(0.3, None, pose) == 0.0 and pool.log == []
+    pool.payload_sink(2, 0.2)
+    pool.payload_sink(0, 0.1)
+    assert [m.slot.payload_volume for m in ms] == [0.1, 0.0, 0.2, 0.0]
+    assert pool.vessel_sink(np.zeros(3), 0.1) is False  # no bed
+
+
+def test_grains_of_a_pour_leave_with_the_velocity_of_the_lip(monkeypatch):
+    got = []
+    monkeypatch.setattr(scene_grains, "pour_grains", lambda *a: got.append(a) or 0.25)
+    bed = SimpleNamespace(T=_T(1.0))
+    truck, pool = _member("truck", "dump_truck", bed=bed), _Pool()
+    g = _grains(_member("digger", "excavator"), truck, pool=pool)
+    hook, lip = g.pour(truck), np.array([1.0, 2.0, 3.0])
+    want = {0: 0.0, 1: 2.0, 2: 0.0, 4: 0.0}  # tick -> speed [m/s] of the lip, 2 a jump, 3 no pour
+    for tick, x in ((0, 0.0), (1, 0.02), (2, 0.5), (4, 0.51)):
+        g._tick = tick
+        assert hook(0.1, lip + [x, 0.0, 0.0]) == 0.25
+        p, out, R, at, v, y = got.pop()
+        assert p is pool and out == 0.1 and at[0] == 1.0 + x and y == (-1.0, 1.0)
+        np.testing.assert_array_equal(R, bed.T[:3, :3])
+        np.testing.assert_allclose(v, [want[tick], 0.0, 0.0], atol=1e-9)
+    assert pool.log == [("owner", 1)] * 4
 
 
 # ---------------------------------------------------------------- drives of each scene
-def test_site_pool_tick_carries_over_a_jump_and_drives_the_proxy():
-    sim = _site("cad_backhoe")
-    g = sim.spec.tool.geometry
-    pool = _Pool(pos=[_inside(g), [5.0, 5.0, 5.0]])
-    cur = {"bucket_proxy": _T(0.03)}
-    sim.pool, sim.scene, sim._proxy_targets = pool, pool.scene, lambda: cur
-    sim.proxies = {"bucket_proxy": _Proxy(log=pool.log)}
-    sim._jump_speed, sim._T_prev, sim.pool_log = POOL_JUMP_SPEED, {"bucket_proxy": _T()}, \
-        sim._new_pool_log()
-    sim._tick = 1  # no terrain-rate update
-    prev = sim._T_prev["bucket_proxy"]
-    sim._pool_tick(DT)
-    (T_a, T_b, dt), cohesion, step = pool.log
-    assert T_a is prev and T_b is cur["bucket_proxy"] and dt == DT
-    assert cohesion == ("cohesion", DT) and step == "step" and sim._T_prev is cur
-    assert sim.pool_log["tool_jumps"] == 0
-    cur = {"bucket_proxy": _T(0.03, 0.0, 0.13)}
-    pool.pos[0] += [0.03, 0.0, 0.0]
+def test_a_scene_drives_its_proxies_and_carries_the_grains_over_a_jump():
+    """Whoever the grains in the bucket belong to."""
+    a, b = _member("digger", "excavator", _T(40.0)), _member("loader", "wheel_loader")
+    pool = _Pool()
+    g = _grains(a, b, pool=pool)
+    geom = b.unit.tool_geometry
+    pool.active[:3] = True
+    pool.pos[:4] = [_inside(geom), _inside(geom) + [0.0, 0.1, 0.0], [5.0, 5.0, 5.0], _inside(geom)]
+    a0, b0 = a.T, b.T
+    a.T, b.T = _T(40.03), _T(0.03)
+    g.before_step()
+    (T_a, T_b, dt), (T_c, T_d, _), cohesion = pool.log
+    assert T_a is a0 and T_b is a.T and T_c is b0 and T_d is b.T and dt == g.dt == DT
+    assert cohesion == ("cohesion", DT) and g.log["tool_jumps"] == 0
+    pool.pos[:4, 0] += 0.03
     before = pool.pos.copy()
-    sim._pool_tick(DT)
-    assert pool.log[3][0] is cur["bucket_proxy"]
-    np.testing.assert_allclose(pool.pos - before, [[0, 0, 0.13]] + [[0, 0, 0]] * 11, atol=1e-12)
-    assert (sim.pool_log["tool_jumps"], sim.pool_log["carried"]) == (1, 1)
-    cur = {"bucket_proxy": _T(0.06, 0.0, 0.13)}  # as far as the first, driven step
-    sim._jump_speed = 0.5 * 0.03 / DT
-    sim._pool_tick(DT)
-    assert pool.log[6][0] is cur["bucket_proxy"] and sim.pool_log["tool_jumps"] == 2
-
-
-def test_fleet_drives_carry_the_grains():
-    geoms = {"excavator": site_machine("cad_backhoe").tool.geometry,
-             "loader": MODELS["cad_wl"].bucket}
-    pool = _Pool(pos=[_inside(geoms["loader"])])
-    prev = {"excavator": _T(40.0), "loader": _T()}
-    now = {"excavator": _T(40.01), "loader": _T(0.0, 0.0, 0.13)}
-    sim = _fleet(pool=pool, scene=pool.scene, _T_prev=prev,
-                 proxies={n: _Proxy() for n in prev}, _tool_T=now.get,
-                 _tool_geom=geoms.get, pool_log=fleet_own_scene._new_pool_log())
-    sim._drive_proxies()
-    (ea, eb, dt), = sim.proxies["excavator"].log
-    assert ea is prev["excavator"] and eb is now["excavator"] and dt == DT
-    (la, lb, _), = sim.proxies["loader"].log
-    assert la is now["loader"] and lb is now["loader"]
-    assert sim.pool_log["carried"] == sim.pool_log["tool_jumps"] == 1
-    assert pool.pos[0, 2] - _inside(geoms["loader"])[2] == pytest.approx(0.13)
-    assert sim._T_prev == now
+    a.T, b.T = _T(40.06), _T(0.03, 0.0, 0.13)
+    g.before_step()
+    assert pool.log[3][1] is a.T and pool.log[4][0] is pool.log[4][1] is b.T
+    moved = pool.pos - before
+    np.testing.assert_allclose(moved[:2], [[0, 0, 0.13]] * 2, atol=1e-12)
+    assert np.all(moved[2:] == 0)  # outside, and parked
+    assert (g.log["tool_jumps"], g.log["carried"]) == (1, 2)
 
 
 @pytest.mark.parametrize("grains, patch", [(True, False), (False, True), (False, False)])
@@ -381,22 +378,14 @@ def test_wheel_loader_carries_the_grains_or_the_particles(grains, patch):
     assert be.proxy_log == want
 
 
-# ---------------------------------------------------------------- checks of each scene
-def test_pool_updates_log_the_tracking_errors():
-    sim = _site("cad_dozer")
-    sim.pool, sim.proxies = _Pool(), {"blade_proxy": _Proxy(errors=[(0.2, 3.0)])}
-    sim.pool_log, sim.t = sim._new_pool_log(), 1.234
-    sim._pool_update(0.05)
-    assert sim.pool_log["proxy_err_max_m"] == 0.2
-    assert sim.pool_log["proxy_jumps"] == [(1.23, "blade_proxy", 0.2, 3.0)]
-
-    sim = SimpleNamespace(pool=_Pool(), pool_log=fleet_own_scene._new_pool_log(), t=7.0,
-                          proxies={"loader": _Proxy(errors=[(0.3, 4.0)])}, _tool_prev={},
-                          terrain=SimpleNamespace(dynamic_volume=0.0), _tool_T=lambda n: _T(),
-                          _tool_geom=lambda n: MODELS["cad_wl"].bucket)
-    fleet_own_scene.OwnSceneFleet._pool_update(sim, 0.05)
-    assert sim.pool_log["proxy_err_max_m"] == 0.3
-    assert sim.pool_log["proxy_jumps"] == [(7.0, "loader", 0.3, 4.0)]
+def test_a_scene_logs_the_tracking_errors_of_its_proxies():
+    """At the rate of the grain update, with the time of the tick."""
+    g = _grains(_member("pusher", "dozer"), pool=_Pool())
+    g.proxies["pusher"].errors = [(0.2, 3.0), (0.3, 4.0)]
+    for _ in range(g.every + 1):
+        g.after_step()
+    assert g.log["proxy_err_max_m"] == 0.3
+    assert g.log["proxy_jumps"] == [(0.0, "pusher", 0.2, 3.0), (0.05, "pusher", 0.3, 4.0)]
 
 
 # ---------------------------------------------------------------- Genesis (host CPU)

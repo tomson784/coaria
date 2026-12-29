@@ -12,9 +12,6 @@ dump truck, and the pictures.
   reaction is computed, not fed back.
 - "dynamic": a Genesis rigid body (`site_physical`) that gets the reaction of the soil.
 
-What a `MachineScene` does not offer runs in a Genesis scene of its own (`site_own_scene`):
-Nyx (`needs_own_scene`). `SiteSimulator(cfg)` picks it.
-
 The commands of this module are provisional; the agreed contract is docs/interface_contract.md.
 """
 from __future__ import annotations
@@ -247,20 +244,9 @@ def _of_unit(name: str) -> property:
                     lambda self, value: setattr(self.unit, name, value))
 
 
-def needs_own_scene(cfg: SiteConfig) -> bool:
-    """Whether `cfg` needs `site_own_scene.OwnSceneSite`: Nyx, which draws no particles."""
-    return cfg.granular == "t0" and quality_of(cfg).renderer == "nyx"
-
-
 class SiteSimulator:
     """One machine (`unit`, a SiteUnit) on a T0 terrain, with a conveyor and pictures: a
     `MachineScene` of one machine under the interface of this module."""
-
-    def __new__(cls, cfg: SiteConfig | None = None):
-        if cls is SiteSimulator and cfg is not None and needs_own_scene(cfg):
-            from coaria.backends.site_own_scene import OwnSceneSite
-            return object.__new__(OwnSceneSite)
-        return object.__new__(cls)
 
     # state of the machine: owned by the unit, read and written here under the same names
     x = _of_unit("x")
@@ -288,8 +274,6 @@ class SiteSimulator:
         self._built = False
         self._last_render_tick = -(10 ** 9)
         self.conveyor_on = False
-        # switches the T0 interaction of the tool off from outside: a callable, or None
-        self.t0_tool_off = None
         if cfg.depth_cameras:
             from coaria.rendering.depth_image import depth_refusal, validate_depth_cameras
             validate_depth_cameras(cfg.depth_cameras, cfg.cameras)
@@ -451,8 +435,7 @@ class SiteSimulator:
                                     "be taken.")
 
     # ------------------------------------------------------------------ the scene
-    # `site_scene.SiteScene`, a `MachineScene` with this machine alone. `OwnSceneSite` replaces
-    # this part.
+    # `site_scene.SiteScene`, a `MachineScene` with this machine alone
     def _make(self) -> None:
         from coaria.backends.site_scene import SiteScene
         self._host = SiteScene(self)
@@ -565,8 +548,6 @@ class SiteSimulator:
 
     def _t0_tool_suppressed(self) -> bool:
         """No T0 tool interaction in this tick."""
-        if self.t0_tool_off is not None and self.t0_tool_off():
-            return True
         return self._host.tool_off()
 
     def dynamic_summary(self) -> dict | None:

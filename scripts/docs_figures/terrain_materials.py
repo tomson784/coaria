@@ -163,7 +163,7 @@ def fig_ledger_flow():
           ha="right")
     arrow((62, 80.5), (78, 63.5), -0.05, PHYS, "settle in bucket\n-> payload", 70.5, 75.5)
     arrow((84, 52.5), (70, 18.5), -0.15, LEDGER, "spill while the edge\nis over the bed\n"
-          "(_spill_sink /\ntruck_spill_sink)", 88, 30)
+          "(spill_into_beds)", 88, 30)
     arrow((47, 18.5), (24, 51), -0.2, LEDGER, "site dump truck, tip > 0.35 rad:\nremove 1.8*(tip-0.35)*dt\n"
           "-> deposit at the lip", 44, 33)
     arrow((26, 13), (45, 13), 0.0, INK2, "landing_point in bed:\nadd flow * dt", 35.5, 4)

@@ -187,56 +187,56 @@ def test_settled_grains_go_to_their_owners_payload():
     assert t.dynamic_volume == pytest.approx(2e-3)
 
 
-# ---------------------------------------------------------------- trucks
-def _trucks():
-    from coaria.backends.genesis_fleet import DumpTruck, TruckRoute
-    from coaria.robots.dump_truck import TRUCKS, pose_matrix
-    spec = TRUCKS["cad_truck"]
-    mat = MATERIALS["crushed_stone"]
-    a = DumpTruck("truck_a", spec, TruckRoute((0.0, 5.0), 0.0), mat)
-    b = DumpTruck("truck_b", spec, TruckRoute((0.0, -20.0), 0.0), mat)
-    a._T, b._T = pose_matrix(0.0, 5.0, 0.0), pose_matrix(0.0, -20.0, 0.0)
-    return [a, b]
+# ---------------------------------------------------------------- what the scene hands over
+def _fleet(tmp_path, monkeypatch, **kw):
+    """The simulator without its bodies."""
+    from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
+    from coaria.robots.cad_models import CAD_MODELS
+    if not all(CAD_MODELS[m].available() for m in ("cad_backhoe", "cad_wl", "cad_truck")):
+        pytest.skip("assets/models not present")
+    monkeypatch.setattr(FleetSimulator, "_build", lambda self: None)
+    return FleetSimulator(FleetConfig(motion="kinematic", scenery=False, out_dir=str(tmp_path),
+                                      **kw))
 
 
-def test_spill_offers_grains_only_away_from_the_trucks():
-    from coaria.backends.fleet_own_scene import truck_spill_sink
-    trucks = _trucks()
-    calls = []
+def test_the_trucks_take_spill_and_grains_before_the_pool(tmp_path, monkeypatch):
+    """The spill hook of the terrain: the bed below takes it all, only a spill away from both beds
+    is offered to the grains (without the velocity of a pose jump). Grains at rest in a bed are
+    counted by truck."""
+    sim = _fleet(tmp_path, monkeypatch, grain_pool=20)
+    g, geom = sim._world._grains, MODELS["cad_wl"].bucket
+    offered = []
 
-    def grains(out, geom, pose):
-        calls.append(out)
+    def spill_sink(out, geom, pose):
+        offered.append((out, pose.velocity))
         return 0.25 * out
-    stats = {}
-    sink = truck_spill_sink(trucks, MATERIALS["crushed_stone"], stats, grains=grains)
-    geom = MODELS["cad_wl"].bucket
-    far = BucketPose(np.array([10.0, -8.0, 2.0]), np.eye(3))
-    assert sink(0.4, geom, far) == pytest.approx(0.1) and calls == [0.4]
-    # over truck A's bed, the bucket width along the bed (the cad_wl bucket, 2.75 m, is wider
-    # than the bed): the bed takes it, no grains (genesis_wl._spill_sink rule)
-    sp = trucks[0].spec
-    Rz = np.array([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
-    e = Rz @ np.array([geom.edge_xz[0], 0.0, geom.edge_xz[1]])
-    over = BucketPose(np.array([0.0, 5.0, sp.rim_z + 1.0]) - e, Rz)
-    taken = sink(0.4, geom, over)
-    assert taken == pytest.approx(0.4) and len(calls) == 1
-    assert trucks[0].load.volume == pytest.approx(0.4)
-    # without a grain hook: the hook of before (nothing offered)
-    assert truck_spill_sink(trucks, MATERIALS["crushed_stone"], {})(0.4, geom, far) == 0.0
+    g.pool = SimpleNamespace(reset=lambda: None, set_owner=lambda o: None, spill_sink=spill_sink)
+    g.restart(sim.terrain)
+    g.source(sim._world.machines["loader"])
+    sink, to_bed = sim.terrain.spill_sink, g.pool.vessel_sink
 
-
-def test_grain_at_rest_in_a_bed_joins_that_truck():
-    from coaria.backends.fleet_own_scene import OwnSceneFleet, _new_pool_log
-    trucks = _trucks()
-    sim = SimpleNamespace(trucks=trucks, pool_log=_new_pool_log())
-    sp = trucks[1].spec
-    in_b = np.array([0.0, -20.0, sp.floor_z + 0.1])
-    assert OwnSceneFleet._grain_to_bed(sim, in_b, 2e-3)
-    assert trucks[1].load.volume == pytest.approx(2e-3) and trucks[0].load.volume == 0.0
-    assert sim.pool_log["to_bed"] == {"truck_b": 1}
-    assert not OwnSceneFleet._grain_to_bed(sim, np.array([0.0, -12.0, 0.2]), 2e-3)
-    below = np.array([0.0, -20.0, sp.floor_z - 0.5])  # under the floor (fell through)
-    assert not OwnSceneFleet._grain_to_bed(sim, below, 2e-3)
+    def over(x, y, yaw):  # the bucket width along the bed: cad_wl's is wider than the bed
+        c, s = np.cos(yaw + np.pi / 2), np.sin(yaw + np.pi / 2)
+        R = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+        e = R @ np.array([geom.edge_xz[0], 0.0, geom.edge_xz[1]])
+        return BucketPose(np.array([x, y, 4.0]) - e, R, np.array([30.0, 0.0, 0.0]))
+    for tr in sim.trucks:
+        T, spec = tr.T, tr.spec
+        yaw = np.arctan2(T[1, 0], T[0, 0])
+        assert sink(0.4, geom, over(T[0, 3], T[1, 3], yaw)) == pytest.approx(0.4)
+        assert to_bed(T[:3, 3] + [0.0, 0.0, spec.floor_z + 0.1], 2e-3) is True
+        assert tr.load.volume == pytest.approx(0.402)
+        beside = T[:3, 3] + 4.0 * T[:3, 1]
+        assert to_bed(beside, 2e-3) is False
+        assert to_bed(T[:3, 3] + [0.0, 0.0, spec.floor_z - 0.5], 2e-3) is False  # fell through
+    assert offered == [] and g.log["to_bed"] == {"truck_a": 1, "truck_b": 1}
+    far = sim.trucks[0].T[:3, 3] + 10.0 * sim.trucks[0].T[:3, 1]
+    assert min(np.linalg.norm(far - tr.T[:3, 3]) for tr in sim.trucks) > 8.0
+    assert sink(0.4, geom, over(far[0], far[1], 0.0)) == pytest.approx(0.1)
+    (out, v), = offered
+    assert out == 0.4 and np.all(v == 0)
+    g.restart(sim.terrain)
+    assert g.log["to_bed"] == {}
 
 
 # ---------------------------------------------------------------- Genesis (host CPU)
@@ -278,42 +278,11 @@ def test_spawn_hooks_drop_a_pose_jump_velocity():
     assert np.linalg.norm(jump.velocity) > POOL_JUMP_SPEED
 
 
-def _in_bucket_point(geom) -> np.ndarray:
-    n_in, _ = opening_inward(geom)
-    mid = (np.asarray(geom.edge_xz) + np.asarray(geom.lip_xz)) / 2
-    p = mid + 0.5 * n_in
-    return np.array([p[0], 0.0, p[1]])
-
-
-def test_pose_jump_carries_every_grain_in_that_bucket_whoever_spawned_it():
-    """_carry_grains: the jumping tool's proxy is re-posed through whatever its bucket holds,
-    so every active grain inside it moves along, the other tool's grains included; grains
-    outside the bucket and parked grains stay."""
-    from coaria.backends.fleet_own_scene import OwnSceneFleet, _new_pool_log
-    geom = MODELS["cad_wl"].bucket
-    pin = _in_bucket_point(geom)
-    pos = np.array([pin, pin + [0.0, 0.1, 0.0], [5.0, 5.0, 3.0], pin])
-    moved = {}
-
-    def set_pos(p, links):
-        moved.update({int(k): np.asarray(v) for k, v in zip(links, p)})
-    solver = SimpleNamespace(get_links_pos=lambda links: pos[links], set_base_links_pos=set_pos)
-    pool = SimpleNamespace(active=np.array([True, True, True, False]),
-                           owner=np.array([1, 0, 1, 1]), links=np.arange(4))
-    sim = SimpleNamespace(pool=pool, pool_log=_new_pool_log(), _tool_geom=lambda name: geom,
-                          scene=SimpleNamespace(sim=SimpleNamespace(rigid_solver=solver)))
-    T_a, T_b = np.eye(4), np.eye(4)
-    T_b[:3, 3] = [0.0, 0.0, 0.13]
-    assert OwnSceneFleet._carry_grains(sim, "loader", T_a, T_b) is T_b
-    assert sorted(moved) == [0, 1]  # loader grain 0 and excavator grain 1; not 2 (outside), 3
-    np.testing.assert_allclose(moved[1], pos[1] + [0.0, 0.0, 0.13])
-    assert sim.pool_log["tool_jumps"] == 1 and sim.pool_log["carried"] == 2
-
-
-def test_pool_update_gives_the_cutting_edge_velocity():
-    """_pool_update hands update_tools each bucket's cutting-edge velocity (as genesis_wl and
-    the terrain's spawn hooks do), not the link origin's: a pure rotation about the origin."""
-    from coaria.backends.fleet_own_scene import OwnSceneFleet, _new_pool_log
+def test_grain_update_gets_the_cutting_edge_velocity():
+    """`GrainPool.update_tools` gets each bucket's cutting-edge velocity (as the terrain's spawn
+    hooks do), not the link origin's: a pure rotation about the origin."""
+    from coaria.backends.machine_scene import MachineSceneConfig
+    from coaria.backends.scene_grains import SceneGrains
     geom = MODELS["cad_wl"].bucket
     e = np.array([geom.edge_xz[0], 0.0, geom.edge_xz[1]])
 
@@ -322,17 +291,21 @@ def test_pool_update_gives_the_cutting_edge_velocity():
         T = np.eye(4)
         T[:3, :3] = [[c, 0, s], [0, 1, 0], [-s, 0, c]]
         return T
-    got = []
-    pool = SimpleNamespace(update_tools=lambda tools, dt: got.append(tools), active_volume=0.0)
-    cur = [rot_y(0.0)]
-    sim = SimpleNamespace(pool=pool, pool_log=_new_pool_log(), proxies={}, t=0.0,
-                          terrain=SimpleNamespace(dynamic_volume=0.0), _tool_prev={},
-                          _tool_geom=lambda name: geom, _tool_T=lambda name: cur[0])
-    OwnSceneFleet._pool_update(sim, 0.05)
-    cur[0] = rot_y(0.05)
-    OwnSceneFleet._pool_update(sim, 0.05)
+    got, cur = [], [rot_y(0.0)]
+    unit = SimpleNamespace(tool_geometry=geom, tool_T=lambda: cur[0])
+    members = [SimpleNamespace(name=n, kind=k, dynamic=True, bed=None, unit=unit)
+               for n, k in (("a", "excavator"), ("push", "dozer"), ("b", "wheel_loader"))]
+    g = SceneGrains(MachineSceneConfig(), 4, members, MATERIALS["soil"])
+    g.pool = SimpleNamespace(update_tools=lambda tools, dt: got.append((tools, dt)),
+                             active_volume=0.0, reset=lambda: None)
+    g.restart(SimpleNamespace(spill_sink=None, dynamic_volume=0.0))
+    for k in range(g.every + 1):  # at 20 Hz: in tick 0 and in the last one
+        cur[0] = rot_y(0.05 * k / g.every)
+        g.after_step()
+    (first, dt), (second, _) = got
+    assert dt == pytest.approx(0.05) and list(first) == list(second) == [0, 2]  # not the blade
     want = (rot_y(0.05)[:3, :3] @ e - e) / 0.05
-    for o in (0, 1):
-        assert np.all(got[0][o][1].velocity == 0)
-        np.testing.assert_allclose(got[1][o][1].velocity, want, atol=1e-12)
-    assert np.linalg.norm(want) > 0.1  # the origin did not move: the old rule gave 0
+    for o in (0, 2):
+        assert np.all(first[o][1].velocity == 0)
+        np.testing.assert_allclose(second[o][1].velocity, want, atol=1e-12)
+    assert np.linalg.norm(want) > 0.1  # the origin did not move

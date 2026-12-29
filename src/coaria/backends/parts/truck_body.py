@@ -1,5 +1,5 @@
-"""Dump truck as a rigid body (`DumpTruck`) and the display values of the CAD truck
-wheels, shared by the fleet and the dynamic site truck.
+"""Dump truck as a rigid body (`DumpTruck`), which the dynamic site truck
+(`site_physical.PhysicalSiteTruck`) builds on, and the display values of the CAD truck wheels.
 
 No Genesis import: the entity is handed in (`DumpTruck.attach`).
 """
@@ -175,7 +175,7 @@ class DumpTruck:
 def cad_truck_wheel_q(tr: DumpTruck, spin_idx: list, susp_idx: list) -> tuple[list, list]:
     """Display values (q, dof indices) of the CAD truck wheels from the simulated truck: wheel
     angles and the suspension travel (display q = simulated q - design compression; the CAD
-    geometry is the design ride height). Shared by the fleet and the physical site truck."""
+    geometry is the design ride height)."""
     e = tr.entity
     q = list(_np(e.get_dofs_position(tr.wheel_dofs)))
     idx = list(spin_idx)

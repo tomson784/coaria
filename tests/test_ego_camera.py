@@ -261,7 +261,7 @@ def test_wheel_loader_frames_carry_acquisition_stamps():
         def __init__(self):
             self.cams = {"ego": None}
 
-        def render(self, poses, sync_scene):
+        def render(self, poses):
             seen.append(poses)
             return {"ego": rgb}
     be.vis = _Vis()

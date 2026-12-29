@@ -8,8 +8,8 @@ np = pytest.importorskip("numpy")
 pytest.importorskip("trimesh")
 
 from coaria.backends.genesis_fleet import KinematicLoader, KinematicLoaderConfig
+from coaria.backends.genesis_site import SiteSimulator
 from coaria.backends.genesis_wl import GenesisWheelLoaderBackend
-from coaria.backends.site_own_scene import OwnSceneSite
 from coaria.backends.site_scenarios import build_scenario
 from coaria.robots.cad_models import CAD_MODELS
 from coaria.terrain.heightfield import MATERIALS, BucketPose, HeightfieldTerrain, StepReport
@@ -22,7 +22,7 @@ def _needs(machine):
 
 def _site(machine, **kw):
     _needs(machine)
-    return OwnSceneSite(build_scenario(machine, grain_pool=0, **{"motion": "kinematic", **kw})[0])
+    return SiteSimulator(build_scenario(machine, grain_pool=0, **{"motion": "kinematic", **kw})[0])
 
 
 def _edge(T, g):
@@ -33,37 +33,18 @@ def _edge(T, g):
 @pytest.mark.parametrize("motion", ["kinematic", "dynamic"])
 def test_site_tool_occupies_no_cells_while_the_t0_tool_is_off(machine, motion):
     sim = _site(machine, motion=motion)
+    u, t = sim.unit, sim.terrain
     if motion == "dynamic":
         nothing = lambda *a, **k: None
-        sim._phys = SimpleNamespace(roles=(), reaction=nothing, command=nothing,
-                                    update_support=nothing)
-    tick = sim._tick_once if motion == "kinematic" else sim.crawler_pre
-    t = sim.terrain
+        u.phys = SimpleNamespace(roles=(), reaction=nothing, command=nothing)
     cells = np.ones(t.height.shape, bool)
     t.blocked, t.shove_blocked, t.shove_hold, t.blade_v = cells, cells, True, np.ones(3)
     t.payload_volume = 0.1
-    sim.t0_tool_off = lambda: True
-    tick()
+    u.tool_off = lambda: True
+    u.tick(u.dt, 0, t)
     assert t.blocked is None and t.shove_blocked is None and t.blade_v is None
     assert t.shove_hold is False and t.payload_volume == 0.1
-    assert sim.gt.last.cut_volume == 0.0
-
-
-def test_site_pool_update_gives_the_cutting_edge_velocity():
-    sim = _site("cad_backhoe")
-    got = []
-    sim.pool = SimpleNamespace(update_tools=lambda tools, dt: got.append(tools),
-                               active_volume=0.0)
-    sim.pool_log, sim.proxies, sim._tool_prev = sim._new_pool_log(), {}, None
-    g, link = sim.spec.tool.geometry, sim.spec.tool.link
-    e0 = _edge(sim.link_T(link), g)
-    sim._pool_update(0.05)
-    sim.q[sim.spec.joints["bucket"]] += 0.05
-    e1 = _edge(sim.link_T(link), g)
-    sim._pool_update(0.05)
-    assert np.all(got[0][0][1].velocity == 0)
-    np.testing.assert_allclose(got[1][0][1].velocity, (e1 - e0) / 0.05, atol=1e-12)
-    assert np.linalg.norm(e1 - e0) > 0.01
+    assert u.last.cut_volume == 0.0
 
 
 class _Terrain(HeightfieldTerrain):

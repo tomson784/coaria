@@ -630,7 +630,7 @@ print(digger.schema.named(obs["digger_1"].machine.values, outputs=True))
 - 運動学的な型の機械で粒が当たるのは、バケットとブレードだけです。車体と荷台はすり抜けます。種類 `custom` の機械からは粒が出ません。
 - 山か機械の一部が地形の外にある、機械が山の上に立っている、機械どうしが重なっている、のどれかなら、理由を表示して、始める前に止まります。
 - 機械ごとに LiDAR とセンサーセットを付けられます（下の「機械のセンサー」）。
-- ここでは使えないもの: 粒子、深度画像、Nyx。ROS 2 では場面のブリッジ（[ros2.ja.md](ros2.ja.md) §20）を使います。
+- ここでは使えないもの: 粒子、深度画像。ROS 2 では場面のブリッジ（[ros2.ja.md](ros2.ja.md) §20）を使います。
 
 | オプション | 既定 | 説明 |
 |---|---|---|
@@ -1154,7 +1154,7 @@ sim = FleetSimulator(FleetConfig(cameras=("aerial",), render_quality="balanced")
 while not sim.finished() and sim.t < 400.0:   # 両方のダンプが去ったら finished()
     sim.step()                                 # 1 制御周期（20 Hz）
     img = sim.frames.get("aerial")             # 描画した周期だけ更新される
-ta, tb = sim.trucks                            # DumpTruck: phase, load.volume, T（姿勢）
+ta, tb = sim.trucks                            # FleetTruck: phase, load.volume, T（姿勢）
 ```
 
 `scripts/run_fleet.py` は、終わってから3秒余分に回して、ログと動画を書きます。
@@ -1345,7 +1345,7 @@ ruff check src tests scripts
 | `test_extension_points.py` | 地形の拡張点（`terrain/protocol.py`） |
 | `test_numba_*.py` | numba のカーネルと NumPy の実装の一致（地形はビット単位）、numba がない・`COARIA_*_KERNEL=numpy` のときの NumPy への切り替え |
 | `test_raytracer.py` | レイトレーサに写したメッシュ（色・位置・更新・非表示）。OptiX がなければスキップ。WSL2 では `COARIA_OPTIX_DIR` を付けて実行 |
-| `test_nyx_mirror.py`, `test_nyx_urdf.py` | `--renderer nyx` のメッシュの変換、面の数の枠、2 つのソルバーの連結、使えない組み合わせの拒否（Nyx なしで動く。画像は自動では試験していない） |
+| `test_nyx_mirror.py`, `test_nyx_urdf.py`, `test_nyx_scene.py` | `--renderer nyx` のメッシュの変換、面の数の枠、2 つのソルバーの連結、場面から Nyx へ渡すもの、使えない組み合わせの拒否（Nyx なしで動く。画像は自動では試験していない） |
 
 ---
 

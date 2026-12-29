@@ -3,8 +3,8 @@ for every scene: a tool's spill (`spill_into_beds`), a grain (`grain_into_bed`),
 of the load (`settle_bed`) and the pour of a tipped bed (`pour_tipped`). No Genesis import.
 
 A bed is anything with `T` (frame of the load in the world, 4 x 4), `load` (`VesselLoad`) and
-`spec` (`DumpTruckSpec`): a `DumpTruck`, a `Bed` made for the call (both in the truck frame, a
-bed that does not tip), or the `HingedBed` of a truck that tips. What a scene counts, which grain
+`spec` (`DumpTruckSpec`): a `Bed` made for the call (in the truck frame, a bed that does not
+tip), or the `HingedBed` of a truck that tips. What a scene counts, which grain
 hook it offers and how fast its loads relax are arguments."""
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ POUR_RATE = 1.8  # m3/s per rad beyond POUR_TIP
 
 
 class Bed(NamedTuple):
-    """Truck bed of a scene without a `DumpTruck`."""
+    """Truck bed that does not tip, in the frame of its truck."""
     T: np.ndarray
     load: VesselLoad
     spec: DumpTruckSpec

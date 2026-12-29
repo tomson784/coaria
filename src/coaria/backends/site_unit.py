@@ -3,9 +3,8 @@ pose and tick of ONE excavator, dozer, dump truck or custom machine. `KinematicS
 them in the kinematic motion model; in the dynamic one `CrawlerUnit` is an excavator, dozer or
 custom machine and `TruckUnit` a dump truck. `make_site_unit` picks the class.
 
-The host (`machine_scene.MachineScene`; for Nyx `site_own_scene.OwnSceneSite`,
-and `fleet_own_scene.OwnSceneFleet` for its excavator) owns the rest: terrain, bed load, conveyor,
-grains, particles, cameras, `scene.step`, the tick. No Genesis import at module level."""
+The host (`machine_scene.MachineScene`) owns the rest: terrain, bed load, conveyor, grains,
+particles, cameras, `scene.step`, the tick. No Genesis import at module level."""
 from __future__ import annotations
 
 import time

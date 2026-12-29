@@ -199,15 +199,15 @@ On expiry:
 |---|---|---|---|---|---|
 | `mock` | `backends/mock.py` | None (toy state transitions) | `Action` | None | None |
 | `mock_machine` | `backends/mock_machine.py` | None. Drive model (`machines.wheel_loader`) + point-mass velocity + integration of joint angles | `MachineCommand` | None | None |
-| `genesis_wl` | `backends/genesis_wl.py`, `backends/wl_scene.py` | One wheel loader, with a parked dump truck if wanted: a `machine_scene` with one machine. Nyx runs in a scene of its own (`backends/wl_own_scene.py`). The default dynamic variant (`motion="dynamic"`): Genesis rigid bodies (wheel loader, wheel support boxes, grain pool, truck box). The kinematic variant (`motion="kinematic"`) sets the body and joint poses directly from the commands. There is also an experimental particle patch (`granular`, [granular_entities.md](granular_entities.md)) | `Action`, `MachineCommand` (`control_mode="machine"`, §11.1), joint commands (`control_mode="joint"`) | T0 | sync / async (worker) / deferred |
-| `genesis_site` | `backends/genesis_site.py`, `backends/site_scene.py` | One excavator, dozer or dump truck: a `machine_scene` with one machine. Nyx runs in a scene of its own (`backends/site_own_scene.py`). The default dynamic variant (`motion="dynamic"`): Genesis rigid bodies (`backends/site_physical.py`). No machine physics in the kinematic variant (`motion="kinematic"`; Genesis renders, and steps only for the rigid grain pool or particles) | Provisional `SiteDriveCommand` (`robots/site_commands.py`). Per-joint commands (`SiteJointCommand`) in `backends/site_joint.py` | T0 + rigid grains (default of `run_site.py`; `--grains 0` for T0 only) | sync / deferred / split |
-| `genesis_fleet` | `backends/genesis_fleet.py`, `backends/fleet_scene.py` | An excavator, a wheel loader and two dump trucks: a `machine_scene` with four machines, on the ground and between the walls of the quarry. Nyx runs in a scene of its own (`backends/fleet_own_scene.py`). The dump trucks are always Genesis rigid bodies; the excavator and the wheel loader too in the default dynamic variant (`motion="dynamic"`; `backends/site_physical.py`, `backends/fleet_physical.py`), while `motion="kinematic"` moves both kinematically. Rigid grains by default | Excavator: provisional `SiteDriveCommand`. Wheel loader: `Action`. Dump trucks: wheel speeds (`SiteJointCommand`) | T0 (shared) + rigid grains (`--grains 0` for T0 only) | sync / deferred |
+| `genesis_wl` | `backends/genesis_wl.py`, `backends/wl_scene.py` | One wheel loader, with a parked dump truck if wanted: a `machine_scene` with one machine. The default dynamic variant (`motion="dynamic"`): Genesis rigid bodies (wheel loader, wheel support boxes, grain pool, truck box). The kinematic variant (`motion="kinematic"`) sets the body and joint poses directly from the commands. There is also an experimental particle patch (`granular`, [granular_entities.md](granular_entities.md)) | `Action`, `MachineCommand` (`control_mode="machine"`, §11.1), joint commands (`control_mode="joint"`) | T0 | sync / async (worker) / deferred |
+| `genesis_site` | `backends/genesis_site.py`, `backends/site_scene.py` | One excavator, dozer or dump truck: a `machine_scene` with one machine. The default dynamic variant (`motion="dynamic"`): Genesis rigid bodies (`backends/site_physical.py`). No machine physics in the kinematic variant (`motion="kinematic"`; Genesis renders, and steps only for the rigid grain pool or particles) | Provisional `SiteDriveCommand` (`robots/site_commands.py`). Per-joint commands (`SiteJointCommand`) in `backends/site_joint.py` | T0 + rigid grains (default of `run_site.py`; `--grains 0` for T0 only) | sync / deferred / split |
+| `genesis_fleet` | `backends/genesis_fleet.py`, `backends/fleet_scene.py` | An excavator, a wheel loader and two dump trucks: a `machine_scene` with four machines, on the ground and between the walls of the quarry. The dump trucks are always Genesis rigid bodies; the excavator and the wheel loader too in the default dynamic variant (`motion="dynamic"`; `backends/site_physical.py`, `backends/fleet_physical.py`), while `motion="kinematic"` moves both kinematically. Rigid grains by default | Excavator: provisional `SiteDriveCommand`. Wheel loader: `Action`. Dump trucks: wheel speeds (`SiteJointCommand`) | T0 (shared) + rigid grains (`--grains 0` for T0 only) | sync / deferred |
 | `machine_scene` | `backends/machine_scene.py` | Any number of named machines, each with its own motion model. The machines in the default dynamic motion model are Genesis rigid bodies in a scene for physics only (`backends/scene_physics.py`, on the CPU by default, on the GPU with `device="gpu"`); the pictures come from a scene of their own (`backends/scene_view.py`). Rigid grains are optional and shared by all machines (`backends/scene_grains.py`). Experimental: one machine can turn material into particles, on the GPU (`backends/scene_particles.py`). Each machine can have LiDARs and a sensor suite (`backends/scene_sensors.py`). A belt conveyor is optional (`backends/parts/conveyor.py`). With only kinematic machines and without grains, particles, cameras and viewer, Genesis is not loaded | Joint-level `MachineCommand` for each machine | T0 (shared) | sync / deferred / split |
 
 Notes:
 
 - `genesis_wl` satisfies the `RobotBackend` / `SimulationBackend` protocols (`connect`, `disconnect`, `observe`, `send_action`, `reset`, `step`). `genesis_site` and `genesis_fleet` are demo simulators and do not have the form of these protocols (`SiteSimulator.send/step`, `FleetSimulator.step`).
-- Machine units: a unit (`backends/parts/unit.py`) holds one machine: its pose, joints, command targets, tool pose and, in the dynamic variant, its simulated body. The host (`MachineScene`; with a scene of their own `OwnSceneLoader`, `OwnSceneSite`, `OwnSceneFleet`) holds the rest (terrain, grains, particles, bed load, sensors, `scene.step`, clock) and passes the terrain to the unit.
+- Machine units: a unit (`backends/parts/unit.py`) holds one machine: its pose, joints, command targets, tool pose and, in the dynamic variant, its simulated body. The host (`MachineScene`) holds the rest (terrain, grains, particles, bed load, sensors, `scene.step`, clock) and passes the terrain to the unit.
   - `genesis_wl`: the one unit of its `MachineScene`: `KinematicLoader` or `DynamicLoader` (`parts/loader_kinematics.py`, `parts/loader_dynamics.py`).
   - `genesis_site`: the one unit of its `MachineScene`: `KinematicSiteUnit`, `CrawlerUnit` or `TruckUnit`, chosen by `make_site_unit` (`backends/site_unit.py`).
   - `genesis_fleet`: the four units of its `MachineScene`: the excavator and the dump trucks (`TruckUnit`) from `make_site_unit`, the wheel loader as `KinematicLoader` or `PhysicalLoader` (`backends/fleet_physical.py`).
@@ -269,16 +269,12 @@ After the last tick, in async mode the arrived frame is received (`poll`), and `
   - These values are provisional and are not machine values.
 - With `control_mode="machine"`, `_apply_machine` is called instead of `_apply_action` (§11.1). With `"joint"`, it is `_apply_joint`.
 - The simulated bodies and the drawn ones are in two Genesis scenes (§5.3, `machine_scene`). The backend runs the command, `_terrain_tick` and `_update_support` itself, and `MachineScene.advance` calls them in the order above. Without simulated bodies, grains, particles, cameras and viewer, Genesis is not loaded.
-- With Nyx (`wl_own_scene.OwnSceneLoader`), physics and pictures use one Genesis scene. The order is the same.
 - The coupling between terrain and Genesis is a single external force (wrench). The pile is not a Genesis collider; only the wheels rest on the support boxes.
 
 ### 5.3 `genesis_site` and `genesis_fleet`
 
 - `genesis_site` (`SiteSimulator.step`): the physics ticks of a `MachineScene` with one machine (`MachineScene.advance`, below), then the pictures if they are due.
-- `genesis_site` with Nyx (`site_own_scene.OwnSceneSite`): one Genesis scene for the physics and the pictures. Kinematic variant (`_tick_once`): integrate travel and joints → place the body on the height field → tool pose → `interact` → local relaxation → truck bed (dump truck cad_truck) → global relaxation at 20 Hz. With the rigid grain pool (default of `run_site.py`), the tool proxies are then moved and `scene.step` is called; without it, Genesis is not stepped. Rendering is done in the same process at the camera rate.
-  - Dynamic variant (`_tick_dynamic`): tool and terrain at the pose of the last step → apply the reaction to the tool, turn the command into wheel / roller and joint targets → truck bed (dump truck) → global relaxation at 20 Hz → move the support boxes / plates → `scene.step` → read the machine's pose and joints.
 - `genesis_fleet` (`FleetSimulator.step`, every control period): dispatch signals and policies (`FleetDirector` in `policies/fleet_demo.py`), which give the commands of the four machines → the physics ticks of a `MachineScene` (`MachineScene.advance`, below) → the pictures if there are cameras.
-  - With Nyx (`fleet_own_scene.OwnSceneFleet`): one Genesis scene for the physics and the pictures. The order within a tick depends on the motion model. Kinematic: truck wheel commands → `scene.step` → read truck poses → excavator → wheel loader. Dynamic: truck wheel commands → excavator → wheel loader → `scene.step` → read the state of all four. The truck beds are relaxed every 5 ticks.
 - `machine_scene` (`MachineScene._tick`): the commands of all machines → each machine in the order of the configuration: motion, then its tool on the terrain (what it spills over a truck bed goes there) → the conveyor → the loads of the truck beds: pour, relaxation → global relaxation at 20 Hz, which leaves out the cells occupied by any tool → with dynamic machines, grains or particles: the plates under the tracks and the boxes under the wheels, the tool proxies and the cohesion of the grains, `scene.step`, then the poses are read, and at 20 Hz the grains at rest and the settled particles go back → clock → distance between machines at 10 Hz → rendering at the camera rate → sensor suites and LiDARs that are due. `SimClock` and the command rules (`CommandSlot`) are in `coaria.core`; `MachinePort` and `SceneBackend` (`core/interfaces.py`) describe the machine and the scene.
 
 ## 6. Processes and threads
@@ -424,7 +420,7 @@ Images are drawn by the Genesis 1.5.0 rendering system. COARIA passes display me
 
 ### 8.5 Nyx (experimental)
 
-Nyx is a Genesis plugin (`gs-nyx-plugin`), a Vulkan GPU path tracer. The wheel loader (`run_dig.py`, `run_truck_loading.py`), the scenes with one backhoe, bulldozer or dump truck (`run_site.py`: `cad_backhoe`, `cad_backhoe20`, `cad_dozer`, `cad_truck`) and the fleet (`run_fleet.py`) offer it with `--renderer nyx` (quality `balanced`, the default, or `camera`). The rasterizer stays the default renderer.
+Nyx is a Genesis plugin (`gs-nyx-plugin`), a Vulkan GPU path tracer. The wheel loader (`run_dig.py`, `run_truck_loading.py`), the scenes with one backhoe, bulldozer or dump truck (`run_site.py`: `cad_backhoe`, `cad_backhoe20`, `cad_dozer`, `cad_truck`), the fleet (`run_fleet.py`) and the scenes with any machines at any place (`run_scene.py`) offer it with `--renderer nyx` (quality `balanced`, the default, or `camera`). The rasterizer stays the default renderer.
 
 - **Environment**: native Linux and a GPU with the Vulkan ray tracing extensions. It cannot be used on WSL2 (the only visible device is llvmpipe, and Mesa dozen has no ray tracing extensions). The plugin needs numpy below 2.4 while COARIA pins 2.5.5, so it goes into a venv of its own. There is also a Docker image ([manual.md §2.6](manual.md#26-nyx-in-docker-experimental)).
 
@@ -437,34 +433,35 @@ Nyx is a Genesis plugin (`gs-nyx-plugin`), a Vulkan GPU path tracer. The wheel l
   ```
 
 - **Display meshes**: Nyx does not draw debug meshes. `NyxMirror` (`backends/nyx_mirror.py`, same `set` as `RayTraceMirror`) borrows one of the dynamic mesh slots that the plugin uses for fluid surfaces, shared by the terrain tiles, the loads and the scenery. Its number of triangles is fixed at build time; more raises `ValueError`.
-- **Machine**: Nyx addresses the parts of a URDF by link name only and draws a link with several visuals incompletely, so every visual is passed as an instance of its own. The physics scene is unchanged (14 s of `cad_wl` digging, and the four machines of `run_site.py` and the fleet with kinematic motion, dynamic motion and the rigid grain pool: every logged column except the wall times, and the final terrain, equal those with the rasterizer). Colours are converted from sRGB to linear values.
-- **Machines that are only drawn**: with `--motion dynamic` the display machine of `run_site.py`, and always most machines of the fleet, are in the Kinematic solver, but the plugin reads the rigid solver only. `NyxMirror` shows both as one. Rigid grains not in use are hidden below the floor.
-- **Refused** (`ValueError`): particles, the viewer and depth cameras; for the wheel loader also kinematic motion, the rigid grain pool and `async` rendering; for `run_site.py` also `split` rendering.
+- **Machine**: Nyx addresses the parts of a URDF by link name only and draws a link with several visuals incompletely, so every visual is passed as an instance of its own. The physics scene is unchanged (14 s of `cad_wl` digging, and the four machines of `run_site.py`, the fleet and four machines in `run_scene.py`, each with kinematic motion, dynamic motion and the rigid grain pool: every logged column except the wall times equals that with the rasterizer). Colours are converted from sRGB to linear values.
+- **Machines that are only drawn**: the drawn machines are in the Kinematic solver, but the plugin reads the rigid solver only. `NyxMirror` shows both as one. Rigid grains not in use are hidden below the floor.
+- **Refused** (`ValueError`): particles, the viewer and depth cameras; for `run_dig.py` and `run_truck_loading.py` also `async` rendering; for `run_site.py` and `run_scene.py` also `split` rendering.
 - **Image time**: images are read at once even with `deferred`, so `frames` holds the image one camera tick newer than `deferred` with the rasterizer (its acquisition stamp is right).
+- **Reset**: the image right after a reset that follows digging does not equal the first image pixel by pixel (mean difference 0.1 to 0.2 of 255 at 640x360, in dots along the outlines of objects and shadows). No soil or load remains in it.
 - **Version and license**: it depends on plugin internals, so only 0.1.12 is accepted. No license statement was found in the PyPI packages of `gs-nyx` and `gs-nyx-plugin` 0.1.12. COARIA does not contain them; users install them. Do not distribute the Docker image with Nyx in it.
-- **Look**: the sun intensity was set by eye and is provisional. A thin dashed black line can appear at the foot of a pile (presumably a shadow, because the drawn terrain lies 2 cm above the floor; not fixed).
+- **Look**: the sun intensity was set by eye and is provisional. A thin dashed black line can appear at the foot of a pile (presumably a shadow, because the drawn terrain lies 2 cm above the floor; not fixed). Thin black lines can also appear on the distant floor (cause not investigated). Parts about one pixel wide, such as antennas, are drawn broken or not at all.
 - **Cache**: the plugin writes `__nyx_cache__/` into the working directory (134 MB here, in `.gitignore`). It is made again when deleted.
 - **Environment variables**: in a shell that has sourced ROS 2, use `env -u LD_LIBRARY_PATH PYTHONNOUSERSITE=1` (and only `src` in `PYTHONPATH`), so that the ROS Python packages and libraries do not mix with the venv.
 - **Not checked**: the ROS 2 bridge, other GPUs and drivers, `--device gpu`.
 
-Measured (2026-12-26, Ubuntu 24.04, RTX 2080 Ti, driver 580.196.07, physics on the CPU, `cad_wl` digging soil, 640x360, `balanced`, `deferred`, one control step = 50 ms, no ROS, 13 s after the first second):
+Measured (2026-12-29, Ubuntu 24.04, RTX 2080 Ti, driver 580.196.07, physics on the CPU, `cad_wl` digging soil, 640x360, `balanced`, `deferred`, one control step = 50 ms, no ROS, 13 s after the first second):
 
 | Renderer | Cameras | LiDAR | RTF | Control step, median | of which render | Steps over 50 ms |
 |---|---|---|---|---|---|---|
-| nyx (16 spp) | ego | none | 1.10 | 45.3 ms | 13.7 ms | 32 % |
-| nyx (16 spp) | ego | roof | 1.08 | 45.9 ms | 14.0 ms | 37 % |
-| nyx (16 spp) | ego, chase | none | 0.89 | 55.7 ms | 24.0 ms | 72 % |
-| rasterizer | ego | none | 1.16 | 43.2 ms | 8.4 ms | 27 % |
-| rasterizer | ego | roof | 1.14 | 43.5 ms | 8.9 ms | 29 % |
+| nyx (16 spp) | ego | none | 1.10 | 42.6 ms | 14.6 ms | 39 % |
+| nyx (16 spp) | ego | roof | 1.09 | 43.5 ms | 14.6 ms | 40 % |
+| nyx (16 spp) | ego, chase | none | 0.89 | 53.7 ms | 25.4 ms | 53 % |
+| rasterizer | ego | none | 1.17 | 39.5 ms | 10.4 ms | 25 % |
+| rasterizer | ego | roof | 1.15 | 39.5 ms | 10.2 ms | 27 % |
 
 RTF of the backhoes, the bulldozer and the dump truck (same PC, `run_site.py`, one ego camera, 60 rigid grains, crushed_stone, 640x360, `balanced`, `deferred`, no ROS or LiDAR, the first 10 s, one run each):
 
 | Machine | kinematic, nyx | kinematic, rasterizer | dynamic, nyx | dynamic, rasterizer |
 |---|---|---|---|---|
-| `cad_backhoe` | 1.38 | 1.56 | 1.09 | 1.20 |
-| `cad_backhoe20` | 1.25 | 1.34 | 0.99 | 1.08 |
-| `cad_dozer` | 1.27 | 1.44 | 1.12 | 1.22 |
-| `cad_truck` | 1.97 | 2.80 | 1.64 | 2.04 |
+| `cad_backhoe` | 1.38 | 1.57 | 1.09 | 1.18 |
+| `cad_backhoe20` | 1.23 | 1.37 | 0.99 | 1.06 |
+| `cad_dozer` | 1.26 | 1.37 | 0.93 | 1.01 |
+| `cad_truck` | 2.06 | 3.07 | 1.82 | 2.55 |
 
 The 10 s of the truck are the approach only, before loading.
 
@@ -472,8 +469,8 @@ RTF of the fleet (same PC, `run_fleet.py`, backhoe, wheel loader and two dump tr
 
 | Cameras | kinematic, nyx | kinematic, rasterizer | dynamic, nyx | dynamic, rasterizer |
 |---|---|---|---|---|
-| 1 (ego_loader) | 0.83 | 0.91 | 0.63 | 0.71 |
-| 4 (ego_loader, ego_excavator, ego_truck_a, overview) | 0.54 | 0.74 | 0.46 | 0.59 |
+| 1 (ego_loader) | 0.85 | 0.92 | 0.67 | 0.72 |
+| 4 (ego_loader, ego_excavator, ego_truck_a, overview) | 0.55 | 0.74 | 0.46 | 0.59 |
 
 The render time alone is measured by `scripts/bench_render_methods.py` (static terrain) and `scripts/bench_nyx_mirror.py` (the whole mesh updated every frame).
 

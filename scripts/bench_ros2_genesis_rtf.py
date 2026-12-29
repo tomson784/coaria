@@ -865,7 +865,7 @@ def code_version() -> str:
     # the hosted backends' step / prepare_next_tick and the machine-I/O wrapper
     for rel in ("src/coaria/machine_io/backend.py", *(f"src/coaria/backends/{n}.py" for n in (
             "genesis_wl", "machine_scene", "scene_grains", "scene_physics", "scene_view",
-            "wl_own_scene", "wl_render_worker", "wl_scene", "wl_visuals"))):
+            "wl_render_worker", "wl_scene", "wl_visuals"))):
         f = root / rel
         if f.is_file():
             h.update(rel.encode() + b"\0" + f.read_bytes())

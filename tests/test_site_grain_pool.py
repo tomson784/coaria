@@ -8,13 +8,15 @@ truck pour spawn (placement, volume taken from the flow, ledger exact). The last
 episodes in Genesis (host CPU backend; skipped without Genesis).
 """
 
+from types import SimpleNamespace
+
 import pytest
 
 np = pytest.importorskip("numpy")
 pytest.importorskip("trimesh")
 
 from coaria.backends.genesis_site import SITE_GRANULAR_SCENES, SITE_POOL_MACHINES, SiteSimulator
-from coaria.backends.site_own_scene import OwnSceneSite
+from coaria.backends.parts.grain_sources import blade_grains, pour_grains
 from coaria.backends.site_scenarios import build_scenario
 from coaria.terrain.heightfield import MATERIALS
 from coaria.terrain.protocol import ledger_errors
@@ -85,17 +87,14 @@ def test_truck_conveyor_scenario_runs_with_every_material(material):
 
 
 # ---------------------------------------------------------------- spawn rules (stub pool)
-def _own_scene_site(machine):
-    return OwnSceneSite(_sim(machine, grain_pool=0)[0].cfg)
-
-
 def _stub_pool(sim, n=16, rate=1000.0):
-    """GrainPool without a scene on `sim` (the attributes __init__ / post_build would set)."""
-    from coaria.backends.genesis_fleet import POOL_JUMP_SPEED, _calm_pose
+    """GrainPool without a scene on the terrain of `sim` (the attributes __init__ / post_build
+    would set)."""
     from coaria.backends.genesis_wl import GrainPool, new_pool_stats
     sim.cfg.grain_spawn_rate = rate
     p = object.__new__(GrainPool)
-    p.be, p.n, p.grain = sim, n, sim.material.grain
+    p.be = SimpleNamespace(cfg=sim.cfg, terrain=sim.terrain, _tick=0)
+    p.n, p.grain = n, sim.material.grain
     p.radius = np.linspace(0.03, 0.05, n)
     p.vol = np.full(n, 2e-4)
     p.links = np.arange(n)
@@ -109,14 +108,11 @@ def _stub_pool(sim, n=16, rate=1000.0):
     p.placed = []
     p._set = lambda idx, pos, vel: p.placed.append((np.asarray(idx), np.asarray(pos),
                                                     np.asarray(vel)))
-    sim.pool = p
-    sim._calm, sim._jump_speed = _calm_pose, POOL_JUMP_SPEED
-    sim._lip_prev = None
     return p
 
 
-def test_blade_sink_spawns_ahead_of_the_moldboard_and_keeps_the_ledger():
-    sim = _own_scene_site("cad_dozer")
+def test_blade_grains_spawn_ahead_of_the_moldboard_and_keep_the_ledger():
+    sim, _ = _sim("cad_dozer")
     pool = _stub_pool(sim)
     t = sim.terrain
     g = sim.spec.tool.geometry
@@ -125,7 +121,7 @@ def test_blade_sink_spawns_ahead_of_the_moldboard_and_keeps_the_ledger():
     pose = BucketPose(T[:3, 3], T[:3, :3], np.array([0.8, 0.0, 0.0]))
     v0 = t.total_volume()
     dv = 0.01
-    taken = sim._blade_sink(dv, g, pose)
+    taken = blade_grains(pool, dv, g, pose)
     assert 0 < taken <= sim.cfg.grain_cut_fraction * dv + 1e-15
     assert t.dynamic_volume == pytest.approx(taken)
     assert t.total_volume() == pytest.approx(v0 + taken)  # the caller removed dv from height
@@ -139,21 +135,27 @@ def test_blade_sink_spawns_ahead_of_the_moldboard_and_keeps_the_ledger():
 
 
 def test_pour_grains_leave_the_rear_lip_and_only_take_from_the_pour():
-    sim = _own_scene_site("cad_truck")
+    sim, _ = _sim("cad_truck")
     pool = _stub_pool(sim)
     t = sim.terrain
     V = sim.vessel_T()
     Rv = V[:3, :3]
     lip = V[:3, 3] + Rv @ np.asarray(sim.spec.extra["vessel_lip"])
-    out = 0.005
-    taken = sim._pour_grains(out, Rv, lip)
+    out, v_lip, y = 0.005, np.array([0.0, 0.0, -0.3]), sim.spec.extra["vessel_box"][1]
+    taken = pour_grains(pool, out, Rv, lip, v_lip, y)
     assert 0 < taken <= sim.cfg.grain_cut_fraction * out + 1e-15
     assert t.dynamic_volume == pytest.approx(taken)
     _, pos, vel = pool.placed[-1]
     back = Rv @ np.array([-1.0, 0.0, 0.0])
     assert np.all((pos - lip) @ back > 0.15)  # behind the lip, outside the bed
-    assert np.all(vel @ back > 0.5)
-    assert sim._pour_grains(0.0, Rv, lip) == 0.0
+    assert np.all(vel @ back > 0.5) and np.allclose(vel[:, 2], -0.3)
+    assert pour_grains(pool, 0.0, Rv, lip, v_lip, y) == 0.0
+
+
+def test_grains_over_the_bed_of_a_site_truck_go_to_the_terrain():
+    sim, _ = _sim("cad_truck", grain_pool=8)
+    at = sim.vessel_T() @ [2.3, 0.0, 0.8, 1.0]
+    assert sim._host._grains._to_bed(at[:3], 1e-3) is False and sim.vessel.volume == 0.0
 
 
 # ---------------------------------------------------------------- Genesis (host CPU)

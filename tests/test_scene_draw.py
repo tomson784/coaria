@@ -7,14 +7,9 @@ import pytest
 np = pytest.importorskip("numpy")
 pytest.importorskip("trimesh")
 
-from coaria.backends import (
-    fleet_own_scene,
-    marker_inplace,
-    scene_assets,
-    site_own_scene,
-    wl_visuals,
-)
+from coaria.backends import marker_inplace, scene_assets, scene_view, wl_visuals
 from coaria.backends.parts import scene_draw as SD
+from coaria.backends.site_scene import SiteView
 from coaria.rendering.shading import terrain_colors
 from coaria.robots.cad_models import CAD_MODELS
 from coaria.robots.site_machines import site_machine
@@ -57,9 +52,8 @@ def _load(depth=0.6):
 
 @pytest.fixture
 def drawn(monkeypatch):
-    """(key, mesh, T) of every debug mesh drawn or removed. The drawn robots stay where they are."""
+    """(key, mesh, T) of every debug mesh drawn or removed."""
     log = []
-    monkeypatch.setattr(fleet_own_scene, "pose_entities", lambda poses: None)
 
     def replace(scene, dbg, poses, key, mesh, T=None):
         log.append((key, mesh, T))
@@ -75,7 +69,7 @@ def drawn(monkeypatch):
 def calls(monkeypatch):
     """What the scenes pass to the shared steps: name -> [(args, kwargs)], the steps still run."""
     out = {}
-    for host in (fleet_own_scene, site_own_scene, wl_visuals):
+    for host in (scene_view, wl_visuals):
         for name in ("terrain_tile_meshes", "payload_mesh", "payload_heap", "bed_load_mesh"):
             fn = getattr(host, name, None)
             if fn is None:
@@ -157,157 +151,94 @@ def test_bed_load_is_shaded_by_its_depth(speckled):
 
 
 # ---------------------------------------------------------------- what each scene draws
-def _site(machine="cad_backhoe", piles=(1.1, 1.7), vessel=None):
-    _needs(machine)
+def _tool(name, geometry, x, volume=0.0):
+    """A machine at `x` with `volume` in its tool."""
+    return SimpleNamespace(name=name, bed=None, payload_volume=volume, unit=SimpleNamespace(
+        tool_geometry=geometry, tool_T=lambda: _T(x)))
+
+
+def _truck(name, x, load):
+    return SimpleNamespace(name=name, bed=SimpleNamespace(load=load, T=_T(x)))
+
+
+def _view(members=(), piles=(1.1, 1.7), cls=scene_view.SceneView):
     t = _terrain()
-    sim = object.__new__(site_own_scene.OwnSceneSite)
-    pose = BucketPose(np.array([4.0, 0.0, 1.0]), np.eye(3))
-    sim.__dict__.update(
-        scene=None, mirror=None, _dbg={}, _dbg_T={}, terrain=t, material=SOIL, _drawn_rev=-1,
-        cfg=SimpleNamespace(piles=[SimpleNamespace(height=h) for h in piles], conveyor=None),
-        spec=site_machine(machine), quality=SimpleNamespace(terrain_detail=True), vessel=vessel,
-        conveyor=None, conveyor_on=False, _tiles=scene_assets.TerrainTiles(t.height.shape),
-        _h0=t.height.copy(), _noise=_noise(t.height.shape), _fnoise=_noise(t.height.shape, 1),
-        _update_tool=lambda track_velocity=True: pose, vessel_T=lambda: _T(5.0))
-    return sim, t, pose
+    v = object.__new__(cls)
+    v.__dict__.update(
+        scene=None, mirror=None, _drawn={}, _drawn_T={}, _drawn_sig={}, terrain=t, material=SOIL,
+        members=members, cfg=SimpleNamespace(piles=[SimpleNamespace(height=h) for h in piles]),
+        quality=SimpleNamespace(terrain_detail=True), _drawn_rev=-1, _flow=None,
+        _tiles=scene_assets.TerrainTiles(t.height.shape), _h0=t.height.copy(),
+        _noise=_noise(t.height.shape), _fnoise=_noise(t.height.shape, 1))
+    return v
+
+
+def _two_tools(*volumes, **kw):
+    _needs("cad_backhoe", "cad_wl")
+    return _view((_tool("a", site_machine("cad_backhoe").tool.geometry, 1.0, volumes[0]),
+                  _tool("b", MODELS["cad_wl"].bucket, 2.0, volumes[1])), **kw)
 
 
 @pytest.mark.parametrize("piles, peak", [((1.1, 1.7), 1.7), ((), 1.0)])
-def test_site_terrain_tiles(drawn, calls, piles, peak):
-    sim, t, _ = _site(piles=piles)
-    sim._draw()
-    n = len(sim._tiles.tiles)
-    assert [k for k, _, _ in drawn] == [*(f"terrain_{k}" for k in range(n)), "payload"]
-    assert all(T is None for _, _, T in drawn) and drawn[-1][1] is None
+def test_scene_terrain_tiles(drawn, calls, piles, peak):
+    v = _view(piles=piles)
+    v._draw_material()
+    assert [k for k, _, _ in drawn] == [f"terrain_{k}" for k in range(len(v._tiles.tiles))]
+    assert all(T is None for _, _, T in drawn)
     ((terrain, tiles, rgb), kw), = calls["terrain_tile_meshes"]
-    assert terrain is t and tiles is sim._tiles and rgb == SOIL.color
-    assert kw.pop("noise") is sim._noise and kw.pop("fnoise") is sim._fnoise
-    assert kw.pop("h0") is sim._h0
+    assert terrain is v.terrain and tiles is v._tiles and rgb == SOIL.color
+    assert kw.pop("noise") is v._noise and kw.pop("fnoise") is v._fnoise
+    assert kw.pop("h0") is v._h0
     assert kw == {"noise_amp": 0.05, "pile_height": peak, "shade": (0.8, 0.25), "detail": True}
     drawn.clear()
-    sim._draw()  # the same terrain revision: no tiles
-    assert [k for k, _, _ in drawn] == ["payload"]
+    v._draw_material()  # the same terrain revision: no tiles
+    assert drawn == []
 
 
-def test_site_payload(drawn, calls):
-    sim, t, pose = _site()
-    t.payload_volume = 0.005
-    sim._draw()
-    assert drawn[-1][:2] == ("payload", None) and "payload_mesh" not in calls
-    t.payload_volume = 0.2
-    sim._draw()
-    key, mesh, T = drawn[-1]
-    assert key == "payload" and mesh is not None
-    np.testing.assert_array_equal(T, [[1, 0, 0, 4], [0, 1, 0, 0], [0, 0, 1, 1], [0, 0, 0, 1]])
-    (args, kw), = calls["payload_mesh"]
-    assert args == (t, sim.spec.tool.geometry, pose, 0.2, SOIL.color)
-    assert kw == {"side_gap": 0.05, "shrink": 0.95}
-
-
-def test_site_vessel_load(drawn, calls):
-    load = _load()
-    sim, _, _ = _site("cad_truck", vessel=load)
-    sim._draw()
-    key, mesh, T = drawn[-2]
-    assert key == "vessel_load" and mesh is not None and T[0, 3] == 5.0
-    assert drawn[-1] == ("flow", None, None)
-    assert calls["bed_load_mesh"] == [((load, SOIL.color),
-                                       {"shade": (0.85, 0.15), "full_depth": 1.5})]
-    load.hf.height[...] = load.hf.base
-    sim._draw()
-    assert drawn[-2] == ("vessel_load", None, None)
-
-
-class _Entity:
-    def __init__(self, T, tool_T, tool_geometry):
-        self.T, self._tool_T, self.tool_geometry = T, tool_T, tool_geometry
-
-    def display_q(self):
-        return {}
-
-    def base_T(self):
-        return self.T
-
-    def tool_T(self):
-        return self._tool_T
-
-
-def _fleet():
-    _needs("cad_backhoe", "cad_wl")
-    t = _terrain()
-    sim = object.__new__(fleet_own_scene.OwnSceneFleet)
-    exc = _Entity(_T(), _T(1.0), site_machine("cad_backhoe").tool.geometry)
-    loader = _Entity(_T(), _T(2.0), MODELS["cad_wl"].bucket)
-    slot = lambda v: SimpleNamespace(payload_volume=v)
-    loader.slot = slot(0.0)
-    sim.__dict__.update(
-        _built=True, scene=None, mirror=None, _dbg={}, _dbg_T={}, _dbg_sig={},
-        terrain=t, material=SOIL, _drawn_rev=-1,
-        quality=SimpleNamespace(terrain_detail=True, renderer="rasterizer"),
-        _tiles=scene_assets.TerrainTiles(t.height.shape), _h0=t.height.copy(),
-        _noise=_noise(t.height.shape), _fnoise=_noise(t.height.shape, 1), exc=exc, loader=loader,
-        exc_slot=slot(0.0), exc_robot=None, wl_robot=None, pool=None, cams={}, pipe=None,
-        trucks=[SimpleNamespace(name="truck_a", T=_T(3.0), load=_load())], _truck_ents={},
-        _truck_mesh={"truck_a": "truck mesh"}, _truck_drawn={}, t_ns=0,
-        timing={"vis": 0.0, "render": 0.0}, _pose_robot=lambda *a: a,
-        _cam_frames=SimpleNamespace(begin=lambda pipe: None, end=lambda pipe: None))
-    return sim, t
-
-
-def test_fleet_terrain_tiles(drawn, calls):
-    sim, t = _fleet()
-    sim._render()
-    n = len(sim._tiles.tiles)
-    assert [k for k, _, _ in drawn] == [*(f"terrain_{k}" for k in range(n)), "pay_exc", "pay_wl",
-                                        "truck_a", "truck_a_load"]
-    ((terrain, tiles, rgb), kw), = calls["terrain_tile_meshes"]
-    assert terrain is t and tiles is sim._tiles and rgb == SOIL.color
-    assert kw.pop("noise") is sim._noise and kw.pop("fnoise") is sim._fnoise
-    assert kw.pop("h0") is sim._h0
-    assert kw == {"noise_amp": 0.05, "pile_height": 2.0, "shade": (0.8, 0.25), "detail": True}
+def test_scene_tool_contents(drawn, calls):
+    v = _two_tools(0.2, 0.5)
+    v._draw_material()
+    got = {k: (m, T) for k, m, T in drawn if k.startswith("load")}
+    assert list(got) == ["load_a", "load_b"]
+    for (args, kw), m, x in zip(calls["payload_mesh"], v.members, (1.0, 2.0), strict=True):
+        mesh, T = got[f"load_{m.name}"]
+        assert mesh is not None and T[0, 3] == args[2].origin[0] == x
+        assert args[0] is v.terrain and args[1] is m.unit.tool_geometry
+        assert args[3:] == (m.payload_volume, SOIL.color)
+        assert kw == {"side_gap": 0.05, "shrink": 0.95}
     drawn.clear()
-    sim._render()  # nothing changed
-    assert [k for k, _, _ in drawn] == ["pay_exc", "pay_wl"]
+    v._draw_material()  # the same heaps: kept
+    assert drawn == [] and len(calls["payload_mesh"]) == 2
+    v.members[0].payload_volume = 0.005
+    v._draw_material()
+    assert drawn == [("load_a", None, None)]
 
 
-def test_fleet_payloads(drawn, calls):
-    sim, t = _fleet()
-    sim.exc_slot.payload_volume, sim.loader.slot.payload_volume = 0.2, 0.5
-    sim._render()
-    got = {k: (m, T) for k, m, T in drawn if k.startswith("pay")}
-    assert got["pay_exc"][0] is not None and got["pay_exc"][1][0, 3] == 1.0
-    assert got["pay_wl"][0] is not None and got["pay_wl"][1][0, 3] == 2.0
-    for (args, kw), geom, x, vol in zip(
-            calls["payload_mesh"], (sim.exc.tool_geometry, sim.loader.tool_geometry),
-            (1.0, 2.0), (0.2, 0.5), strict=True):
-        assert args[0] is t and args[1] is geom and args[2].origin[0] == x
-        assert args[3:] == (vol, SOIL.color) and kw == {"side_gap": 0.08, "shrink": 0.95}
-    sim._render()  # the same heaps: kept
+def test_the_picture_of_a_site_simulator_draws_the_tool_content_every_time(drawn, calls):
+    v = _two_tools(0.2, 0.0, cls=SiteView)
+    for _ in range(2):
+        drawn.clear()
+        v._draw_material()
+        assert [(k, m is None) for k, m, _ in drawn[-2:]] == [("load_a", False), ("load_b", True)]
     assert len(calls["payload_mesh"]) == 2
-    sim.exc_slot.payload_volume = 0.005
-    sim._render()
-    assert drawn[-1] == ("pay_exc", None, None)
 
 
-def test_fleet_truck_load(drawn, calls):
-    sim, _ = _fleet()
-    sim._render()
+def test_scene_bed_load(drawn, calls):
+    load = _load()
+    v = _view((_truck("t", 3.0, load),))
+    v._draw_material()
     key, mesh, T = drawn[-1]
-    assert key == "truck_a_load" and mesh is not None and T[0, 3] == 3.0
-    load = sim.trucks[0].load
-    assert calls["bed_load_mesh"] == [((load, SOIL.color),
-                                       {"shade": (0.82, 0.25), "full_depth": 1.2})]
+    assert key == "load_t" and mesh is not None and T[0, 3] == 3.0
+    want = ((load, SOIL.color), {"shade": (0.85, 0.15), "full_depth": 1.5})
+    assert calls["bed_load_mesh"] == [want]
+    v._draw_material()  # the same surface: kept
+    assert len(calls["bed_load_mesh"]) == 1
     load.hf.revision += 1
-    sim._render()
-    assert len(calls["bed_load_mesh"]) == 2
-
-
-def test_fleet_mesh_drawn_directly_is_not_taken_for_a_kept_one(drawn):
-    sim, _ = _fleet()
-    sim._place("k", lambda s: True, lambda: ("built", 1), _T())
-    sim._replace("k", "other", _T())
-    sim._place("k", lambda s: True, lambda: ("built again", 1), _T())
-    assert [m for _, m, _ in drawn] == ["built", "other", "built again"]
+    v._draw_material()
+    assert calls["bed_load_mesh"] == [want, want]
+    load.hf.height[...] = load.hf.base
+    v._draw_material()
+    assert drawn[-1] == ("load_t", None, None)
 
 
 def _wl(material=SOIL):
@@ -369,9 +300,9 @@ def test_wheel_loader_draws_tiles_payload_and_truck_load(drawn, calls):
     assert drawn[-1][:2] == ("truck_load", None)  # an emptied bed: removed
 
 
-@pytest.mark.parametrize("scene", [_site, _fleet, _wl])
-def test_with_a_ray_tracer_the_scene_meshes_go_to_its_mirror(drawn, scene):
-    sim, shapes, T = scene()[0], [], _T(1.0)
+@pytest.mark.parametrize("make", [_view, lambda: _wl()[0]], ids=["scene", "wheel_loader"])
+def test_with_a_ray_tracer_the_scene_meshes_go_to_its_mirror(drawn, make):
+    sim, shapes, T = make(), [], _T(1.0)
     sim.mirror = SimpleNamespace(set=lambda *a: shapes.append(a))
     sim._replace("k", "mesh", T)
     assert shapes == [("k", "mesh", T)] and drawn == []

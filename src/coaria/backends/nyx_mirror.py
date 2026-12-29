@@ -16,9 +16,8 @@ addresses its parts by link name, so of a link with several visuals only one is 
 visual geometry becomes an instance of its own; the physics scene is not touched. COARIA's
 colours are sRGB values, Nyx takes linear ones: they are converted.
 
-Machines that Genesis only draws (material Kinematic: the display machine of `--motion dynamic`,
-those of the fleet) belong to another solver, which the plugin does not read; `_Solvers` shows
-both as one. `hide` takes rigid entities out of the picture (parked grains).
+The drawn machines have the material Kinematic and belong to another solver, which the plugin does
+not read; `_Solvers` shows both as one. `hide` takes rigid entities out of the picture (parked grains).
 
 Colours of the display meshes use the palette texture of `RayTraceMirror`, one colour per face
 (flat shading). Plugin internals used: `NyxSceneExporter`, `NyxPyRenderer` (`_sph_recon_*`,

@@ -234,7 +234,7 @@ T0 高さ場は NumPy の配列で、**Genesis の衝突体ではありません
 |---|---|---|---|
 | 機体の動き | Genesis の剛体（駆動・油圧のモデル） | 動力学的な型（既定）: Genesis の剛体（`site_physical`）。運動学的な型: 指令から姿勢を決めて置く（`collision=False`） | 動力学的な型（既定）: 掘削機・ローダーも Genesis の剛体。運動学的な型: 掘削機・ローダーは運動学的に動かす。**ダンプはどちらの型でも Genesis の剛体** |
 | 地面 | 剛体のシーンの `gs.morphs.Plane`（z = 0）。**常に衝突あり**で、描かない。scenery=False のときは、描画のシーンに見える `Plane` が別にある | 運動学的な型の機体: なし（`SiteUnit.place_base` で高さ場の上に置く）。動力学的な型の機体、剛体粒、粒子: `gs.morphs.Plane`（z = 0） | scenery=True（既定）: `add_quarry_collision` で背景と同じ場の静的な `gs.morphs.Terrain`（水平 1.5 m 格子、鉛直 0.01 m、±75 m、非表示）。scenery=False: `gs.morphs.Plane()` |
-| T0 の山との接触 | **車輪の支持の箱だけ**（下記） | 運動学的な型: なし（姿勢を高さ場に合わせるだけ）。動力学的な型: 車輪ごとの支持の箱（ダンプトラック）か、履帯ごとの支持の板（バックホウ）だけ。cad_dozer は支持の板を使わず、ローラーは地面の Plane に乗る | 運動学的な型: 掘削機とローダーはなし（`place_base` と `place` で高さ場に合わせる）。動力学的な型: 掘削機の履帯の支持の板と、ローダーの車輪の支持の箱。どちらの型でも、ダンプの車輪ごとに支持の箱がある（Nyx のときはない） |
+| T0 の山との接触 | **車輪の支持の箱だけ**（下記） | 運動学的な型: なし（姿勢を高さ場に合わせるだけ）。動力学的な型: 車輪ごとの支持の箱（ダンプトラック）か、履帯ごとの支持の板（バックホウ）だけ。cad_dozer は支持の板を使わず、ローラーは地面の Plane に乗る | 運動学的な型: 掘削機とローダーはなし（`place_base` と `place` で高さ場に合わせる）。動力学的な型: 掘削機の履帯の支持の板と、ローダーの車輪の支持の箱。どちらの型でも、ダンプの車輪ごとに支持の箱がある |
 | 反力を機体に作用 | **する**（`apply_links_external_wrench`） | 運動学的な型: しない（計算して記録だけ）。動力学的な型: **する**（切削の分は動きを妨げる向きだけ。`site_physical.py:tool_reaction`。ダンプトラックは道具がないのでなし） | 運動学的な型: しない（計算して記録だけ）。動力学的な型: 掘削機とローダーに**する**（site と同じ `tool_reaction`） |
 | 剛体粒 | 全材料で既定 最大 60 個（`grain_pool=0` でなし） | `run_site.py` では全材料で既定 最大 60 個（ライブラリの既定の `SiteConfig.grain_pool` は 0）。粒は地面の Plane と道具の代理に当たる（§4） | 全材料で既定 最大 60 個を 2 つの道具で共有（`grain_pool=0` でなし、粒子のときは 0）。道具は非表示の代理（`ToolProxy`）で粒に当たる。動力学的な型のローダーは代理を使わず、中空のバケット自身が当たる |
 
@@ -359,11 +359,10 @@ soil・crushed_stone は剛体の密度を嵩密度 / (1 − porosity) にする
 - 追加: `add`（半径 0.25 m）、`add_segment`（線分上に 12 点、半径 0.15 m）。取り出し: `remove` は全体を同じ比率で減らします。
 - 重心 `centroid`: 高さで重みを付けた x, y と、z = 床 + 0.5·Σd²/Σd。
 - 緩和: genesis_wl は terrain_hz ごとに 3 反復・rate 0.3、fleet は 5 tick ごとに 2 反復・rate 0.3、site のダンプトラックと `MachineScene` は毎 tick 2 反復・rate 0.3。
-- 荷台への入り方: こぼれのフック（`genesis_wl._spill_sink`、`FleetScene._spill`、`fleet_own_scene.truck_spill_sink`、`MachineScene._spill`。どれも `parts/truck_bed.py:spill_into_beds` を呼ぶ）が、刃先の線を幅方向に 16 点に分け、荷台の上にある点の割合をそのまま荷台へ回します。荷台の近くで外れた分は `side_spill` に数えます（地面へ落ちる。`MachineScene` では数えません）。
+- 荷台への入り方: こぼれのフック（`genesis_wl._spill_sink`、`FleetScene._spill`、`MachineScene._spill`。どれも `parts/truck_bed.py:spill_into_beds` を呼ぶ）が、刃先の線を幅方向に 16 点に分け、荷台の上にある点の割合をそのまま荷台へ回します。荷台の近くで外れた分は `side_spill` に数えます（地面へ落ちる。`MachineScene` では数えません）。
 - 傾けたとき（site のダンプトラックと `MachineScene`、`parts/truck_bed.py:pour_tipped`）: 0.35 rad を超えると、超えた 1 rad あたり 1.8 m³/s で、後ろの縁から地形へ流します。荷はその場で全体が同じ比率で減ります。滑り落ちる動きは計算しません。
 - 物理への結合:
-  - fleet のダンプ: `DumpTruck.update_payload` が、積荷の質量・重心・慣性を Genesis の `payload` リンクに設定します（50 kg 以上変わったときだけ）。
-  - site のダンプトラックと、`MachineScene` の動力学的な型のトラック: 傾く荷台に同じように設定します（`PhysicalSiteTruck.update_payload`）。
+  - fleet、`run_site.py`、`MachineScene` の動力学的な型のトラック: `PhysicalSiteTruck.update_payload` が、積荷の質量・重心・慣性を、傾く荷台の Genesis の `payload` リンクに設定します（50 kg 以上変わったときだけ）。
   - genesis_wl のトラック: 固定の箱（荷台の側壁は衝突体ではない）。積荷の質量は効きません。
 - 描画: `grid_mesh(h + 0.02, mask dh > 0.01)` を荷台の姿勢で置く**上面だけのメッシュ**です（側面はありません）。
 
@@ -385,7 +384,7 @@ soil・crushed_stone は剛体の密度を嵩密度 / (1 − porosity) にする
 
 描画は台帳にも物理にも影響しません。ただし `scene_assets.py` には物理に使われる関数が 2 つあります。剛体粒の形を作る `rock_mesh` / `clod_mesh`（`grain_mesh`）と、fleet の衝突用の地面（`genesis_fleet.add_quarry_collision` の静的な `gs.morphs.Terrain`、1.5 m 格子）の高さを返す `field_heights`（中身は `quarry_pit_field` / `river_pit_field`、表示のメッシュと同じ場）です。シーンは作り直さず、`scene.draw_debug_mesh` のメッシュを差し替えます。
 
-**地形のメッシュ**（`wl_visuals._terrain_meshes`、`scene_view.SceneView.pose_scene`、`fleet_own_scene.OwnSceneFleet._render`）
+**地形のメッシュ**（`wl_visuals._terrain_meshes`、`scene_view.SceneView.pose_scene`）
 - `scene_assets.TerrainTiles`: 32 × 32 セル（3.2 m）のタイルに分け、高さが 1e-4 m を超えて変わったタイルだけを作り直します。隣のタイルと縁の頂点を共有します（すき間なし）。LOD はありません。
 - `scene_assets.grid_mesh`: 1 つの四角形を 2 つの三角形にし、`mask` の頂点に触れる四角形だけを残します。呼ぶ側（`parts/scene_draw.py:terrain_tile_meshes`。`wl_visuals._terrain_meshes`、`SceneView`、`genesis_fleet._render` が使う）が mask = dh > 0.005 m と、z の +0.02 m（床との z-fighting の回避）を与えます。
 - 頂点色 `rendering/shading.py:terrain_colors`: 材料の色 × (0.78 + 0.3·dh/pile_height + noise·amp)。`terrain_detail`（品質 `balanced`・`camera`。どちらのレンダラーでも）のときは、フラクタルノイズ、傾斜による暗化、凹部の陰、初期の高さからの変化（掘り跡）の色を加えます。dh < 0.05 m では床の色に溶かします。
@@ -480,7 +479,7 @@ genesis_wl の列は、既定の動力学的な型です。site と fleet の列
 | 反力 | `heightfield.py:_reaction`；作用 `backends/genesis_wl.py:_terrain_tick` |
 | 車輪の支持 | `parts/loader_dynamics.py:LoaderBody.support`（`heightfield.py:support_plane` は同等の単体版） |
 | 剛体粒 | `parts/grain_pool.py:GrainPool`（`cut_sink`、`spill_sink`、`update`、`_spawn`、`apply_cohesion`）、`resolve_grain_pool`、`terrain/heightfield.py:GrainSpec`、`terrain/grain_cohesion.py`、`scene_assets.py:grain_mesh` / `rock_mesh` / `clod_mesh` |
-| 荷台 | `terrain/vessel.py:VesselLoad`；フック `genesis_wl.py:_spill_sink`、`fleet_scene.py:FleetScene._spill`、`fleet_own_scene.py:truck_spill_sink`、`machine_scene.py:MachineScene._spill`、`parts/truck_bed.py:spill_into_beds`；放土 `parts/truck_bed.py:pour_tipped`；質量 `parts/truck_body.py:DumpTruck.update_payload`、`site_physical.py:PhysicalSiteTruck.update_payload` |
+| 荷台 | `terrain/vessel.py:VesselLoad`；フック `genesis_wl.py:_spill_sink`、`fleet_scene.py:FleetScene._spill`、`machine_scene.py:MachineScene._spill`、`parts/truck_bed.py:spill_into_beds`；放土 `parts/truck_bed.py:pour_tipped`；質量 `site_physical.py:PhysicalSiteTruck.update_payload` |
 | コンベヤ | `backends/parts/conveyor.py`: `ConveyorConfig`、`Conveyor`（`tick`、`landing_point`、`stream_points`）、`ConveyorFlow` |
 | 運動学的な型の機械 | `site_unit.py:KinematicSiteUnit.tick`、`SiteUnit.place_base`、`SiteUnit.track_tool`；`parts/loader_kinematics.py:KinematicLoader.tick`、`place` |
 | 共有の地形 | `parts/tool.py:_ToolSlot`、`machine_scene.py:MachineScene.advance` |

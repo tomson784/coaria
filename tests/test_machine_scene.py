@@ -353,6 +353,31 @@ def test_time_of_every_machine_is_measured(tmp_path):
         assert scene.timing["machine"] > 0.0, model
 
 
+def test_no_material_flows_into_the_other_tools(tmp_path, monkeypatch):
+    """`HeightfieldTerrain.other_blocked`: during a tool's tick the cells of the others, during the
+    relaxation those of all, else none."""
+    ms = (MachineEntry("a", "cad_backhoe", motion="kinematic"),
+          MachineEntry("b", "cad_dozer", (0.0, 9.0, 0.0), motion="kinematic"),
+          MachineEntry("t", "cad_truck", (0.0, -9.0, 0.0), motion="kinematic"))
+    scene = _scene(tmp_path, ms, piles=())
+    scene.connect()
+    t, seen = scene.terrain, []
+    cells = {n: np.zeros(t.height.shape, bool) for n in "ab"}
+    cells["a"][3, 4], cells["b"][5, 6] = True, True
+
+    def note(name):
+        out = t.other_blocked
+        seen.append((name, None if out is None else sorted(map(tuple, np.argwhere(out)))))
+    for n, m in scene.machines.items():
+        m.slot.shove_blocked = cells.get(n)
+        monkeypatch.setattr(m, "tick", lambda dt, ns, terrain, n=n: note(n))
+    monkeypatch.setattr(t, "relax", lambda iterations: note(("relax", iterations)))
+    scene.step(2)  # relaxed in the first tick
+    tools = [("a", [(5, 6)]), ("b", [(3, 4)]), ("t", [(3, 4), (5, 6)])]
+    assert seen == [*tools, (("relax", 2), [(3, 4), (5, 6)]), *tools]
+    assert t.other_blocked is None
+
+
 def test_a_tool_may_start_over_another_machine(tmp_path):
     ms = (MachineEntry("a", "cad_backhoe20", (0.0, 0.0, 0.0), motion="kinematic"),
           MachineEntry("b", "cad_dozer", (6.5, 0.0, 1.57), motion="kinematic"))
@@ -396,7 +421,9 @@ def test_sample_policy_holds_and_swings_position_joints_around_their_start(tmp_p
     ({"cameras": ("top",), "render_mode": "deferred", "show_viewer": True}, "no show_viewer"),
     ({"cameras": ("top",), "render_mode": "split", "show_viewer": True}, "no show_viewer"),
     ({"cameras": ("top",), "depth_cameras": ("ego_m",)}, "depth_cameras"),
-    ({"cameras": ("top",), "renderer": "nyx"}, "not by 'nyx'"),
+    ({"cameras": ("top",), "renderer": "nyx", "render_mode": "split"}, "not offered with.*split"),
+    ({"cameras": ("top",), "renderer": "nyx", "show_viewer": True}, "not offered with show_viewer"),
+    ({"cameras": ("ego_m",), "renderer": "nyx", "depth_cameras": ("ego_m",)}, "depth_cameras: "),
     ({"cameras": ("top",), "renderer": "raytracer", "render_mode": "split"}, "not the ray tracer"),
     ({"cameras": ("top",), "terrain_size": (70.0, 50.0)}, "does not fit on the floor.*'pit'"),
 ])

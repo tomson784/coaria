@@ -199,15 +199,15 @@ flowchart TD
 |---|---|---|---|---|---|
 | `mock` | `backends/mock.py` | なし（玩具の状態遷移） | `Action` | なし | なし |
 | `mock_machine` | `backends/mock_machine.py` | なし。駆動モデル（`machines.wheel_loader`）＋質点の速度＋関節角の積分 | `MachineCommand` | なし | なし |
-| `genesis_wl` | `backends/genesis_wl.py`、`backends/wl_scene.py` | ホイールローダー 1 台と、置くこともできる停車したダンプトラック。機械が 1 台の `machine_scene` として動く。Nyx を使うときは専用のシーンで動く（`backends/wl_own_scene.py`）。既定の動力学的な型（`motion="dynamic"`）は Genesis の剛体（ホイールローダー、車輪支持の箱、剛体粒プール、トラックの箱）。運動学的な型（`motion="kinematic"`）は車体と関節の姿勢を指令から直接置く。実験的な粒子のパッチ（`granular`、[granular_entities.ja.md](granular_entities.ja.md)）もある | `Action`、`MachineCommand`（`control_mode="machine"`、§11.1）、関節の指令（`control_mode="joint"`） | T0 | sync / async（ワーカー） / deferred |
-| `genesis_site` | `backends/genesis_site.py`、`backends/site_scene.py` | バックホウ・ドーザー・ダンプトラックのどれか 1 台。機械が 1 台の `machine_scene` として動く。Nyx を使うときは専用のシーンで動く（`backends/site_own_scene.py`）。既定の動力学的な型（`motion="dynamic"`）は Genesis の剛体（`backends/site_physical.py`）。運動学的な型（`motion="kinematic"`）では、機械の物理はなし（Genesis は描画に使い、剛体粒プールか粒子があるときだけ step する） | 暫定の `SiteDriveCommand`（`robots/site_commands.py`）。関節ごとの指令（`SiteJointCommand`）は `backends/site_joint.py` | T0＋剛体粒（`run_site.py` の既定。`--grains 0` で T0 だけ） | sync / deferred / split |
-| `genesis_fleet` | `backends/genesis_fleet.py`、`backends/fleet_scene.py` | バックホウ（油圧ショベル）、ホイールローダー、ダンプトラック 2 台。採石場の地面と壁の中に、4 台の機械を置いた `machine_scene` です。Nyx を使うときは専用のシーン（`backends/fleet_own_scene.py`）で動きます。ダンプトラックはいつも Genesis の剛体です。バックホウとホイールローダーも、既定の動力学的な型（`motion="dynamic"`）では剛体です（`backends/site_physical.py`、`backends/fleet_physical.py`）。`motion="kinematic"` では、この 2 台は運動学的な型です。剛体粒は既定で入ります | バックホウ: 暫定の `SiteDriveCommand`。ホイールローダー: `Action`。ダンプトラック: 車輪の速度（`SiteJointCommand`） | T0（共有）＋剛体粒（`--grains 0` で T0 だけ） | sync / deferred |
+| `genesis_wl` | `backends/genesis_wl.py`、`backends/wl_scene.py` | ホイールローダー 1 台と、置くこともできる停車したダンプトラック。機械が 1 台の `machine_scene` として動く。既定の動力学的な型（`motion="dynamic"`）は Genesis の剛体（ホイールローダー、車輪支持の箱、剛体粒プール、トラックの箱）。運動学的な型（`motion="kinematic"`）は車体と関節の姿勢を指令から直接置く。実験的な粒子のパッチ（`granular`、[granular_entities.ja.md](granular_entities.ja.md)）もある | `Action`、`MachineCommand`（`control_mode="machine"`、§11.1）、関節の指令（`control_mode="joint"`） | T0 | sync / async（ワーカー） / deferred |
+| `genesis_site` | `backends/genesis_site.py`、`backends/site_scene.py` | バックホウ・ドーザー・ダンプトラックのどれか 1 台。機械が 1 台の `machine_scene` として動く。既定の動力学的な型（`motion="dynamic"`）は Genesis の剛体（`backends/site_physical.py`）。運動学的な型（`motion="kinematic"`）では、機械の物理はなし（Genesis は描画に使い、剛体粒プールか粒子があるときだけ step する） | 暫定の `SiteDriveCommand`（`robots/site_commands.py`）。関節ごとの指令（`SiteJointCommand`）は `backends/site_joint.py` | T0＋剛体粒（`run_site.py` の既定。`--grains 0` で T0 だけ） | sync / deferred / split |
+| `genesis_fleet` | `backends/genesis_fleet.py`、`backends/fleet_scene.py` | バックホウ（油圧ショベル）、ホイールローダー、ダンプトラック 2 台。採石場の地面と壁の中に、4 台の機械を置いた `machine_scene` です。ダンプトラックはいつも Genesis の剛体です。バックホウとホイールローダーも、既定の動力学的な型（`motion="dynamic"`）では剛体です（`backends/site_physical.py`、`backends/fleet_physical.py`）。`motion="kinematic"` では、この 2 台は運動学的な型です。剛体粒は既定で入ります | バックホウ: 暫定の `SiteDriveCommand`。ホイールローダー: `Action`。ダンプトラック: 車輪の速度（`SiteJointCommand`） | T0（共有）＋剛体粒（`--grains 0` で T0 だけ） | sync / deferred |
 | `machine_scene` | `backends/machine_scene.py` | 名前を付けた機械を何台でも動かす。運動モデルは機械ごと。既定の動力学的な型の機械は Genesis の剛体で、物理だけのシーンに入る（`backends/scene_physics.py`。既定は CPU、`device="gpu"` で GPU）。描画は別のシーン（`backends/scene_view.py`）。剛体粒は任意で、すべての機械が共有する（`backends/scene_grains.py`）。実験的な機能として、機械 1 台が扱う土を GPU で粒子にできる（`backends/scene_particles.py`）。機械ごとに LiDAR とセンサーセットを付けられる（`backends/scene_sensors.py`）。ベルトコンベヤも置ける（`backends/parts/conveyor.py`）。全機械が運動学的な型で、粒も粒子もカメラもビューアもなければ、Genesis を読み込まない | 機械ごとに、関節ごとの `MachineCommand` | T0（共有） | sync / deferred / split |
 
 補足:
 
 - `genesis_wl` は `RobotBackend` / `SimulationBackend` のプロトコルを満たします（`connect`、`disconnect`、`observe`、`send_action`、`reset`、`step`）。`genesis_site` と `genesis_fleet` はデモ用のシミュレータで、このプロトコルの形ではありません（`SiteSimulator.send/step`、`FleetSimulator.step`）。
-- 機械のユニット: ユニット（`backends/parts/unit.py`）は機械 1 台を受け持ち、その姿勢、関節、指令の目標、道具の姿勢と、動力学的な型ではシミュレーションの剛体を持ちます。残り（地形、粒、粒子、荷台の荷、センサー、`scene.step`、時計）はホスト（`MachineScene`。専用のシーンでは `OwnSceneLoader`、`OwnSceneSite`、`OwnSceneFleet`）が持ち、地形をユニットに渡します。
+- 機械のユニット: ユニット（`backends/parts/unit.py`）は機械 1 台を受け持ち、その姿勢、関節、指令の目標、道具の姿勢と、動力学的な型ではシミュレーションの剛体を持ちます。残り（地形、粒、粒子、荷台の荷、センサー、`scene.step`、時計）はホスト（`MachineScene`）が持ち、地形をユニットに渡します。
   - `genesis_wl`: `MachineScene` の中の 1 台です。`KinematicLoader` か `DynamicLoader`（`parts/loader_kinematics.py`、`parts/loader_dynamics.py`）です。
   - `genesis_site`: `MachineScene` の中の 1 台です。`KinematicSiteUnit`、`CrawlerUnit`、`TruckUnit` のどれかで、`make_site_unit`（`backends/site_unit.py`）が選びます。
   - `genesis_fleet`: `MachineScene` の中の 4 台です。バックホウとダンプトラック（`TruckUnit`）は `make_site_unit` で作り、ホイールローダーは `KinematicLoader` か `PhysicalLoader`（`backends/fleet_physical.py`）です。
@@ -269,16 +269,12 @@ flowchart TD
   - これらの値は暫定で、機械の値ではありません。
 - `control_mode="machine"` では、`_apply_action` の代わりに `_apply_machine` を呼びます（§11.1）。`"joint"` では `_apply_joint` です。
 - シミュレーションの剛体と、描く機械は、別々の Genesis のシーンにあります（§5.3 の `machine_scene`）。指令の適用、`_terrain_tick`、`_update_support` はバックエンドが行い、`MachineScene.advance` が上の順に呼びます。剛体、粒、粒子、カメラ、ビューアのどれもなければ、Genesis を読み込みません。
-- Nyx を使うとき（`wl_own_scene.OwnSceneLoader`）は、物理と描画を 1 つの Genesis のシーンで行います。順番は同じです。
 - 地形と Genesis の結合は外力（レンチ）1つです。土山は Genesis の衝突体ではなく、車輪だけが支持の箱に乗ります。
 
 ### 5.3 `genesis_site` と `genesis_fleet`
 
 - `genesis_site`（`SiteSimulator.step`）: 機械が 1 台の `MachineScene` の物理 tick（`MachineScene.advance`。下を参照）を進め、カメラの周期が来ていれば描画します。
-- Nyx を使う `genesis_site`（`site_own_scene.OwnSceneSite`）: 物理と描画を 1 つの Genesis のシーンで行います。運動学的な型（`_tick_once`）: 走行・関節を積分 → 車体を高さ場に置く → 道具の姿勢 → `interact` → 局所緩和 → 荷台（ダンプトラック cad_truck） → 20 Hz で全体の緩和。剛体粒プール（`run_site.py` の既定）があるときは、続けて道具の代理を動かし、`scene.step` を呼びます。なければ step しません。描画はカメラの周期で同じプロセス内で行います。
-  - 動力学的な型（`_tick_dynamic`）: 前の step の姿勢で道具と地形を計算 → 反力を道具に加え、指令を車輪・ローラーと関節の目標にする → 荷台（ダンプトラック） → 20 Hz で全体の緩和 → 支持の箱・板を動かす → `scene.step` → 機械の姿勢と関節を読む。
 - `genesis_fleet`（`FleetSimulator.step`、制御周期ごと）: 配車の合図と上位の制御（`policies/fleet_demo.py` の `FleetDirector`）が 4 台の指令を決める → `MachineScene` の物理 tick（`MachineScene.advance`、下記）を繰り返す → カメラがあれば描画。
-  - Nyx を使うとき（`fleet_own_scene.OwnSceneFleet`）: 物理と描画を 1 つの Genesis のシーンで行います。tick の中の順は、型によって違います。運動学的な型: ダンプの車輪の指令 → `scene.step` → ダンプの姿勢を読む → バックホウ → ホイールローダー。動力学的な型: ダンプの車輪の指令 → バックホウ → ホイールローダー → `scene.step` → 4 台の状態を読む。荷台の緩和は 5 tick ごとです。
 - `machine_scene`（`MachineScene._tick`）: 全機械の指令 → 設定に書いた順に 1 台ずつ、動きと、道具と地形の計算（荷台の上でこぼした分は荷台へ） → コンベヤ → 荷台の荷: 放土と緩和 → 20 Hz で全体の緩和（どの道具が塞いでいるセルも除く） → 動力学的な型の機械か、粒か、粒子があれば、履帯の下の板、車輪の下の箱、道具の代理を動かし、粒に粘着の力を加えて `scene.step`、姿勢を読む。止まった粒と粒子は 20 Hz で戻す → 時計 → 10 Hz で機械どうしの距離 → カメラの周期で描画 → 周期の来たセンサーセットと LiDAR。時計（`SimClock`）と指令の規則（`CommandSlot`）は `coaria.core` にあります。機械と場面の形は `MachinePort` と `SceneBackend`（`core/interfaces.py`）です。
 
 ## 6. プロセスとスレッド
@@ -424,7 +420,7 @@ flowchart LR
 
 ### 8.5 Nyx（実験的）
 
-Nyx は Genesis のプラグイン（`gs-nyx-plugin`）で、Vulkan の GPU パストレーサです。ホイールローダー（`run_dig.py`、`run_truck_loading.py`）、バックホウ・ブルドーザー・ダンプトラックの 1 台の場面（`run_site.py`: `cad_backhoe`・`cad_backhoe20`・`cad_dozer`・`cad_truck`）、複数台の場面（`run_fleet.py`）が `--renderer nyx`（品質は `balanced`（既定）か `camera`）で使えます。既定の描画はラスタライザのままです。
+Nyx は Genesis のプラグイン（`gs-nyx-plugin`）で、Vulkan の GPU パストレーサです。ホイールローダー（`run_dig.py`、`run_truck_loading.py`）、バックホウ・ブルドーザー・ダンプトラックの 1 台の場面（`run_site.py`: `cad_backhoe`・`cad_backhoe20`・`cad_dozer`・`cad_truck`）、複数台の場面（`run_fleet.py`）、機械を自由に並べる場面（`run_scene.py`）が `--renderer nyx`（品質は `balanced`（既定）か `camera`）で使えます。既定の描画はラスタライザのままです。
 
 - **環境**: 素の Linux と、レイトレーシングの Vulkan 拡張を持つ GPU が要ります。WSL2 では使えません（見えるデバイスが llvmpipe だけで、Mesa の dozen にはレイトレーシングの拡張がありません）。プラグインは numpy 2.4 未満を求め、COARIA の固定は 2.5.5 なので、別の venv に入れます。Docker のイメージもあります（[manual.ja.md §2.6](manual.ja.md#26-docker-で-nyx-を使う実験的)）。
 
@@ -437,34 +433,35 @@ Nyx は Genesis のプラグイン（`gs-nyx-plugin`）で、Vulkan の GPU パ�
   ```
 
 - **表示メッシュ**: Nyx は debug メッシュを描きません。`NyxMirror`（`backends/nyx_mirror.py`、`RayTraceMirror` と同じ `set`）が、プラグインが流体の表面に使う動的メッシュの枠を 1 つ借り、地形タイル・積荷・背景で分け合います。面の数の上限は構築時に決まり、超えると `ValueError` です。
-- **機体**: Nyx は URDF の部品をリンク名だけで区別し、1 リンクに visual が複数あると一部しか描きません。そこで visual を 1 つずつ別のインスタンスとして渡します。物理のシーンは変えません（`cad_wl` の掘削 14 s と、`run_site.py` の 4 機種と複数台の場面の運動学的・動力学的な型・剛体粒プールで、時間の計測を除く記録の全列と最後の地形がラスタライザと一致）。色は sRGB からリニア値に変換します。
-- **描画だけの機体**: `run_site.py` の `--motion dynamic` と複数台の場面は、表示用の機体を Kinematic ソルバーに置きますが、プラグインは剛体ソルバーしか読みません。`NyxMirror` が 2 つを 1 つに見せます。使っていない剛体粒は床の下へ動かして隠します。
-- **使えない組み合わせ**（`ValueError`）: 粒子、ビューア、深度カメラ。ホイールローダーでは運動学的な型・剛体粒プール・`async` の描画、`run_site.py` では `split` の描画も使えません。
+- **機体**: Nyx は URDF の部品をリンク名だけで区別し、1 リンクに visual が複数あると一部しか描きません。そこで visual を 1 つずつ別のインスタンスとして渡します。物理のシーンは変えません（`cad_wl` の掘削 14 s と、`run_site.py` の 4 機種と複数台の場面の運動学的・動力学的な型・剛体粒プール、`run_scene.py` の 4 台の運動学的・動力学的な型・剛体粒プールで、時間の計測を除く記録の全列がラスタライザと一致）。色は sRGB からリニア値に変換します。
+- **描画だけの機体**: 描く機体は Kinematic ソルバーに置きますが、プラグインは剛体ソルバーしか読みません。`NyxMirror` が 2 つを 1 つに見せます。使っていない剛体粒は床の下へ動かして隠します。
+- **使えない組み合わせ**（`ValueError`）: 粒子、ビューア、深度カメラ。`run_dig.py` と `run_truck_loading.py` では、`async` の描画も使えません。`run_site.py` と `run_scene.py` では、`split` の描画も使えません。
 - **画像の時刻**: `deferred` でも画像をその場で読むので、`frames` に入るのはラスタライザの `deferred` より 1 枚早い画像です（取得時刻の印は正しい）。
+- **リセット**: 掘った後にリセットした直後の画像は、最初の画像と画素単位では同じになりません（640x360 で、平均 0.1〜0.2 / 255。物や影の輪郭に点で出る）。土や荷は残りません。
 - **版とライセンス**: プラグインの内部に依存するので 0.1.12 だけを受け付けます。`gs-nyx` と `gs-nyx-plugin` 0.1.12 の PyPI の配布物には、ライセンスの記載が見つかりませんでした。COARIA には含めず、使う人が入れます。Nyx を入れた Docker のイメージも配布しないでください。
-- **見た目**: 太陽の強さは見た目で決めた暫定値です。山の裾に細い黒い点線が出ることがあります（地形の表示が床から 2 cm 浮いているための影と推測。未対応）。
+- **見た目**: 太陽の強さは見た目で決めた暫定値です。山の裾に細い黒い点線が出ることがあります（地形の表示が床から 2 cm 浮いているための影と推測。未対応）。遠くの床にも細い黒い線が出ることがあります（原因は未調査）。アンテナのような 1 画素ほどの細い部品は、途切れたり消えたりします。
 - **キャッシュ**: プラグインは実行したディレクトリに `__nyx_cache__/` を作ります（この環境で 134 MB、`.gitignore` 済み）。消しても作り直されます。
 - **環境変数**: ROS 2 の設定を読み込んだシェルでは、venv に ROS の Python とライブラリが混ざらないように `env -u LD_LIBRARY_PATH PYTHONNOUSERSITE=1` を付けます（`PYTHONPATH` は `src` だけにする）。
 - **未確認**: ROS 2 のブリッジ、ほかの GPU とドライバ、`--device gpu`。
 
-計測（2026-12-26、Ubuntu 24.04、RTX 2080 Ti、ドライバ 580.196.07、物理は CPU、`cad_wl` の土の掘削、640x360、`balanced`、`deferred`、制御 1 回 = 50 ms、ROS なし、最初の 1 s を除く 13 s）:
+計測（2026-12-29、Ubuntu 24.04、RTX 2080 Ti、ドライバ 580.196.07、物理は CPU、`cad_wl` の土の掘削、640x360、`balanced`、`deferred`、制御 1 回 = 50 ms、ROS なし、最初の 1 s を除く 13 s）:
 
 | 描画 | カメラ | LiDAR | RTF | 制御 1 回の中央値 | うち描画 | 50 ms を超えた割合 |
 |---|---|---|---|---|---|---|
-| nyx（16 spp） | ego | なし | 1.10 | 45.3 ms | 13.7 ms | 32 % |
-| nyx（16 spp） | ego | roof | 1.08 | 45.9 ms | 14.0 ms | 37 % |
-| nyx（16 spp） | ego, chase | なし | 0.89 | 55.7 ms | 24.0 ms | 72 % |
-| rasterizer | ego | なし | 1.16 | 43.2 ms | 8.4 ms | 27 % |
-| rasterizer | ego | roof | 1.14 | 43.5 ms | 8.9 ms | 29 % |
+| nyx（16 spp） | ego | なし | 1.10 | 42.6 ms | 14.6 ms | 39 % |
+| nyx（16 spp） | ego | roof | 1.09 | 43.5 ms | 14.6 ms | 40 % |
+| nyx（16 spp） | ego, chase | なし | 0.89 | 53.7 ms | 25.4 ms | 53 % |
+| rasterizer | ego | なし | 1.17 | 39.5 ms | 10.4 ms | 25 % |
+| rasterizer | ego | roof | 1.15 | 39.5 ms | 10.2 ms | 27 % |
 
 バックホウ・ブルドーザー・ダンプトラックの RTF（同じ PC、`run_site.py`、ego カメラ 1 台、剛体粒 60、材料は crushed_stone、640x360、`balanced`、`deferred`、ROS・LiDAR なし、最初の 10 s、各 1 回）:
 
 | 機械 | 運動学的 nyx | 運動学的 rasterizer | 動力学的 nyx | 動力学的 rasterizer |
 |---|---|---|---|---|
-| `cad_backhoe` | 1.38 | 1.56 | 1.09 | 1.20 |
-| `cad_backhoe20` | 1.25 | 1.34 | 0.99 | 1.08 |
-| `cad_dozer` | 1.27 | 1.44 | 1.12 | 1.22 |
-| `cad_truck` | 1.97 | 2.80 | 1.64 | 2.04 |
+| `cad_backhoe` | 1.38 | 1.57 | 1.09 | 1.18 |
+| `cad_backhoe20` | 1.23 | 1.37 | 0.99 | 1.06 |
+| `cad_dozer` | 1.26 | 1.37 | 0.93 | 1.01 |
+| `cad_truck` | 2.06 | 3.07 | 1.82 | 2.55 |
 
 ダンプの 10 s は積込の前の走行だけです。
 
@@ -472,8 +469,8 @@ Nyx は Genesis のプラグイン（`gs-nyx-plugin`）で、Vulkan の GPU パ�
 
 | カメラ | 運動学的 nyx | 運動学的 rasterizer | 動力学的 nyx | 動力学的 rasterizer |
 |---|---|---|---|---|
-| 1 台（ego_loader） | 0.83 | 0.91 | 0.63 | 0.71 |
-| 4 台（ego_loader, ego_excavator, ego_truck_a, overview） | 0.54 | 0.74 | 0.46 | 0.59 |
+| 1 台（ego_loader） | 0.85 | 0.92 | 0.67 | 0.72 |
+| 4 台（ego_loader, ego_excavator, ego_truck_a, overview） | 0.55 | 0.74 | 0.46 | 0.59 |
 
 描画だけの時間は `scripts/bench_render_methods.py`（静的な地形）と `scripts/bench_nyx_mirror.py`（全面を毎フレーム更新）で測れます。
 
