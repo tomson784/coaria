@@ -234,21 +234,15 @@ def test_a_scene_adds_a_proxy_for_every_tool_then_the_pool(scene_log, dynamic):
 
 
 @pytest.mark.parametrize("scenery", [True, False])
-def test_the_parked_grains_of_the_fleet_have_a_shelf_beside_the_quarry_floor(monkeypatch, scenery):
+def test_the_ground_of_the_fleet_is_the_quarry_floor_or_a_plane(monkeypatch, scenery):
     from coaria.backends import fleet_scene
-    from coaria.backends.genesis_fleet import POOL_SHELF
     added, floor = [], []
     monkeypatch.setattr(fleet_scene, "add_quarry_collision", lambda *a, **k: floor.append(a))
-    gs = SimpleNamespace(morphs=SimpleNamespace(Box=lambda **kw: kw, Plane=lambda **kw: "plane"))
-    monkeypatch.setitem(sys.modules, "genesis", gs)
+    gs = SimpleNamespace(morphs=SimpleNamespace(Plane=lambda **kw: "plane"))
     physics = object.__new__(fleet_scene.FleetPhysics)
     physics.scene, physics.particles = SimpleNamespace(add_entity=added.append), None
     physics._add_ground(gs, MachineSceneConfig(scenery=scenery))
-    if scenery:
-        box, = added
-        assert (box["pos"], box["size"], box["fixed"]) == (*POOL_SHELF, True) and len(floor) == 1
-    else:  # the plane is under them too
-        assert added == ["plane"] and floor == []
+    assert (added, len(floor)) == (([], 1) if scenery else (["plane"], 0))
 
 
 # ---------------------------------------------------------------- warm-up of each scene

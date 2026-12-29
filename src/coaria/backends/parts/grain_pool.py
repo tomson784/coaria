@@ -178,9 +178,35 @@ def new_pool_stats() -> dict[str, int]:
             "lost_fell": 0, "lost_age": 0}
 
 
+class EntityWeight:
+    """Switches the weight of the rigid `entities` of a built scene on and off. Genesis takes the
+    gravity compensation of a body only when it is added; this writes the array that the solver
+    reads it from in every step (`dyn_info.entities.gravity_compensation`, not a public API of
+    Genesis)."""
+
+    def __init__(self, solver, entities) -> None:
+        order = {id(e): k for k, e in enumerate(solver.entities)}
+        self._rows = np.array([order[id(e)] for e in entities])
+        self._field = solver.dyn_info.entities.gravity_compensation
+        self._values = self._field.to_numpy()
+
+    def set(self, idx, heavy) -> None:
+        """`heavy`: for each of the entities `idx`, whether it has weight."""
+        new = np.where(heavy, 0.0, 1.0)
+        rows = self._rows[idx]
+        if np.any(self._values[rows] != new):
+            self._values[rows] = new
+            self._field.from_numpy(self._values)
+
+
+PARK_HEIGHT = 5.0  # m above the ground
+
+
 class GrainPool:
     """Bounded pool of rigid grains (T1): rocks, crushed-stone grains or soil
-    clods after the material's `GrainSpec`. Parked grains wait far outside the site, out of view.
+    clods after the material's `GrainSpec`. Parked grains wait far outside the site, out of view,
+    weightless and at rest in the air: they touch nothing, so the contact solver has no work with
+    them.
     References: docs/references.md [1] [2] [6] (AGX Terrain dynamic mass, OperaSim-PhysX grains;
     thresholds are COARIA's).
 
@@ -231,7 +257,7 @@ class GrainPool:
             _write_atomic(p, mesh.export(file_type="obj"))
             files.append(p)
         self.park = np.stack([np.full(n, -130.0) + (np.arange(n) % 20) * 0.7,
-                              -8.0 + (np.arange(n) // 20) * 0.7, self.radius + 0.02], 1)
+                              -8.0 + (np.arange(n) // 20) * 0.7, self.radius + PARK_HEIGHT], 1)
         self.entities = []
         rho = grain.rigid_density(mat.density)
         mask = {} if conaffinity is None else {"conaffinity": int(conaffinity)}
@@ -280,6 +306,8 @@ class GrainPool:
             if self.be.cfg.hide_parked_grains else None
         self.dofs = np.concatenate([np.arange(e.dof_start, e.dof_start + 6)
                                     for e in self.entities])
+        self.qs = np.array([np.arange(e.q_start, e.q_start + 7) for e in self.entities])
+        self.weight = EntityWeight(self.be.scene.sim.rigid_solver, self.entities)
         self.reset()
 
     def reset(self) -> None:
@@ -342,7 +370,8 @@ class GrainPool:
 
     def _set(self, idx, pos, vel) -> None:
         """Place grains `idx` at `pos` with linear velocity `vel` (random orientation and spin,
-        drawn from the current tick). While `defer` is set (`prepare_next_tick`), the values
+        drawn from the current tick). A grain placed at its parking position (`park`) stays there:
+        no weight, no motion. While `defer` is set (`prepare_next_tick`), the values
         are drawn now but written to the solver only by `flush`: `step` calls it after the
         command part, so the solver sees the writes in the same order as without a prepared
         tick (writing them before the command changed the dig)."""
@@ -355,17 +384,21 @@ class GrainPool:
         v = np.zeros((len(idx), 6))
         v[:, :3] = vel
         v[:, 3:] = rng.normal(0, 2.0, (len(idx), 3))
+        parked = np.all(np.asarray(pos) == self.park[idx], axis=1)
+        v[parked] = 0.0
         dofs = np.concatenate([np.arange(i * 6, i * 6 + 6) for i in idx])
-        w = (self.links[idx], np.array(pos, float), q, self.dofs[dofs], v.reshape(-1))
+        w = (idx, ~parked, np.hstack([pos, q]), self.dofs[dofs], v.reshape(-1))
         if self.defer:
             self._pending.append(w)
         else:
             self._write(*w)
 
-    def _write(self, links, pos, q, dofs, v) -> None:
+    def _write(self, idx, heavy, pose, dofs, v) -> None:
+        """`heavy`: which of the grains `idx` have weight; `pose`: position and quaternion."""
         solver = self.be.scene.sim.rigid_solver
-        solver.set_base_links_pos(pos, links)
-        solver.set_base_links_quat(q, links)
+        solver.check_errno()  # `set_qpos` clears the errors of the last step
+        self.weight.set(idx, heavy)
+        solver.set_qpos(pose.reshape(-1), self.qs[idx].reshape(-1))
         solver.set_dofs_velocity(v, dofs)
 
     def flush(self) -> None:

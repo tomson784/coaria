@@ -306,7 +306,7 @@ $$
 場所: `src/coaria/backends/parts/grain_pool.py` の `GrainPool`。**`Material.grain`（`GrainSpec`）を持つ全材料で既定**です。`grain_pool=0`（`--grains 0`）で T0 だけ、粒子モードでは自動で 0。以下「岩」は剛体の粒（soil は土塊、crushed_stone は角ばった粒、coarse_rock は岩）のことです。
 
 - 出典: 刃先の近くで切った土の一部を粒に変え、着地・静止したら高さ場へ戻す流れは、AGX Terrain の dynamic mass の方法 [1][2]と、OperaSim-PhysX [6] の剛体の粒（バケットが地形に触れると剛体の粒を作り、止まった粒を高さ場へ戻す。[4][5]）を参考にしました。違い: COARIA の粒は代表の粒で、切削量の大半は高さ場の台帳に残ります。粒の数・生成の率・戻す条件のしきい値・粘着の式は COARIA の値です。[1] の能動域と集約剛体はありません。
-- 数の決まった剛体の凸の粒（既定 60 個）を、Genesis の剛体として持ちます。直径・密度・摩擦・形は材料の `GrainSpec`（soil 6〜12 cm・1600 kg/m³・0.8・土塊、crushed_stone 6〜10 cm・2833 kg/m³・0.9、coarse_rock 10〜20 cm・2650 kg/m³・0.9）。使っていない粒は画面外に置きます（待機）。
+- 数の決まった剛体の凸の粒（既定 60 個）を、Genesis の剛体として持ちます。直径・密度・摩擦・形は材料の `GrainSpec`（soil 6〜12 cm・1600 kg/m³・0.8・土塊、crushed_stone 6〜10 cm・2833 kg/m³・0.9、coarse_rock 10〜20 cm・2650 kg/m³・0.9）。使っていない粒は待機します。画面外に重さなしで浮かべ、何にも触れないので、接触の計算は増えません。
 - 1個が表すかさ体積: soil・crushed_stone は凸包の体積 $V_\text{hull} r^3 / (1 - n_g)$（剛体の質量 = 台帳の質量）。coarse_rock は次の近似です:
 
 $$

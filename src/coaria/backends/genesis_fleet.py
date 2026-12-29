@@ -242,16 +242,6 @@ FOLLOW_CAMERAS = {
 EGO_CAMERAS = ("ego_excavator", "ego_loader", "ego_truck_a", "ego_truck_b")
 # rigid grain pool: owner id of each tool (GrainPool.owner)
 POOL_OWNERS = {"excavator": 0, "loader": 1}
-# parked grains rest on a fixed shelf outside the quarry collision field (the field is cropped
-# to QUARRY_COLLISION_HALF around the pit centre; GrainPool parks at x -130..-117, y -8..-6.6)
-POOL_SHELF = ((-123.3, -7.0, -0.5), (16.0, 4.0, 1.0))
-
-
-def add_pool_shelf(scene) -> None:
-    """The fixed shelf under the parked grains (`POOL_SHELF`)."""
-    import genesis as gs
-    ctr, size = POOL_SHELF
-    scene.add_entity(gs.morphs.Box(pos=ctr, size=size, fixed=True, visualization=False))
 
 
 class FleetSimulator:

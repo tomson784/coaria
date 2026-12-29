@@ -296,7 +296,6 @@ For soil and crushed_stone the rigid-body density is bulk density / (1 − poros
 - The URDF of a tool does not collide with grains, so the same hidden proxy as in particle mode (`ToolProxy`, `tool_plates.bucket_plates`) is created for it and moved to the tool pose every physics tick (not for the wheel loader in the dynamic motion model: its own bucket hits the grains). The proxy has contype `PROXY_MASK` (1<<16) and conaffinity 0; the grains have conaffinity 0xFFFF | `PROXY_MASK`, and hit the proxies, the quarry collision height field (§3) and the trucks.
 - The spawn position follows a rule that does not depend on the tool orientation (`generic_opening`: inward along the inward normal of the opening chord). Spills become grains only after the truck beds had their share, and only when not near any truck.
 - When the loader pose jumps by more than the equivalent of 4 m/s in one tick (height steps in pitch), the grains in that bucket are moved with it (`SceneGrains._carry`), and the jump velocity is not used for grains created in that tick (`_calm_pose`).
-- A fixed box (`POOL_SHELF`) is placed under the parking position (because the collision height field covers only ±75 m around the quarry center).
 
 **site (`genesis_site.py`, `run_site.py`)**
 - Only cad_backhoe, cad_backhoe20, cad_dozer and cad_truck. The default of `run_site.py --grains` is auto (60); `--grains 0` gives T0 only; with `--granular mpm` it is 0 automatically. The library default of `SiteConfig.grain_pool` is 0 (for headless use in the external topic bridge, etc.).
