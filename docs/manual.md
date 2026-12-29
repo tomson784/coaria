@@ -630,7 +630,7 @@ print(digger.schema.named(obs["digger_1"].machine.values, outputs=True))
 - The bodies and beds of kinematic machines do not stop the grains, only their buckets and blades do. A machine of kind `custom` gives no grains.
 - The run stops at the start with a message if a pile or a machine is not completely on the terrain, or if a machine stands on a pile or overlaps another machine.
 - Each machine can have LiDARs and a sensor suite (below).
-- Not available here: particles, depth images, and Nyx. For ROS 2 use the scene bridge ([ros2.md](ros2.md) §20).
+- Not available here: particles and depth images. For ROS 2 use the scene bridge ([ros2.md](ros2.md) §20).
 
 | Option | Default | Description |
 |---|---|---|
@@ -1154,7 +1154,7 @@ sim = FleetSimulator(FleetConfig(cameras=("aerial",), render_quality="balanced")
 while not sim.finished() and sim.t < 400.0:   # finished() once both dump trucks have left
     sim.step()                                 # 1 control period (20 Hz)
     img = sim.frames.get("aerial")             # updated only in periods that were rendered
-ta, tb = sim.trucks                            # DumpTruck: phase, load.volume, T (pose)
+ta, tb = sim.trucks                            # FleetTruck: phase, load.volume, T (pose)
 ```
 
 `scripts/run_fleet.py` runs 3 extra seconds after the end, then writes the logs and videos.
@@ -1345,7 +1345,7 @@ Skipped items are those skipped when Genesis, a GPU, ROS 2 (rclpy), OptiX, local
 | `test_extension_points.py` | Terrain extension points (`terrain/protocol.py`) |
 | `test_numba_*.py` | Match between the numba kernels and the NumPy implementations (bit for bit for terrain), fallback to NumPy without numba or with `COARIA_*_KERNEL=numpy` |
 | `test_raytracer.py` | Meshes copied to the ray tracer (color, position, update, hiding). Skipped without OptiX. On WSL2 run it with `COARIA_OPTIX_DIR` |
-| `test_nyx_mirror.py`, `test_nyx_urdf.py` | Mesh conversion, triangle budget, the two solvers as one and the refused options of `--renderer nyx` (runs without Nyx; the images are not tested automatically) |
+| `test_nyx_mirror.py`, `test_nyx_urdf.py`, `test_nyx_scene.py` | Mesh conversion, triangle budget, the two solvers as one, what reaches Nyx from a scene, and the refused options of `--renderer nyx` (runs without Nyx; the images are not tested automatically) |
 
 ---
 

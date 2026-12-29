@@ -135,7 +135,7 @@ For the values, see [rtf_matrix.md](rtf_matrix.md) (§3 is the current default, 
 | Asynchronous readback (PBO etc.) | A few ms less per machine | Needs changes to pyrender/Genesis |
 | Simplify the distant view (make the equivalent of `--no-scenery` the default) | Shorter forward pass | Looks worse. The values of `--no-scenery` are in [rtf_matrix.md](rtf_matrix.md) §4.9 |
 | Separate-process rendering (`async`) for `run_site.py` (cad_backhoe, cad_backhoe20, cad_dozer, cad_truck) and fleet | Physics and control on period regardless of rendering | `run_site.py` and `run_fleet.py` have only `sync` and `deferred` |
-| Nyx (high-quality renderer, experimental) | Photorealism | About 5 ms more render time with one wheel loader camera (RTF 1.16 → 1.10, RTX 2080 Ti; [architecture.md §8.5](architecture.md#85-nyx-experimental)). Fast rendering stays the default |
+| Nyx (high-quality renderer, experimental) | Photorealism | About 4 ms more render time with one wheel loader camera (RTF 1.17 → 1.10, RTX 2080 Ti; [architecture.md §8.5](architecture.md#85-nyx-experimental)). Fast rendering stays the default |
 
 ---
 
