@@ -224,7 +224,8 @@ def test_a_simulated_truck_carries_the_mass_until_the_reset(left, tmp_path):
     density = scene.material.density
     assert t.unit.phys.truck._payload_mass == pytest.approx(3.0 * density, abs=50.0)
     assert t.unit.base_T()[2, 3] < z0 - 0.005  # on its springs
-    t.bed.load.remove(3.0 - left)  # 0.02 m3: less than the change of mass that is passed on
+    hf = t.bed.load.hf
+    hf.height = hf.base + (hf.height - hf.base) * left / 3.0  # 0.02 m3: less than the change of mass that is passed on
     scene.step(TICKS)
     scene.reset()
     assert [scene.step(TICKS)["t"].machine.values for _ in range(20)] == empty

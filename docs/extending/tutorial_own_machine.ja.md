@@ -540,7 +540,7 @@ $PY scripts/run_site.py --machine sample_dump_truck --device gpu --granular mpm 
 $PY scripts/run_truck_loading.py --machine cad_wl --truck sample_dump_truck --motion kinematic
 ```
 
-サイトのデモは、ベルトコンベヤーの下でトラックに積み、走り去り、荷台を傾ける。見ること: すべての段階が終わる（`phase_timeouts` が空）。荷台の積荷（サンプルでは約 4.0 m³）。MPM の粒子では、放土の場所で積荷が荷台の後ろへ流れ出る。`cad_wl` との積み込みでは、デモの放土の位置が `cad_truck` に合わせてあるため、荷台の形が違うと横へこぼれる（サンプルでは荷台に 2.52 m³、横へ 3.48 m³）。`max_vessel_m3` は `床の面積 × side_height` に山の分を足した量と比べる。
+サイトのデモは、ベルトコンベヤーの下でトラックに積み、走り去り、荷台を傾ける。見ること: すべての段階が終わる（`phase_timeouts` が空）。荷台の積荷（サンプルでは約 3.8 m³。コンベヤーは 4.0 m³ を落とし、残りはあおりを越えてこぼれる: `rim_overflow_m3`）。MPM の粒子では、放土の場所で積荷が荷台の後ろへ流れ出る。`cad_wl` との積み込みでは、デモの放土の位置が `cad_truck` に合わせてあるため、荷台の形が違うと横へこぼれる（サンプルでは荷台に 2.52 m³、横へ 3.48 m³）。`max_vessel_m3` は `床の面積 × side_height` に山の分を足した量と比べる。
 
 ---
 

@@ -138,7 +138,7 @@ $$
 
 ![Flow of the volume ledger](images/terrain_materials/ledger_flow.png)
 
-*Figure 2-2 (schematic, made from the code): flow of the volume ledger. The sum of ground, bucket load, airborne rigid grains and outside-grid volume is conserved by `HeightfieldTerrain.total_volume()` (relative error 1e-9). The arrows show the function that moves the volume and the per-call limit (cut_sink up to 0.5 times the cut amount and 0.6 grains/tick, spilling up to 4 m³/s·dt, spill_sink up to 4 grains per call, tipping from the tilted bed 1.8·(tip − 0.35)·dt, etc.). The bed is a separate ledger; conveyor feed is an inflow from outside the ledger (`terrain_materials.py ledger_flow`).*
+*Figure 2-2 (schematic, made from the code): flow of the volume ledger. The sum of ground, bucket load, airborne rigid grains and outside-grid volume is conserved by `HeightfieldTerrain.total_volume()` (relative error 1e-9). The arrows show the function that moves the volume and the per-call limit (cut_sink up to 0.5 times the cut amount and 0.6 grains/tick, spilling up to 4 m³/s·dt, spill_sink up to 4 grains per call, etc.). The bed is a separate ledger; conveyor feed is an inflow from outside the ledger (`terrain_materials.py ledger_flow`).*
 
 ### 2.3 Cutting (`HeightfieldTerrain.interact`)
 
@@ -338,7 +338,7 @@ The conveyor (`backends/parts/conveyor.py`) is in the cad_truck scenario (`site_
 - All are one debug mesh of `RockInstancer`, **neither rigid bodies nor part of the ledger**. They are drawn only when `conveyor_on`.
 - The conveyor body and the tail pile (`stockpile`, radius 4 m, height 2.4 m) are also display only, and the pile does not shrink.
 
-**Tipping from the tilted bed**: when tip = −q_vessel exceeds 0.35 rad, every tick `vessel.remove(1.8·(tip − 0.35)·dt)` reduces the whole payload by the same ratio, deposits that amount onto the terrain at the lip position (radius 0.5 m), and applies `relax_local` (±3 m, 6 iterations).
+**Tipping from the tilted bed**: the payload of a tipped bed slides to the rear on the floor and leaves under the tailgate, which hangs plumb (`terrain/bed_flow.py`, [algorithms.md](algorithms.md) §1.11). The tilt at which it starts and its speed depend on the friction angles of the material. What leaves flies off the rear edge at the speed it slides at, is deposited where it lands, spread over the bed width, and `relax_local` (±3 m, 6 iterations) is applied.
 
 ![Conveyor close-up](images/terrain_materials/conveyor_closeup.jpg)
 
@@ -346,7 +346,7 @@ The conveyor (`backends/parts/conveyor.py`) is in the cad_truck scenario (`site_
 
 ![Conveyor ballistics and ledger time series](images/terrain_materials/conveyor_ballistics.png)
 
-*Figure 5-2 (COARIA model, `SiteSimulator` run headless for about 67 s, one run; no cameras, so no Genesis scene is built): top: side view (y–z) at t = 23.4 s. Belt, display rocks (260 on the belt, 160 in the falling stream, actual size), the no-drag parabola, `landing_point`, the bed cross-section and the VesselLoad height. Middle: phase bands (colors are in the legend of the bottom panel: approach, load, settle, haul, tip, lower, drive_off, done). Bottom: fed_volume, bed volume, spilled_feed, bed tilt. Feed 4.00 m³ (load 15.4 to 31.4 s), spilled_feed 0, landing point (2.0, −0.12, 2.04). The bed empties during the tilt at about 46.6 to 53 s (`terrain_materials.py conveyor`).*
+*Figure 5-2 (COARIA model, `SiteSimulator` run headless for about 67 s, one run; no cameras, so no Genesis scene is built): top: side view (y–z) at t = 23.4 s. Belt, display rocks (260 on the belt, 160 in the falling stream, actual size), the no-drag parabola, `landing_point`, the bed cross-section and the VesselLoad height. Middle: phase bands (colors are in the legend of the bottom panel: approach, load, settle, haul, tip, lower, drive_off, done). Bottom: fed_volume, bed volume, spilled_feed, bed tilt. Feed 4.00 m³ (load 15.4 to 31.4 s), spilled_feed 0, landing point (2.0, −0.11, 2.00). The bed tips from 46.6 s; the payload starts to leave at about 49.0 s and 99 % of it is out at about 51.0 s (`terrain_materials.py conveyor`).*
 
 ---
 
@@ -355,21 +355,21 @@ The conveyor (`backends/parts/conveyor.py`) is in the cad_truck scenario (`site_
 `terrain/vessel.py:VesselLoad` is a `HeightfieldTerrain` held in the bed frame (cell 0.1 m, base = floor height).
 
 - **The walls are represented only by the grid boundary**. Relaxation flows only inside the grid, so relaxation does not move payload outside (when wall heights are given, only the part capped at the rim goes outside; see "Rim handling" below).
-- Adding: `add` (radius 0.25 m), `add_segment` (12 points on a line segment, radius 0.15 m). Removing: `remove` reduces the whole by the same ratio.
+- Adding: `add` (radius 0.25 m), `add_segment` (12 points on a line segment, radius 0.15 m).
 - Centroid `centroid`: height-weighted x, y, and z = floor + 0.5·Σd²/Σd.
-- Relaxation: genesis_wl 3 iterations at rate 0.3 every terrain_hz; fleet 2 iterations at rate 0.3 every 5 ticks; site dump truck and `MachineScene` 2 iterations at rate 0.3 every tick.
+- Relaxation: genesis_wl 3 iterations at rate 0.3 every terrain_hz; fleet 2 iterations at rate 0.3 every 5 ticks; site dump truck and `MachineScene` 2 iterations at rate 0.3 every tick. All of these are for a level bed (tilt of at most 0.02 rad); in a tipped bed the flow under "Tipping" below also handles the slopes.
 - How material enters the bed: the spill hooks (`genesis_wl._spill_sink`, `FleetScene._spill`, `MachineScene._spill`; all call `parts/truck_bed.py:spill_into_beds`) divide the cutting-edge line into 16 points across the width and send the fraction of points above the bed directly to the bed. What misses near the bed is counted in `side_spill` (falls to the ground; `MachineScene` does not count it).
-- Tipping (site dump truck and `MachineScene`, `parts/truck_bed.py:pour_tipped`): beyond 0.35 rad the bed pours 1.8 m³/s per further rad over its rear edge onto the terrain. The load shrinks in place by the same ratio everywhere; it does not slide.
+- Tipping (site dump truck and `MachineScene`, `parts/truck_bed.py:pour_tipped`, `terrain/bed_flow.py:BedFlow`): the load slides to the rear on the floor and falls onto the terrain through the gap under the tailgate. The equations are in [algorithms.md](algorithms.md) §1.11.
 - Coupling to physics:
-  - dynamic trucks of the fleet, `run_site.py` and `MachineScene`: `PhysicalSiteTruck.update_payload` sets the payload mass, center of mass and inertia on the Genesis `payload` link of the tipping bed (only when it changes by 50 kg or more).
+  - dynamic trucks of the fleet, `run_site.py` and `MachineScene`: `PhysicalSiteTruck.update_payload` sets the payload mass, center of mass and inertia on the Genesis `payload` link of the tipping bed (when the mass changes by 50 kg or more or the center of mass moves by 5 cm or more).
   - genesis_wl truck: fixed boxes (the bed side walls are not colliders). The payload mass has no effect.
 - Rendering: a **top-surface-only mesh** `grid_mesh(h + 0.02, mask dh > 0.01)` placed at the bed pose (no side faces).
 
-**Rim handling (note)**: for the trucks of genesis_wl, the fleet and `MachineScene`, wall heights are passed to `VesselLoad` (`DumpTruckSpec.wall_heights`; side walls `side_height` (0.72 m for cad_truck)). After relaxation, rim cells are capped at "top of the wall + distance to the inner wall face × angle-of-repose slope", and the excess is placed as a cone on the ground outside the wall (`VesselLoad.spill_over_rim`, `genesis_wl._settle_truck_load`; the ledger is exact from bed → terrain, and the amount is `truck_rim_overflow`). Inner cells away from the rim have no cap, so the top may remain higher than the side walls. The site dump truck (`genesis_site.py`) does not pass wall heights, so it only relaxes and does not spill at the rim.
+**Rim handling (note)**: for the trucks of genesis_wl, the fleet, `genesis_site` and `MachineScene`, wall heights are passed to `VesselLoad` (`DumpTruckSpec.wall_heights`; side walls `side_height` (0.72 m for cad_truck)). After relaxation, rim cells are capped at "top of the wall + distance to the inner wall face × angle-of-repose slope", and the excess is placed as a cone on the ground outside the wall (`VesselLoad.spill_over_rim`, `genesis_wl._settle_truck_load`; the ledger is exact from bed → terrain, and the amount is `truck_rim_overflow`). Inner cells away from the rim have no cap, so the top may remain higher than the side walls.
 
 ![Shape of the bed payload](images/terrain_materials/vessel_heap.png)
 
-*Figure 6-1 (COARIA model, the same headless run as Figure 5-2, t = 33.0 s, 4.00 m³): plan view of the VesselLoad depth (contour at the side wall height 0.72 m) and longitudinal and lateral cross-sections (rim and wall lines). The top is 1.48 m above the floor, 0.76 m higher than the side walls; 252 cells exceed the side wall height, and at y ≈ −1.1 the rim height is reached at the wall. The site dump truck has no spilling at the rim (note above). The side wall height of 0.72 m is the CAD_TRUCK value (a fleet specification); the site dump truck specification has no side wall height, so this line is an assumption for comparison (`terrain_materials.py conveyor`).*
+*Figure 6-1 (COARIA model, the same headless run as Figure 5-2, t = 33.0 s, 4.00 m³): plan view of the VesselLoad depth (contour at the side wall height 0.72 m) and longitudinal and lateral cross-sections (rim and wall lines). The top is 1.30 m above the floor, 0.58 m higher than the side walls; 221 cells exceed the side wall height. The cells at the walls stay below the cap of "Rim handling" above, so nothing falls over the rim in this loading (`terrain_materials.py conveyor`).*
 
 ![Bed after two loading passes](images/terrain_materials/vessel_heap.jpg)
 
@@ -453,7 +453,7 @@ Source: `genesis_wl.py:GenesisWheelLoaderBackend.step`, `machine_scene.py:Machin
 - Rigid grains disappear when they land and merge into the height field, so all stones visible on the ground surface are for display. The mass of the coarse_rock rigid rocks (ρ 2650) is not made to match the ledger bulk density (soil and crushed_stone match).
 - Rigid grains appear in genesis_wl, fleet and site (all materials, default; site through `run_site.py`). They do not appear on the conveyor. Dozer and dump truck grains in site do not become load. Grains that enter a bed go back to VesselLoad immediately. In fleet, grains that enter the other tool's bucket do not become that tool's load (decided only by the owner's bucket).
 - The conveyor is a constant scalar flow; there is no stock on the belt, and the tail pile does not shrink.
-- The bed of the site dump truck (`genesis_site.py`) has no handling for spilling over the side walls (Figure 6-1). The genesis_wl and fleet trucks cap the rim cells and place the excess outside, but the inner top may remain higher than the side walls ("Rim handling" in §6, Figure 6-2).
+- The rim cells of a bed load are capped and the excess is placed outside, but the inner top may remain higher than the side walls ("Rim handling" in §6, Figures 6-1 and 6-2).
 
 **Not verified**
 - All performance figures are quotes of existing measurements (§8).

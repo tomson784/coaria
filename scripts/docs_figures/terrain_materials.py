@@ -164,8 +164,8 @@ def fig_ledger_flow():
     arrow((62, 80.5), (78, 63.5), -0.05, PHYS, "settle in bucket\n-> payload", 70.5, 75.5)
     arrow((84, 52.5), (70, 18.5), -0.15, LEDGER, "spill while the edge\nis over the bed\n"
           "(spill_into_beds)", 88, 30)
-    arrow((47, 18.5), (24, 51), -0.2, LEDGER, "site dump truck, tip > 0.35 rad:\nremove 1.8*(tip-0.35)*dt\n"
-          "-> deposit at the lip", 44, 33)
+    arrow((47, 18.5), (24, 51), -0.2, LEDGER, "tipped bed (BedFlow):\nunder the tailgate\n"
+          "-> deposit where it lands", 44, 33)
     arrow((26, 13), (45, 13), 0.0, INK2, "landing_point in bed:\nadd flow * dt", 35.5, 4)
     arrow((10, 18.5), (10, 51), 0.0, INK2, "misses the bed:\ndeposit\n(spilled_feed)", 12, 30,
           ha="left", ls="--")
@@ -692,10 +692,9 @@ def fig_vessel_heap(sim, snap):
     top = max(float(snap["h"].max()), rim) + 0.15
     ax1.set_ylim(floor - 0.05, top)
     ax2.set_ylim(floor - 0.05, top)
-    fig.text(0.01, -0.02, "Site dump truck (genesis_site): the walls are the grid border only; "
-             "relaxation stays inside, nothing spills over the side height (the genesis_wl and "
-             "fleet trucks cap the rim cells).\nSide height from CAD_TRUCK (fleet spec); the site "
-             "dump truck spec itself has no side height.", fontsize=10.5, color=INK2)
+    fig.text(0.01, -0.02, "The cells at a board are capped at its top plus the repose slope to its "
+             "face, what is above falls over it; the heap inside may stand higher.",
+             fontsize=10.5, color=INK2)
     fig.tight_layout()
     save(fig, DOC, "vessel_heap.png")
     print(f"  vessel: vol {snap['vol']:.3f}, max depth {d.max():.3f} m (side "

@@ -58,3 +58,10 @@ def test_grain_stats_and_old_rock_stats_alike():
     st = {"lost_fell": 2, "lost_age": 1}
     assert dc.check_report({"grain_stats": st}) == dc.check_report({"rock_stats": st})
     assert len(dc.check_report({"grain_stats": st})) == 2
+
+
+def test_the_site_truck_reports_what_went_over_its_boards():
+    r = {"max_vessel_m3": 3.0, "rim_overflow_m3": 1.0}
+    (level, text), = dc.check_report(r)
+    assert level == "注意" and "1.00 m³" in text and "25%" in text
+    assert dc.check_report({**r, "rim_overflow_m3": 0.1}) == []

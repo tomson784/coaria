@@ -56,10 +56,10 @@ PHI_MAX_DEG = 60.0  # largest internal friction angle the wedge can use
 
 @dataclass(frozen=True, slots=True)
 class SoilStrength:
-    """Shear strength of a material for the wedge model. Uncalibrated values."""
+    """Shear strength of a material for the wedge model and `bed_flow`. Uncalibrated values."""
 
     friction_deg: float  # phi, internal friction angle (not the angle of repose in general)
-    tool_friction_deg: float  # delta, soil on the steel of the tool
+    tool_friction_deg: float  # delta, soil on the steel of the tool or bed
     cohesion: float = 0.0  # c, Pa
     adhesion: float = 0.0  # ca, Pa, soil on the tool
     edge_factor: float = 1.0  # scale of the edge penetration term

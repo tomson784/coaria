@@ -101,8 +101,8 @@ class Material:
     porosity: float = 0.4  # bulk volume = solid volume / (1 - porosity)
     # rigid grains of the default dynamic layer; None = no rigid pool (T0 only)
     grain: GrainSpec | None = None
-    # shear strength for the "wedge" digging resistance (uncalibrated); None = from the angle of
-    # repose (`resistance.soil_strength`)
+    # shear strength for the "wedge" digging resistance and the load of a tipped truck bed
+    # (uncalibrated); None = from the angle of repose (`resistance.soil_strength`)
     strength: SoilStrength | None = None
 
 
