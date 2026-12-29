@@ -25,14 +25,13 @@ Pure Python (no simulator, ROS or NumPy import).
 """
 from __future__ import annotations
 
-import importlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from pathlib import Path
 from typing import Protocol, runtime_checkable
 
 from coaria.core.contracts import Observation, Stamp
 from coaria.core.machine import CommandState, MachineCommand, MachineFeedback, MachineSchema
+from coaria.core.plugins import load_attribute
 
 
 @dataclass(frozen=True)
@@ -107,28 +106,6 @@ CONVERTERS: dict[str, Callable[[MachineInfo], JointCommandConverter]] = {
 PACKAGE = "package"  # the converter of the machine package of `info.model`
 
 
-def _from_file(path: str, attr: str):
-    """`attr` of a Python file (a machine package's converter), imported under its own name."""
-    import hashlib
-    import importlib.util
-    import sys
-    p = Path(path).expanduser().resolve()
-    if not p.is_file():
-        raise ValueError(f"joint converter file {p} not found")
-    name = f"coaria_converter_{hashlib.sha1(str(p).encode()).hexdigest()[:10]}"
-    mod = sys.modules.get(name)
-    if mod is None:
-        spec = importlib.util.spec_from_file_location(name, p)
-        mod = importlib.util.module_from_spec(spec)
-        sys.modules[name] = mod
-        try:
-            spec.loader.exec_module(mod)
-        except Exception:
-            del sys.modules[name]
-            raise
-    return getattr(mod, attr)
-
-
 def package_converter_spec(model: str) -> str:
     """The [control] converter of the machine package `model` ("<path>.py:<factory>"), "" for
     a package without one; ValueError for a model that is not a package."""
@@ -149,13 +126,8 @@ def load_converter(spec: str, info: MachineInfo) -> JointCommandConverter:
     if spec in CONVERTERS:
         conv = CONVERTERS[spec](info)
     elif ":" in spec:
-        mod, _, attr = spec.rpartition(":")
         try:
-            if mod.endswith(".py"):
-                factory = _from_file(mod, attr)
-            else:
-                factory = getattr(importlib.import_module(mod), attr)
-            conv = factory(info)
+            conv = load_attribute(spec, "joint converter")(info)
         except (ImportError, AttributeError, SyntaxError, ValueError) as e:
             raise ValueError(f"joint converter {spec!r}: {e}") from e
         except Exception as e:  # the developer's code

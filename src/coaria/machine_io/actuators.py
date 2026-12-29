@@ -17,68 +17,12 @@ model. Every response parameter is PROVISIONAL (not identified on a machine).
 """
 from __future__ import annotations
 
-from collections import deque
 from dataclasses import dataclass, field
-from math import exp
 
 from coaria.core.contracts import Action, ClockDomain, Stamp
+from coaria.core.joint_response import ChannelDynamics, DelayLine, clamp
 from coaria.core.machine import CommandState, MachineFeedback
-from coaria.core.machine_io import ActuationProfile, ActuatorSpec, PlantView, ProfileKind
-
-
-def _clamp(x: float, lo: float, hi: float) -> float:
-    return lo if x < lo else (min(x, hi))
-
-
-class DelayLine:
-    """Pure delay of n ticks (n = round(deadtime / tick))."""
-
-    def __init__(self, n: int, init: float) -> None:
-        if n < 0:
-            raise ValueError("delay must be >= 0 ticks")
-        self.n = n
-        self.buf: deque[float] = deque([init] * n, maxlen=n) if n else deque()
-
-    def push(self, x: float) -> float:
-        if self.n == 0:
-            return x
-        y = self.buf[0]
-        self.buf.append(x)  # maxlen drops the oldest (= y)
-        return y
-
-
-class ChannelDynamics:
-    """deadtime -> first-order lag -> rate limit -> backlash (play band)."""
-
-    def __init__(self, spec: ActuatorSpec, tick_ns: int, init: float,
-                 discrete: bool = False) -> None:
-        dt = tick_ns / 1e9
-        self.delay = DelayLine(round(spec.deadtime_s * 1e9 / tick_ns), init)
-        self.discrete = discrete
-        self.a = exp(-dt / spec.tau_s) if spec.tau_s > 0 and not discrete else 0.0
-        self.max_step = (None if spec.rate_limit_per_s is None or discrete
-                         else spec.rate_limit_per_s * dt)
-        self.half_play = 0.0 if discrete else spec.backlash / 2.0
-        self.lag = self.rl = self.out = init
-
-    def step(self, x: float) -> float:
-        d = self.delay.push(x)
-        if self.discrete:
-            self.out = d
-            return d
-        self.lag = self.a * self.lag + (1.0 - self.a) * d
-        y = self.lag
-        if self.max_step is not None:
-            y = self.rl + _clamp(y - self.rl, -self.max_step, self.max_step)
-        self.rl = y
-        if self.half_play > 0:  # output follows only once the input leaves the play band
-            if y > self.out + self.half_play:
-                self.out = y - self.half_play
-            elif y < self.out - self.half_play:
-                self.out = y + self.half_play
-        else:
-            self.out = y
-        return self.out
+from coaria.core.machine_io import ActuationProfile, PlantView, ProfileKind
 
 
 class IdentityActuator:
@@ -132,7 +76,7 @@ class CalibratedActuator:
             spec = self.p.canonical.inputs[self.out_idx[i]]
             if spec.discrete is not None:
                 y = min(spec.discrete, key=lambda c, y=y: abs(c - y))
-            out[self.out_idx[i]] = _clamp(float(y), spec.lo, spec.hi)  # internal physics clamp
+            out[self.out_idx[i]] = clamp(float(y), spec.lo, spec.hi)  # internal physics clamp
         return state, tuple(out)
 
 
@@ -194,8 +138,8 @@ class ServoRateActuator:
                 continue
             ff, frac = tr.lever_for_rate(joint, rate) if self.ff else (0.0, 0.0)
             err = rate - plant.joint_dq[k]
-            state.integ[joint] = _clamp(state.integ[joint] + self.ki * err * dt, -0.3, 0.3)
-            lever = _clamp(ff + self.kp * err + state.integ[joint], -1.0, 1.0)
+            state.integ[joint] = clamp(state.integ[joint] + self.ki * err * dt, -0.3, 0.3)
+            lever = clamp(ff + self.kp * err + state.integ[joint], -1.0, 1.0)
             canon[joint if joint == "steering" else f"{joint}_lever"] = lever
             fracs[joint] = frac
         # travel: the tracker's speed loop on a feedback made from the plant view
@@ -212,15 +156,15 @@ class ServoRateActuator:
         t = tr.inputs(fb, act)
         state.ticks += 1
         q_req = sum(fracs[c] * m.full_flow[c] for c in fracs) * tr.p.flow_margin
-        acc_hyd = _clamp((q_req / m.pump_disp - m.idle_rpm) / (m.max_rpm - m.idle_rpm), 0.0, 1.0)
-        canon["accelerator"] = _clamp(max(t["accelerator"], acc_hyd), 0.0, 1.0)
-        canon["service_brake"] = _clamp(max(t["service_brake"], r["brake"]), 0.0, 1.0)
+        acc_hyd = clamp((q_req / m.pump_disp - m.idle_rpm) / (m.max_rpm - m.idle_rpm), 0.0, 1.0)
+        canon["accelerator"] = clamp(max(t["accelerator"], acc_hyd), 0.0, 1.0)
+        canon["service_brake"] = clamp(max(t["service_brake"], r["brake"]), 0.0, 1.0)
         canon["direction"] = t["direction"]
         canon["parking_brake"] = 1.0 if r["parking"] >= 0.5 else 0.0
         out = []
         for c in S.inputs:
             y = state.dyn[c.name].step(canon[c.name])
-            out.append(_clamp(y, c.lo, c.hi))
+            out.append(clamp(y, c.lo, c.hi))
         return state, tuple(out)
 
 
