@@ -205,7 +205,7 @@ Genesis の公開されているクラス・メソッドを、引数を選んで
 | `genesis.vis.raytracer.LuisaRenderPy.init(backend=...)` を包んで `cpu` を `cuda` に変える | `backends/render_setup.py::_luisa_on_cuda` | 物理は CPU のまま、レイトレーサを CUDA で動かす。Genesis 1.5.0 はレイトレーサを物理の backend で起動する（`genesis/vis/raytracer.py` の `LuisaRenderPy.init(... backend=backend)` をソースで確認） | 版が変わると起動のしかたが変わるかもしれない（未確認） |
 | `genesis/ext/LuisaRender/build/bin` を `sys.path` に足す | `backends/render_setup.py::raytracer_available` | Genesis 1.5.0 と同じやり方で `LuisaRenderPy` を探す | 見つからなければ `--renderer raytracer` はエラー |
 | `scene.visualizer.raytracer` の `add_surface`、`add_deformable`、`update_deformable` | `backends/raytrace_mirror.py::RayTraceMirror` | Genesis の内部クラスの公開メソッド。拡張用の API として文書化はされていない | 署名が変わると壊れる |
-| `camera.render(force_render=True)` | `WLVisuals.render`（`sync_scene`）、`backends/camera_ticks.py::CameraTicks` | `step` しないシーンでは、Genesis が姿勢を読み直さない（シミュレーションの step の番号が進まないため）。各フレームの最初のカメラで強制する | 振る舞いが変わると、古い姿勢の画像になる |
+| `camera.render(force_render=True)` | `WLVisuals.render`、`backends/camera_ticks.py::CameraTicks` | `step` しないシーンでは、Genesis が姿勢を読み直さない（シミュレーションの step の番号が進まないため）。各フレームの最初のカメラで強制する | 振る舞いが変わると、古い姿勢の画像になる |
 | `camera.set_pose(..., up=(0, 0, 1))` | `WLVisuals.render` | `up` を渡さないと Genesis は前のカメラの y 軸を使い、ロールが姿勢の履歴で変わった | — |
 | `gs._initialized`（モジュールの非公開の旗） | シーンを作る各クラス | 同じプロセスで `gs.init` を 2 回呼ばない | 名前が変わると 2 回目の `gs.init` で失敗する |
 | `scene.sim.rigid_solver.collider.collider_state.n_contacts` | `backends/genesis_wl.py::_n_contacts`（`log_contacts` のときだけ） | 接触の数を記録する | 計測の機能だけが壊れる |
