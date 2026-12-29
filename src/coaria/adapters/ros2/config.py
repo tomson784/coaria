@@ -324,13 +324,10 @@ class BridgeConfig:
         if (self.camera_transport, self.camera_quality, self.camera_bitrate_kbps,
                 self.camera_encoder, self.camera_preset, self.camera_gop_s) != (
                 "raw", None, 0, "auto", "", 1.0):
-            self.camera_transport_options()  # raises ValueError
+            transport = self.camera_transport_options()  # raises ValueError
             if not self.cameras:
                 raise ValueError("camera_transport options need cameras")
-            if self.camera_transport in ("h264", "hevc") and (self.camera_res[0] % 2
-                                                             or self.camera_res[1] % 2):
-                raise ValueError(f"camera_transport {self.camera_transport} needs an even "
-                                 f"camera_res, got {self.camera_res}")
+            transport.check_size(self.camera_res)
         if self.lidars:
             hz = 1_000_000_000 // self.tick_ns
             if 1_000_000_000 % self.tick_ns or self.lidar_hz < 1 or hz % self.lidar_hz:
@@ -471,6 +468,28 @@ def ignore_old_motion_flag(a: argparse.Namespace, file=None) -> None:
         print(f"note: {old_motion_note(old, model, '--motion')}",
               file=sys.stderr if file is None else file)
         a.motion = None
+
+
+def add_transport_options(c) -> None:
+    """The options of `camera_encode.CameraTransport`, for the parsers of both bridges."""
+    c.add_argument("--camera-transport", default="raw",
+                   choices=["raw", "jpeg", "png", "zstd", "h264", "hevc"],
+                   help="raw = sensor_msgs/Image rgb8 on image_raw "
+                        "(default); jpeg / png = CompressedImage on image_raw/compressed; zstd "
+                        "= image_raw/zstd; h264 / hevc = FFMPEGPacket on image_raw/ffmpeg "
+                        "(standard image_transport names; replaces image_raw)")
+    c.add_argument("--camera-quality", type=int, default=None,
+                   help="jpeg quality 1-100 (default 75) | png level 0-9 (1) | zstd level "
+                        "(1) | h264/hevc CRF or NVENC CQ (28 / 30, lower = better)")
+    c.add_argument("--camera-bitrate-kbps", type=int, default=0,
+                   help="h264/hevc: target bitrate instead of CRF/CQ (0 = CRF/CQ)")
+    c.add_argument("--camera-encoder", default="auto",
+                   help="h264/hevc: auto (NVENC if it opens, else libx264/libx265) or a name")
+    c.add_argument("--camera-preset", default="",
+                   help="h264/hevc: encoder preset (default ultrafast / NVENC p1)")
+    c.add_argument("--camera-gop-s", type=float, default=1.0,
+                   help="h264/hevc: seconds between keyframes (a lost packet breaks decoding "
+                        "until the next one)")
 
 
 def config_from_mapping(values: Mapping[str, object]) -> BridgeConfig:

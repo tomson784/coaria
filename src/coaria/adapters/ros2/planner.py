@@ -28,9 +28,9 @@ from coaria_msgs.msg import MachineFeedback as MachineFeedbackMsg
 from coaria.control import action_to_target_command, observation_from_feedback
 from coaria.core.contracts import Action
 
-from .bridge import FEEDBACK_QOS
 from .config import DomainError
 from .mapping import command_to_msg, msg_to_feedback
+from .qos import FEEDBACK_QOS
 from .tracker import (
     POLICIES,
     TARGET_QOS,

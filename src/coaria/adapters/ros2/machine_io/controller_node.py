@@ -50,9 +50,9 @@ from coaria.core.machine import MachineCommand, MachineFeedback
 from coaria.machine_io.controllers import make_controller
 from coaria.machine_io.intent_book import IntentBook
 
-from ..bridge import LOCKSTEP_COMMAND_QOS, MAX_IO_STEP_TICKS, REALTIME_COMMAND_QOS, SYNC_QOS
 from ..config import DomainError
 from ..mapping import command_to_msg, msg_to_command, msg_to_feedback
+from ..qos import LOCKSTEP_COMMAND_QOS, MAX_IO_STEP_TICKS, REALTIME_COMMAND_QOS, SYNC_QOS
 from . import convert
 from .node import INTENT_QOS, IoClientNode
 from .safe import safe_subscribe

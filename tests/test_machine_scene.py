@@ -463,3 +463,63 @@ def test_every_truck_has_a_bed_of_its_own(tmp_path):
     assert scene.total_volume() == pytest.approx(v0 + 5.0, abs=1e-9)
     h = scene.terrain.height.sum(axis=0)
     assert 7.4 < h @ scene.terrain.ys / h.sum() < 8.2  # over that board, onto the ground beside it
+
+
+@pytest.mark.parametrize(("model", "spec"), [("cad_backhoe", "sample_skid_drive"),
+                                             ("cad_backhoe", "identity"),
+                                             ("cad_truck", "sample_skid_drive")])
+def test_a_converter_in_a_scene_equals_that_of_one_machine(model, spec, tmp_path):
+    """The same commands give the same feedback, also while one expires and after a refused one."""
+    from coaria.joint_io import ConvertingBackend, ConvertingScene, load_converter
+    cfg, _ = build_scenario(model, grain_pool=0, out_dir=str(tmp_path), motion="kinematic")
+    cfg = replace(cfg, conveyor=None, terrain_origin=(-20.0, -8.0), terrain_size=(42.0, 16.0))
+    inner = SiteJointBackend(SiteSimulator(cfg))
+    be = ConvertingBackend(inner, load_converter(spec, inner.machine_info()))
+    scene = ConvertingScene(MachineScene(MachineSceneConfig(
+        machines=(MachineEntry("m", model, cfg.start, motion="kinematic"),
+                  MachineEntry("other", "cad_dozer", (14.0, 0.0, 0.0), motion="kinematic")),
+        piles=cfg.piles, material=cfg.material, terrain_origin=cfg.terrain_origin,
+        terrain_size=cfg.terrain_size, cell=cfg.cell, out_dir=str(tmp_path / "scene"))),
+        {"m": spec})
+    m = scene.machines["m"]
+    assert m.schema == be.schema and (m.name, m.model) == ("m", model)
+    assert scene.machines["other"].schema.id == "cad_dozer_joints/0.1"  # as without a converter
+    be.connect()
+    scene.connect()
+    states = set()
+    for _ in range(2):
+        a, b = be.reset(), scene.reset()
+        for k in range(STEPS):
+            _drive(be.schema, a, k, be.send_command)
+            _drive(m.schema, b["m"], k, m.send_command)
+            if k == 20:  # an old sequence
+                for obs, send in ((a, be.send_command), (b["m"], m.send_command)):
+                    with pytest.raises(ValueError):
+                        send(m.schema.command(obs.stamp, obs.stamp.ns + 10**8, 1))
+            a, b = be.step(TICKS), scene.step(TICKS)
+            x, y = a.machine, b["m"].machine
+            assert (x.values, x.command_state, x.last_sequence, x.applied_inputs, x.schema_id,
+                    x.stamp.ns) == (y.values, y.command_state, y.last_sequence, y.applied_inputs,
+                                    y.schema_id, y.stamp.ns)
+            assert y.schema_id == m.schema.id
+            states.add(y.command_state)
+    assert len(states) == 3  # none, active, expired
+    assert m.conversion.counters == be.counters and m.conversion.counters["rejected"] == 2
+
+
+def test_converters_that_do_not_fit(tmp_path):
+    from coaria.joint_io import ConvertingScene
+    scene = _scene(tmp_path, (MachineEntry("a", "cad_backhoe", motion="kinematic"),))
+    with pytest.raises(ValueError, match="unknown machine b"):
+        ConvertingScene(scene, {"b": "identity"})
+    with pytest.raises(ValueError, match="machine 'a': unknown joint converter"):
+        ConvertingScene(scene, {"a": "nothing"})
+
+
+def test_wheel_loader_description_equals_that_of_its_backend(tmp_path):
+    from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfig
+    from coaria.joint_io import wheel_loader_info
+    be = GenesisWheelLoaderBackend(GenesisWLConfig(model="cad_wl", control_mode="joint",
+                                                   grain_pool=0, out_dir=str(tmp_path / "wl")))
+    m = _scene(tmp_path, (MachineEntry("a", "cad_wl", motion="kinematic"),)).machines["a"]
+    assert m.machine_info() == wheel_loader_info(be)

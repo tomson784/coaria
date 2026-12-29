@@ -8,20 +8,20 @@ Per machine, under its name in the scene:
 - `/<name>/feedback` (coaria_msgs/MachineFeedback; transient-local depth 1), with the command
   counters of this machine
 - `/<name>/joint_states` (sensor_msgs/JointState: the work joints)
-- `/<name>/sensors/...`: camera, LiDARs and the sensors of a suite, for a machine that has them
-  (`scene_sensors`)
+- `/<name>/sensors/...`, `/<name>/machine_io/...`: camera, LiDARs and the sensors of a suite, for
+  a machine that has them (`scene_sensors`)
 For the whole scene:
 - `/clock` (rosgraph_msgs/Clock): the one simulation time of all machines
 - `/sim/step` (coaria_msgs/srv/SceneStep, lockstep only), `/sim/reset`
   (coaria_msgs/srv/SceneReset, both modes)
 - `/sim/bridge_status` (diagnostic_msgs/DiagnosticStatus; transient-local depth 1)
 - `/tf_static` (optional): the mounts of the sensors, frames named `<name>/<frame>`
-No ground truth is published.
+No ground truth is published. A remap table per machine (`topic_map`) can rename its topics.
 
 Modes, as in `bridge` (one machine per process):
 - ros2_realtime: a physics thread steps the scene one tick per period of the wall clock and never
   waits on ROS. The latest command of every machine wins (`LatestSlot`; the replaced ones are
-  counted), and so does the latest set of feedback.
+  counted), and so does the latest set of feedback. Compressed images have a thread of their own.
 - ros2_lockstep: the scene advances on the step service only. The topic commands of each machine
   wait in a bounded FIFO; the step applies them in arrival order, then the commands of the
   request, then steps all machines. The topics of a step are published after its response.
@@ -65,18 +65,19 @@ from coaria.core.interfaces import MachinePort, SceneBackend
 from coaria.core.machine import MachineCommand
 
 from .backend import freeze_gc_after_connect, unfreeze_gc
-from .bridge import (
+from .bridge import STOP_PHYSICS_WAIT_S
+from .buffers import CLOSED, CommandFifo, LatestSlot, StaleEpochError
+from .config import BridgeMode, DomainError, check_sim_domain
+from .mapping import feedback_to_msg, msg_to_command, ns_to_time
+from .qos import (
     CLOCK_QOS,
     FEEDBACK_QOS,
     INFO_QOS,
     LOCKSTEP_COMMAND_QOS,
+    MAX_IO_STEP_TICKS,
     REALTIME_COMMAND_QOS,
     STATUS_QOS,
-    STOP_PHYSICS_WAIT_S,
 )
-from .buffers import CLOSED, CommandFifo, LatestSlot, StaleEpochError
-from .config import BridgeMode, DomainError, check_sim_domain
-from .mapping import feedback_to_msg, msg_to_command, ns_to_time
 from .scene_config import (
     SCENE_NS,
     SceneBridgeConfig,
@@ -87,7 +88,8 @@ from .scene_config import (
     scene_from_args,
     sensor_setups,
 )
-from .scene_sensors import MAX_IO_STEP_TICKS, Item, MachineSensorTopics
+from .scene_sensors import Item, MachineSensorTopics
+from .topic_map import load_topic_map, scene_remaps, scene_topics
 
 Observations = Mapping[str, Observation]
 Output = tuple[list[MachineFeedbackMsg], dict[str, list[Item]]]  # what a step publishes
@@ -188,6 +190,14 @@ class SceneBridge:
         self.sensors = {n: MachineSensorTopics(n, s, scene.machines[n].schema)
                         for n, s in sensor_setups(scene).items()}
         self.lockstep = cfg.mode is BridgeMode.LOCKSTEP
+        self.topic_map_active = self.topic_map_inactive = ()
+        if cfg.topic_maps:  # a table that does not fit is refused before the scene is built
+            self.topic_map_active, self.topic_map_inactive = scene_remaps(
+                [load_topic_map(t) for t in cfg.topic_maps], self.machines, scene_topics(
+                    self.machines, {n: s.setup for n, s in self.sensors.items()},
+                    lockstep=self.lockstep, clock=cfg.publish_clock,
+                    joint_states=cfg.publish_joint_states, tf_static=cfg.publish_tf_static,
+                    transport=getattr(cfg.transport, "transport", "raw")))
         self._freeze_gc, self._gc_frozen = freeze_gc, False
         self._stats_lock = threading.Lock()
         self.ticks = self.overruns = self.resyncs = self.resets = 0
@@ -207,6 +217,9 @@ class SceneBridge:
         self._stop = threading.Event()
         self._physics: threading.Thread | None = None
         self._spin: threading.Thread | None = None
+        self._images: threading.Thread | None = None  # realtime, compressed images
+        self._image_wake = threading.Event()
+        self._epoch = 0  # of the latest observation
         self.context: Context | None = None
         self.node: Node | None = None
         self.executor: SingleThreadedExecutor | None = None
@@ -234,18 +247,22 @@ class SceneBridge:
         self._check(obs)
         for m in self.machines.values():
             m.fifo.set_epoch(self.scene.stamp().epoch)
+        self._epoch = self.scene.stamp().epoch
         self.context = Context()
         rclpy.init(context=self.context, domain_id=self.domain_id,
                    signal_handler_options=SignalHandlerOptions.NO)
         self.rmw = rclpy.get_rmw_implementation_identifier()
-        node = self.node = Node("coaria_scene_bridge", context=self.context)
+        remaps = {r.source: r.target for r in self.topic_map_active}
+        rules = [x for a, b in remaps.items() for x in ("-r", f"{a}:={b}")]
+        node = self.node = Node("coaria_scene_bridge", context=self.context,
+                                cli_args=["--ros-args", *rules] if rules else None)
         cmd_group, srv_group, pub_group = (MutuallyExclusiveCallbackGroup() for _ in range(3))
         for m in self.machines.values():
             m.advertise(node, cfg, self._guarded("command", self._command_callback(m)),
                         cmd_group, pub_group)
         for s in self.sensors.values():
-            s.advertise(node, self.scene.tick_ns, self.lockstep, pub_group)
-            s.publish_info(self.scene.stamp())
+            s.advertise(node, self.scene.tick_ns, self.lockstep, pub_group, cfg.transport)
+            s.publish_info(self.scene.stamp(), remaps)
         if cfg.publish_tf_static:
             self._tf_pub = node.create_publisher(TFMessage, "/tf_static", INFO_QOS)
             self._tf_pub.publish(TFMessage(
@@ -281,6 +298,9 @@ class SceneBridge:
         self._publish_status("ready")
         self._spin = threading.Thread(target=self._spin_loop, name="ros-executor", daemon=True)
         self._spin.start()
+        if any(s.apart for s in self.sensors.values()):
+            self._images = threading.Thread(target=self._image_loop, name="images", daemon=True)
+            self._images.start()
         if not self.lockstep:
             self._physics = threading.Thread(target=self._physics_loop, name="physics",
                                              daemon=True)
@@ -297,6 +317,9 @@ class SceneBridge:
             if self._spin is not None:
                 self._spin.join(timeout=5.0)
             self.executor = None
+        if self._images is not None:
+            self._image_wake.set()
+            self._images.join(timeout=5.0)
         if self.context is not None and self.context.ok():
             try:
                 while self._pending:  # lockstep: the topics of the last step
@@ -306,6 +329,9 @@ class SceneBridge:
             except Exception as e:  # noqa: BLE001 - best effort while shutting down
                 print(f"coaria scene bridge: last topics not published: {e}", file=sys.stderr)
         if self.node is not None:
+            if self._images is None or not self._images.is_alive():
+                for s in self.sensors.values():
+                    s.close()  # encoders
             self.node.destroy_node()
             self.node = None
         if self.context is not None and self.context.ok():
@@ -400,6 +426,7 @@ class SceneBridge:
         self._check(obs)
         for m in self.machines.values():
             m.fifo.set_epoch(self.scene.stamp().epoch)
+        self._epoch = self.scene.stamp().epoch
         with self._stats_lock:
             self.resets += 1
             self.commands_flushed += flushed
@@ -444,6 +471,19 @@ class SceneBridge:
                     self.resyncs += resync
                 if resync:
                     deadline = time.monotonic()
+
+    def _image_loop(self) -> None:
+        """realtime with a compressing transport: the images of all machines. One that is not
+        taken before the next of its camera comes is replaced and counted."""
+        try:
+            while not self._stop.is_set():
+                if self._image_wake.wait(0.1):
+                    self._image_wake.clear()
+                    for s in self.sensors.values():
+                        if s.apart and not self._stop.is_set():
+                            s.publish_images(self._epoch)
+        except Exception as e:  # noqa: BLE001 - never die silently
+            self._fail("image thread", e)
 
     def _on_ready(self) -> None:
         """realtime, executor thread: answer a finished reset, publish the latest feedback."""
@@ -594,6 +634,8 @@ class SceneBridge:
         """realtime, stepping thread: the sensor frames for the executor."""
         for n, s in self.sensors.items():
             s.put(obs[n].sensors)
+        if self._images is not None:
+            self._image_wake.set()
 
     def _publish(self, output: Output) -> None:
         fb, items = output
@@ -636,6 +678,13 @@ class SceneBridge:
                     "sensors_overwritten": sum(s.overwritten for s in ss),
                     "sensors_dropped": sum(s.dropped for s in ss),
                     "lidar_skipped": sum(scans)}
+            images = [x for s in ss if (x := s.image_stats()) is not None]
+            if images:
+                n = sum(x["encoded"] for x in images)
+                out |= {"camera_transport": self.config.transport.transport, "camera_encoded": n,
+                        "camera_encode_ms_mean": 1e3 * sum(x["encode_s"] for x in images)
+                        / max(n, 1),
+                        "camera_bytes_mean": sum(x["encoded_bytes"] for x in images) // max(n, 1)}
         return out
 
     def _publish_status(self, state: str = "") -> None:
@@ -661,6 +710,11 @@ class SceneBridge:
         self._status_pub.publish(DiagnosticStatus(
             level=level, name="coaria_scene_bridge", message=message, hardware_id="simulation",
             values=[KeyValue(key=k, value=v) for k, v in values.items()]))
+        health = self.scene.sensor_stats() if self.sensors else {}
+        for n, s in self.sensors.items():
+            c = getattr(self.machines[n].port, "conversion", None)
+            s.publish_status(health.get(n, {}).get("suite", {}), self.failed,
+                             getattr(c, "counters", None), getattr(c, "last_reject", ""))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -674,6 +728,10 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     for line in describe(a, scene):
         print(f"coaria scene bridge: {line}", flush=True)
+    for r in bridge.topic_map_active:
+        print(f"coaria scene bridge: topic {r.source} -> {r.target}", flush=True)
+    for r in bridge.topic_map_inactive:
+        print(f"coaria scene bridge: not published, not renamed: {r.source}", flush=True)
     done = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: done.set())

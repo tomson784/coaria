@@ -250,6 +250,7 @@ class SensorSetup:
     camera_hz: int = 0
     lidars: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     lidar_hz: int = 0
+    depth_cameras: tuple[str, ...] = ()  # those of `cameras` with a depth image after each image
 
     def __bool__(self) -> bool:
         return bool(self.suite or self.cameras or self.lidars)

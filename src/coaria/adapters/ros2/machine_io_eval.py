@@ -100,9 +100,9 @@ class Recorder:
         from nav_msgs.msg import Odometry
         from sensor_msgs.msg import JointState
 
-        from .bridge import FEEDBACK_QOS, SENSOR_QOS
         from .machine_io import convert
         from .machine_io.convert import time_to_ns
+        from .qos import FEEDBACK_QOS, SENSOR_QOS
         n = self.host.start_host()
 
         def on_gt(m: Odometry) -> None:

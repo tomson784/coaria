@@ -161,7 +161,8 @@ class SimFile:
     """A configuration file after the checks that need no script option."""
     path: str  # as given
     layout: str
-    # name, model, demo; layout free: also pose and, if set, motion, lidars, sensor_suite
+    # name, model, demo; layout free: also pose and, if set, motion, lidars, sensor_suite,
+    # joint_converter
     machines: tuple[dict, ...]
     values: dict[Key, Any]  # without `demo`
     args: tuple[str, ...]
@@ -303,8 +304,9 @@ def _machine(i: int, m: Any, base: Path, free: bool) -> dict:
     where = f"machines[{i}]"
     if not isinstance(m, dict):
         raise _Invalid("machines must be written as [[machines]] tables")
-    _check_names(m, ("name", "model", *(("pose", "motion", "lidars", "sensor_suite") if free
-                                        else ("demo",))), f"in {where}")
+    _check_names(m, ("name", "model", *(("pose", "motion", "lidars", "sensor_suite",
+                                         "joint_converter") if free else ("demo",))),
+                 f"in {where}")
     for name in ("name", "model"):
         if name not in m:
             raise _Invalid(f"{where}.{name} is required")
@@ -334,6 +336,12 @@ def _machine(i: int, m: Any, base: Path, free: bool) -> dict:
             if not isinstance(v, str) or not v:
                 raise _Invalid(f"{where}.sensor_suite must be a string (got {_show(v)})")
             out["sensor_suite"] = str(base / v) if Path(v).suffix in (".yaml", ".yml") else v
+        if "joint_converter" in m:
+            v = m["joint_converter"]
+            if not isinstance(v, str) or not v:
+                raise _Invalid(f"{where}.joint_converter must be a string (got {_show(v)})")
+            file = v.rpartition(":")[0]
+            out["joint_converter"] = str(base / file) + v[len(file):] if file.endswith(".py") else v
         return out
     demo = m.get("demo", {})
     if not isinstance(demo, dict):
@@ -739,14 +747,14 @@ def _on_machines(cameras: str) -> tuple[str, str]:
 
 def _in_scene_bridge(key: Key, draws: bool) -> bool:
     """Whether the scene bridge uses the key: it runs no built-in demo and draws (`draws`) only
-    for cameras on the machines."""
+    for cameras on the machines and for the viewer."""
     return (key.section in ("", "method", "lidar") or key.name == "material"
             or (draws and key.section in ("world", "render")))
 
 
 def not_in_scene_bridge(sim: SimFile, draws: bool) -> list[str]:
     """What the file sets for scripts/run_scene.py only (skipped by the scene bridge). `draws`:
-    the bridge has cameras."""
+    the bridge has cameras or a viewer."""
     out = [k.label for k in sim.values if not _in_scene_bridge(k, draws)]
     other = _on_machines(sim.get("render.cameras") or "")[1]
     if other and draws:
@@ -763,7 +771,7 @@ def _scene_bridge_values(ap: argparse.ArgumentParser, path: str, typed: dict[str
             raise _Invalid(f"the scene bridge needs layout free (got: {sim.layout}); the bridge "
                            "of one machine is coaria.adapters.ros2.bridge")
         own = _on_machines(sim.get("render.cameras") or "")[0]
-        draws = bool(typed.get("cameras", own))
+        draws = bool(typed.get("cameras", own) or typed.get("viewer"))
         used = {k: own if k.name == "cameras" else v for k, v in sim.values.items()
                 if _in_scene_bridge(k, draws)}
         values = _key_values(ap, replace(sim, values=used), typed, bridge=True)
