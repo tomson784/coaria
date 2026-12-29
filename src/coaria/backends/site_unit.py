@@ -25,12 +25,12 @@ from coaria.core.joint_response import (
     TRAVEL,
     CommandResponse,
     ResponseChannel,
-    actuator_config,
     drive_channel,
     torque_channel,
     velocity_channel,
 )
 from coaria.core.naming import normalize_motion
+from coaria.machines.package import machine_actuators
 from coaria.robots.site_commands import SiteDriveCommand, SiteJointCommand, SiteState
 from coaria.terrain.heightfield import BucketPose, StepReport
 
@@ -289,10 +289,10 @@ class SiteUnit(ABC):
                              "velocity")
 
     def _make_response(self) -> CommandResponse | None:
-        """The response of `cfg.actuators`, None for the model "none". Channels: the work joints,
+        """The response of the machine (`machine_actuators`), None for the model "none". Channels: the work joints,
         then the travel speed and yaw rate ("drive", a SiteDriveCommand) or the wheels / tracks
         ("joint", a SiteJointCommand)."""
-        config = actuator_config(self.cfg.actuators)
+        config = machine_actuators(self.cfg.actuators, self.cfg.machine)
         if config.model == NO_RESPONSE:
             return None
         from coaria.backends.site_joint import drive_layout, is_joint_site_machine

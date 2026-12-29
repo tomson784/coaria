@@ -1,10 +1,16 @@
 """Response of a machine to its commands (coaria.core.joint_response): settings, the per-joint
 model and `CommandResponse`. Standard library only."""
 import math
+import re
 from pathlib import Path
 
 import pytest
 
+from coaria.core.actuator_table import (
+    actuators_from_argument,
+    actuators_from_table,
+    actuators_table,
+)
 from coaria.core.joint_response import (
     ActuatorConfig,
     CommandResponse,
@@ -228,9 +234,9 @@ def test_own_class_from_a_file(tmp_path):
     with pytest.raises(ValueError, match="torque channels only"):
         step(make("Holds"), {})
     assert step(make("Late"), {"boom_joint": 0.1})["boom_joint"] == 0.1  # a class of per_joint
-    with pytest.raises(TypeError, match="needs the methods step"):
+    with pytest.raises(ValueError, match="needs the methods step"):
         make("Abstract")
-    with pytest.raises(TypeError, match="JointResponse"):
+    with pytest.raises(ValueError, match="JointResponse"):
         make("NoModel")
     with pytest.raises(ValueError, match="Missing"):
         make("Missing")
@@ -249,3 +255,59 @@ def test_a_model_that_fails_names_the_machine(tmp_path):
 def test_the_model_can_be_used_on_its_own():
     m = PerJointResponse((BOOM,), TICK, ActuatorConfig("per_joint", {"default": LAG}))
     assert m.step([0.4], [0.0], [0.0], False) == [0.0]
+
+
+# -------------------------------------------------------------------- tables and arguments
+def test_table_round_trip(tmp_path):
+    t = {"model": "per_joint",
+         "channels": {"default": {"deadtime_s": 0.1, "tau_s": 0.2}, "arm": {"deadtime_s": 0.3},
+                      "boom": {}, "swing": {"rate_limit_per_s": 2.0}}}
+    c = actuators_from_table(t)
+    assert [s.type for s in c.channels.values()] == ["deadtime_lag", "deadtime", "identity",
+                                                     "deadtime_lag"]
+    assert actuators_table(c) == t
+    assert actuators_from_table({"channels": {}}).model == "per_joint"  # model omitted
+    for none in ("none", {"model": "none"}):
+        assert actuators_from_table(none) == ActuatorConfig()
+    assert actuators_table(ActuatorConfig()) == {"model": "none"}
+    own = actuators_from_table({"model": "own.py:A", "params": {"flow": [1, 2.5]}}, base=tmp_path)
+    assert own.model == f"{tmp_path / 'own.py'}:A"  # relative to the folder of the file
+    assert actuators_from_table(actuators_table(own)) == own
+    assert actuators_from_table("a.b:C", base=tmp_path).model == "a.b:C"
+
+
+@pytest.mark.parametrize("table, message", [
+    (3, "here must be a table"),
+    ({"modle": "none"}, "here: unknown key 'modle'"),
+    ({"model": 1}, "here.model must be a model name"),
+    ("fast", "here: unknown actuator model 'fast'"),
+    ({"channels": 1}, "here.channels must be a table"),
+    ({"channels": {"boom": 0.1}}, "here.channels.boom must be a table"),
+    ({"channels": {"boom": {"tau": 0.1}}}, "here.channels.boom: unknown key 'tau'"),
+    ({"channels": {"boom": {"tau_s": "0.1"}}}, "here.channels.boom.tau_s must be a number"),
+    ({"channels": {"boom": {"tau_s": True}}}, "here.channels.boom.tau_s must be a number"),
+    ({"channels": {"boom": {"tau_s": -0.1}}}, "here.channels.boom.tau_s must be at least 0"),
+    ({"channels": {"boom": {"rate_limit_per_s": 0}}}, "rate_limit_per_s must be above 0"),
+    ({"model": "none", "channels": {"boom": {"tau_s": 0.1}}}, "the model is 'none'"),
+    ({"params": {"a": 1}}, "takes no params"),
+    ({"model": "a:B", "params": {"a": float("nan")}}, "here.params.a must be a string"),
+])
+def test_table_errors_name_the_key(table, message):
+    with pytest.raises(ValueError, match=re.escape(message)):
+        actuators_from_table(table, "here")
+
+
+def test_argument(tmp_path):
+    assert actuators_from_argument("none") == ActuatorConfig()
+    assert actuators_table(actuators_from_argument("0.1, 0.2")) == {
+        "model": "per_joint", "channels": {"default": {"deadtime_s": 0.1, "tau_s": 0.2}}}
+    f = tmp_path / "lag.toml"
+    f.write_text('model = "own.py:A"\n[channels]\nboom = { tau_s = 0.1 }\n')
+    c = actuators_from_argument(str(f))
+    assert c.model == f"{tmp_path / 'own.py'}:A" and c.channels["boom"].tau_s == 0.1
+    f.write_text("[channels")
+    for bad, message in ((str(f), "not a valid TOML file"), (str(tmp_path / "no.toml"),
+                         "cannot read"), ("0.1", "DEADTIME,TAU"), ("1.2.3,1", "two numbers"),
+                         ("per_joint", "DEADTIME,TAU")):
+        with pytest.raises(ValueError, match=message):
+            actuators_from_argument(bad)

@@ -178,6 +178,7 @@ from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import JointState
 
 from coaria.cli_compat import (
+    add_actuators_option,
     add_relaxation_option,
     add_renamed_option,
     add_render_options,
@@ -286,6 +287,7 @@ class SimBridge(BridgeHost):
             depth_cameras=cfg.depth_cameras,
             control_mode="joint" if cfg.joint_converter else "machine",
             motion=cfg.motion, resistance=cfg.resistance, relaxation=cfg.relaxation,
+            actuators=cfg.actuators,
             lidars=cfg.lidars, lidar_hz=cfg.lidar_hz,
             lidar_pattern=cfg.lidar_pattern, lidar_wait=lockstep, truck=cfg.truck,
             lidar_fields=cfg.lidar_fields, lidar_objects=cfg.lidar_objects,
@@ -1043,7 +1045,7 @@ def _cli_config(a) -> BridgeConfig:
                                 "machine_io_profile": a.machine_io_profile,
                                 "joint_converter": a.joint_converter,
                                 "motion": a.motion, "resistance": a.resistance,
-                                "relaxation": a.relaxation,
+                                "relaxation": a.relaxation, "actuators": a.actuators,
                                 "sensor_suite": a.sensor_suite,
                                 "publish_tf_static": a.publish_tf_static,
                                 "publish_eval_gt": a.publish_eval_gt,
@@ -1143,6 +1145,7 @@ def main(argv: list[str] | None = None) -> int:
                         "0 = T0 height field only")
     add_resistance_option(g)
     add_relaxation_option(g)
+    add_actuators_option(g)
     g.add_argument("--field", default=None, choices=list(SCENERY_FIELDS),
                    help="background field (default pit)")
     g.add_argument("--no-scenery", action="store_true", help="do not draw the scenery")

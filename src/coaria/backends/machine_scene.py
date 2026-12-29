@@ -109,8 +109,8 @@ class MachineEntry:
     # of the simulated body: `site_physical` CrawlerParams / PhysicalTruckParams, `fleet_physical`
     # PhysicalLoaderParams; None: the model's
     params: object = None
-    # response to the commands (coaria.core.joint_response): None or "none" = at once, a model name
-    # or an ActuatorConfig; read when the machine is made
+    # response to the commands (coaria.core.joint_response): "none" = at once, a model name or an
+    # ActuatorConfig; None: that of the machine package, else "none". Read when the machine is made
     actuators: object = None
 
 
@@ -781,14 +781,18 @@ class MachineScene:
             self.timing["sensors"] += time.perf_counter() - t0
 
 
-def machine_entries(machines, motion: str | None = None) -> tuple[MachineEntry, ...]:
+def machine_entries(machines, motion: str | None = None, actuators: object = None
+                    ) -> tuple[MachineEntry, ...]:
     """Entries of the `machines` of a configuration file with layout free (`coaria.sim_config`;
-    yaw in degrees there). `motion`: for the machines that set none."""
+    yaw in degrees there). `motion`: for the machines that set none. `actuators`: for every
+    machine, instead of its own."""
     return tuple(MachineEntry(m["name"], m["model"],
                               (m["pose"]["x"], m["pose"]["y"],
                                math.radians(m["pose"].get("yaw_deg", 0.0))),
                               m.get("motion", motion), lidars=tuple(m.get("lidars", ())),
-                              sensor_suite=m.get("sensor_suite", "")) for m in machines)
+                              sensor_suite=m.get("sensor_suite", ""),
+                              actuators=m.get("actuators") if actuators is None else actuators)
+                 for m in machines)
 
 
 def pile_entries(piles) -> tuple[Pile, ...]:

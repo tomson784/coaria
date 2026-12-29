@@ -36,6 +36,7 @@ import numpy as np
 from coaria.backends.genesis_site import SiteSimulator
 from coaria.backends.site_scenarios import build_scenario
 from coaria.cli_compat import (
+    add_actuators_option,
     add_relaxation_option,
     add_renamed_option,
     add_render_options,
@@ -43,8 +44,13 @@ from coaria.cli_compat import (
     camera_resolution,
     check_renamed,
 )
+from coaria.core.actuator_table import actuators_table
 from coaria.core.naming import LEGACY_MOTION
-from coaria.machines.package import add_machine_file_option, apply_machine_files
+from coaria.machines.package import (
+    add_machine_file_option,
+    apply_machine_files,
+    machine_actuators,
+)
 from coaria.provenance import run_provenance
 from coaria.robots.registry import SITE_KINDS, builtin_kind, default_motion, list_machines
 from coaria.robots.site_machines import is_site_machine, site_machine
@@ -149,6 +155,7 @@ add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION, default=None,
                         "cad_dozer / cad_truck). Formerly --dynamics physical|kinematic")
 add_resistance_option(ap)
 add_relaxation_option(ap)
+add_actuators_option(ap)
 add_config_options(ap)
 args = parse_with_config(ap, "run_site.py")
 check_renamed(ap, args)
@@ -175,6 +182,7 @@ gkw = {"material": args.material, "grain_pool": args.grains,
        "grain_cohesion": args.grain_cohesion, "granular": args.granular, "particle_budget": args.particle_budget,
        "granular_psize": args.granular_psize, "granular_grid_density": args.granular_grid_density,
        "motion": args.motion, "resistance": args.resistance, "relaxation": args.relaxation,
+       "actuators": args.actuators,
        **({"cell": args.cell} if args.cell else {})}
 _pkg_kind = None if builtin_kind(args.machine) else spec.kind  # machine package
 if args.machine == "cad_backhoe" or _pkg_kind == "excavator":
@@ -327,6 +335,8 @@ report = {
     "motion": cfg.motion, "terrain_reaction_fed_back": physical, "cell": cfg.cell,
     "resistance": sim.cfg.resistance,  # digging resistance model
     "relaxation": cfg.relaxation,
+    # response of the machine to its commands
+    "actuators": actuators_table(machine_actuators(cfg.actuators, args.machine)),
     "phase_timeouts": policy.timeouts,
 }
 if crawler:

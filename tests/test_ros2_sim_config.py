@@ -499,3 +499,18 @@ def test_omitted_material_of_truck_loading_and_unknown_camera(bridge, monkeypatc
         assert bridge.main(["--backend", "genesis", "--config", f, *CONVERTER[model]]) == 2
         err = capsys.readouterr().err
         assert "unknown camera" in err and f in err and "Traceback" not in err
+
+
+@needs_genesis
+def test_actuators_of_the_file_and_typed(bridge, monkeypatch, tmp_path, capsys):
+    lag = 'actuators = { channels = { default = { tau_s = 0.25 } } }'
+    path = write(tmp_path, text(models=("cad_backhoe",)).replace(
+        'model = "cad_backhoe"', f'model = "cad_backhoe"\n{lag}', 1))
+    assert lag in Path(path).read_text()
+    cfg, out = host(bridge, monkeypatch, capsys, "--config", path, *SKID)
+    assert cfg.actuators.channels["default"].tau_s == 0.25 and "actuators=per_joint" in out
+    cfg, out = host(bridge, monkeypatch, capsys, "--config", path, *SKID, "--actuators", "none")
+    assert cfg.actuators.model == "none" and "actuators=" not in out
+    # the lever commands of the wheel loader have their own response
+    err = error(bridge, capsys, "--backend", "genesis", "--actuators", "0.1,0.1")
+    assert "has its own response" in err

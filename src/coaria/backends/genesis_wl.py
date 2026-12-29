@@ -341,8 +341,8 @@ class GenesisWLConfig:
     # grains as spheres) | "all" (scene + the machine's own links as the visual triangle meshes
     # the renderer draws, cylinders and rods included)
     lidar_objects: str = "off"
-    # response to the commands (coaria.core.joint_response): None or "none" = at once, a model name
-    # or an ActuatorConfig; read when the machine is made. Not in control mode "machine", whose
+    # response to the commands (coaria.core.joint_response): "none" = at once, a model name or an
+    # ActuatorConfig; None: that of the machine package, else "none". Read when the machine is made. Not in control mode "machine", whose
     # drive model has its own response
     actuators: object = None
 

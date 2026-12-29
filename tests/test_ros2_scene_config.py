@@ -197,3 +197,19 @@ def test_viewer_shows_the_background_of_the_file(tmp_path):
         a = parse_args(["--config", str(p), *args])
         assert (a.field == "river", a.no_scenery) == (used, used)
         assert ("world.field" in a.skipped) is not used
+
+
+def test_actuators_of_the_file_and_the_command_line(tmp_path):
+    text = Path(FREE).read_text(encoding="utf-8").replace(
+        'name  = "digger_1"\n', 'name  = "digger_1"\nactuators = { channels = { swing = '
+        '{ tau_s = 0.2 } } }\n', 1)
+    p = tmp_path / "lag.toml"
+    p.write_text(text, encoding="utf-8")
+    a = parse_args(["--config", str(p)])
+    assert a.actuators is None
+    assert [m["name"] for m in a.machines if "actuators" in m] == ["digger_1"]
+    typed = parse_args(["--config", str(p), "--actuators", "0.1,0"])
+    assert typed.actuators.channels["default"].deadtime_s == 0.1
+    lines = describe(parse_args(["--config", str(p), "--backend", "mock"]),
+                     scene_from_args(parse_args(["--config", str(p), "--backend", "mock"])))
+    assert not any("actuators" in x for x in lines)  # the mock follows no model

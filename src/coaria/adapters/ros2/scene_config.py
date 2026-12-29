@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from coaria.cli_compat import (
+    add_actuators_option,
     add_lidar_options,
     add_relaxation_option,
     add_render_options,
@@ -22,9 +23,10 @@ from coaria.cli_compat import (
     check_renamed,
 )
 from coaria.core.interfaces import SceneBackend
+from coaria.core.joint_response import NO_RESPONSE
 from coaria.core.naming import MOTION_MODELS
 from coaria.core.sensors import SensorSetup
-from coaria.machines.package import add_machine_file_option, apply_machine_files
+from coaria.machines.package import add_machine_file_option, apply_machine_files, machine_actuators
 from coaria.private_models import check_private_model
 from coaria.sim_config import SCENE_BRIDGE, not_in_scene_bridge, parse_with_config
 
@@ -69,10 +71,12 @@ def check_names(names) -> None:
 
 
 def make_scene(backend: str, machines, piles=(), *, motion: str | None = None,
-               converters: Mapping[str, str] | None = None, **settings: Any) -> SceneBackend:
+               converters: Mapping[str, str] | None = None, actuators: object = None,
+               **settings: Any) -> SceneBackend:
     """The hosted scene from the `machines` and `piles` of a configuration file (dicts).
     `converters`: spec of a joint converter (`joint_io.load_converter`) by machine name, before
-    the `joint_converter` of a machine in `machines`. `settings`: fields of `MachineSceneConfig`;
+    the `joint_converter` of a machine in `machines`. `actuators`: response of every machine to
+    its commands, instead of `actuators` of the machines. `settings`: fields of `MachineSceneConfig`;
     the mock ignores them."""
     if backend not in BACKENDS:
         raise ValueError(f"unknown backend {backend!r} (choose from {', '.join(BACKENDS)})")
@@ -81,14 +85,15 @@ def make_scene(backend: str, machines, piles=(), *, motion: str | None = None,
         check_private_model(m["model"], "the scene bridge")
     specs = {**{m["name"]: m["joint_converter"] for m in machines if m.get("joint_converter")},
              **(converters or {})}
-    scene = _scene(backend, machines, piles, motion, settings)
+    scene = _scene(backend, machines, piles, motion, actuators, settings)
     if not specs:
         return scene
     from coaria.joint_io import ConvertingScene
     return ConvertingScene(scene, specs)
 
 
-def _scene(backend: str, machines, piles, motion: str | None, settings: dict) -> SceneBackend:
+def _scene(backend: str, machines, piles, motion: str | None, actuators: object,
+           settings: dict) -> SceneBackend:
     if backend == "mock":
         from coaria.backends.mock_scene import MockScene
         return MockScene(tuple((m["name"], m["model"]) for m in machines))
@@ -98,7 +103,8 @@ def _scene(backend: str, machines, piles, motion: str | None, settings: dict) ->
         machine_entries,
         pile_entries,
     )
-    return MachineScene(MachineSceneConfig(machines=machine_entries(machines, motion),
+    return MachineScene(MachineSceneConfig(machines=machine_entries(machines, motion,
+                                                                    actuators),
                                            piles=pile_entries(piles), **settings))
 
 
@@ -124,6 +130,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--cell", type=float, default=0.2, help="terrain grid cell [m]")
     add_resistance_option(p)
     add_relaxation_option(p)
+    add_actuators_option(p)
     p.add_argument("--device", default="cpu", choices=["cpu", "gpu"],
                    help="what Genesis calculates on (default cpu)")
     p.add_argument("--seed", type=int, default=0, help="of the pictures (scenery, camera model)")
@@ -207,7 +214,7 @@ def bridge_config(a: argparse.Namespace) -> SceneBridgeConfig:
 def scene_from_args(a: argparse.Namespace) -> SceneBackend:
     realtime = BridgeMode(a.mode) is BridgeMode.REALTIME
     area = {k: tuple(v) for k in ("terrain_origin", "terrain_size") if (v := getattr(a, k))}
-    return make_scene(a.backend, a.machines, a.piles, motion=a.motion,
+    return make_scene(a.backend, a.machines, a.piles, motion=a.motion, actuators=a.actuators,
                       converters=a.joint_converter, material=a.material,
                       cell=a.cell, resistance=a.resistance, relaxation=a.relaxation, grain_pool=a.grains, contacts=False,
                       out_dir="outputs/scene_bridge", **area,
@@ -232,8 +239,16 @@ def describe(a: argparse.Namespace, scene: SceneBackend) -> list[str]:
         lines.append("the mock has no sensors")
     machines: Mapping[str, Any] = scene.machines
     setups = sensor_setups(scene)
+    models = {m["name"]: m["model"] for m in a.machines}
+    given = {m["name"]: m.get("actuators") for m in a.machines}
+    response = {}  # of the machines that do not follow their commands at once
+    for n in models if a.backend == "genesis" else ():
+        config = machine_actuators(given[n] if a.actuators is None else a.actuators, models[n])
+        if config.model != NO_RESPONSE:
+            response[n] = f" actuators={config.model}"
     return lines + [f"/{n}: {m.model}" + (f" ({m.motion})" if hasattr(m, "motion") else "")
                     + f" schema={m.schema.id}" + (" (converter)" if hasattr(m, "conversion") else "")
+                    + response.get(n, "")
                     + _sensors(setups.get(n))
                     for n, m in machines.items()]
 

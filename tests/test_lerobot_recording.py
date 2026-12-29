@@ -10,6 +10,7 @@ np = pytest.importorskip("numpy")
 
 from coaria.adapters.lerobot.recording import EpisodeRecorder, load_episode
 from coaria.core.contracts import ClockDomain, Observation, RobotState, SensorFrame, Stamp
+from coaria.core.joint_response import ActuatorConfig
 from coaria.core.machine import (
     CommandState,
     MachineCommand,
@@ -34,7 +35,7 @@ def pair(k, *, age=0, values=None, epoch=0, cam=True):
 
 def recorder(tmp_path, **kw):
     return EpisodeRecorder(tmp_path / "e", S, machine="m", fps=20, task="dig", cameras=("ego",),
-                           **kw)
+                           **{"actuators": ActuatorConfig(), **kw})
 
 
 def test_round_trip(tmp_path):
@@ -103,3 +104,16 @@ def test_features_and_rows_for_lerobot(tmp_path):
     row, = conv.rows(*ep)
     assert set(row) == {*f, "task"}
     assert all(row[k].shape == tuple(v["shape"]) for k, v in f.items())
+
+
+def test_response_of_the_machine_is_recorded(tmp_path):
+    from coaria.core.actuator_table import actuators_from_argument
+    r = recorder(tmp_path, actuators=actuators_from_argument("0.1,0.2"))
+    r.add(*pair(0))
+    out = r.close()
+    want = {"model": "per_joint", "channels": {"default": {"deadtime_s": 0.1, "tau_s": 0.2}}}
+    assert load_episode(out)[0]["actuators"] == want
+    meta = json.loads((out / "meta.json").read_text())
+    del meta["actuators"]  # a recording without the entry
+    (out / "meta.json").write_text(json.dumps(meta))
+    assert load_episode(out)[0]["actuators"] == {"model": "none"}

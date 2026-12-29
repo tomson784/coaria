@@ -17,7 +17,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from coaria.adapters.lerobot.recording import load_episode
 
-SAME = ("machine", "schema", "fps", "state", "action", "cameras")  # one per dataset
+SAME = ("machine", "schema", "actuators", "fps", "state", "action", "cameras")  # one per dataset
 
 
 def features(meta: dict) -> dict:

@@ -189,7 +189,7 @@ class FleetConfig:
     # held; both trucks start parked at their loading spots and stay; `finished()` stays False)
     policy: str = "demo"
     # response to the commands by machine ("excavator", "loader", "truck_a", "truck_b"), values as
-    # `machine_scene.MachineEntry.actuators`; a machine without an entry follows at once
+    # `machine_scene.MachineEntry.actuators`; a machine without an entry: None
     actuators: dict = field(default_factory=dict)
 
 

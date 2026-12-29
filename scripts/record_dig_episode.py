@@ -11,8 +11,10 @@ from pathlib import Path
 
 from coaria.adapters.lerobot.recording import EpisodeRecorder
 from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfig
+from coaria.cli_compat import add_actuators_option
 from coaria.core.contracts import Action, Observation
 from coaria.core.machine import MachineCommand
+from coaria.machines.package import machine_actuators
 from coaria.policies.wheel_loader_dig import DigParams, WheelLoaderDigPolicy
 
 FPS = 20
@@ -39,11 +41,16 @@ def main() -> None:
     ap.add_argument("--seconds", type=float, default=40.0, help="longest episode")
     ap.add_argument("--res", default="640x360")
     ap.add_argument("--device", default="cpu", choices=("cpu", "gpu"))
+    add_actuators_option(ap)
     a = ap.parse_args()
     w, h = (int(v) for v in a.res.split("x"))
     cfg = GenesisWLConfig(model="cad_wl", control_mode="joint", cameras=("ego",),
-                          camera_res=(w, h), camera_hz=FPS, render_mode="sync", device=a.device)
-    be = GenesisWheelLoaderBackend(cfg)
+                          camera_res=(w, h), camera_hz=FPS, render_mode="sync", device=a.device,
+                          actuators=a.actuators)
+    try:
+        be = GenesisWheelLoaderBackend(cfg)
+    except ValueError as e:  # e.g. actuators of a joint that the machine does not have
+        ap.error(str(e))
     ticks = cfg.physics_hz // FPS
     sp = be.spec
     pol = WheelLoaderDigPolicy(ticks * be.tick_ns, DigParams(
@@ -52,6 +59,7 @@ def main() -> None:
     be.connect()
     obs = be.reset()
     rec = EpisodeRecorder(Path(a.out), be.schema, machine=cfg.model, fps=FPS, task=a.task,
+                          actuators=machine_actuators(cfg.actuators, cfg.model),
                           cameras=("ego",), calibration=be.camera_intrinsics())
     v0, top, t0 = be.terrain.total_volume(), 0.0, time.perf_counter()
     for _ in range(int(a.seconds * FPS)):

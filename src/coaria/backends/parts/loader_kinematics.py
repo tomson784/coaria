@@ -19,11 +19,11 @@ from coaria.core.joint_response import (
     TRAVEL,
     CommandResponse,
     ResponseChannel,
-    actuator_config,
     drive_channel,
     velocity_channel,
 )
 from coaria.core.machine import MachineSchema, joint_rate_schema
+from coaria.machines.package import machine_actuators
 from coaria.machines.wheel_loader import ARTICULATION_LIMIT_RAD
 from coaria.robots.kinematics import URDFKinematics
 from coaria.robots.site_commands import SiteJointCommand
@@ -41,8 +41,8 @@ class KinematicLoaderConfig:
     steer_rate: float = 0.5
     boom_rate: float = 0.35
     bucket_rate: float = 0.8
-    # response to the commands (coaria.core.joint_response): None or "none" = at once, a model name
-    # or an ActuatorConfig; read when the machine is made
+    # response to the commands (coaria.core.joint_response): "none" = at once, a model name or an
+    # ActuatorConfig; None: that of the machine package, else "none". Read when the machine is made
     actuators: object = None
 
 
@@ -62,20 +62,20 @@ def loader_joint_schema(spec: WheelLoaderSpec, cfg) -> MachineSchema:
 
 
 def loader_response(spec: WheelLoaderSpec, cfg) -> CommandResponse | None:
-    """The response of `cfg.actuators` for a wheel loader, None for the model "none". Channels:
-    articulation, boom, bucket, then the travel speed ("action", the angle target of an Action) or
-    the wheels ("joint", the inputs of `loader_joint_schema`)."""
-    config = actuator_config(cfg.actuators)
+    """The response of a wheel loader (`machine_actuators`), None for the model "none". Channels:
+    steer (the articulation), boom, bucket, then the travel speed ("action", the angle target of
+    an Action) or the wheels ("joint", the inputs of `loader_joint_schema`)."""
+    config = machine_actuators(cfg.actuators, cfg.model)
     if config.model == NO_RESPONSE:
         return None
     s, w = spec, cfg.max_speed / spec.wheel_radius
     work = [velocity_channel(s.boom_joint, "boom", cfg.boom_rate),
             velocity_channel(s.bucket_joint, "bucket", cfg.bucket_rate)]
     return CommandResponse(config, spec.name, {
-        "action": [ResponseChannel(s.steer_joint, "articulation", "position",
+        "action": [ResponseChannel(s.steer_joint, "steer", "position",
                                    -ARTICULATION_LIMIT_RAD, ARTICULATION_LIMIT_RAD), *work,
                    velocity_channel("speed", TRAVEL, cfg.max_speed)],
-        "joint": [velocity_channel(s.steer_joint, "articulation", cfg.steer_rate), *work,
+        "joint": [velocity_channel(s.steer_joint, "steer", cfg.steer_rate), *work,
                   *(drive_channel(n, w) for n in s.wheel_joints)]})
 
 

@@ -315,7 +315,7 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
                  grain_pool: int | None = None,
                  control_mode: str = "machine",
                  motion: str | None = None, resistance: str = "auto",
-                 relaxation: str = "isotropic",
+                 relaxation: str = "isotropic", actuators: object = None,
                  lidars: tuple[str, ...] = (), lidar_hz: int = 10,
                  lidar_pattern: str = "generic16",
                  lidar_wait: bool = True, truck: str = "",
@@ -348,6 +348,8 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
     dynamic motion model for cad_wl, cad_backhoe, cad_backhoe20 and cad_dozer only,
     ValueError otherwise) or "auto" (default: "wedge" where it acts on the machine, else
     "simple"). `relaxation` (Genesis): how slopes slump, "isotropic" (default) or "axis".
+    `actuators` (Genesis, `control_mode` "joint"): response of the machine to its commands
+    (`coaria.core.joint_response`), None = that of the machine package, else "none".
     A site machine (`SITE_JOINT_MODELS`) is hosted as a
     `coaria.backends.site_joint.SiteJointBackend` (its site scenario: terrain, piles, material
     crushed stone; `scenario` does not apply, `material` only with `apply_material`): control
@@ -432,6 +434,8 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
             scene["resistance"] = resistance
         if relaxation != "isotropic":
             scene["relaxation"] = relaxation
+        if actuators is not None:
+            scene["actuators"] = actuators
         scene |= {k: v for k, v in (("scenery_field", scenery_field), ("plant", plant),
                                     ("cell", cell)) if v is not None}
         if is_site_joint_model(model):
@@ -503,7 +507,7 @@ def _site_backend(model: str, control_mode: str, motion: str, device: str, seed:
     """`sensors`: SiteConfig camera / LiDAR fields (cameras, camera_res, camera_hz,
     render_quality, renderer, render_mode, lidars, lidar_hz, lidar_pattern, lidar_wait, lidar_fields,
     lidar_objects; show_viewer, viewer_realtime_factor) and scene fields (material, cell,
-    scenery, scenery_field, resistance, relaxation),
+    scenery, scenery_field, resistance, relaxation, actuators),
     only those
     asked for."""
     if control_mode != "joint":

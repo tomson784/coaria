@@ -24,6 +24,7 @@ import numpy as np
 
 from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
 from coaria.cli_compat import (
+    add_actuators_option,
     add_relaxation_option,
     add_renamed_option,
     add_render_options,
@@ -31,9 +32,12 @@ from coaria.cli_compat import (
     camera_resolution,
     check_renamed,
 )
+from coaria.core.actuator_table import actuators_table
 from coaria.core.naming import LEGACY_MOTION
+from coaria.machines.package import machine_actuators
 from coaria.provenance import run_provenance
 from coaria.sim_config import (
+    FLEET_MACHINES,
     add_config_options,
     check_method,
     file_errors,
@@ -104,6 +108,7 @@ add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION, default="dynamic
                         "Formerly --dynamics physical|kinematic")
 add_resistance_option(ap)
 add_relaxation_option(ap)
+add_actuators_option(ap)
 add_config_options(ap)
 args = parse_with_config(ap, "run_fleet.py")
 check_renamed(ap, args)
@@ -117,6 +122,9 @@ cams = tuple(c for c in args.cameras.split(",") if c)
 w, h = camera_resolution(ap, args.res)
 out = Path(args.out) / args.tag if args.tag else Path(args.out)
 out.mkdir(parents=True, exist_ok=True)
+# of the file by machine name, or one typed value for every machine
+actuators = (args.actuators if isinstance(args.actuators, dict)
+             else dict.fromkeys(FLEET_MACHINES, args.actuators) if args.actuators else {})
 cfg = FleetConfig(cameras=cams, camera_res=(w, h), excavator_cycles=args.cycles,
                   loader_passes=args.passes, scenery=not args.no_scenery, scenery_field=args.field,
                   shadow=not args.no_shadow, out_dir=str(out), render_quality=args.quality,
@@ -128,6 +136,7 @@ cfg = FleetConfig(cameras=cams, camera_res=(w, h), excavator_cycles=args.cycles,
                   grain_pool=args.grains, grain_cohesion=args.grain_cohesion,
                   material=args.material, motion=args.motion, policy=args.policy,
                   resistance=args.resistance, relaxation=args.relaxation,
+                  actuators=actuators,
                   **({"cell": args.cell} if args.cell else {}),
                   excavator="cad_backhoe", loader="cad_wl", truck="cad_truck", plant="cad")
 if args.granular_config:
@@ -145,7 +154,7 @@ try:
     with file_errors(args):
         sim = FleetSimulator(cfg)
 except ValueError as e:  # invalid particle / pool options: a CLI error, not a traceback
-    if not args.granular_config and args.grains is None:
+    if not args.granular_config and args.grains is None and args.actuators is None:
         raise
     ap.error(str(e))
 device = cfg.device if sim.particles else "cpu"  # the GPU is for particles only
@@ -270,6 +279,9 @@ report = {
     "cell": cfg.cell,  # T0 heightfield cell (m)
     "resistance": sim.cfg.resistance,  # digging resistance model
     "relaxation": cfg.relaxation,
+    # response of the machines to their commands
+    "actuators": {n: actuators_table(machine_actuators(cfg.actuators.get(n), m))
+                  for n, m in FLEET_MACHINES.items()},
     # dynamic: actuator limits / peaks / time at the limits, reactions (None when kinematic;
     # key `physical` before contract 0.4.0)
     "dynamic_summary": sim.dynamic_summary(),

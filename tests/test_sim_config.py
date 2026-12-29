@@ -15,7 +15,13 @@ from pathlib import Path
 import pytest
 
 from coaria import sim_config as S
-from coaria.cli_compat import add_renamed_option, add_render_options, check_renamed
+from coaria.cli_compat import (
+    add_actuators_option,
+    add_renamed_option,
+    add_render_options,
+    check_renamed,
+)
+from coaria.core.actuator_table import actuators_table
 from coaria.core.naming import LEGACY_MOTION
 from coaria.machines import package as P
 
@@ -70,6 +76,7 @@ def parser() -> argparse.ArgumentParser:
     add_renamed_option(ap, "--show-parked-grains", "--show-parked-rocks", action="store_true")
     add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION, default="dynamic",
                        choices=["dynamic", "kinematic"])
+    add_actuators_option(ap)
     S.add_config_options(ap)
     return ap
 
@@ -123,7 +130,8 @@ def test_manual_lists_every_key_with_its_option(name):
     keys = {k.name for k in S.KEYS if k.section != "demo"}
     assert set(options) == keys | {
         "format", "args", "layout", "name", "model", "demo", "terrain_origin", "terrain_size", "pose",
-        "motion", "lidars", "sensor_suite", "joint_converter", "x", "y", "radius", "height", "top_radius", "length"}
+        "motion", "lidars", "sensor_suite", "joint_converter", "actuators", "x", "y", "radius",
+        "height", "top_radius", "length"}
 
 
 def test_materials_are_the_terrain_materials():
@@ -154,7 +162,7 @@ WORLD_KEYS = "(valid: field, layout, material, plant, scenery)"
     (text(top="spawn = 1"), ("unknown key 'spawn' at the top level (valid: args, format, "
                             "lidar, machine_files, machines, method, render, run, world)")),
     (text(demo="pose = { x = 1.0 }"),
-     "unknown key 'pose' in machines[0] (valid: demo, model, name)"),
+     "unknown key 'pose' in machines[0] (valid: actuators, demo, model, name)"),
     (text(demo="demo = { turns = 1 }"),
      "unknown key 'turns' in machines[0].demo (valid: cycles, passes)"),
     (text(rest="[[piles]]\nx = 1.0"), ("unknown key 'piles' at the top level (valid: args, format, "
@@ -255,7 +263,7 @@ PILE = '[[piles]]\nname = "p"\nx = 5\ny = 0\nradius = 2\nheight = 1'
     (free("pose = { x = 0, y = 0, yaw = 1 }"),
      "unknown key 'yaw' in machines[0].pose (valid: x, y, yaw_deg)"),
     (free("demo = { passes = 1 }"),
-     "unknown key 'demo' in machines[0] (valid: joint_converter, lidars, model, motion, name, pose, sensor_suite)"),
+     "unknown key 'demo' in machines[0] (valid: actuators, joint_converter, lidars, model, motion, name, pose, sensor_suite)"),
     (free('pose = { x = 0, y = 0 }\nlidars = "roof"'),
      'machines[0].lidars must be a list of names (got "roof")'),
     (free("pose = { x = 0, y = 0 }\nsensor_suite = 1"),
@@ -710,3 +718,60 @@ def test_simulate_errors_are_one_line_without_a_traceback(tmp_path):
         assert "Traceback" not in r.stderr
     r = _simulate("--help")
     assert r.returncode == 0 and r.stdout.startswith("usage: simulate.py FILE")
+
+
+# ---------------------------------------------------------------- response to the commands
+
+
+LAG = 'actuators = { channels = { default = { deadtime_s = 0.1 } } }'
+
+
+def lag(*argv) -> dict:
+    return actuators_table(parse(*argv)["actuators"])
+
+
+def test_actuators_of_the_file_and_typed(tmp_path, capsys):
+    want = {"model": "per_joint", "channels": {"default": {"deadtime_s": 0.1}}}
+    path = write(tmp_path, text(demo=LAG))
+    assert parse(None)["actuators"] is None
+    assert parse(write(tmp_path, text()))["actuators"] is None
+    write(tmp_path, text(demo=LAG))
+    assert lag(path) == want
+    assert lag(path, "--actuators", "none") == {"model": "none"}  # typed wins
+    assert lag(path, "--actuators", "0,0.3")["channels"] == {"default": {"tau_s": 0.3}}
+    write(tmp_path, text(demo='actuators = { channels = { boom = { dead = 1 } } }'))
+    assert error(capsys, path).startswith(
+        "machines[0].actuators.channels.boom: unknown key 'dead'")
+    write(tmp_path, text(top='args = ["--actuators", "none"]'))
+    assert "use machines[].actuators" in error(capsys, path)
+
+
+def test_actuators_by_layout(tmp_path):
+    def models(content):
+        return S._resolve(S.read(write(tmp_path, content)), None, None)[1]
+    names = "\n".join(f'[[machines]]\nname = "{n}"\nmodel = "{m}"' + (f"\n{LAG}" if "a" in n[-1]
+                      else "") for n, m in S.FLEET_MACHINES.items())
+    fleet = f'format = "{S.FORMAT}"\n[world]\nlayout = "fleet"\n{names}\n'
+    assert list(models(fleet)["actuators"]) == ["truck_a"]
+    loading = text("truck_loading", ("cad_wl", "cad_truck"), demo=LAG)
+    assert models(loading)["actuators"].model == "per_joint"
+    with pytest.raises(ValueError, match=r"machines\[0\].actuators is not used: the truck stands"):
+        models(text("truck_loading", ("cad_truck", "cad_wl"), demo=LAG))
+
+
+def test_written_actuators(tmp_path):
+    def machines(path, *argv):
+        ap = parser()
+        args = S.parse_with_config(ap, S.DIG, [*(["--config", path] if path else []), *argv])
+        out = tmp_path / "out"
+        out.mkdir(exist_ok=True)
+        S.save_config(ap, args, out)
+        S.read(str(out / S.CONFIG_NAME))  # valid
+        return tomllib.loads((out / S.CONFIG_NAME).read_text())["machines"]
+    path = write(tmp_path, text(demo='actuators = { model = "own.py:A", channels = { "a b" = '
+                                     '{ tau_s = 0.2 } }, params = { k = [1, "x"] } }'))
+    assert machines(path)[0]["actuators"] == {
+        "model": f"{tmp_path / 'own.py'}:A", "channels": {"a b": {"tau_s": 0.2}},
+        "params": {"k": [1, "x"]}}
+    assert machines(path, "--actuators", "none")[0]["actuators"] == {"model": "none"}
+    assert "actuators" not in machines(None)[0]

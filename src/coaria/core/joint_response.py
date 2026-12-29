@@ -130,7 +130,7 @@ class ResponseChannel:
 
     @property
     def takes_rate_limit(self) -> bool:
-        """A position is approached within the joint speed and the travel within its ramp."""
+        """Work joints with velocity or torque commands."""
         return self.mode != "position" and self.group != TRAVEL
 
 
@@ -277,8 +277,8 @@ class CommandResponse:
 
     def __init__(self, config: ActuatorConfig, machine: str,
                  forms: Mapping[str, Sequence[ResponseChannel]]) -> None:
-        """ValueError (TypeError: no JointResponse) for a class that cannot be loaded, for a key of the settings that is no
-        channel of the machine and for a rate limit that no channel takes."""
+        """ValueError for a class that cannot be used, for a key of the settings that is no channel of
+        the machine and for a rate limit that no channel takes."""
         self.config, self.machine = config, machine
         self.forms = {k: tuple(v) for k, v in forms.items()}
         channels = [c for cs in self.forms.values() for c in cs]
@@ -291,9 +291,8 @@ class CommandResponse:
                                  f"{DEFAULT_KEY}, {', '.join(names)})")
             if spec.rate_limit_per_s is not None and not any(
                     c.takes_rate_limit for c in channels if key in (c.name, c.group)):
-                raise ValueError(f"{machine}: actuators {key!r} takes no rate_limit_per_s (a "
-                                 "position is approached within the joint speed, the travel "
-                                 "within its ramp)")
+                raise ValueError(f"{machine}: actuators {key!r} takes no rate_limit_per_s "
+                                 "(only work joints with velocity or torque commands do)")
         self._cls = self._load(config.model)
         self.clear()
 
@@ -305,10 +304,11 @@ class CommandResponse:
         except Exception as e:  # the developer's code
             raise ValueError(f"actuator model {model!r}: {type(e).__name__}: {e}") from e
         if not (isinstance(cls, type) and issubclass(cls, JointResponse)):
-            raise TypeError(f"actuator model {model!r} is no coaria.core.joint_response."
-                            "JointResponse class")
+            raise ValueError(  # noqa: TRY004 (a setting)
+                f"actuator model {model!r} is no coaria.core.joint_response."
+                "JointResponse class")
         if isabstract(cls):
-            raise TypeError(f"actuator model {model!r} needs the methods "
+            raise ValueError(f"actuator model {model!r} needs the methods "
                             f"{', '.join(sorted(cls.__abstractmethods__))}")
         return cls
 

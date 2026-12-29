@@ -23,6 +23,7 @@ import numpy as np
 
 from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfig, dynamic_layer
 from coaria.cli_compat import (
+    add_actuators_option,
     add_relaxation_option,
     add_renamed_option,
     add_render_options,
@@ -30,8 +31,13 @@ from coaria.cli_compat import (
     camera_resolution,
     check_renamed,
 )
+from coaria.core.actuator_table import actuators_table
 from coaria.core.naming import LEGACY_MOTION
-from coaria.machines.package import add_machine_file_option, apply_machine_files
+from coaria.machines.package import (
+    add_machine_file_option,
+    apply_machine_files,
+    machine_actuators,
+)
 from coaria.policies.wheel_loader_dig import DigParams, WheelLoaderDigPolicy
 from coaria.provenance import run_provenance
 from coaria.robots.wheel_loader import MODELS
@@ -140,6 +146,7 @@ add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION, default="dynamic
                         "not fed back (formerly --dynamics physical|kinematic)")
 add_resistance_option(ap)
 add_relaxation_option(ap)
+add_actuators_option(ap)
 add_config_options(ap)
 args = parse_with_config(ap, "run_dig.py")
 check_renamed(ap, args)
@@ -179,6 +186,7 @@ cfg = GenesisWLConfig(model=args.machine, material=args.material, cameras=cams,
                       granular_vis=args.granular_vis, granular_scheme=args.granular_scheme,
                       granular_spawn=args.granular_spawn, motion=args.motion,
                       resistance=args.resistance, relaxation=args.relaxation,
+                      actuators=args.actuators,
                       **({"cell": args.cell} if args.cell else {}))
 if args.granular_config:
     from coaria.backends.genesis_wl import apply_granular_profile
@@ -297,6 +305,8 @@ report = {
     "cell": cfg.cell,  # T0 heightfield cell (m)
     "resistance": cfg.resistance,  # digging resistance model
     "relaxation": cfg.relaxation,
+    # response of the machine to its commands
+    "actuators": actuators_table(machine_actuators(cfg.actuators, args.machine)),
     "camera_res": [w, h], "camera_hz": args.camera_hz, "render": args.render,
     "renderer": args.renderer, "quality": args.quality, "quality_set": args.quality_set,
     "field": args.field,

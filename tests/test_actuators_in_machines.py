@@ -357,3 +357,31 @@ def test_wheel_loader_backend(tmp_path):
     with pytest.raises(ValueError, match="its own response"):
         GenesisWheelLoaderBackend(GenesisWLConfig(control_mode="machine", actuators=LAG,
                                                   out_dir=str(tmp_path)))
+
+
+def test_package_values_reach_the_machine(tmp_path, monkeypatch):
+    """[actuators] of a package counts without a setting; "none" switches it off. The lever
+    commands of a wheel loader keep their own drive model."""
+    import shutil
+    from pathlib import Path
+
+    from coaria.machines import package as P
+    samples = Path(__file__).resolve().parents[1] / "examples" / "machine_package"
+    paths = []
+    for name in ("sample_excavator", "sample_wheel_loader"):
+        d = tmp_path / name
+        shutil.copytree(samples / name, d, ignore=shutil.ignore_patterns("__pycache__"))
+        with (d / P.MANIFEST).open("a") as f:
+            f.write("\n[actuators.channels]\ndefault = { deadtime_s = 0.05 }\n")
+        paths.append(str(d))
+    monkeypatch.setenv(P.ENV_VAR, ":".join(paths))
+    assert unit("sample_excavator", actuators=None)[0].response is not None
+    assert unit("sample_excavator", actuators="none")[0].response is None
+
+    def loader(**kw):
+        return GenesisWheelLoaderBackend(GenesisWLConfig(
+            model="sample_wheel_loader", out_dir=str(tmp_path / "o"), **kw))
+    assert loader(control_mode="machine").control_mode == "machine"  # not refused
+    with pytest.raises(ValueError, match="has its own response"):
+        loader(control_mode="machine", actuators=LAG)
+    assert loader(control_mode="action").unit.response is not None

@@ -26,6 +26,7 @@ import numpy as np
 from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, dynamic_layer
 from coaria.backends.truck_scenario import make_policy, truck_loading_config
 from coaria.cli_compat import (
+    add_actuators_option,
     add_relaxation_option,
     add_renamed_option,
     add_render_options,
@@ -33,8 +34,13 @@ from coaria.cli_compat import (
     camera_resolution,
     check_renamed,
 )
+from coaria.core.actuator_table import actuators_table
 from coaria.core.naming import LEGACY_MOTION
-from coaria.machines.package import add_machine_file_option, apply_machine_files
+from coaria.machines.package import (
+    add_machine_file_option,
+    apply_machine_files,
+    machine_actuators,
+)
 from coaria.provenance import run_provenance
 from coaria.robots.dump_truck import TRUCKS
 from coaria.robots.wheel_loader import MODELS
@@ -106,6 +112,7 @@ add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION, default="dynamic
                         "reaction not fed back (formerly --dynamics physical|kinematic)")
 add_resistance_option(ap)
 add_relaxation_option(ap)
+add_actuators_option(ap)
 add_config_options(ap)
 args = parse_with_config(ap, "run_truck_loading.py")
 check_renamed(ap, args)
@@ -136,12 +143,16 @@ cfg, params = truck_loading_config(
     render_mode=(args.render if args.render in ("sync", "deferred") else "async"),
     render_wait=args.render != "async-drop", motion=args.motion,
     resistance=args.resistance, relaxation=args.relaxation,
+    actuators=args.actuators,
     **({"cell": args.cell} if args.cell else {}))
 if args.no_truck_walls:
     cfg = dataclasses.replace(cfg, truck_walls=False)
 truck, truck_pose = cfg.truck, cfg.truck_pose
-with file_errors(args):
-    be = GenesisWheelLoaderBackend(cfg)
+try:
+    with file_errors(args):
+        be = GenesisWheelLoaderBackend(cfg)
+except ValueError as e:  # settings that do not fit: a CLI error, not a traceback
+    ap.error(str(e))
 control_hz = 20
 ticks = cfg.physics_hz // control_hz
 name = f"{args.machine}_{args.material}" + (f"_{args.tag}" if args.tag else "")
@@ -232,6 +243,8 @@ report = {
     "cell": cfg.cell,  # T0 heightfield cell (m)
     "resistance": be.cfg.resistance,  # digging resistance model
     "relaxation": cfg.relaxation,
+    # response of the machine to its commands
+    "actuators": actuators_table(machine_actuators(cfg.actuators, args.machine)),
     "renderer": args.renderer, "quality": args.quality, "quality_set": args.quality_set,
     "field": args.field,
     "plant": args.plant,
