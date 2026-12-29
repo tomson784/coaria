@@ -80,6 +80,10 @@ OPERA stands for Open Platform for Earthwork with Robotics and Autonomy [3]. Ope
 
 - The Fundamental Earthmoving Equation (FEE) for cutting resistance; [1] uses it for the wedge shape. COARIA's cutting resistance is a provisional formula and does not use the FEE ([algorithms.md §1.9](algorithms.md#19-simple-reaction-force)).
 
+**[16]** S. B. Savage, K. Hutter, "The motion of a finite mass of granular material down a rough incline", *Journal of Fluid Mechanics*, 199, pp. 177–215, 1989. doi:[10.1017/S0022112089000340](https://doi.org/10.1017/S0022112089000340)
+
+- Used in: the flow of the payload in a tipped bed (algorithms.md §1.11).
+
 ### Signal formats of the machine I/O example
 
 **[14]** Danfoss, "PVE Series 4 for PVG 32/100/120 and PVHC, Technical Information", BC152886484010en-000910, April 2020.
@@ -103,6 +107,7 @@ Details are in [algorithms.md §12](algorithms.md#12-references).
 | Particle mode (`region`, `cut`, MPM) | [1][2]. Solver: [11][12] (Genesis) | Simplified. The active zone is not a failure wedge but a fixed box or the cut volume |
 | Angle-of-repose relaxation (4-neighborhood) | [8]. Same kind: avalanching of [1], thermal erosion of [6] | Follows the thermal erosion method of [8] |
 | Passive earth pressure | [9] | Uses the formula as is. How it is applied to the bucket is COARIA's approximation |
+| Flow of the payload in a tipped bed | [16] | Simplified: only along the bed, one speed per row; the friction angles are not calibrated |
 | Cutting resistance and fill resistance | — | COARIA's provisional formula. Neither the FEE ([13]) nor the aggregate rigid body of [1][2] |
 | Soil wedge in front of the tool (`--resistance wedge`) | [13] | Simplified, uncalibrated soil values. In the kinematic motion model the force is only logged. In the dynamic motion model it is available for `cad_wl`, `cad_backhoe`, `cad_backhoe20` and `cad_dozer`, and acts on the machine |
 | Capacity, tool modes, pushing, spillage, wheel support, cohesion between grains | — | COARIA's own approximations (values are provisional) |

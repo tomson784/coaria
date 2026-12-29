@@ -80,6 +80,10 @@ OPERA は Open Platform for Earthwork with Robotics and Autonomy の略です [3
 
 - 切削抵抗の基本式 FEE（Fundamental Earthmoving Equation）。[1] がくさびの形に用いる。COARIA の切削抵抗は暫定の式で、FEE は用いていません（[algorithms.md §1.9](algorithms.ja.md#19-簡易の反力)）。
 
+**[16]** S. B. Savage, K. Hutter, "The motion of a finite mass of granular material down a rough incline", *Journal of Fluid Mechanics*, 199, pp. 177–215, 1989. doi:[10.1017/S0022112089000340](https://doi.org/10.1017/S0022112089000340)
+
+- 使っている場所: 傾けた荷台の積荷の流れ（algorithms.ja.md §1.11）。
+
 ### 機械の入出力の例の信号の形式
 
 **[14]** Danfoss, "PVE Series 4 for PVG 32/100/120 and PVHC, Technical Information", BC152886484010en-000910, April 2020.
@@ -103,6 +107,7 @@ OPERA は Open Platform for Earthwork with Robotics and Autonomy の略です [3
 | 粒子モード（`region`・`cut`、MPM） | [1][2]。ソルバー: [11][12]（Genesis） | 簡略化した。能動域は破壊くさびではなく、固定の箱か切った体積 |
 | 安息角の緩和（4 近傍） | [8]。同じ種類: [1] の avalanching、[6] の熱侵食 | [8] の熱侵食の方法に倣う |
 | 受働土圧 | [9] | 式をそのまま用いる。バケットへの当て方は COARIA の近似 |
+| 傾けた荷台の積荷の流れ | [16] | 簡略化。前後方向の流れだけで、幅方向の速さの違いはない。摩擦角は未校正 |
 | 切削抵抗・充填の抵抗 | — | COARIA の暫定の式。FEE（[13]）でも [1][2] の集約剛体でもない |
 | 道具の前の土のくさび（`--resistance wedge`） | [13] | 簡略化。土の値は未校正。運動学的な型では、力は記録するだけ。動力学的な型では `cad_wl`、`cad_backhoe`、`cad_backhoe20`、`cad_dozer` で使え、力を機械に加える |
 | 容量・道具のモード・押し出し・こぼれ・車輪の支持・粒どうしの粘着 | — | COARIA の独自の近似（値は暫定） |

@@ -540,7 +540,7 @@ $PY scripts/run_site.py --machine sample_dump_truck --device gpu --granular mpm 
 $PY scripts/run_truck_loading.py --machine cad_wl --truck sample_dump_truck --motion kinematic
 ```
 
-The site demo loads the truck under the belt conveyor, drives it off and tips it. What to read: every phase is done (empty `phase_timeouts`); the load in the bed (about 4.0 m³ for the sample). With MPM particles the load pours out behind the bed at the dump spot. In the truck-loading run with `cad_wl` the demo's dump point is set for `cad_truck`, so a bed of another shape spills over the side (2.52 m³ in the bed and 3.48 m³ over the side for the sample). Read `max_vessel_m3` against `floor area x side_height` plus the heap.
+The site demo loads the truck under the belt conveyor, drives it off and tips it. What to read: every phase is done (empty `phase_timeouts`); the load in the bed (about 3.8 m³ for the sample; the conveyor drops 4.0 m³ and the rest falls over the boards: `rim_overflow_m3`). With MPM particles the load pours out behind the bed at the dump spot. In the truck-loading run with `cad_wl` the demo's dump point is set for `cad_truck`, so a bed of another shape spills over the side (2.52 m³ in the bed and 3.48 m³ over the side for the sample). Read `max_vessel_m3` against `floor area x side_height` plus the heap.
 
 ---
 

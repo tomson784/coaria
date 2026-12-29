@@ -287,11 +287,22 @@ Location: `src/coaria/terrain/vessel.py`.
 - **Wall heights (`wall_heights`)**: without wall heights, the grid border is equivalent to an infinitely high wall, and material dropped near the wall leans on it and piles up without limit (in practice, a vertical face of stones would stand above the plate, which is impossible). When `wall_heights=(x0, x1, y0, y1)` (height above the floor) is given, `spill_over_rim()` cuts the height of the border cells at "top of the wall $+\tan\varphi \times$ distance from the cell center to the inner face of the wall" (corner cells use the lower wall). The excess is treated as having fallen over the wall and is returned as pairs of a point `offset` m outside the inner face of the wall and a volume (bed frame). The total returned volume equals the amount removed from the bed. `settle()` calls this after relaxation. When the two walls at a corner cell have the same height (tailgate and side plate), the material goes outside the side plate (loading comes from the side).
   - Dump truck (`DumpTruckSpec.wall_heights`): the tailgate and side plates use `side_height`, and the front guard uses `guard_height`. `genesis_wl` (the 20 Hz terrain rate) and `genesis_fleet` (every 5 ticks, also 20 Hz) transform the returned points to the world with the current truck pose and place them on the terrain as cones (`HeightfieldTerrain.deposit_cone`; base radius `RIM_SPILL_RADIUS` = 0.5 m; the center is 0.5 m outside the outer plate and the handrail, so the foot of the cone starts at the outer face of the plate; the weight is 1 − r/radius at the cell center and is normalized by the weights inside the grid, so the volume is exact). Placing them as a uniform square (`deposit`) would make small amounts into flat plates gentler than the angle of repose, which terrain relaxation would not round. The amount is counted in `truck_rim_overflow` (`rim_overflow_m3` of `run_truck_loading.py`) and in `truck_rim_overflow_m3` of the fleet. In the volume accounts, the amount only moves from the bed to the terrain, so they stay closed.
   - **The spilled heap is display and accounting only**: it is only placed on the T0 terrain; it is not a rigid rock or a collider, so the body of a dump truck passes through it. In the fleet the wheels do not: each stands on a support box that follows the terrain under it (`parts/wheel_support.py`), so a truck drives over what it spilled. The foot of the heap also spreads under the body and wheels by terrain relaxation. In `genesis_wl` loading, the terrain outside the bed is not a collider of the truck.
-  - The bed of the dump truck (cad_truck) in `genesis_site` does not get wall heights, because they have not been measured (infinite walls). The display mesh has a skirt (§8.1), so a load heaped above the walls looks like a vertical face of stones standing on the wall (known limitation).
+  - The dump-truck beds of `genesis_site` and `MachineScene` use the same wall heights.
   - The border height can exceed the top of the wall only by the slope of one step (the distance from the center to the wall), and the inner heap may be higher than the rim (heaped load).
 - Loading from the bucket (`spill_into_beds` in `backends/parts/truck_bed.py`, called by `genesis_wl._spill_sink`, `FleetScene._spill` and `MachineScene._spill`): the cutting-edge line is divided into 16 points across the width, and only the fraction of points that are inside the bed (5 cm margin) and above the floor goes into the bed. The amount put in is placed at 12 points along the segment that joins the first and last inside points. The fraction that misses near the bed is counted as "side spill".
 - Centroid (`centroid`): weighted by the height $d_{ij}$ above the floor. $z$ is floor $+\tfrac12\sum d^2/\sum d$.
-- Unloading (`remove`): reduces the amount above the floor by a uniform ratio.
+- **A tipped bed** (`BedFlow` in `src/coaria/terrain/bed_flow.py`, called by `HingedBed.tick` every physics tick while the tilt $\theta$ exceeds 0.02 rad; below that only the relaxation above applies):
+  - **Sliding on the floor**: each row of cells across the bed has one speed $u$ (the form of the depth-averaged flow equations [16]). $h$ is the mean height of the row and $x$ points forward.
+
+$$
+\frac{\partial u}{\partial t} + u\frac{\partial u}{\partial x} = -g\sin\theta - K_a\,g\cos\theta\,\frac{\partial h}{\partial x} - \operatorname{sgn}(u)\,\tan\delta\; g\cos\theta,\qquad K_a = \tan^2\!\big(45^\circ - \tfrac{\varphi}{2}\big)
+$$
+
+  $\delta$ is the friction angle between soil and steel and $\varphi$ the internal friction angle, both from the strength of the material (`Material.strength`). Friction only stops the soil, it does not push it back. Nothing holds the soil outside the rear edge, so the height drops to 0 there. Soil that has just reached a place moves as fast as the soil behind it. A nearly level load starts to slide when the tilt exceeds $\delta$ (soil 22°, crushed_stone 26°, coarse_rock 28°). A load that reaches the rear edge, and a high heap whose slopes fall to the rear, lose a part at a smaller tilt.
+  - **Falling slopes**: in a tipped bed the angle of repose is measured from the horizontal. The slope along the bed, in the bed frame, is kept between $-\tan(\varphi_r + \theta)$ and $\tan(\max(\varphi_r - \theta, 0))$ ($\varphi_r$: angle of repose; $\varphi_r + \theta$ is at most 1.4 rad). Across the bed it is as in a level bed. Beyond the angle of repose the sliding alone decides how fast the soil goes.
+  - **Outlet**: the tailgate is hinged at its top edge and hangs plumb, so its gap to the floor is $2H\sin(\theta/2)$ ($H$: height of the tailgate). Soil thicker than the gap does not leave.
+  - **Landing** (`truck_bed.pour_tipped`): the soil leaves the rear edge at the speed it slides at, falls along a parabola and is placed where it lands, spread over the bed width. The total volume is exact.
+  - Simplifications: a heap on the ground higher than the rear edge does not block the flow. The velocity of the truck body is not part of the landing point. The friction angles are not calibrated.
 
 ![Height distribution and centroid of the payload after two passes into the dump truck bed](images/algorithms/vessel_load.png)
 
@@ -436,7 +447,7 @@ $$
 k = \frac{F_\text{full}}{s_\text{full}},\qquad \text{offset} = \frac{F_\text{ref}}{k},\qquad c = 2\zeta\sqrt{k\,F_\text{ref}/g},\ \ \zeta = 0.4
 $$
 
-- Payload mass: the bed payload volume × density is set as the mass, center of mass (`VesselLoad.centroid`) and inertia (bed box) of the `payload` link whenever it changes by 50 kg or more.
+- Payload mass: the bed payload volume × density is set as the mass, center of mass (`VesselLoad.centroid`) and inertia (bed box) of the `payload` link. They are set again when the mass changes by 50 kg or more or the center of mass moves by 5 cm or more.
 - All values are provisional. There is no bogie (oscillation of the two rear axles) and no tire deformation.
 
 ## 6. Excavator, bulldozer and dump truck (kinematic and dynamic motion models)
@@ -457,7 +468,7 @@ $$
 - Dump truck (`kind="dump_truck"`, cad_truck):
   - The bed payload is `VesselLoad`.
   - The conveyor flow (default 0.25 m³/s, provisional) falls from the head pulley along a parabola. The landing time is $t_f = \big(v_z + \sqrt{v_z^2 + 2g\,\Delta z}\big)/g$, found by updating the landing height 3 times. Inside the bed, material goes into the bed; outside, onto the terrain.
-  - When the tilt $\theta$ exceeds 0.35 rad, $1.8(\theta - 0.35)\,\Delta t$ m³ at a time flows from the rear lip onto the terrain.
+  - When the bed tips, the payload slides on the floor and falls onto the terrain from under the tailgate (§1.11).
 - There is no slip, sinkage, traction limit or tipping over. Work times and pushed volumes are scenario outputs, not predictions for a real machine.
 
 ### Dynamic motion model
@@ -989,6 +1000,7 @@ Reference numbers are those of [references.md](references.md).
 | Capacity, tool modes, pushing, spill | §1.4–§1.7 | — | COARIA's approximation |
 | Angle-of-repose relaxation | §1.8 | [8] (same kind: [1], [6]) | Follows [8] |
 | Passive earth pressure | §1.9 | [9] | Uses the equation as is |
+| Flow of the payload in a tipped bed | §1.11 | [16] | Simplified (only along the bed, one speed per row) |
 | Cutting and filling resistance | §1.9 | — | COARIA's provisional equation. Not FEE [13] |
 | Rigid grain pool | §2 | [1][2], [6] ([4][5]) | Referred to. Counts and thresholds are COARIA's values |
 | Cohesion and viscous damping between grains | §2, `terrain/grain_cohesion.py` | — | COARIA's approximation (because Genesis 1.5.0 rigid bodies have no cohesion parameter). Values chosen by appearance |

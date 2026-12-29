@@ -97,6 +97,7 @@ T0 地形は、高さ場を体積の台帳にします。台帳の単位はか�
 | `fill_resistance` | `_reaction` | 切削中に、積荷の量 × `fill_resistance` を足す |
 | `color` | 地形・積荷・岩の表示（`rendering.shading.terrain_colors` など） | 見た目だけ |
 | `display_stone_diameter` | `backends/wl_visuals.py`（地表・積荷の表示用の石、積荷の面の粗さ） | 見た目だけ |
+| `strength` | 掘削の抵抗 `wedge`、傾けた荷台の積荷の滑り（`terrain/bed_flow.py`） | 抵抗の大きさ、荷が滑り始める傾きと速さ。`None` なら安息角から決める |
 | `grain`、`porosity` | `backends/parts/grain_pool.py` の `GrainPool`（4章） | 剛体粒プールを作るかどうか、粒の形・大きさ・密度・摩擦・粘着、粒 1 個の体積 |
 
 - 受働土圧は、安息角を内部摩擦角の代わりに使っています。高さ場の反力に粘着力は入っていません（粘着は剛体粒どうしの結合だけ、4章）。

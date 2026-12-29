@@ -138,7 +138,7 @@ $$
 
 ![体積の台帳の流れ](images/terrain_materials/ledger_flow.png)
 
-*図 2-2（模式図、コードから作成）: 体積の台帳の流れ。地面・バケット積載・飛行中の剛体粒・格子外の和を `HeightfieldTerrain.total_volume()` で保存する（相対誤差 1e-9）。矢印には、移す関数と 1 回あたりの上限（cut_sink は切削量の 0.5 倍まで・0.6 個/tick、こぼれは 4 m³/s·dt まで、spill_sink は 1 回 4 個まで、荷台を傾けた排出は 1.8·(tip − 0.35)·dt など）を書いた。荷台は別の台帳、コンベヤの供給は台帳の外からの流入（`terrain_materials.py ledger_flow`）。*
+*図 2-2（模式図、コードから作成）: 体積の台帳の流れ。地面・バケット積載・飛行中の剛体粒・格子外の和を `HeightfieldTerrain.total_volume()` で保存する（相対誤差 1e-9）。矢印には、移す関数と 1 回あたりの上限（cut_sink は切削量の 0.5 倍まで・0.6 個/tick、こぼれは 4 m³/s·dt まで、spill_sink は 1 回 4 個まで、など）を書いた。荷台は別の台帳、コンベヤの供給は台帳の外からの流入（`terrain_materials.py ledger_flow`）。*
 
 ### 2.3 切削（`HeightfieldTerrain.interact`）
 
@@ -338,7 +338,7 @@ soil・crushed_stone は剛体の密度を嵩密度 / (1 − porosity) にする
 - すべて `RockInstancer` の 1 枚の debug mesh で、**剛体でも台帳でもありません**。`conveyor_on` のときだけ描きます。
 - コンベヤ本体と尾部の山（`stockpile`、半径 4 m、高さ 2.4 m）も表示だけで、山は減りません。
 
-**荷台を傾けた排出**: tip = −q_vessel が 0.35 rad を超えると、毎 tick `vessel.remove(1.8·(tip − 0.35)·dt)` で積荷全体を同じ比率で減らし、その分をリップの位置の地形に deposit（半径 0.5 m）して `relax_local`（±3 m、6 反復）をかけます。
+**荷台を傾けた排出**: 傾けた荷台の積荷は、床の上を後ろへ滑り、鉛直に垂れたあおりの下から出ます（`terrain/bed_flow.py`、[algorithms.ja.md](algorithms.ja.md) §1.11）。出始める傾きと速さは、材料の摩擦角で変わります。出た分は、滑る速さで後ろ端から飛び出して落ちた所の地形に、荷台の幅に広げて deposit し、`relax_local`（±3 m、6 反復）をかけます。
 
 ![コンベヤの近景](images/terrain_materials/conveyor_closeup.jpg)
 
@@ -346,7 +346,7 @@ soil・crushed_stone は剛体の密度を嵩密度 / (1 − porosity) にする
 
 ![コンベヤの弾道と台帳の時系列](images/terrain_materials/conveyor_ballistics.png)
 
-*図 5-2（COARIA のモデル、`SiteSimulator` を headless で約 67 s 実行、1 回。カメラなしなので Genesis のシーンは作らない）: 上: t = 23.4 s の側面図（y–z）。ベルト、表示用の岩（ベルト上 260、落下流 160、実寸）、空気抵抗なしの放物線、`landing_point`、荷台の断面と VesselLoad の高さ。中: 段階の帯（色の対応は下の段の凡例。approach・load・settle・haul・tip・lower・drive_off・done）。下: fed_volume、荷台の体積、spilled_feed、荷台の傾き。供給 4.00 m³（load 15.4〜31.4 s）、spilled_feed 0、落下点 (2.0, −0.12, 2.04)。約 46.6〜53 s の傾斜で荷台が空になる（`terrain_materials.py conveyor`）。*
+*図 5-2（COARIA のモデル、`SiteSimulator` を headless で約 67 s 実行、1 回。カメラなしなので Genesis のシーンは作らない）: 上: t = 23.4 s の側面図（y–z）。ベルト、表示用の岩（ベルト上 260、落下流 160、実寸）、空気抵抗なしの放物線、`landing_point`、荷台の断面と VesselLoad の高さ。中: 段階の帯（色の対応は下の段の凡例。approach・load・settle・haul・tip・lower・drive_off・done）。下: fed_volume、荷台の体積、spilled_feed、荷台の傾き。供給 4.00 m³（load 15.4〜31.4 s）、spilled_feed 0、落下点 (2.0, −0.11, 2.00)。46.6 s から傾け、積荷は 49.0 s ごろに出始めて、51.0 s ごろに 99 % が出る（`terrain_materials.py conveyor`）。*
 
 ---
 
@@ -355,21 +355,21 @@ soil・crushed_stone は剛体の密度を嵩密度 / (1 − porosity) にする
 `terrain/vessel.py:VesselLoad` は、荷台の座標系で持つ `HeightfieldTerrain` です（セル 0.1 m、base = 床の高さ）。
 
 - **壁は格子の境界だけ**で表しています。緩和は格子の中だけで流れるので、緩和では積荷は外へ出ません（壁の高さを渡したときは、縁で頭打ちにした分だけが外へ出ます。下の「縁の扱い」）。
-- 追加: `add`（半径 0.25 m）、`add_segment`（線分上に 12 点、半径 0.15 m）。取り出し: `remove` は全体を同じ比率で減らします。
+- 追加: `add`（半径 0.25 m）、`add_segment`（線分上に 12 点、半径 0.15 m）。
 - 重心 `centroid`: 高さで重みを付けた x, y と、z = 床 + 0.5·Σd²/Σd。
-- 緩和: genesis_wl は terrain_hz ごとに 3 反復・rate 0.3、fleet は 5 tick ごとに 2 反復・rate 0.3、site のダンプトラックと `MachineScene` は毎 tick 2 反復・rate 0.3。
+- 緩和: genesis_wl は terrain_hz ごとに 3 反復・rate 0.3、fleet は 5 tick ごとに 2 反復・rate 0.3、site のダンプトラックと `MachineScene` は毎 tick 2 反復・rate 0.3。どれも荷台が水平なとき（傾きが 0.02 rad 以下）で、傾けた荷台では下の「傾けたとき」の計算が崩れも扱います。
 - 荷台への入り方: こぼれのフック（`genesis_wl._spill_sink`、`FleetScene._spill`、`MachineScene._spill`。どれも `parts/truck_bed.py:spill_into_beds` を呼ぶ）が、刃先の線を幅方向に 16 点に分け、荷台の上にある点の割合をそのまま荷台へ回します。荷台の近くで外れた分は `side_spill` に数えます（地面へ落ちる。`MachineScene` では数えません）。
-- 傾けたとき（site のダンプトラックと `MachineScene`、`parts/truck_bed.py:pour_tipped`）: 0.35 rad を超えると、超えた 1 rad あたり 1.8 m³/s で、後ろの縁から地形へ流します。荷はその場で全体が同じ比率で減ります。滑り落ちる動きは計算しません。
+- 傾けたとき（site のダンプトラックと `MachineScene`、`parts/truck_bed.py:pour_tipped`、`terrain/bed_flow.py:BedFlow`）: 荷が床の上を後ろへ滑り、あおりの下のすき間から地形へ落ちます。式は [algorithms.ja.md](algorithms.ja.md) §1.11 にあります。
 - 物理への結合:
-  - fleet、`run_site.py`、`MachineScene` の動力学的な型のトラック: `PhysicalSiteTruck.update_payload` が、積荷の質量・重心・慣性を、傾く荷台の Genesis の `payload` リンクに設定します（50 kg 以上変わったときだけ）。
+  - fleet、`run_site.py`、`MachineScene` の動力学的な型のトラック: `PhysicalSiteTruck.update_payload` が、積荷の質量・重心・慣性を、傾く荷台の Genesis の `payload` リンクに設定します（質量が 50 kg 以上変わったとき、または重心が 5 cm 以上動いたとき）。
   - genesis_wl のトラック: 固定の箱（荷台の側壁は衝突体ではない）。積荷の質量は効きません。
 - 描画: `grid_mesh(h + 0.02, mask dh > 0.01)` を荷台の姿勢で置く**上面だけのメッシュ**です（側面はありません）。
 
-**縁の扱い（注意）**: genesis_wl、fleet、`MachineScene` のトラックでは、`VesselLoad` に壁の高さ（`DumpTruckSpec.wall_heights`、側壁は `side_height`（cad_truck は 0.72 m））を渡します。緩和のあと、縁のセルを「壁の上端 + 壁の内面までの距離に安息角の傾きを掛けた高さ」で頭打ちにし、超えた分を壁の外の地面に円錐で置きます（`VesselLoad.spill_over_rim`、`genesis_wl._settle_truck_load`。台帳は荷台 → 地形で正確、量は `truck_rim_overflow`）。縁から離れた内側のセルには上限がないので、頂部は側壁より高く残ることがあります。site のダンプトラック（`genesis_site.py`）は壁の高さを渡していないので、緩和だけで、縁でこぼれません。
+**縁の扱い（注意）**: genesis_wl、fleet、`genesis_site`、`MachineScene` のトラックでは、`VesselLoad` に壁の高さ（`DumpTruckSpec.wall_heights`、側壁は `side_height`（cad_truck は 0.72 m））を渡します。緩和のあと、縁のセルを「壁の上端 + 壁の内面までの距離に安息角の傾きを掛けた高さ」で頭打ちにし、超えた分を壁の外の地面に円錐で置きます（`VesselLoad.spill_over_rim`、`genesis_wl._settle_truck_load`。台帳は荷台 → 地形で正確、量は `truck_rim_overflow`）。縁から離れた内側のセルには上限がないので、頂部は側壁より高く残ることがあります。
 
 ![荷台の積荷の形](images/terrain_materials/vessel_heap.png)
 
-*図 6-1（COARIA のモデル、図 5-2 と同じ headless の実行、t = 33.0 s、4.00 m³）: VesselLoad の深さの平面図（側壁の高さ 0.72 m の等高線）と、長手・横の断面（縁と壁の線）。頂部は床から 1.48 m で側壁より 0.76 m 高く、252 セルが側壁の高さを超え、y ≈ −1.1 では壁際で縁の高さに達している。site のダンプトラックには縁でこぼれる処理がない（上の注意）。側壁の高さ 0.72 m は CAD_TRUCK（fleet 用の仕様）の値で、site のダンプトラックの仕様には側壁の高さがないので、この線は比較のための仮定（`terrain_materials.py conveyor`）。*
+*図 6-1（COARIA のモデル、図 5-2 と同じ headless の実行、t = 33.0 s、4.00 m³）: VesselLoad の深さの平面図（側壁の高さ 0.72 m の等高線）と、長手・横の断面（縁と壁の線）。頂部は床から 1.30 m で側壁より 0.58 m 高く、221 セルが側壁の高さを超える。壁際のセルは上の「縁の扱い」の上限より低いので、この積み込みでは縁からこぼれない（`terrain_materials.py conveyor`）。*
 
 ![2 回積込み後の荷台](images/terrain_materials/vessel_heap.jpg)
 
@@ -453,7 +453,7 @@ genesis_wl の列は、既定の動力学的な型です。site と fleet の列
 - 剛体粒は着地すると消えて高さ場に混ざるので、地表に見える石はすべて表示用です。coarse_rock の剛体の岩の質量（ρ 2650）と台帳の嵩密度は一致させていません（soil・crushed_stone は一致）。
 - 剛体粒が出るのは genesis_wl、fleet、site です（全材料、既定。site は `run_site.py` で）。コンベヤには出ません。site のドーザとダンプの粒は積載になりません。荷台に入った粒はすぐ VesselLoad に戻します。fleet では、他の道具のバケットに入った粒はその道具の積載にはなりません（持ち主のバケットだけで判定）。
 - コンベヤは一定のスカラーの流量で、ベルト上の在庫はなく、尾部の山も減りません。
-- site のダンプトラック（`genesis_site.py`）の荷台は、側壁を越えてこぼれる処理がありません（図 6-1）。genesis_wl と fleet のトラックは縁のセルを頭打ちにして外へ置きますが、内側の頂部は側壁より高く残ることがあります（§6 の「縁の扱い」、図 6-2）。
+- 荷台の積荷は、縁のセルを頭打ちにして超えた分を外へ置きますが、内側の頂部は側壁より高く残ることがあります（§6 の「縁の扱い」、図 6-1、図 6-2）。
 
 **未確認のこと**
 - 性能はすべて既存の計測の引用です（§8）。
