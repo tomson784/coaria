@@ -330,7 +330,7 @@ def fig_fifo_lockstep() -> None:
     note("bridge executor", 2.2, "4. then publish", BLUE)
     note("bridge executor", 1.55, "/feedback, /clock,", BLUE)
     note("bridge executor", 0.95, "joint_states", BLUE)
-    bx.text(0.1, 0.0, "schematic (single executor; multi publishes before the response)",
+    bx.text(0.1, 0.0, "schematic",
             fontsize=11, color=INK2)
     save(fig, OUT / "fifo_lockstep.png")
 
@@ -608,22 +608,20 @@ RMW = {"rmw_fastrtps_cpp": "Fast DDS", "rmw_cyclonedds_cpp": "Cyclone"}
 
 
 def fig_latency() -> None:
-    mock, gen = _rows("ros2_bridge_latency.csv"), _rows("ros2_bridge_genesis_cad_wl.csv")
+    # the bridge has a single-threaded executor; the CSV also holds rows of another one
+    mock, gen = ([r for r in _rows(f) if r["bridge_executor"] == "single"]
+                 for f in ("ros2_bridge_latency.csv", "ros2_bridge_genesis_cad_wl.csv"))
     fig, axs = plt.subplots(1, 2, figsize=(9, 5.6), sharey=True,
                             gridspec_kw={"width_ratios": [2, 1.1], "wspace": 0.06})
     for ax, rows, title in ((axs[0], mock, "Mock"), (axs[1], gen, "Genesis cad_wl (CPU)")):
         conds = []
         for r in rows:
-            c = (int(r["tick_ns"]) // 1_000_000, r["rmw"], r["bridge_executor"])
+            c = (int(r["tick_ns"]) // 1_000_000, r["rmw"])
             if c not in conds:
                 conds.append(c)
-        conds.sort(key=lambda c: (-c[0], c[1] != "rmw_fastrtps_cpp", c[2] != "single"))
+        conds.sort(key=lambda c: (-c[0], c[1] != "rmw_fastrtps_cpp"))
         for i, c in enumerate(conds):
-            sel = [r for r in rows if (int(r["tick_ns"]) // 1_000_000, r["rmw"],
-                                       r["bridge_executor"]) == c]
-            bad = c[1] == "rmw_fastrtps_cpp" and c[2] == "multi"
-            if bad:
-                ax.axvspan(i - 0.45, i + 0.45, color=RED, alpha=0.08, lw=0)
+            sel = [r for r in rows if (int(r["tick_ns"]) // 1_000_000, r["rmw"]) == c]
             off = np.linspace(-0.12, 0.12, len(sel))
             ax.scatter(i + off, [float(r["p50_ms"]) for r in sel], s=60, color=BLUE,
                        edgecolor="white", zorder=3, label="p50" if i == 0 else None)
@@ -631,7 +629,7 @@ def fig_latency() -> None:
                        color=ORANGE, edgecolor="white", zorder=3,
                        label="p99" if i == 0 else None)
         short = {"rmw_fastrtps_cpp": "Fast", "rmw_cyclonedds_cpp": "Cyc."}
-        ax.set_xticks(range(len(conds)), [f"{short[c[1]]}\n{c[2]}" for c in conds],
+        ax.set_xticks(range(len(conds)), [short[c[1]] for c in conds],
                       fontsize=12)
         ax.set_xlim(-0.6, len(conds) - 0.4)
         for k, tick_ms in enumerate(sorted({c[0] for c in conds}, reverse=True)):
@@ -646,9 +644,9 @@ def fig_latency() -> None:
     axs[0].set_ylim(0.25, 400)
     fig.legend(*axs[0].get_legend_handles_labels(), loc="lower center", ncol=2,
                frameon=False, bbox_to_anchor=(0.5, -0.07))
-    fig.text(0.5, -0.1, "x: RMW / bridge executor.  3 runs each (dots).",
+    fig.text(0.5, -0.1, "x: RMW.  3 runs each (dots).",
              ha="center", fontsize=12, color=INK2)
-    fig.suptitle("Round trip, 100 Hz commands, realtime (red band: Fast DDS + multi)",
+    fig.suptitle("Round trip, 100 Hz commands, realtime",
                  fontsize=14, y=0.98)
     save(fig, OUT / "latency.png")
 

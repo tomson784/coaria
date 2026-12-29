@@ -406,7 +406,7 @@ def start_bridge(a: argparse.Namespace, mode: str) -> subprocess.Popen:
     if is_site(a.model):  # empty for the wheel loader (argv unchanged)
         front += ["--machine", a.machine, *site_bridge_args(a)]
     return subprocess.Popen([sys.executable, "-m", "coaria.adapters.ros2.bridge",
-                             "--mode", f"ros2_{mode}", "--executor", a.executor,
+                             "--mode", f"ros2_{mode}",
                              "--backend", "genesis", "--model", a.model,
                              "--scenario", a.scenario, "--tick-ns", str(TICK_NS), *front],
                             env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -430,8 +430,6 @@ def stop_bridge(br: subprocess.Popen) -> tuple[dict, str]:
         if "tick_profile " in line:  # TIMING_FIELDS (absent with older bridge code)
             stats["tick_profile"] = json.loads(line.split("tick_profile ", 1)[1])
             continue
-        if "ready after" in line:  # effective executor (bridge log)
-            stats["executor"] = line.split("executor=")[1].split()[0]
         if "stopped after" in line:
             for tok in line.split():
                 if "=" in tok:
@@ -470,7 +468,7 @@ def run_client(a: argparse.Namespace, mode: str) -> dict:
         for key, col in (("boom", "final_boom"), ("bucket", "final_bucket")):
             v = res.pop(key)
             res[col] = "" if v is None else round(v, 4)
-    res.update({"rmw": a.rmw, "executor": stats.get("executor", a.executor),
+    res.update({"rmw": a.rmw, "executor": "single",
                 "step_ms_mean": float(stats.get("step_ms_mean", "nan")),
                 "step_ms_max": float(stats.get("step_ms_max", "nan")),
                 "connect_s": float(stats.get("connect_s", "nan")),
@@ -925,7 +923,6 @@ def main() -> int:
     add_site_motion_args(p)  # --motion (old spellings --site-motion, --site-dynamics accepted)
     p.add_argument("--scenario", default="flat", choices=["pile", "flat"])
     p.add_argument("--rmw", default=os.environ.get("RMW_IMPLEMENTATION", "rmw_fastrtps_cpp"))
-    p.add_argument("--executor", default="single", choices=["single", "multi"])
     p.add_argument("--frontend", default="python", choices=["python", "cpp"],
                    help="bridge front-end: python (rclpy, default) or cpp (EXPERIMENTAL C++ "
                         "front-end + ROS-free physics host); the executor column "

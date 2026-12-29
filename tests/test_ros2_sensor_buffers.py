@@ -90,8 +90,7 @@ def test_command_fifo_bound_to_an_epoch_ignores_stale_sequences():
     with pytest.raises(StaleEpochError):
         f.mark_seen(10, epoch=1)
     assert f.max_sequence == -1 and len(f) == 0 and f.stale == 3
-    assert not f.wait_for(0, 0.01)  # not satisfied by the stale sequences
-    assert f.put(0, 4, epoch=2) and f.wait_for(0, 0.01)
+    assert f.put(0, 4, epoch=2) and f.max_sequence == 0  # stale sequences are not seen
     assert f.put(1, 5)  # epoch not given: not checked (unbound use)
 
 

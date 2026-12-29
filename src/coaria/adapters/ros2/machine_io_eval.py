@@ -20,7 +20,7 @@ when applied), RTF and overruns of the realtime bridge, and (scenario expiry) wh
 when the controller stops: command state EXPIRED, the RAW fallback in effect, stopping time and
 distance. The expiry fallback is a simulation convention.
 
-The harness wraps two methods (`SimBridge._apply`, `ControllerNode.on_command`) to time the
+The harness wraps two methods (`Channel.apply` of the bridge, `ControllerNode.on_command`) to time the
 commands; it is evaluation code and lives outside the algorithm-side package
 (`coaria.adapters.ros2.machine_io`).
 
@@ -188,14 +188,14 @@ def run(a) -> int:
     # ---- command timing (evaluation wraps; no behaviour change)
     enc_wall: dict[int, float] = {}
     applied: list[tuple[int, float, int]] = []  # seq, wall, age_ns at apply
-    orig_apply = bridge._apply
+    orig_apply = bridge.channel.apply
 
     def timed_apply(cmd) -> bool:
         ok = orig_apply(cmd)
         if ok:
             applied.append((cmd.sequence, time.monotonic(), be.now.ns - cmd.stamp.ns))
         return ok
-    bridge._apply = timed_apply  # type: ignore[method-assign]
+    bridge.channel.apply = timed_apply  # type: ignore[method-assign]
 
     nodes: list = []
     ctl = ControllerNode(a.machine, a.profile)

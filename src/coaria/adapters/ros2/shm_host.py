@@ -689,8 +689,6 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--machine", default="wheel_loader")
     p.add_argument("--mode", default=BridgeMode.REALTIME.value,
                    choices=[m.value for m in BridgeMode])
-    p.add_argument("--executor", default="single", choices=["single", "multi"],
-                   help="ignored (the C++ front-end has one executor thread)")
     p.add_argument("--backend", default="mock", choices=list(BACKENDS))
     p.add_argument("--tick-ns", type=int, default=10_000_000)
     p.add_argument("--rtf", type=float, default=1.0, help="realtime pacing factor")

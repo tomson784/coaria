@@ -3,7 +3,7 @@
 - `LatestSlot`: realtime mode. Bounded to one item, latest wins; the writer never blocks on
   the reader and overwritten items are counted (not silently lost).
 - `CommandFifo`: lockstep mode. Bounded FIFO; when full, `put` refuses the item (the caller
-  counts it as rejected) instead of dropping an older one. Readers can wait for a sequence.
+  counts it as rejected) instead of dropping an older one. `max_sequence` is the highest seen.
   Optionally bound to an epoch (`set_epoch`): items of another epoch are refused as stale and
   their sequences are NOT seen, so a late command of the previous epoch cannot satisfy a wait
   for a sequence of the new one (sequences restart at a reset).
@@ -51,7 +51,7 @@ class CommandFifo(Generic[T]):
             raise ValueError("maxlen must be >= 1")
         self.maxlen = maxlen
         self._q: deque[tuple[int, T]] = deque()
-        self._cond = threading.Condition()
+        self._lock = threading.Lock()
         self.max_sequence = -1  # highest sequence seen (queued, refused or rejected)
         self.epoch: int | None = None  # None: any epoch is accepted (not bound)
         self.stale = 0  # items refused because of their epoch
@@ -66,7 +66,7 @@ class CommandFifo(Generic[T]):
     def put(self, sequence: int, item: T, epoch: int | None = None) -> bool:
         """Append; False (refused) when full. The sequence counts as seen either way. With an
         `epoch` that is not the FIFO's: StaleEpochError, nothing queued or seen."""
-        with self._cond:
+        with self._lock:
             self._check_epoch(sequence, epoch)
             self._see(sequence)
             if len(self._q) >= self.maxlen:
@@ -75,29 +75,22 @@ class CommandFifo(Generic[T]):
             return True
 
     def mark_seen(self, sequence: int, epoch: int | None = None) -> None:
-        """Record a sequence that arrived but was rejected before queueing (wakes waiters).
+        """Record a sequence that arrived but was rejected before queueing .
         With an `epoch` that is not the FIFO's: StaleEpochError, not seen."""
-        with self._cond:
+        with self._lock:
             self._check_epoch(sequence, epoch)
             self._see(sequence)
 
     def set_epoch(self, epoch: int | None) -> None:
         """Bind to `epoch` (CLOSED: refuse everything, e.g. during a reset)."""
-        with self._cond:
+        with self._lock:
             self.epoch = epoch
 
     def _see(self, sequence: int) -> None:
         self.max_sequence = max(self.max_sequence, sequence)
-        self._cond.notify_all()
-
-    def wait_for(self, sequence: int, timeout_s: float) -> bool:
-        """Wait until a sequence >= `sequence` has been seen (True) or timeout."""
-        with self._cond:
-            return self._cond.wait_for(lambda: self.max_sequence >= sequence,
-                                       timeout=max(0.0, timeout_s))
 
     def drain(self) -> list[T]:
-        with self._cond:
+        with self._lock:
             items = [it for _, it in self._q]
             self._q.clear()
             return items
@@ -107,7 +100,7 @@ class CommandFifo(Generic[T]):
         in the new epoch) and bind to `epoch` (CLOSED while the reset runs; None keeps the
         binding). Atomic: no item of the old epoch can slip in between. Returns the number of
         items dropped."""
-        with self._cond:
+        with self._lock:
             n = len(self._q)
             self._q.clear()
             self.max_sequence = -1
@@ -116,5 +109,5 @@ class CommandFifo(Generic[T]):
             return n
 
     def __len__(self) -> int:
-        with self._cond:
+        with self._lock:
             return len(self._q)

@@ -266,9 +266,8 @@ def test_realtime_rejects_out_of_range_raw(realtime):
     assert f.command_state == MachineFeedbackMsg.COMMAND_ACTIVE
 
 
-@pytest.mark.parametrize("executor", ["single", "multi"])
-def test_lockstep_sensor_counts_per_step(executor):
-    cfg = io_config(mode=BridgeMode.LOCKSTEP, executor=executor)
+def test_lockstep_sensor_counts_per_step():
+    cfg = io_config(mode=BridgeMode.LOCKSTEP)
     with SimBridge(cfg) as br:
         cl = Client(lockstep=True)
         try:

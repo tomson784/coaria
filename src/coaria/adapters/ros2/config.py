@@ -132,7 +132,6 @@ TRUCK_LOADING_DEFAULT_MODEL = "cad_wl"  # --scenario truck_loading without --mod
 class BridgeConfig:
     machine: str = "wheel_loader"  # topic namespace: /<machine>/command, /feedback, ...
     mode: BridgeMode = BridgeMode.REALTIME
-    executor: str = "single"  # "single" | "multi" (both modes)
     backend: str = "mock"  # see coaria.adapters.ros2.backend.make_backend
     tick_ns: int = 10_000_000  # physics tick, 100 Hz
     # Genesis backend only (ignored by "mock"; validated by make_backend)
@@ -150,7 +149,7 @@ class BridgeConfig:
     status_period_s: float = 1.0  # bridge_status (diagnostics) period, wall clock
     real_time_factor: float = 1.0  # realtime mode pacing (sim seconds per wall second)
     lockstep_queue: int = 1024  # bounded FIFO of topic commands in lockstep mode
-    # lockstep, single executor: after answering a step, run the command-independent part of
+    # lockstep: after answering a step, run the command-independent part of
     # the next tick (backend.prepare_next_tick, if the backend has one) while the client
     # prepares its next request; same results
     lockstep_prepare: bool = True
@@ -254,8 +253,6 @@ class BridgeConfig:
                                bridge_render_mode(self.render_mode, "BridgeConfig: render_mode"))
         if not self.machine.replace("_", "").isalnum():
             raise ValueError(f"invalid machine name {self.machine!r}")
-        if self.executor not in ("single", "multi"):
-            raise ValueError("executor must be 'single' or 'multi'")
         if type(self.tick_ns) is not int or self.tick_ns <= 0:
             raise ValueError("tick_ns must be a positive integer")
         if not self.real_time_factor > 0:
@@ -396,12 +393,6 @@ class BridgeConfig:
         """The truck of the scenario ("" without one)."""
         return resolve_truck(self.scenario, self.truck)
 
-    @property
-    def effective_executor(self) -> str:
-        # Lockstep no longer forces "multi": the step service awaits topic commands without
-        # blocking the executor thread.
-        return self.executor
-
     def topic(self, leaf: str) -> str:
         return f"/{self.machine}/{leaf}"
 
@@ -538,7 +529,7 @@ def config_from_mapping(values: Mapping[str, object]) -> BridgeConfig:
                    "publish_eval_gt", "lockstep_prepare", "tick_profile", "viewer",
                    "scenery", "apply_material"):
             kw[k] = v if isinstance(v, bool) else str(v).lower() in ("1", "true", "yes")
-        elif k in ("machine", "executor", "backend", "model", "material", "scenario", "device",
+        elif k in ("machine", "backend", "model", "material", "scenario", "device",
                    "machine_io_profile", "sensor_suite", "render_mode", "render_quality", "renderer",
                    "joint_converter", "motion", "lidar_pattern", "lidar_fields",
                    "lidar_objects", "truck", "topic_map", "camera_transport",

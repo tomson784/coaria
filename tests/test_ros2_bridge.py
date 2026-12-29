@@ -28,8 +28,10 @@ from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.signals import SignalHandlerOptions
+from rclpy.task import Future
 
 from coaria.adapters.ros2 import bridge as bridge_mod
+from coaria.adapters.ros2 import host
 from coaria.adapters.ros2.bridge import FEEDBACK_QOS, LOCKSTEP_COMMAND_QOS, STATUS_QOS, SimBridge
 from coaria.adapters.ros2.config import BridgeConfig, BridgeMode, DomainError
 from coaria.adapters.ros2.mapping import (
@@ -196,9 +198,9 @@ def realtime():
         cl.close()
 
 
-@pytest.fixture(params=["single", "multi"])
-def lockstep(request):
-    cfg = BridgeConfig(mode=BridgeMode.LOCKSTEP, lockstep_queue=4, executor=request.param)
+@pytest.fixture
+def lockstep():
+    cfg = BridgeConfig(mode=BridgeMode.LOCKSTEP, lockstep_queue=4)
     with SimBridge(cfg) as br:
         cl = Client(lockstep=True)
         cl.wait_matched()
@@ -293,8 +295,8 @@ def test_lockstep_no_dropped_commands(lockstep):
 
 
 def test_lockstep_step_waits_for_a_later_topic_command(lockstep):
-    """The step call arrives first and waits; the command callback must still run (single
-    executor: the step coroutine awaits). A timeout does not step."""
+    """The step call arrives first and waits; the command callback must still run (the step
+    coroutine awaits). A timeout does not step."""
     br, cl = lockstep
     fb = cl.step(1).feedback
     assert cl.step_cli.wait_for_service(timeout_sec=5.0)
@@ -322,7 +324,7 @@ def test_lockstep_step_waits_for_a_later_topic_command(lockstep):
 
 
 def test_lockstep_wait_stress_no_lost_wakeup(lockstep):
-    """Many steps that wait for a command published just after the call (both executors).
+    """Many steps that wait for a command published just after the call.
     Every step must be woken by its command: no false timeout, no hang."""
     br, cl = lockstep
     fb = cl.step(1).feedback
@@ -344,6 +346,100 @@ def test_lockstep_wait_stress_no_lost_wakeup(lockstep):
         fb = r.feedback
     assert fb.commands_received == n and fb.commands_rejected == 0
     assert br.ticks == 1 + n and not br._waiters
+
+
+def test_lockstep_command_that_comes_just_after_the_timeout(lockstep, monkeypatch):
+    """The wait has timed out, and the wanted command is queued before the step goes on."""
+    br, cl = lockstep
+
+    async def timed_out(want, timeout_s):
+        return False
+    monkeypatch.setattr(br, "_wait_sequences", timed_out)
+    cl.pub.publish(cl.command(0))
+    wait_for(lambda: br.channel.fifo.max_sequence == 0)
+    r = cl.step(1, wait_sequence=0)
+    assert not r.success and r.message == "timeout waiting for command sequence 0"
+    assert br.failed is None and br.stats()["ticks"] == 0
+    monkeypatch.undo()
+    assert cl.step(1, wait_sequence=0).success
+
+
+def test_lockstep_failure_while_a_step_waits(lockstep, monkeypatch):
+    br, cl = lockstep
+
+    async def fails(want, timeout_s):
+        br._fail("elsewhere", RuntimeError("injected"))
+        return True
+    monkeypatch.setattr(br, "_wait_sequences", fails)
+    r = cl.step(1, wait_sequence=0)
+    assert not r.success and "bridge failed: elsewhere" in r.message
+    assert br.stats()["ticks"] == 0
+
+
+class SlowBackend(MockMachineBackend):
+    """Mock whose step takes `seconds`; records what is called while it runs."""
+
+    def __init__(self, seconds):
+        super().__init__()
+        self.seconds, self.stepping, self.calls = seconds, False, []
+
+    def step(self, ticks=1):
+        self.stepping = True
+        time.sleep(self.seconds)
+        obs = super().step(ticks)
+        self.stepping = False
+        return obs
+
+    def disconnect(self):
+        self.calls.append(("disconnect", self.stepping))
+        super().disconnect()
+
+
+@pytest.mark.parametrize("waits", [True, False])
+def test_stop_during_a_long_lockstep_step(monkeypatch, capsys, waits):
+    """stop() waits for the step; past the limit it leaves the simulation connected."""
+    from coaria.adapters.ros2 import host
+    monkeypatch.setattr(host, "STOP_JOIN_S", 0.1)
+    monkeypatch.setattr(host, "STOP_BUSY_WAIT_S", 10.0 if waits else 0.1)
+    be = SlowBackend(3.5)  # longer than the 2 s of the executor's shutdown
+    br = SimBridge(BridgeConfig(mode=BridgeMode.LOCKSTEP), backend=be).start()
+    cl = Client(lockstep=True)
+    try:
+        cl.wait_matched()
+        cl.wait_server(br)
+        cl.step_cli.call_async(Step.Request(ticks=1))
+        wait_for(lambda: be.stepping)
+        br.stop()
+        assert br.failed is None
+        assert be.calls == ([("disconnect", False)] if waits else [])
+        assert ("simulation not disconnected" in capsys.readouterr().err) is not waits
+        wait_for(lambda: not be.stepping)
+        time.sleep(0.2)
+        assert br.failed is None  # the late end of the step is not a failure
+    finally:
+        cl.close()
+
+
+def test_failure_to_publish_the_last_step_while_stopping():
+    br = SimBridge(BridgeConfig(mode=BridgeMode.LOCKSTEP)).start()
+    br._pending.append(None)  # not publishable
+    br.stop()
+    assert br.failed is not None and br.failed.startswith("publish: ")
+
+
+def test_realtime_reset_is_answered_when_the_status_cannot_be_published(monkeypatch):
+    br = SimBridge(BridgeConfig(mode=BridgeMode.REALTIME)).start()
+    try:
+        fut = br._reset_fut = Future()
+
+        def broken(state=""):
+            raise RuntimeError("injected status failure")
+        monkeypatch.setattr(br, "_publish_status", broken)
+        br._fail("physics thread", RuntimeError("injected"))
+        wait_for(fut.done)
+        assert fut.result() is None
+    finally:
+        br.stop()
 
 
 def test_lockstep_full_queue_refuses_explicitly(lockstep):
@@ -615,7 +711,7 @@ def test_partial_start_releases_backend(monkeypatch):
 
     def boom(**_):
         raise RuntimeError("injected rclpy.init failure")
-    monkeypatch.setattr(bridge_mod.rclpy, "init", boom)
+    monkeypatch.setattr(host.rclpy, "init", boom)
     br = SimBridge(BridgeConfig(), backend=be)
     with pytest.raises(RuntimeError, match="injected"):
         br.start()
@@ -683,13 +779,12 @@ class PreparingBackend(MockMachineBackend):
             self.busy = False
 
 
-@pytest.mark.parametrize("executor, enabled", [("single", True), ("single", False),
-                                               ("multi", True)])
-def test_lockstep_prepares_the_next_tick_after_each_answered_step(executor, enabled):
-    """Single executor (default): after each answered step the publish task runs the backend's
-    prepare_next_tick once; never with the option off or the multi-threaded executor."""
+@pytest.mark.parametrize("enabled", [True, False])
+def test_lockstep_prepares_the_next_tick_after_each_answered_step(enabled):
+    """After each answered step the publish task runs the backend's prepare_next_tick once; never
+    with the option off."""
     be = PreparingBackend()
-    cfg = BridgeConfig(mode=BridgeMode.LOCKSTEP, executor=executor, lockstep_prepare=enabled)
+    cfg = BridgeConfig(mode=BridgeMode.LOCKSTEP, lockstep_prepare=enabled)
     with SimBridge(cfg, backend=be) as br:
         cl = Client(lockstep=True)
         try:
@@ -701,7 +796,7 @@ def test_lockstep_prepares_the_next_tick_after_each_answered_step(executor, enab
                 fb = r.feedback
             r = cl.step(1, command=cl.command(5, fb=fb, epoch=fb.epoch + 1))  # rejected
             assert not r.success
-            if executor == "single" and enabled:
+            if enabled:
                 wait_for(lambda: br.prepares == 5)
                 assert be.events == ["step", "prepare"] * 5
                 assert br.stats()["prepare_ms_mean"] >= 0.0
@@ -720,6 +815,7 @@ def test_lockstep_prepare_failure_fails_the_bridge():
             cl.wait_matched()
             assert cl.step(1).success  # answered before the prepare runs
             wait_for(lambda: br.failed is not None)
+            assert br.failed.startswith("prepare next tick: ")
             assert "injected prepare failure" in br.failed
             r = cl.step(1)
             assert not r.success and "bridge failed" in r.message
