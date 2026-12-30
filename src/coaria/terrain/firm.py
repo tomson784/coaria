@@ -12,23 +12,28 @@ from coaria.terrain.heightfield import MATERIALS, FirmSoil, HeightfieldTerrain, 
 
 def scene_firm_soil(material: Material, pile_soil: str, piles: Iterable[str | None],
                     values: FirmSoil | Mapping[str, float] | None = None,
-                    particles: bool = False) -> FirmSoil | None:
-    """The firm soil of a scene, None if every pile is loose. `piles`: the soil of each pile, None =
-    `pile_soil`. `values`: all values, or some of them by name (`FirmSoil`), in place of those of
-    the material. ValueError if they do not fit."""
+                    particles: bool = False, ground: str | None = None) -> FirmSoil | None:
+    """The firm soil of a scene, None if all soil is loose. `piles`: the soil of each pile, None =
+    `pile_soil`. `ground`: the soil of the ground that can be dug, None without (`dig_area`).
+    `values`: all values, or some of them by name (`FirmSoil`), in place of those of the material.
+    ValueError if they do not fit."""
     check_pile_soil(pile_soil)
     soils = [pile_soil if s is None else s for s in piles]
     for s in soils:
         check_pile_soil(s, "soil of a pile")
-    if "firm" not in soils:
-        if pile_soil == "firm":
-            raise ValueError("pile_soil 'firm': the scene has no pile of it")
+    if pile_soil == "firm" and "firm" not in soils:
+        raise ValueError("pile_soil 'firm': the scene has no pile of it")
+    if "firm" not in soils and ground != "firm":
         if values:
             raise ValueError("values of the firm soil (swell, cohesion, angle) are given, but no "
-                             "pile is firm (pile_soil 'firm')")
+                             "pile is firm (pile_soil 'firm')"
+                             + (" and the ground is loose" if ground else ""))
         return None
     if material.firm is None:
         have = ", ".join(n for n, m in MATERIALS.items() if m.firm is not None)
+        if "firm" not in soils:
+            raise ValueError(f"material {material.name!r} has no firm soil for the ground of "
+                             f"dig_area: use material {have}, or ground_soil 'loose'")
         raise ValueError(f"material {material.name!r} has no firm soil: its piles are always "
                          f"loose (firm soil: {have})")
     if particles:

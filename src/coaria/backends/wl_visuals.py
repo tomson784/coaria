@@ -281,7 +281,7 @@ class WLVisuals:
     def _terrain_rocks(self, t):
         s = self._surf
         h = t.heights_at(s["xy"][:, 0], s["xy"][:, 1])
-        sel = h - t.base_mean > 0.06
+        sel = h - t.ground_level > 0.06
         if not sel.any():
             return None
         pos = np.column_stack([s["xy"][sel], h[sel] - 0.25 * s["r"][sel] + 0.02])

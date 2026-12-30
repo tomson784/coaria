@@ -187,6 +187,11 @@ class SiteConfig:
     # no particles). firm_soil: a FirmSoil, or some of its values by name; None: of the material
     pile_soil: str = "loose"
     firm_soil: object = None
+    # the part of the flat ground that can be dug (`coaria.terrain.dig_area`): x, y (its centre),
+    # length along x, width along y, depth (m); None: no ground can be dug. Excavators only, not
+    # with grains (None = 0 then) or particles. ground_soil: "firm" (material "soil") | "loose"
+    dig_area: tuple[float, float, float, float, float] | None = None
+    ground_soil: str = "firm"
     # LiDAR: mount names of coaria.robots.lidar_mounts (e.g. ("roof",)),
     # scan rate (divides physics_hz), pattern preset (coaria.rendering.lidar_model.PRESETS) and
     # lidar_wait (True = lockstep: scanned inline on the physics thread, none lost; False =

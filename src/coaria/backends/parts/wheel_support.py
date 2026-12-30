@@ -42,7 +42,7 @@ def _wheel_support_nb():
     cache = cache_ok(wheel_support_kernel_name, __name__)  # False: no writable cache dir
 
     @njit(cache=cache, nogil=True, error_model="numpy")
-    def kernel(height, x0, y0, cell, base_mean, pos, quat, s_, lat,
+    def kernel(height, x0, y0, cell, ground, floor, pos, quat, s_, lat,
                active, a_out, center, q_out):  # pragma: no cover - compiled
         n = pos.shape[0]
         m = s_.shape[0]
@@ -80,7 +80,9 @@ def _wheel_support_nb():
                     if 0.0 <= fi < nx and 0.0 <= fj < ny:
                         h = height[int(fi), int(fj)]
                     else:
-                        h = base_mean
+                        h = ground
+                    if h < floor:  # noqa: PLR1730 - keeps NaN
+                        h = floor
                     if h > hk or h != h:  # noqa: PLR0124 - NaN-propagating max (sticks once NaN)
                         hk = h
                 hs[k] = hk
@@ -98,7 +100,7 @@ def _wheel_support_nb():
                     r = d
             a = hm + r
             a_out[w] = a
-            act = hmax > base_mean + 0.03
+            act = hmax > ground + 0.03
             active[w] = act
             if not act:
                 continue  # centre: the parking spot (set by the caller); q stays (1, 0, 0, 0)
@@ -133,16 +135,17 @@ def wheel_support_poses(t: HeightfieldTerrain, pos: np.ndarray, quat: np.ndarray
     wheel axle = link z axis), the heightfield line under each wheel (samples `s_` along the
     travel direction, `lat` across), raised to its highest column. Returns (active, top height,
     box centre, box quaternion) of boxes 1 m thick whose top face is that line; inactive wheels
-    (ground within 3 cm of the base) get their parking spot `park(k)`.
+    (surface within 3 cm of the ground) get their parking spot `park(k)`.
 
     `kernel`: "numba" / "numpy" / None (`wheel_support_kernel_name()`). The numba kernel is used
-    only for a `HeightfieldTerrain` whose `heights_at` is not overridden; same `active` and
-    sampled heights, the floats agree to rounding (tests/test_numba_wheel_support.py)."""
+    only for a `HeightfieldTerrain` that overrides neither `heights_at` nor `support_heights_at`;
+    same `active` and sampled heights, the floats agree to rounding (tests/test_numba_wheel_support.py)."""
     n = len(pos)
     if s_ is None:
         s_ = _WS_S_DEFAULT
     kern = wheel_support_kernel_name() if kernel is None else kernel
-    if kern == "numba" and type(t).heights_at is HeightfieldTerrain.heights_at:
+    if kern == "numba" and type(t).heights_at is HeightfieldTerrain.heights_at \
+            and type(t).support_heights_at is HeightfieldTerrain.support_heights_at:
         nb = _wheel_support_nb()
         if nb is None:
             raise RuntimeError("numba kernel requested but numba cannot be imported")
@@ -153,7 +156,7 @@ def wheel_support_poses(t: HeightfieldTerrain, pos: np.ndarray, quat: np.ndarray
         center = np.empty((n, 3))
         q = np.zeros((n, 4))
         q[:, 0] = 1.0
-        nb(t.height, t.x0, t.y0, t.cell, t.base_mean, np.ascontiguousarray(pos),
+        nb(t.height, t.x0, t.y0, t.cell, t.ground_level, t.support_floor, np.ascontiguousarray(pos),
            np.ascontiguousarray(quat), np.asarray(s_, dtype=np.float64),
            np.asarray(lat, dtype=np.float64), active, a, center, q)
         for k in np.flatnonzero(~active):
@@ -169,12 +172,12 @@ def wheel_support_poses(t: HeightfieldTerrain, pos: np.ndarray, quat: np.ndarray
         + np.array(lat)[None, None, :] * lat_[:, None, None, 0]
     Y = pos[:, None, None, 1] + s_[None, :, None] * fwd[:, None, None, 1] \
         + np.array(lat)[None, None, :] * lat_[:, None, None, 1]
-    hs = t.heights_at(X, Y).max(axis=2)  # (n, len(s_))
+    hs = t.support_heights_at(X, Y).max(axis=2)  # (n, len(s_))
     # least-squares line along s, raised to cover the highest column
     sm = s_ - s_.mean()
     slope = (hs - hs.mean(1, keepdims=True)) @ sm / (sm @ sm)
     a = hs.mean(1) + np.max(hs - (hs.mean(1, keepdims=True) + slope[:, None] * sm), axis=1)
-    active = hs.max(1) > t.base_mean + 0.03
+    active = hs.max(1) > t.ground_level + 0.03
     th = np.arctan(np.clip(slope, -0.9, 0.9))
     yaw = np.arctan2(fwd[:, 1], fwd[:, 0])
     cy, sy, ct, st = np.cos(yaw), np.sin(yaw), np.cos(th), np.sin(th)

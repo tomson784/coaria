@@ -47,6 +47,7 @@ __all__ = [
     "RENAMED_FLAGS",
     "RENAMED_VALUE_EXPANSIONS",
     "SCRIPT_RENAMED_FLAGS",
+    "add_dig_area_options",
     "add_firm_soil_options",
     "add_relaxation_option",
     "add_renamed_option",
@@ -251,6 +252,19 @@ def add_firm_soil_options(parser_or_group) -> None:
     add("--firm-angle", type=float, default=None, metavar="DEG",
         help="exposed faces of firm soil steeper than this break off (default: that of the "
              "material, 60)")
+
+
+def add_dig_area_options(parser_or_group) -> None:
+    """`--dig-area` and `--ground-soil` (`coaria.terrain.dig_area`)."""
+    add = parser_or_group.add_argument
+    add("--dig-area", type=float, nargs=5, default=None,
+        metavar=("X", "Y", "LENGTH", "WIDTH", "DEPTH"),
+        help="part of the flat ground that can be dug, in m: its centre x, y, its length along x, "
+             "its width along y and how deep it can be dug (default: no ground can be dug, only "
+             "the piles on it). Excavators only, not with grains or particles")
+    add("--ground-soil", default=None, choices=list(PILE_SOILS),
+        help="soil of the --dig-area: firm (default; walls stand upright up to about 1.5 m; only "
+             "for --material soil) or loose (walls slump to the repose angle)")
 
 
 def keep_short_options(parser: argparse.ArgumentParser) -> None:

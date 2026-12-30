@@ -99,7 +99,7 @@ T0 地形は、高さ場を体積の台帳にします。台帳の単位はか�
 | `color` | 地形・積荷・岩の表示（`rendering.shading.terrain_colors` など） | 見た目だけ |
 | `display_stone_diameter` | `backends/wl_visuals.py`（地表・積荷の表示用の石、積荷の面の粗さ） | 見た目だけ |
 | `strength` | 掘削の抵抗 `wedge`、傾けた荷台の積荷の滑り（`terrain/bed_flow.py`） | 抵抗の大きさ、荷が滑り始める傾きと速さ。`None` なら安息角から決める |
-| `firm` | 固い土の山（`--pile-soil firm`） | 掘ったときのふくらみ、面の最大の角度、抵抗 `wedge` の粘着力 |
+| `firm` | 固い土の山（`--pile-soil firm`）と地面（`--dig-area`） | 掘ったときのふくらみ、面の最大の角度、抵抗 `wedge` の粘着力 |
 | `grain`、`porosity` | `backends/parts/grain_pool.py` の `GrainPool`（4章） | 剛体粒プールを作るかどうか、粒の形・大きさ・密度・摩擦・粘着、粒 1 個の体積 |
 
 - 受働土圧は、安息角を内部摩擦角の代わりに使っています。モデル `simple` に粘着力は入っていません。モデル `wedge` は `strength` の摩擦角と粘着力を使い、固い土では `firm` の粘着力を使います。剛体粒どうしの結合は、これとは別です（4章）。

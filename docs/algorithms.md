@@ -314,7 +314,7 @@ Figure: payload in the bed in Genesis. The top row is the bed seen from the bed 
 
 ### 1.12 Firm soil
 
-A pile can be firm soil, which has not been dug yet (`add_pile(..., firm=True)`, `--pile-soil firm`; [manual.md](manual.md) §6.6). Each cell then has a second height $f_{ij}$, the top of the firm soil, with $b_{ij} \le f_{ij} \le h_{ij}$. Loose soil lies between $f$ and $h$. Without a firm pile there is no $f$, and the computation is that of the other sections.
+A pile can be firm soil, which has not been dug yet (`add_pile(..., firm=True)`, `--pile-soil firm`; [manual.md](manual.md) §6.6). Each cell then has a second height $f_{ij}$, the top of the firm soil, with $b_{ij} \le f_{ij} \le h_{ij}$. Loose soil lies between $f$ and $h$. Without firm soil there is no $f$, and the computation is that of the other sections.
 
 - **Ledger**: all volumes stay loose soil. 1 m³ of firm soil counts as $s$ m³ ($s$: swell, 1.25 for `soil`):
 
@@ -328,6 +328,17 @@ $$
 - **Digging force** (`wedge`, §1.9): the profile ahead of the edge is also read on $f$. The share of firm soil in the first 0.9 m, for a bucket up to its lip, weights the cohesion and the density of the wedge between the loose and the firm values. The density of firm soil is $s$ times the loose one. The term of the cutting edge takes the firm values once the firm soil reaches 0.1 m above the edge. The friction angles stay those of loose soil, a simplification.
 
 Source: the swell of `soil` is a typical handbook value for earth [17]. The two heights per cell, the angle and the cohesion are COARIA's own choices and are not calibrated.
+
+### 1.13 Ground that can be dug
+
+By default $b_{ij}$ is the flat ground, so only piles can be dug. `open_ground(x, y, depth)` lowers $b_{ij}$ by the depth in a rectangle and leaves $h_{ij}$ at the height of the ground $z_g$ ([manual.md](manual.md) §6.7). The ledger, the cutting and the relaxation are those of the sections above. In addition:
+
+- **Walls of firm ground**: a wall stands upright up to 1.5 m, plus the rise of one cell at the angle of the firm soil (60°). What is higher breaks off until it slopes at that angle. The height of the wall counts from the surface at its foot, so soil that fills a trench supports its walls. Ground of loose soil slumps to the angle of repose.
+- **Soil beside a pit**: soil that is pushed or spilled stays in the pit that is connected to the tool, or goes onto the ground. It does not pass through standing ground into another pit.
+- **Digging force** (`wedge`, §1.9): the ground around the rectangle counts as the same soil while the cutting edge is inside, so the force does not drop at its border or below its bottom.
+- **Machines**: wheels and tracks read $\max(h_{ij}, z_g)$, so machines stay at the height of the ground.
+
+Source: COARIA's own approximation. 1.5 m is an assumed value and not calibrated.
 
 ## 2. Rigid grain pool (T1)
 
@@ -817,7 +828,7 @@ Main measures:
 
 The inputs are time, body pose (equivalent to GNSS), vehicle speed, joint angles and known scenario positions. The output is the provisional `SiteDriveCommand` (`robots/site_commands.py`; angular velocity commands).
 
-- **Excavator** (`ExcavatorDigPolicy`): repeats swing → penetrate → pull in → curl and lift → swing and dump → return.
+- **Excavator** (`ExcavatorDigPolicy`): repeats swing → penetrate → pull in → curl and lift → swing and dump → return. With `--dig-area` it digs a trench (`ExcavatorTrenchPolicy`, [demo_motion.md](demo_motion.md) §5.1).
   - The bucket pin path $(r, z)$ is solved with the Gauss-Newton method on the URDF forward kinematics (numerical Jacobian, at most ±0.3 rad per update, up to 30 iterations) and used as the boom and arm targets. The bucket is commanded directly.
   - Tracking of targets: $\dot q = k\,(q^* - q)$ ($k$ = 2.5, 4.0 while pulling in).
   - The digging depth increases by `depth_step` every cycle. The pile surface is computed from its known truncated-cone shape.
@@ -1027,7 +1038,7 @@ Reference numbers are those of [references.md](references.md).
 
 ### 12.2 Simplifications (not modelled)
 
-1. Voxels, compaction and layers of different materials (these are in [1][2]). Firm soil, which swells when it is dug, is an option for piles (§1.12). The slopes of the height field (T0) have no cohesion. Cohesion acts only in the digging resistance `wedge` (§1.9) and in the bonds between rigid grains.
+1. Voxels, compaction and layers of different materials (these are in [1][2]). Firm soil, which swells when it is dug, is an option for piles (§1.12) and for ground that can be dug (§1.13). The slopes of the height field (T0) have no cohesion. Cohesion acts only in the digging resistance `wedge` (§1.9) and in the bonds between rigid grains.
 2. The shape of the failure wedge (active zone), and penetration and cutting resistance and pushing reaction based on FEE [13] or aggregate bodies. The current coefficients are not calibrated.
 3. Wheel sinkage and ruts, and vehicle contact against deformed terrain.
 4. Amount of grains: COARIA's rigid grains are representative grains, and most of the cut amount stays in the height-field ledger. Particle mode and the rigid grain pool are not used at the same time.

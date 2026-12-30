@@ -599,7 +599,7 @@ class GrainPool:
             rel_v = speed.copy()
         self.t_rest[idx] = np.where(speed < 0.2, self.t_rest[idx] + dt, 0.0)
         age = now - self.t_spawn[idx]
-        landed = (pos[:, 2] - 0.3 * r < h) & (h > t.base_mean + 0.03) & ~in_bucket & (vel[:, 2] < 0.5)
+        landed = (pos[:, 2] - 0.3 * r < h) & (h > t.ground_level + 0.03) & ~in_bucket & (vel[:, 2] < 0.5)
         self.t_in[idx] = np.where(in_bucket, self.t_in[idx] + dt, 0.0)
         rest = (self.t_rest[idx] > 0.6) & ~in_bucket
         fell = pos[:, 2] < -1.0

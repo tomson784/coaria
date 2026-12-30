@@ -165,6 +165,7 @@ MAPPED = {
     "run.device": ('"gpu"', "device", "gpu"),
 }
 SKIPPED = {"run.policy": '"idle"', "run.seconds": "5.0"}
+REFUSED = {"method.particles", "world.dig_area", "method.ground_soil"}
 
 
 def one_key(label: str, value: str, **kw) -> str:
@@ -176,12 +177,12 @@ def one_key(label: str, value: str, **kw) -> str:
 def test_every_key_is_mapped_skipped_or_refused():
     skipped = {*SKIPPED, "machines[].demo.cycles", "machines[].demo.passes"}
     for k in S.KEYS:
-        want = (S.SKIPPED if k.label in skipped else S.REFUSED if k.label == "method.particles"
+        want = (S.SKIPPED if k.label in skipped else S.REFUSED if k.label in REFUSED
                 else None)
         assert k.bridge == want if want else k.bridge.startswith("--") or not k.bridge, k.label
     # [lidar] is only for layout free, which has a bridge of its own (test_ros2_scene_config.py)
     assert {k.label for k in S.KEYS if k.section != "lidar"} == {
-        *MAPPED, *skipped, "machine_files", "method.particles"}
+        *MAPPED, *skipped, *REFUSED, "machine_files"}
 
 
 @pytest.mark.parametrize("label", MAPPED)
@@ -370,6 +371,8 @@ def test_refusals_are_one_line(bridge, capsys, tmp_path):
     for layout, name in ("fleet", "fleet"), ("free", "free_scene"):  # free: the scene bridge
         assert f"layout {layout} cannot be used with the ROS bridge" in error(
             bridge, capsys, *genesis, str(SIM / f"{name}.toml"))
+    assert "world.dig_area cannot be used with the ROS bridge" in error(
+        bridge, capsys, *genesis, str(SIM / "dig_area.toml"))
     (tmp_path / "p.yaml").write_text("{}")
     assert "method.particles cannot be used with the ROS bridge" in refused(
         text(rest='[method]\nparticles = "p.yaml"'))
@@ -425,7 +428,7 @@ def test_start_failure_prints_a_traceback_without_a_file_only(bridge, monkeypatc
 
 @needs_genesis
 @pytest.mark.parametrize("name", sorted(p.stem for p in SIM.glob("*.toml")
-                                        if p.stem not in ("fleet", "free_scene")))
+                                        if p.stem not in ("fleet", "free_scene", "dig_area")))
 def test_shipped_file_reaches_the_simulator(bridge, monkeypatch, capsys, name):
     path = str(SIM / f"{name}.toml")
     sim = S.read(path)

@@ -378,18 +378,28 @@ class WedgeResistance:
     def observe(self, terrain: HeightfieldTerrain, geom: BucketGeometry,
                 pose: BucketPose) -> SoilAhead:
         """The profile ahead on the present heights. A slice ends at the border of the grid (its
-        last height goes on level), and soil is counted down to `terrain.base` at most."""
-        x, h, fwd = self._profile(terrain, terrain.height, geom, pose)
+        last height goes on level), and soil is counted down to `terrain.base` at most. While the
+        edge is in ground that can be dug (`HeightfieldTerrain.open_ground`), the ground around
+        it counts as the same soil: it resists too, although nothing cuts it."""
+        base = terrain.base
+        if terrain.diggable is not None:
+            e = pose.origin + pose.rotation @ np.array([geom.edge_xz[0], 0.0, geom.edge_xz[1]])
+            i = int(np.floor((e[0] - terrain.x0) / terrain.cell))
+            j = int(np.floor((e[1] - terrain.y0) / terrain.cell))
+            if 0 <= i < terrain.nx and 0 <= j < terrain.ny and terrain.diggable[i, j]:
+                base = np.where(terrain.diggable, base, -np.inf)
+                base.flags.writeable = False  # as `HeightfieldTerrain.base`
+        x, h, fwd = self._profile(terrain, terrain.height, base, geom, pose)
         if terrain.firm is None:
             return SoilAhead(x, h, fwd)
         # the points near the edge are the same ones: only the far ones depend on the heights
-        firm = self._profile(terrain, terrain.firm, geom, pose)[1]
+        firm = self._profile(terrain, terrain.firm, base, geom, pose)[1]
         return SoilAhead(x, h, fwd, firm[:, :1 + sum(NEAR_SAMPLES)])
 
     @staticmethod
-    def _profile(t: HeightfieldTerrain, height: np.ndarray, geom: BucketGeometry,
-                 pose: BucketPose) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """x, h and forward of `SoilAhead` under the surface `height`."""
+    def _profile(t: HeightfieldTerrain, height: np.ndarray, base: np.ndarray,
+                 geom: BucketGeometry, pose: BucketPose) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """x, h and forward of `SoilAhead` under the surface `height`, down to `base`."""
         R = pose.rotation
         ex, ey, ez = pose.origin + R @ np.array([geom.edge_xz[0], 0.0, geom.edge_xz[1]])
         fwd = forward_direction(geom, R)
@@ -397,7 +407,7 @@ class WedgeResistance:
         x0, y0 = ex + y * R[0, 1], ey + y * R[1, 1]
         k = _nb()
         if k is not None:
-            got = k[0](height, t.base, x0, y0, float(fwd[0]), float(fwd[1]), float(ez), t.x0,
+            got = k[0](height, base, x0, y0, float(fwd[0]), float(fwd[1]), float(ez), t.x0,
                        t.y0, t.cell)
             if got[2]:
                 return got[0], got[1], fwd
@@ -414,7 +424,7 @@ class WedgeResistance:
             j0, j1 = np.clip(j, 0, t.ny - 1), np.clip(j + 1, 0, t.ny - 1)
 
             def soil(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-                return height[a, b] - np.maximum(t.base[a, b], ez)
+                return height[a, b] - np.maximum(base[a, b], ez)
             h = (1 - fi) * ((1 - fj) * soil(i0, j0) + fj * soil(i0, j1)) \
                 + fi * ((1 - fj) * soil(i1, j0) + fj * soil(i1, j1))
             return np.where(ok, h, 0.0), ok

@@ -588,7 +588,7 @@ class SiteSimulator:
         """Resolve the pool size (no Genesis import): the genesis_wl / fleet rule, for the
         machines of SITE_POOL_MACHINES; no pool together with particles."""
         c = self.cfg
-        n = c.grain_pool
+        n = 0 if c.grain_pool is None and c.dig_area is not None else c.grain_pool
         if not is_pool_machine(c.machine):
             if n:  # an explicit N for a machine the pool was not run with
                 raise ValueError(f"the rigid grain pool is offered for {SITE_POOL_MACHINES} "
@@ -609,6 +609,11 @@ class SiteSimulator:
     def firm_soil_report(self) -> dict | None:
         """The firm soil since the reset (`terrain.firm.firm_soil_report`). For evaluation only."""
         return self._host.firm_soil_report()
+
+    def dig_area_report(self) -> dict | None:
+        """The ground that can be dug since the reset (`terrain.dig_area.dig_area_report`). For
+        evaluation only."""
+        return self._host.dig_area_report()
 
     def pool_summary(self) -> dict | None:
         """Grain pool statistics for report.json (None without a pool)."""

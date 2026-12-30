@@ -64,7 +64,7 @@ def check_start(members, terrain, piles=()) -> None:
         p = support_points(m)
         if (p < low).any() or (p > high).any():
             raise ValueError(f"machine {m.name!r}: starts outside {area}")
-        if (t.heights_at(p[:, 0], p[:, 1]) - t._base_mean).max() > ON_PILE:
+        if (t.heights_at(p[:, 0], p[:, 1]) - t.ground_level).max() > ON_PILE:
             raise ValueError(f"machine {m.name!r}: starts with a wheel or track on a pile")
     boxes = [body_boxes(m) for m in members] if len(members) > 1 else []
     for i, a in enumerate(boxes):

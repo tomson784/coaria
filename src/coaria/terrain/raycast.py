@@ -5,7 +5,7 @@ the display mesh): cell [i, j] has its centre at (x0 + (i + 0.5) * cell, y0 + (j
 as `HeightfieldTerrain`. In the half-cell border between the outer centres and the grid edge
 the surface is extended flat (indices clamped). Nothing exists outside the grid's xy extent
 [x0, x0 + nx * cell] x [y0, y0 + ny * cell]: a ray that leaves it does not hit (the
-`base_mean` plane of `heights_at` is not ray cast). The terrain is a solid block below the
+`ground_level` plane of `heights_at` is not ray cast). The terrain is a solid block below the
 surface, so a ray that enters the grid's side below the surface hits the side at its entry.
 
 Method (`raycast_heightfield`):

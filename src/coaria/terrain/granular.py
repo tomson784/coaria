@@ -777,7 +777,7 @@ class OverlayTerrainView:
         i = np.floor((np.asarray(x) - self._t.x0) / self._t.cell).astype(int)
         j = np.floor((np.asarray(y) - self._t.y0) / self._t.cell).astype(int)
         ok = (i >= 0) & (i < self._t.nx) & (j >= 0) & (j < self._t.ny)
-        bm = getattr(self._t, "base_mean", None)  # cached on HeightfieldTerrain
+        bm = getattr(self._t, "ground_level", None)  # HeightfieldTerrain
         out = np.full(np.shape(i), float(self._t.base.mean()) if bm is None else bm)
         out[ok] = self.height[i[ok], j[ok]]
         return out

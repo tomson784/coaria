@@ -1,0 +1,29 @@
+# One backhoe digs a trench into the flat ground, in the part of it that can be dug.
+# Start: python scripts/simulate.py configs/sim/dig_area.toml   (keys: docs/manual.md)
+# Walls that slump instead of standing upright: add --ground-soil loose
+format = "coaria.sim/0.1"
+
+[world]
+layout   = "single_machine"  # single_machine | truck_loading | fleet
+field    = "pit"             # pit | river
+material = "soil"            # the only material with firm soil
+dig_area = [3.0, 0.0, 5.0, 3.0, 2.0]  # m: centre x, y, length along x, width along y, depth
+
+[[machines]]
+name  = "backhoe"
+model = "cad_backhoe"        # excavators only
+demo  = { cycles = 5 }       # each cycle digs one layer of the trench
+
+[method]
+motion      = "dynamic"      # dynamic | kinematic
+cell        = 0.1            # m, terrain grid
+ground_soil = "firm"         # firm | loose
+# swell         = 1.25       # loose volume / firm volume; omitted = that of the material
+# firm_cohesion = 6.0        # kPa, for the digging resistance wedge
+
+[render]
+cameras    = ["side", "front"]
+resolution = [640, 360]      # px
+
+[run]
+policy = "demo"              # demo | idle

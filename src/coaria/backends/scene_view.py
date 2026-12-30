@@ -232,7 +232,7 @@ class SceneView:
                                                     camera_lookat=tuple(look),
                                                     realtime_factor=c.viewer_realtime_factor),
             show_viewer=c.show_viewer)
-        if not c.scenery:  # else the floor of the scenery
+        if not c.scenery and self.terrain.diggable is None:  # else a floor of `_static_meshes`
             scene.add_entity(gs.morphs.Plane(collision=False))
         self._robots = [(m, self._add_machine(scene, m)) for m in self.members]
         self._drawn_grains = None
@@ -302,6 +302,10 @@ class SceneView:
         self._fnoise = (fractal_noise(shape, np.random.default_rng(c.seed + 11))
                         if self.quality.terrain_detail else None)
         self._tiles = A.TerrainTiles(shape)
+        self._floor = None
+        if c.scenery and self.terrain.diggable is not None:
+            self._floor = A.floor_colors(c.scenery_field, self._centre(), c.seed, self.terrain.xs,
+                                         self.terrain.ys)
         from coaria.rendering.payload_heap import warm_up as warm_up_payload_heap
         warm_up_payload_heap()  # its kernels: here, not at the first load
 
@@ -314,21 +318,27 @@ class SceneView:
         extent."""
         return max(hy + 9.0, 20.0), max(hy + 8.0, 22.0)
 
+    def _centre(self) -> tuple[float, float]:
+        """Centre of the terrain area."""
+        c = self.cfg
+        return (c.terrain_origin[0] + 0.5 * c.terrain_size[0],
+                c.terrain_origin[1] + 0.5 * c.terrain_size[1])
+
     def _static_meshes(self) -> list[tuple]:
         """(key, mesh) of the background around the terrain area, and of the conveyor."""
         from coaria.backends import scene_assets as A
         c = self.cfg
         belt = self.conveyor.static_meshes() if self.conveyor is not None else []
+        hole = A.floor_hole(self.terrain)
         if not c.scenery:
-            return belt
-        hx, hy = 0.5 * c.terrain_size[0], 0.5 * c.terrain_size[1]
-        ctr = (c.terrain_origin[0] + hx, c.terrain_origin[1] + hy)
+            return belt if hole is None else [("floor", A.checker_floor(hole)), *belt]
+        ctr = self._centre()
         # background stockpiles beside the area
-        dy1, dy2 = self.background_piles_y(hy)
+        dy1, dy2 = self.background_piles_y(0.5 * c.terrain_size[1])
         piles = [((ctr[0] - 22.0, ctr[1] + dy1), 8.0, 4.5, (0.55, 0.53, 0.50)),
                  ((ctr[0] + 24.0, ctr[1] + dy2), 7.0, 4.0, (0.66, 0.55, 0.42))]
         return [(f"scenery_{i}", m) for i, m in enumerate(
-            A.field_scenery(c.scenery_field, ctr, c.seed, piles))] + belt
+            A.field_scenery(c.scenery_field, ctr, c.seed, piles, hole=hole))] + belt
 
     def _replace(self, key: str, mesh, T=None) -> None:
         self._drawn_sig.pop(key, None)
@@ -376,7 +386,8 @@ class SceneView:
             for key, mesh in terrain_tile_meshes(
                     t, self._tiles, self.material.color, noise=self._noise, noise_amp=0.05,
                     pile_height=max((p.height for p in self.cfg.piles), default=1.0),
-                    shade=(0.8, 0.25), detail=self.quality.terrain_detail, h0=self._h0, fnoise=self._fnoise):
+                    shade=(0.8, 0.25), detail=self.quality.terrain_detail, h0=self._h0,
+                    fnoise=self._fnoise, floor=self._floor):
                 self._replace(key, mesh)
             self._drawn_rev = t.revision
         for m in self.members:

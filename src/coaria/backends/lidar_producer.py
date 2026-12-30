@@ -208,8 +208,8 @@ class LidarProducer:
             h.flags.writeable = False
             key = (self._terrain_gen, int(terrain.revision))
             x0, y0, cell = float(terrain.x0), float(terrain.y0), float(terrain.cell)
-            # outside the grid: the flat ground at the terrain's floor (the drawn ground plane)
-            ground_z = float(getattr(base, "base_mean", 0.0))
+            # outside the grid: the flat ground (the drawn ground plane)
+            ground_z = float(getattr(base, "ground_level", 0.0))
             get = parent_T.__getitem__ if isinstance(parent_T, Mapping) else parent_T
             objs = None
             if objects is not None:

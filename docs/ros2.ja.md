@@ -443,7 +443,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --config configs/sim/ba
 | `layout = "truck_loading"` | `--scenario truck_loading`。指令を受けるのはホイールローダー。ダンプトラックは `--truck` |
 | `resolution`、`quality` | `--camera-res`、`--render-quality` |
 | `policy`、`seconds`、`demo`、`args` | 使わない。使わなかったものを 1 行で表示する |
-| `layout = "fleet"`、`particles` | 拒否する（終了コード 2） |
+| `layout = "fleet"`、`particles`、`dig_area`、`ground_soil` | 拒否する（終了コード 2） |
 
 - 打った `--model` で変わるのはモデルだけです。名前空間は変わりません。
 - ファイルの `material` と、ファイルと一緒に打った `--material` は、ホイールローダー以外の機械にも効きます。ファイルがなければ、これらの機械の材料は `crushed_stone` です。ただし `--pile-soil firm` のときは `--material`（既定は `soil`）が効きます。
@@ -1490,9 +1490,9 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_wl --mode r
 - realtime: 別スレッド。物理のスレッドは高さのコピーと姿勢を渡すだけ（1 回 0.07〜0.15 ms）。ワーカーが忙しければその刻みを飛ばして数える（`lidar_skipped`）。物理は待たない。
 - リセット・停止: 実行中のスキャン（realtime）を待って、その epoch のまま出してから同期の印を出す。リセットの直後の t = 0 のスキャンは撃たない。
 - `bridge_status` / `lidar_stats` の `lidar_capture_ms_mean`（物理のスレッドの LiDAR の刻み 1 回。lockstep はスキャンを含む）と `lidar_scan_ms_mean`（スキャン 1 回の wall 時間）。
-- モデル: 地形の面は、セル中心の高さの双線形補間（表示のメッシュと同じ面）。グリッドの側面は中身の詰まった壁として当たる。当たらずにグリッドを出たレイは、外の平らな地面（`base_mean`）で返る（幻の壁はできない）。`rmin` より近くで遮られたビームは点を返さない。intensity = clip(cos(入射角), 0, 1) × min(1, (10 m / r)²)。距離の雑音は既定で 0（決定的）。`noise_std` と `rng` を渡すと正規雑音を足す。取り付けの `rpy_deg` は R = Rz·Ry·Rx（URDF・カメラと同じ）。
+- モデル: 地形の面は、セル中心の高さの双線形補間（表示のメッシュと同じ面）。グリッドの側面は中身の詰まった壁として当たる。当たらずにグリッドを出たレイは、外の平らな地面（`ground_level`）で返る（幻の壁はできない）。`rmin` より近くで遮られたビームは点を返さない。intensity = clip(cos(入射角), 0, 1) × min(1, (10 m / r)²)。距離の雑音は既定で 0（決定的）。`noise_std` と `rng` を渡すと正規雑音を足す。取り付けの `rpy_deg` は R = Rz·Ry·Rx（URDF・カメラと同じ）。
 
-**見えないもの**（既知の制約）: 既定（`--lidar-objects off`）では機械自身とほかの機械、トラックの荷台と積荷、剛体の粒、オーバーハング。地形のグリッドの外は平らな地面（`base_mean`）だけ。`scene` / `all` ではトラック・積荷・粒・自分の機械が写る。機械とトラックは描画と同じ三角形、粒は球、積荷は高さ場。ほかの機械・オーバーハング・粒子は見えない。Genesis の `Raycaster` は T0 の地形に当たらないので使っていない。
+**見えないもの**（既知の制約）: 既定（`--lidar-objects off`）では機械自身とほかの機械、トラックの荷台と積荷、剛体の粒、オーバーハング。地形のグリッドの外は平らな地面（`ground_level`）だけ。`scene` / `all` ではトラック・積荷・粒・自分の機械が写る。機械とトラックは描画と同じ三角形、粒は球、積荷は高さ場。ほかの機械・オーバーハング・粒子は見えない。Genesis の `Raycaster` は T0 の地形に当たらないので使っていない。
 
 ### 17.4 cad_backhoe・cad_dozer・cad_truck のカメラ・`joint_states`・リセット
 

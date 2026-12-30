@@ -202,7 +202,7 @@ class SiteUnit(ABC):
         S, L = np.meshgrid(sa, la, indexing="ij")
         X = self.x + S * fwd[0] + L * left[0]
         Y = self.y + S * fwd[1] + L * left[1]
-        h = terrain.heights_at(X, Y)
+        h = terrain.support_heights_at(X, Y)
         A = np.column_stack([np.ones(S.size), S.ravel(), L.ravel()])
         coef, *_ = np.linalg.lstsq(A, h.ravel(), rcond=None)
         resid = h.ravel() - A @ coef

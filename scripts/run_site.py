@@ -8,6 +8,8 @@
 
 `--policy idle`: the machine stands in the field and does nothing (travel 0, joints held,
 coaria.policies.idle; default 30 s); `--policy demo` (default) runs the built-in demo motion.
+`--dig-area X Y LENGTH WIDTH DEPTH --material soil`: an excavator digs a trench into the flat
+ground instead of a pile (coaria.terrain.dig_area).
 
 Kinematic machines by default (no dynamics, docs/dynamics_scope.md);
 `--motion dynamic` makes cad_truck a Genesis rigid body (wheels, suspension, bed on a hinge
@@ -37,6 +39,7 @@ from coaria.backends.genesis_site import SiteSimulator
 from coaria.backends.site_scenarios import build_scenario
 from coaria.cli_compat import (
     add_actuators_option,
+    add_dig_area_options,
     add_firm_soil_options,
     add_relaxation_option,
     add_renamed_option,
@@ -158,6 +161,7 @@ add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION, default=None,
 add_resistance_option(ap)
 add_relaxation_option(ap)
 add_firm_soil_options(ap)
+add_dig_area_options(ap)
 add_actuators_option(ap)
 add_config_options(ap)
 args = parse_with_config(ap, "run_site.py")
@@ -186,6 +190,7 @@ gkw = {"material": args.material, "grain_pool": args.grains,
        "granular_psize": args.granular_psize, "granular_grid_density": args.granular_grid_density,
        "motion": args.motion, "resistance": args.resistance, "relaxation": args.relaxation,
        "pile_soil": args.pile_soil, "firm_soil": firm_soil_values(args),
+       "dig_area": args.dig_area, "ground_soil": args.ground_soil or "firm",
        "actuators": args.actuators,
        **({"cell": args.cell} if args.cell else {})}
 _pkg_kind = None if builtin_kind(args.machine) else spec.kind  # machine package
@@ -218,6 +223,8 @@ try:
                                      granular_show_proxy=args.granular_show_proxy,
                                      device=args.device,
                                      **gkw)
+        if args.dig_area is not None and args.policy == "demo":
+            policy.check()  # the area holds the trench
         sim = SiteSimulator(cfg)
         if args.config:  # without a file the names are checked when the scene is built
             names = [*cfg.camera_fixed, "chase", "closeup", "cab", "orbit", "ego"]
@@ -339,6 +346,7 @@ report = {
     "motion": cfg.motion, "terrain_reaction_fed_back": physical, "cell": cfg.cell,
     "resistance": sim.cfg.resistance,  # digging resistance model
     "relaxation": cfg.relaxation, "firm_soil": sim.firm_soil_report(),
+    "dig_area": sim.dig_area_report(),
     # response of the machine to its commands
     "actuators": actuators_table(machine_actuators(cfg.actuators, args.machine)),
     "phase_timeouts": policy.timeouts,
