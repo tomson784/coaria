@@ -16,6 +16,10 @@ cut, as `FirmSoil.swell` m^3 of loose soil:
     total_volume = cell_area * (sum(height - base) + (swell - 1) * sum(firm - base)) + ...
 
 Nothing turns loose soil into firm soil. Code that lowers `height` must lower `firm` with it.
+Tools dig down to `base`. Flat ground is `base` itself, so only the soil on it can be dug, unless
+`open_ground` makes a part of it diggable: there `base` is the bottom of that soil, and
+`ground_level` stays the height of the ground around it. Machines stand on `ground_level` or
+higher (`support_heights_at`), so they do not go down into a pit.
 Hooks `cut_sink` / `spill_sink` let a particle layer take part of the cut / spilled volume; the
 part they do not take is handled by the heightfield as before (no double counting).
 This is an operability model (scoop / carry / dump), not a soil-mechanics model. The force on the
@@ -42,6 +46,8 @@ from coaria.terrain.resistance import (
 from coaria.terrain.resistance import warm_up as warm_up_resistance
 
 GRAIN_SHAPES = ("angular", "clod")
+# Soil that lands no deeper than this (m) below the ground lands on the ground, not in a pit
+LANDING_DEPTH = 0.1
 # Smallest rigid grain diameter (m): the hollow-bucket plates are 5 cm thick and a substep is
 # 5 ms; smaller grains risk tunnelling through them.
 MIN_GRAIN_DIAMETER = 0.06
@@ -98,7 +104,8 @@ class GrainSpec:
 class FirmSoil:
     """Firm soil: in place and not dug yet (bank soil). Not calibrated."""
     swell: float = 1.25  # loose volume / firm volume of the same soil
-    angle_deg: float = 60.0  # exposed firm faces steeper than this break off (assumed)
+    angle_deg: float = 60.0  # exposed firm faces steeper than this break off (assumed;
+    # the walls of a pit in the ground: `open_ground`)
     # Pa, of the "wedge" digging resistance, instead of `SoilStrength.cohesion` (assumed)
     cohesion: float = 6e3
 
@@ -509,7 +516,7 @@ def warm_up() -> None:
 
 
 def _warm_up_firm() -> None:
-    """`warm_up` of what firm soil adds, by the first firm pile of a process."""
+    """`warm_up` of what firm soil adds, by the first firm soil of a process."""
     if _NB.get("warm_firm") or _nb() is None:
         return
     _NB["warm_firm"] = True
@@ -522,6 +529,11 @@ def _warm_up_firm() -> None:
             t.relax(iterations=1, window=(1, 9, 1, 9), tol=0.005,
                     blocked=None if bl is None else bl[1:9, 1:9])
         t._active_windows(0.1, 4, relaxation == "isotropic", t.firm)
+    t = HeightfieldTerrain(1.0, 1.0, 0.1, firm_soil=FirmSoil())
+    t.open_ground((0.2, 0.8), (0.2, 0.8), 0.5, wall=0.1)
+    t.height[5, 5] = t.firm[5, 5] = -0.4
+    for bl in (None, b):
+        t.relax(iterations=1, blocked=bl)
 
 
 def _numba_kernels():
@@ -552,7 +564,7 @@ class _Kernels:
 
 
 _KERNEL_NAMES = ("npmax", "npmin", "nan_add", "nan_sub", "pw_leaf", "pairwise", "sweep", "settled", "relax",
-                 "iso_sweep", "iso_active", "iso_relax", "firm_cross", "firm_sweep", "firm_relax", "firm_fail", "clip_below_nb", "clip_hp_area", "plane_fill", "corners",
+                 "iso_sweep", "iso_active", "iso_relax", "firm_cross", "firm_sweep", "firm_relax", "firm_fail", "ground_fail", "clip_below_nb", "clip_hp_area", "plane_fill", "corners",
                  "columns")
 # set to the compiled kernels by _numba_kernels (None until then)
 _nbk_npmax = _nbk_npmin = _nbk_nan_add = _nbk_nan_sub = _nbk_pw_leaf = _nbk_pairwise = _nbk_sweep = _nbk_settled = None
@@ -976,6 +988,37 @@ def _py_firm_fail(h, firm, base, blocked, has_blocked, rate, max_dh, out):
     return some
 
 
+def _py_ground_fail(h, firm, base, ground, level, wall, step, reach, blocked, has_blocked, rate, out):
+    # pragma: no cover - compiled
+    """`_ground_failure` into `out`; True if any cell breaks off."""
+    nx, ny = h.shape
+    some = False
+    for i in range(nx):
+        for j in range(ny):
+            out[i, j] = 0.0
+            z = firm[i, j]
+            if not ground[i, j] or z > level + 1e-9 or z <= base[i, j] or (has_blocked and blocked[i, j]):
+                continue
+            low = np.inf
+            for di in range(-1, 2):
+                for dj in range(-1, 2):
+                    if di == 0 and dj == 0:
+                        continue
+                    s = step * np.sqrt(float(di * di + dj * dj))
+                    for k in range(1, reach + 1):
+                        a, b = i + k * di, j + k * dj
+                        if a < 0 or a >= nx or b < 0 or b >= ny:
+                            break
+                        if has_blocked and blocked[a, b]:
+                            continue
+                        low = min(low, h[a, b] + k * s)
+            over = z - low - wall
+            if over > 1e-9:
+                out[i, j] = min(max(over * rate, min(over, BREAK_MIN)), z - base[i, j])
+                some = True
+    return some
+
+
 def _py_relax(h, base, blocked, has_blocked, iterations, rate, max_dh, tol, has_tol):
     # pragma: no cover - compiled
     nx, ny = h.shape
@@ -1382,6 +1425,65 @@ def _firm_failure(h: np.ndarray, firm: np.ndarray, base: np.ndarray, rate: float
     return np.where(m, np.minimum((g - max_dh) * rate, firm - base), 0.0) if m.any() else None
 
 
+# Least thickness (m) that breaks off per iteration, so that the last millimetres do not creep
+BREAK_MIN = 0.002
+
+
+def _ground_failure(h: np.ndarray, firm: np.ndarray, base: np.ndarray, ground: np.ndarray,
+                    level: float, wall: float, step: float, rate: float,
+                    blocked: np.ndarray | None) -> np.ndarray | None:
+    """Thickness of the firm ground (the cells `ground` with firm <= level) that breaks off per
+    cell, None: none does. It stands upright up to `wall` m (plus one `step`) above the surface
+    around it; above that it slopes, `step` m per cell. Looks along the 8 directions of the grid."""
+    deep = level - float(h[ground].min()) - wall
+    if deep <= 1e-9:
+        return None  # nowhere deeper than an upright wall
+    reach = min(int(np.ceil(deep / step)) + 1, max(h.shape))
+    k_ = _nb()
+    if k_ is not None:
+        out = np.empty(h.shape)
+        has_b = blocked is not None
+        some = k_.ground_fail(h, firm, base, ground, float(level), float(wall), float(step), reach,
+                              blocked if has_b else _NO_BLOCK, has_b, float(rate), out)
+        return out if some else None
+    s = h if blocked is None else np.where(blocked, np.inf, h)
+    nx, ny = h.shape
+    low = np.full(h.shape, np.inf)
+    for di in range(-1, 2):
+        for dj in range(-1, 2):
+            if di == 0 and dj == 0:
+                continue
+            d = step * np.sqrt(float(di * di + dj * dj))
+            for k in range(1, reach + 1):
+                a, b = k * di, k * dj
+                if abs(a) >= nx or abs(b) >= ny:
+                    break
+                to = low[max(-a, 0):nx - max(a, 0), max(-b, 0):ny - max(b, 0)]
+                np.minimum(to, s[max(a, 0):nx + min(a, 0), max(b, 0):ny + min(b, 0)] + k * d, out=to)
+    over = firm - low - wall
+    m = ground & (firm <= level + 1e-9) & (firm > base) & (over > 1e-9)
+    if blocked is not None:
+        m &= ~blocked
+    if not m.any():
+        return None
+    return np.where(m, np.minimum(np.maximum(over * rate, np.minimum(over, BREAK_MIN)),
+                                  firm - base), 0.0)
+
+
+def _connected(cells: np.ndarray, seeds: np.ndarray) -> np.ndarray:
+    """The parts of `cells` (bool, connected along the grid axes) that hold a cell of `seeds`."""
+    got, n = cells & seeds, -1
+    runs = []
+    for a in (cells, cells.T):  # number the runs of cells along each axis
+        start = ~a
+        start[:, 0] = True
+        runs.append(np.cumsum(start.ravel()).reshape(a.shape))
+    while n != (n := int(got.sum())) and n:
+        got = cells & (np.bincount(runs[0].ravel(), got.ravel()) > 0)[runs[0]]
+        got = cells & (np.bincount(runs[1].ravel(), got.T.ravel()) > 0)[runs[1]].T
+    return got
+
+
 def _settled(h: np.ndarray, max_dh: float, tol: float, blocked: np.ndarray | None) -> bool:
     """Largest slope excess over unblocked pairs below tol (relax early stop)."""
     d0, d1 = np.abs(np.diff(h, axis=0)), np.abs(np.diff(h, axis=1))
@@ -1460,9 +1562,15 @@ class HeightfieldTerrain:
         self.x0, self.y0 = float(origin[0]), float(origin[1])
         self.material = material
         # top of the firm soil per cell (base <= firm <= height), None: all soil is loose. Made by
-        # `add_pile(firm=True)`; firm_soil: its values, None = those of the material
+        # `add_pile(firm=True)` and `open_ground`; firm_soil: its values, None = those of the material
         self.firm: np.ndarray | None = None
         self.firm_soil = material.firm if firm_soil is None else firm_soil
+        # the cells of `open_ground`, None: the ground cannot be dug; the height of the ground
+        # around them, None: `base_mean`; how high (m) firm ground stands upright
+        self.diggable: np.ndarray | None = None
+        self._ground_level: float | None = None
+        self._firm_ground = False
+        self.ground_wall = 0.0
         self.base = np.full((self.nx, self.ny), float(base_height))
         self.height = self.base.copy()
         # how `relax` measures a slope: "axis" along the grid axes | "isotropic" by its gradient
@@ -1519,8 +1627,8 @@ class HeightfieldTerrain:
     # ---------------- setup / accounting ----------------
     @property
     def base(self) -> np.ndarray:
-        """Ground level without material (read-only array: assign a new array to change it,
-        so that `base_mean` stays in step)."""
+        """Where the soil ends: no tool digs deeper (read-only array: assign a new array to
+        change it, so that `base_mean` stays in step)."""
         return self._base
 
     @base.setter
@@ -1545,6 +1653,10 @@ class HeightfieldTerrain:
         state.setdefault("relaxation", "axis")
         state.setdefault("firm", None)
         state.setdefault("firm_soil", None)
+        state.setdefault("diggable", None)
+        state.setdefault("_ground_level", None)
+        state.setdefault("_firm_ground", False)
+        state.setdefault("ground_wall", 0.0)
         legacy = state.pop("base", None)  # state pickled before `base` became a property
         self.__dict__.update(state)
         if legacy is not None:
@@ -1554,8 +1666,65 @@ class HeightfieldTerrain:
 
     @property
     def base_mean(self) -> float:
-        """Mean of `base` (the height reported outside the grid); cached, `base` is read-only."""
+        """Mean of `base`; cached, `base` is read-only."""
         return self._base_mean
+
+    @property
+    def ground_level(self) -> float:
+        """Height of the flat ground, also reported outside the grid: `base_mean`, unless
+        `open_ground` lowered a part of `base`."""
+        return self._base_mean if self._ground_level is None else self._ground_level
+
+    @property
+    def support_floor(self) -> float:
+        """Machines stand at this height or higher: `ground_level` with diggable ground, else
+        -inf (on the surface as it is)."""
+        return -np.inf if self.diggable is None else self.ground_level
+
+    def open_ground(self, x: tuple[float, float], y: tuple[float, float], depth: float,
+                    firm: bool = True, wall: float = 1.5) -> None:
+        """Make the ground diggable in the rectangle x[0]..x[1], y[0]..y[1] (m; the cells whose
+        centre is inside), `depth` m deep. For flat ground, before the piles.
+
+        firm: firm soil (`FirmSoil`), which stands upright up to `wall` m (plus the rise of one
+        cell at that angle) and slopes at `FirmSoil.angle_deg` above that (assumed, not
+        calibrated); else loose soil, which stands at its angle of repose. All firm areas of a
+        terrain have the same `wall`. The rectangle must keep one cell inside the grid."""
+        if firm and self.firm_soil is None:
+            raise ValueError(f"material {self.material.name!r} has no firm soil (Material.firm)")
+        if not (np.isfinite(depth) and depth > 0.0):
+            raise ValueError(f"open_ground: depth must be above 0 m (got {depth!r})")
+        if not (np.isfinite(wall) and wall >= 0.0):
+            raise ValueError(f"open_ground: wall must be 0 m or more (got {wall!r})")
+        (x0, x1), (y0, y1) = x, y
+        if not (np.isfinite([x0, x1, y0, y1]).all() and x0 < x1 and y0 < y1):
+            raise ValueError(f"open_ground: not a rectangle: x {x!r}, y {y!r}")
+        c = self.cell - 1e-9
+        if x0 < self.x0 + c or x1 > self.x0 + self.nx * self.cell - c \
+                or y0 < self.y0 + c or y1 > self.y0 + self.ny * self.cell - c:
+            raise ValueError(f"open_ground: x {x!r}, y {y!r} reaches the border of the terrain")
+        inside = np.zeros((self.nx, self.ny), bool)
+        inside[np.ix_((self.xs > x0) & (self.xs < x1), (self.ys > y0) & (self.ys < y1))] = True
+        if not inside.any():
+            raise ValueError(f"open_ground: x {x!r}, y {y!r} holds no cell")
+        level = float(self.base[inside][0])
+        if (self.base[inside] != level).any() or (self.height[inside] != level).any() \
+                or abs(level - self.ground_level) > 1e-9:
+            raise ValueError("open_ground: the ground there is not flat and bare")
+        if firm and self._firm_ground and wall != self.ground_wall:
+            raise ValueError(f"open_ground: wall {wall!r}, but the firm ground opened before has "
+                             f"{self.ground_wall!r}: one value for all")
+        self._ground_level = level
+        self.diggable = inside if self.diggable is None else self.diggable | inside
+        if firm:
+            self._firm_ground, self.ground_wall = True, float(wall)
+        self.base = np.where(inside, level - depth, self.base)
+        if firm:
+            _warm_up_firm()
+        if firm or self.firm is not None:
+            self.firm = np.where(inside, level if firm else level - depth,
+                                 self.base if self.firm is None else self.firm)
+        self.revision += 1
 
     @property
     def cell_area(self) -> float:
@@ -1564,7 +1733,8 @@ class HeightfieldTerrain:
     def add_pile(self, center, radius: float, height: float, top_radius: float = 0.0,
                  length: float = 0.0, firm: bool = False) -> None:
         """Truncated cone (length=0) or ridge elongated along y. firm: of firm soil, which may
-        stand steeper than loose soil (`FirmSoil`). ValueError for a material without it."""
+        stand steeper than loose soil (`FirmSoil`); loose ground that can be dug becomes firm
+        under it. ValueError for a material without it."""
         if firm and self.firm_soil is None:
             raise ValueError(f"material {self.material.name!r} has no firm soil (Material.firm)")
         cx, cy = center
@@ -1573,10 +1743,13 @@ class HeightfieldTerrain:
         r = np.hypot(X, dy)
         slope_len = max(radius - top_radius, 1e-6)
         h = height * np.clip((radius - r) / slope_len, 0.0, 1.0)
-        self.height = np.maximum(self.height, self.base + h)
+        # a pile stands on the ground, also where that can be dug; the pits beside it stay
+        foot = self.base if self.diggable is None \
+            else np.where(self.diggable & (h > 0.0), self.ground_level, self.base)
+        self.height = np.maximum(self.height, foot + h)
         if firm:
             _warm_up_firm()
-            self.firm = np.maximum(self.base if self.firm is None else self.firm, self.base + h)
+            self.firm = np.maximum(self.base if self.firm is None else self.firm, foot + h)
         self.revision += 1
 
     def ground_volume(self) -> float:
@@ -1608,16 +1781,21 @@ class HeightfieldTerrain:
         j = int((y - self.y0) / self.cell)
         if 0 <= i < self.nx and 0 <= j < self.ny:
             return float(self.height[i, j])
-        return self._base_mean
+        return self.ground_level
 
     def heights_at(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
-        """Vectorised nearest-cell height; base height outside the grid."""
+        """Vectorised nearest-cell height; `ground_level` outside the grid."""
         i = np.floor((np.asarray(x) - self.x0) / self.cell).astype(int)
         j = np.floor((np.asarray(y) - self.y0) / self.cell).astype(int)
         ok = (i >= 0) & (i < self.nx) & (j >= 0) & (j < self.ny)
-        out = np.full(np.shape(i), self._base_mean)
+        out = np.full(np.shape(i), self.ground_level)
         out[ok] = self.height[i[ok], j[ok]]
         return out
+
+    def support_heights_at(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+        """`heights_at` for what stands on the ground: at least `support_floor`."""
+        h = self.heights_at(x, y)
+        return h if self.diggable is None else np.maximum(h, self.support_floor)
 
     def support_plane(self, center, fwd, half_len: float, half_w: float,
                       n_len: int = 9, n_w: int = 3) -> tuple[float, float, float]:
@@ -1632,7 +1810,7 @@ class HeightfieldTerrain:
         S, W = np.meshgrid(s, w, indexing="ij")
         x = center[0] + S * f[0] + W * lat[0]
         y = center[1] + S * f[1] + W * lat[1]
-        h = self.heights_at(x, y)
+        h = self.support_heights_at(x, y)
         hs = h.max(axis=1)
         slope, a = np.polyfit(s, hs, 1)
         a += float(np.max(hs - (a + slope * s)))
@@ -2208,7 +2386,8 @@ class HeightfieldTerrain:
         if not ok.any():
             self._deposit(e[0], e[1], volume, radius=geom.width / 2)
             return
-        self._fill_repose(i0, i1, j0, j1, dist, ok, volume)
+        self._fill_repose(i0, i1, j0, j1, dist, ok, volume,
+                          footprint if e[2] < self.ground_level - LANDING_DEPTH else None)
 
     @staticmethod
     def _blade_off_axis(geom: BucketGeometry, rotation, velocity) -> bool:
@@ -2246,7 +2425,8 @@ class HeightfieldTerrain:
         R, o = pose.rotation, pose.origin
         hw = geom.width / 2
         pts = np.array([o + R @ np.array([px, sy, pz]) for px, pz in geom.profile_xz
-                        for sy in (-hw, hw)])[:, :2]
+                        for sy in (-hw, hw)])
+        bottom, pts = float(pts[:, 2].min()), pts[:, :2]
         c = pts.mean(0)
         v = np.asarray(pose.velocity, float)
         if float(np.linalg.norm(v)) < 0.05 and self.sweep_dir is not None:
@@ -2279,14 +2459,27 @@ class HeightfieldTerrain:
         if not ok.any():
             self._deposit(c[0], c[1], volume, radius=hw)
             return
-        self._fill_repose(i0, i1, j0, j1, dist, ok, volume)
+        self._fill_repose(i0, i1, j0, j1, dist, ok, volume,
+                          footprint if bottom < self.ground_level - LANDING_DEPTH else None)
 
     def _fill_repose(self, i0: int, i1: int, j0: int, j1: int, dist: np.ndarray,
-                     ok: np.ndarray, volume: float) -> None:
+                     ok: np.ndarray, volume: float, tool: np.ndarray | None = None) -> None:
         """Add ``volume`` to the window as max(h, L - tan(repose) * dist) over the cells
-        ``ok``, with L solved exactly (water filling on c = h + tan * dist)."""
+        ``ok``, with L solved exactly (water filling on c = h + tan * dist).
+
+        Soil does not pass through the ground into a pit: it goes only into the pit it lands in
+        (the cells nearest to where it comes from) and onto the ground; from there it runs over
+        the edge of another pit (`relax`). `tool`: the cells (full-grid mask) of a tool that
+        moves the soil below the ground: it stays in the pit the tool is in, or goes up around it."""
         tan = np.tan(np.radians(self.material.repose_angle_deg))
         h = self.height[i0:i1, j0:j1]
+        if self.diggable is not None:
+            pit = h < self.ground_level - LANDING_DEPTH
+            if pit.any():
+                at = ok & (dist <= dist[ok].min() + self.cell) if tool is None \
+                    else tool[i0:i1, j0:j1]
+                to = ok & (~pit | _connected(pit, at & pit))
+                ok = to if to.any() else ok
         c = np.sort((h + tan * dist)[ok])
         # smallest L with sum(max(L - c, 0)) * area = volume (c sorted ascending)
         need = volume / self.cell_area
@@ -2390,7 +2583,8 @@ class HeightfieldTerrain:
 
         Firm soil (`firm`) does not flow: only the loose soil on it does. The whole-grid call also
         lets exposed firm faces steeper than `FirmSoil.angle_deg` break off: a share `rate` of
-        the excess per iteration becomes loose soil in its cell."""
+        the excess per iteration becomes loose soil in its cell. The walls of a pit in firm
+        ground (`open_ground`) stand upright up to `ground_wall`."""
         tan = np.tan(np.radians(self.material.repose_angle_deg))
         max_dh = tan * self.cell
         iso = self.relaxation == "isotropic"
@@ -2449,12 +2643,23 @@ class HeightfieldTerrain:
         max_dh = np.tan(np.radians(max(s.angle_deg, self.material.repose_angle_deg))) * self.cell
         total = 0.0
         for _ in range(iterations):
-            drop = _firm_failure(self.height, self.firm, self.base, rate, max_dh, blocked)
-            if drop is None:
+            base = self.base
+            if self.diggable is not None:  # the ground under a pile has its own rule, below
+                base = np.where(self.diggable, np.minimum(self.firm, self.ground_level), base)
+            some = False
+            for ground in (False, True)[:1 if self.diggable is None else 2]:
+                drop = _ground_failure(self.height, self.firm, self.base, self.diggable,
+                                       self.ground_level, self.ground_wall, max_dh, rate,
+                                       blocked) if ground \
+                    else _firm_failure(self.height, self.firm, base, rate, max_dh, blocked)
+                if drop is None:
+                    continue
+                some = True
+                self.firm -= drop
+                self.height += (s.swell - 1.0) * drop
+                total += float(drop.sum())
+            if not some:
                 break
-            self.firm -= drop
-            self.height += (s.swell - 1.0) * drop
-            total += float(drop.sum())
         return total
 
     def _scratch(self, key: str, shape: tuple[int, ...], dtype) -> np.ndarray:

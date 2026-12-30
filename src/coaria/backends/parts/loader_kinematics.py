@@ -246,7 +246,7 @@ class KinematicLoader:
         def axle_h(p, th):
             lat = np.array([-math.sin(th), math.cos(th)]) * half
             pts = np.array([p - lat, p + lat])
-            return float(terrain.heights_at(pts[:, 0], pts[:, 1]).max())
+            return float(terrain.support_heights_at(pts[:, 0], pts[:, 1]).max())
         hr = axle_h(np.array([self.x, self.y]), self.yaw)
         hf = axle_h(front, self.yaw + gam)
         self.base_z = hr + s.wheel_radius

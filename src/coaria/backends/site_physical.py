@@ -868,8 +868,8 @@ def track_plate_poses(t, T_base: np.ndarray, gauge: float, width: float,
     instead of a wheel): the least-squares line of the heightfield under the track (13 points
     along `sample_length` (default `plate_length`; the crawler uses the roller span, so heaps just
     beyond the track ends do not lift it), 3 across `width`), raised to its highest column,
-    sloped along the heading only. A plate is out while its highest sample is `threshold` above the terrain base;
-    its top then rises at most `rise` per call from the previous top (the base when it was in),
+    sloped along the heading only. A plate is out while its highest sample is `threshold` above the ground;
+    its top then rises at most `rise` per call from the previous top (the ground when it was in),
     so a plate coming out does not kick the machine (P3: 61-70 m/s^2 in one tick); it drops at
     once. Returns (active (2,), top (2,), centre (2, 3), quaternion wxyz (2, 4), target top
     before the rise limit (2,)); left first."""
@@ -879,7 +879,7 @@ def track_plate_poses(t, T_base: np.ndarray, gauge: float, width: float,
     ls = plate_length if sample_length is None else sample_length
     s_ = np.linspace(-ls / 2, ls / 2, 13)
     l_ = np.array([-width / 2, 0.0, width / 2])
-    base = float(t.base_mean)
+    base = float(t.ground_level)
     active = np.zeros(2, bool)
     top = np.full(2, base)
     centre = np.zeros((2, 3))
@@ -890,7 +890,7 @@ def track_plate_poses(t, T_base: np.ndarray, gauge: float, width: float,
         c = T_base[:2, 3] + side * gauge / 2 * lat
         X = c[0] + s_[:, None] * fwd[0] + l_[None] * lat[0]
         Y = c[1] + s_[:, None] * fwd[1] + l_[None] * lat[1]
-        hs = t.heights_at(X, Y).max(axis=1)
+        hs = t.support_heights_at(X, Y).max(axis=1)
         slope = float((hs - hs.mean()) @ sm / (sm @ sm))
         a = float(hs.mean() + np.max(hs - (hs.mean() + slope * sm)))
         if hs.max() <= base + threshold:
@@ -1340,7 +1340,7 @@ class PhysicalSiteCrawler:
         p, spec = self.p, self.sim.spec
         if not p.plates:
             return
-        prev = np.where(self.plate_on, self.plate_top, terrain.base_mean)
+        prev = np.where(self.plate_on, self.plate_top, terrain.ground_level)
         active, top, centre, quat, target = track_plate_poses(
             terrain, T_base, spec.track_gauge, p.track_width,
             self.plate_length, p.plate_thick, p.plate_threshold, prev, p.plate_rise, self._park,

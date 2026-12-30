@@ -67,6 +67,7 @@ class TerrainModel(Protocol):
     ys: np.ndarray
     base: np.ndarray
     height: np.ndarray
+    ground_level: float  # of the flat ground, also outside the grid
     material: Material
     payload_volume: float
     dynamic_volume: float
@@ -85,6 +86,7 @@ class TerrainModel(Protocol):
     # queries (wheel / track support, rock landing, LiDAR-like sampling)
     def height_at(self, x: float, y: float) -> float: ...
     def heights_at(self, x: np.ndarray, y: np.ndarray) -> np.ndarray: ...
+    def support_heights_at(self, x: np.ndarray, y: np.ndarray) -> np.ndarray: ...
     def support_plane(self, center: Any, fwd: Any, half_len: float, half_w: float,
                       n_len: int = 9, n_w: int = 3) -> tuple[float, float, float]: ...
 
