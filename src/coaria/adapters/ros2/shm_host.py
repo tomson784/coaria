@@ -154,7 +154,7 @@ class ShmHost:
         self.domain_id = check_sim_domain(env)  # raises DomainError before anything starts
         self._env = dict(os.environ if env is None else env)
         unsupported = [k for k in ("machine_io_profile", "sensor_suite", "cameras", "lidars",
-                                   "tick_profile", "topic_map", "viewer")
+                                   "tick_profile", "topic_map", "viewer", "dig_area")
                        if getattr(cfg, k, None)]
         if unsupported:
             raise ValueError(f"--frontend cpp does not support {', '.join(unsupported)} "

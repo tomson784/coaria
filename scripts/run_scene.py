@@ -2,6 +2,7 @@
 
   PYTHONPATH=src .venv/bin/python scripts/simulate.py configs/sim/free_scene.toml
   PYTHONPATH=src .venv/bin/python scripts/simulate.py configs/sim/free_scene.toml --policy idle
+  PYTHONPATH=src .venv/bin/python scripts/simulate.py configs/sim/trench_loading.toml
 
 The machines, their poses and the piles come from the file; scripts/simulate.py starts this script.
 Every machine takes joint-level commands under its name (`coaria.backends.machine_scene`); your own
@@ -30,8 +31,10 @@ from coaria.backends.machine_scene import (
     machine_entries,
     pile_entries,
 )
+from coaria.backends.site_scenarios import trench_loading
 from coaria.cli_compat import (
     add_actuators_option,
+    add_dig_area_options,
     add_firm_soil_options,
     add_lidar_options,
     add_relaxation_option,
@@ -44,19 +47,28 @@ from coaria.cli_compat import (
 from coaria.core.actuator_table import actuators_table
 from coaria.machines.package import add_machine_file_option, machine_actuators
 from coaria.policies.scene_sample import SceneSample
+from coaria.policies.trench_loading import TrenchLoading
 from coaria.provenance import run_provenance
 from coaria.robots.registry import default_motion
-from coaria.sim_config import add_config_options, file_errors, parse_with_config, save_config
+from coaria.sim_config import (
+    add_config_options,
+    check_dig_area_options,
+    file_errors,
+    parse_with_config,
+    save_config,
+)
 
 CONTROL_HZ = 20
 
 ap = argparse.ArgumentParser()
 add_machine_file_option(ap)
-ap.add_argument("--policy", default="sample", choices=["sample", "idle"],
+ap.add_argument("--policy", default="sample", choices=["sample", "idle", "trench"],
                 help="sample: every joint and drive moves slowly to and fro (default); idle: every "
-                     "machine stands still")
+                     "machine stands still; trench: a cad_backhoe20 digs a trench into the "
+                     "--dig-area and fills the cad_truck beside it, then the run ends")
 ap.add_argument("--seconds", type=float, default=None,
-                help="length of the run (default 20 s; 30 s with --policy idle)")
+                help="length of the run (default 20 s; 30 s with --policy idle; with --policy trench "
+                     "at most 200 s)")
 ap.add_argument("--cameras", default="", help="comma list: overview,top (they stand still), "
                 "follow_<machine>, ego_<machine> (fixed to its body)")
 ap.add_argument("--res", default="640x360")
@@ -89,6 +101,7 @@ ap.add_argument("--cell", type=float, default=0.2, help="T0 heightfield cell (m)
 add_resistance_option(ap)
 add_relaxation_option(ap)
 add_firm_soil_options(ap)
+add_dig_area_options(ap)
 add_actuators_option(ap)
 add_lidar_options(ap)
 ap.add_argument("--out", default="outputs/scene")
@@ -108,16 +121,19 @@ motions = sorted({m.get("motion", args.motion) for m in args.machines})
 if args.render is None:
     args.render = "sync" if args.viewer else "deferred"
 if args.seconds is None:
-    args.seconds = 30.0 if args.policy == "idle" else 20.0
+    args.seconds = {"idle": 30.0, "trench": 200.0}.get(args.policy, 20.0)
 
 cams = tuple(c for c in args.cameras.split(",") if c)
 out = Path(args.out) / args.tag if args.tag else Path(args.out)
 area = {k: tuple(v) for k in ("terrain_origin", "terrain_size") if (v := getattr(args, k))}
+with file_errors(args):
+    check_dig_area_options(args)
 cfg = MachineSceneConfig(
     machines=machine_entries(args.machines, args.motion, args.actuators), piles=pile_entries(args.piles),
     material=args.material, cell=args.cell, resistance=args.resistance,
     relaxation=args.relaxation, pile_soil=args.pile_soil,
-    firm_soil=firm_soil_values(args), grain_pool=args.grains, **area, out_dir=str(out),
+    firm_soil=firm_soil_values(args), dig_area=args.dig_area,
+    ground_soil=args.ground_soil or "firm", grain_pool=args.grains, **area, out_dir=str(out),
     cameras=cams, camera_res=res, camera_hz=args.camera_hz,
     render_mode=args.render, renderer=args.renderer, render_quality=args.quality,
     render_overrides=args.quality_set, render_randomize=args.randomize_camera,
@@ -128,6 +144,7 @@ t_build = time.perf_counter()
 with file_errors(args):
     if cams and CONTROL_HZ % args.camera_hz:  # one image per control step at most is recorded
         raise ValueError(f"camera_hz must divide {CONTROL_HZ} (the control rate)")
+    trench = trench_loading(cfg) if args.policy == "trench" else None
     scene = MachineScene(cfg)
 out.mkdir(parents=True, exist_ok=True)
 run_config = save_config(ap, args, out)  # after the checks of the settings
@@ -136,8 +153,9 @@ with file_errors(args):
 t_build = time.perf_counter() - t_build
 
 names = list(scene.machines)
-policy = SceneSample({n: m.schema for n, m in scene.machines.items()},
-                     **({"fraction": 0.0} if args.policy == "idle" else {}))
+schemas = {n: m.schema for n, m in scene.machines.items()}
+policy = (TrenchLoading(schemas, *trench) if trench else
+          SceneSample(schemas, **({"fraction": 0.0} if args.policy == "idle" else {})))
 writers = {}
 if cams:
     import imageio
@@ -176,6 +194,8 @@ for k in range(max(1, round(args.seconds * CONTROL_HZ))):
             written[c] = scene.frame_stamps[c]
     if args.realtime:
         time.sleep(max(0.0, t - (time.perf_counter() - start)))
+    if trench and policy.done:
+        break
 wall = time.perf_counter() - start
 scene.flush_render()
 for c, w in writers.items():
@@ -190,7 +210,8 @@ report = {
     "scene": "free", "policy": args.policy, "motion": motions[0] if len(motions) == 1 else "mixed",
     "material": cfg.material,
     "cell": cfg.cell, "resistance": scene.cfg.resistance,
-    "relaxation": cfg.relaxation, "firm_soil": scene.firm_soil_report(), "terrain_origin": cfg.terrain_origin, "terrain_size": cfg.terrain_size,
+    "relaxation": cfg.relaxation, "firm_soil": scene.firm_soil_report(),
+    "dig_area": scene.dig_area_report(), "terrain_origin": cfg.terrain_origin, "terrain_size": cfg.terrain_size,
     "machines": {n: {"model": m.model, "motion": m.motion,
                      "actuators": actuators_table(machine_actuators(entries[n].actuators,
                                                                     m.model)),
@@ -213,6 +234,11 @@ report = {
     "timing_s": {k: round(v - timing0[k], 3) for k, v in scene.timing.items()},
     "volume_initial_m3": v0, "volume_error_max_m3": ledger_err,
 }
+if trench:
+    report["trench"] = {"excavator": policy.excavator, "phase": policy.trench.phase,
+                        "cycles": policy.trench.cycle, "phases": policy.trench.log,
+                        "phase_timeouts": policy.trench.timeouts,
+                        "clearance": policy.trench.clear_stats}
 report["provenance"] = run_provenance()  # commit and time
 report["config"] = run_config  # input file and settings (coaria.sim_config.save_config)
 (out / "report.json").write_text(json.dumps(report, indent=1, default=float))

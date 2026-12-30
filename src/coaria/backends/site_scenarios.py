@@ -248,6 +248,54 @@ def _trench_scenario(cfg: SiteConfig, dig: ExcavatorDigPolicy, k: float, over: d
     return cfg, ExcavatorTrenchPolicy(dig.spec, sc, cycles=dig.cycles)
 
 
+TRENCH_CYCLES = 5
+# of the built-in trench beside a truck: excavator, truck, the distance of the bucket pin beyond the
+# middle of the bed where the bucket opens, and its height (m)
+TRENCH_LOADING = ("cad_backhoe20", "cad_truck", 1.1, 4.4)
+
+
+def trench_loading(cfg):
+    """(name of the excavator, `ExcavatorTrenchPolicy`) of the sample that digs a trench into
+    `cfg.dig_area` and fills the truck beside it, for a `MachineSceneConfig`. Everything is planned
+    from the places in `cfg`; ValueError if they do not fit the sample."""
+    from coaria.robots.clearance import TruckSite
+    from coaria.robots.dump_truck import TRUCKS
+    model, truck_model, beyond, dump_z = TRENCH_LOADING
+    diggers = [m for m in cfg.machines if m.model == model]
+    trucks = [m for m in cfg.machines if m.model == truck_model]
+    if len(diggers) != 1 or len(trucks) != 1:
+        raise ValueError(f"--policy trench needs one {model} and one {truck_model}")
+    if cfg.dig_area is None:
+        raise ValueError("--policy trench needs the ground that it digs (--dig-area)")
+    x0, y0, yaw = diggers[0].pose
+    c, s = math.cos(yaw), math.sin(yaw)
+    dx, dy = trucks[0].pose[0] - x0, trucks[0].pose[1] - y0
+    tx, ty, tyaw = c * dx + s * dy, c * dy - s * dx, trucks[0].pose[2] - yaw
+    if not (abs(tx) <= 1.0 + 1e-6 and 5.4 - 1e-6 <= abs(ty) <= 6.0 + 1e-6
+            and abs(math.sin(tyaw)) <= 0.06):
+        raise ValueError(f"--policy trench needs the truck beside the excavator: 5.4 to 6 m to its "
+                         "left or right, at most 1 m ahead or behind, parallel to it (it is "
+                         f"{abs(ty):.2f} m beside, {tx:.2f} m ahead)")
+    sc = build_scenario(model, cycles=TRENCH_CYCLES, material=cfg.material, motion="kinematic",
+                        dig_area=cfg.dig_area, ground_soil=cfg.ground_soil)[1].sc
+    spec = site_machine(model)
+    (ax0, ax1), (ay0, ay1) = dig_rectangle(cfg.dig_area)
+    half = 0.5 * spec.tool.geometry.width
+    for r in sc.reach:
+        for side in (-half, half):
+            x, y = x0 + c * r - s * side, y0 + s * r + c * side
+            if not (ax0 - 1e-6 <= x <= ax1 + 1e-6 and ay0 - 1e-6 <= y <= ay1 + 1e-6):
+                raise ValueError("--policy trench: dig_area does not hold the trench, "
+                                 f"{min(sc.reach):g} to {max(sc.reach):g} m in front of "
+                                 f"{diggers[0].name!r}")
+    # along the bed, one place per cycle
+    places = [(tx + a, ty) for a in (-0.6, 0.6, 0.0, -1.2, 1.2)]
+    sc = replace(sc, area=None, dump_r=abs(ty) + beyond, dump_z=dump_z,
+                 dump_azimuths=tuple(math.atan2(y, x) for x, y in places),
+                 truck=TruckSite(TRUCKS[truck_model], (tx, ty, tyaw)))
+    return diggers[0].name, ExcavatorTrenchPolicy(spec, sc, cycles=TRENCH_CYCLES)
+
+
 def _dozer_scenario(machine: str, spec, common: dict, gscene: str, k: float = 1.0,
                     over: dict | None = None, src=None):
     """A windrow about one blade wide, pushed into a stockpile (blade lift: positive lowers): the

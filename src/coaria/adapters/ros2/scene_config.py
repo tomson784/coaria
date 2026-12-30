@@ -15,6 +15,7 @@ from typing import Any
 
 from coaria.cli_compat import (
     add_actuators_option,
+    add_dig_area_options,
     add_firm_soil_options,
     add_lidar_options,
     add_relaxation_option,
@@ -30,9 +31,15 @@ from coaria.core.naming import MOTION_MODELS
 from coaria.core.sensors import SensorSetup
 from coaria.machines.package import add_machine_file_option, apply_machine_files, machine_actuators
 from coaria.private_models import check_private_model
-from coaria.sim_config import SCENE_BRIDGE, not_in_scene_bridge, parse_with_config
+from coaria.sim_config import (
+    SCENE_BRIDGE,
+    check_dig_area_options,
+    file_errors,
+    not_in_scene_bridge,
+    parse_with_config,
+)
 
-from .config import BridgeMode, add_transport_options
+from .config import BridgeMode, add_transport_options, dig_area_text
 
 SCENE_NS = "sim"  # namespace of what belongs to the whole scene: /sim/step, /sim/reset, ...
 BACKENDS = ("genesis", "mock")
@@ -133,6 +140,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     add_resistance_option(p)
     add_relaxation_option(p)
     add_firm_soil_options(p)
+    add_dig_area_options(p)
     add_actuators_option(p)
     p.add_argument("--device", default="cpu", choices=["cpu", "gpu"],
                    help="what Genesis calculates on (default cpu)")
@@ -173,6 +181,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     a = parse_with_config(p, SCENE_BRIDGE, argv)
     check_renamed(p, a)
     apply_machine_files(p, a)
+    try:
+        with file_errors(a):
+            check_dig_area_options(a)
+    except ValueError as e:
+        p.error(str(e))
     a.camera_res = camera_resolution(p, a.camera_res)
     a.cameras = tuple(c for c in a.cameras.split(",") if c)
     own = {f"ego_{m['name']}" for m in a.machines}
@@ -220,7 +233,8 @@ def scene_from_args(a: argparse.Namespace) -> SceneBackend:
     return make_scene(a.backend, a.machines, a.piles, motion=a.motion, actuators=a.actuators,
                       converters=a.joint_converter, material=a.material,
                       cell=a.cell, resistance=a.resistance, relaxation=a.relaxation,
-                      pile_soil=a.pile_soil, firm_soil=firm_soil_values(a), grain_pool=a.grains, contacts=False,
+                      pile_soil=a.pile_soil, firm_soil=firm_soil_values(a), dig_area=a.dig_area,
+                      ground_soil=a.ground_soil or "firm", grain_pool=a.grains, contacts=False,
                       out_dir="outputs/scene_bridge", **area,
                       lidar_hz=a.lidar_hz, lidar_pattern=a.lidar_pattern,
                       lidar_fields=a.lidar_fields, lidar_objects=a.lidar_objects,
@@ -239,7 +253,7 @@ def describe(a: argparse.Namespace, scene: SceneBackend) -> list[str]:
     if a.backend == "genesis":
         lines.append(f"material={a.material} cell={a.cell:g} grains={a.grains}"
                      f" resistance={scene.cfg.resistance} relaxation={scene.cfg.relaxation}"
-                     f" pile_soil={scene.cfg.pile_soil}")
+                     f" pile_soil={scene.cfg.pile_soil}" + dig_area_text(scene.cfg))
     elif a.cameras or any(m.get("lidars") or m.get("sensor_suite") for m in a.machines):
         lines.append("the mock has no sensors")
     machines: Mapping[str, Any] = scene.machines

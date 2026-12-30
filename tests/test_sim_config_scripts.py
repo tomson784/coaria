@@ -19,7 +19,8 @@ from coaria.machines import package as P
 
 ROOT = Path(__file__).resolve().parents[1]
 SHIPPED = sorted((ROOT / "configs" / "sim").glob("*.toml"))
-DEMO_FILES = [p for p in SHIPPED if p.stem != "free_scene"]  # the machines of a scene script
+# the machines of a scene script
+DEMO_FILES = [p for p in SHIPPED if p.stem not in ("free_scene", "trench_loading")]
 FREE = ROOT / "configs" / "sim" / "free_scene.toml"
 SAMPLES = ROOT / "examples" / "machine_package"
 

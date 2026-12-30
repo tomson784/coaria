@@ -288,7 +288,7 @@ def test_new_scenarios_cover_the_states_added_for():
     joint = {n for n in S if "_joint_" in n and not n.endswith("_taps")}
     assert len(joint) == 6
     assert resets - joint == {n for n in S if n.endswith("_reset") or "_backhoe_depth_" in n}
-    assert joint <= resets and len(resets) == 27
+    assert joint <= resets and len(resets) == 28
     assert [n for n, kw in S.items() if kw.get("prepare")] == ["wl_dynamic_machine_prepared"]
     assert {n for n in S if "taps" in S[n].get("record", ())} == {
         n for n in S if n.endswith("_taps")} | {n for n in joint if n.startswith("draw_")}

@@ -185,6 +185,9 @@ class BridgeConfig:
     # firm soil by name (coaria.terrain.heightfield.FirmSoil), None: those of the material
     pile_soil: str = "loose"
     firm_soil: object = None
+    # ground that can be dug (Genesis, excavators): x, y, length, width, depth (m); its soil
+    dig_area: tuple[float, ...] | None = None
+    ground_soil: str = "firm"
     # response of the machine to its joint commands (Genesis; coaria.core.joint_response): None
     # (that of the machine package, else "none"), a model name or an ActuatorConfig. Not with the
     # lever commands of the wheel loader: their drive model has its own response
@@ -295,6 +298,10 @@ class BridgeConfig:
                          machine=self.model)
         check_relaxation(self.relaxation)
         check_pile_soil(self.pile_soil)
+        check_pile_soil(self.ground_soil, "ground_soil")
+        if self.dig_area is not None:
+            from coaria.terrain.dig_area import check_dig_area
+            object.__setattr__(self, "dig_area", check_dig_area(self.dig_area))
         if is_site_joint_model(self.model) and self.backend == "genesis" \
                 and not self.joint_converter:
             raise ValueError(f"model {self.model!r} (site machine) needs joint_converter "
@@ -546,8 +553,13 @@ def config_from_mapping(values: Mapping[str, object]) -> BridgeConfig:
                    "joint_converter", "motion", "lidar_pattern", "lidar_fields",
                    "lidar_objects", "truck", "topic_map", "camera_transport",
                    "camera_encoder", "camera_preset", "camera_timing_log",
-                   "scenery_field", "plant", "resistance", "relaxation", "pile_soil"):
+                   "scenery_field", "plant", "resistance", "relaxation", "pile_soil",
+                   "ground_soil"):
             kw[k] = str(v)
+        elif k == "dig_area":
+            kw[k] = None if v is None or v == "" else tuple(
+                float(x) for x in (v.replace(",", " ").split() if isinstance(v, str)
+                                   else v))  # type: ignore[union-attr]
         elif k in ("actuators", "firm_soil"):
             kw[k] = v
         else:
@@ -555,6 +567,13 @@ def config_from_mapping(values: Mapping[str, object]) -> BridgeConfig:
     if "model" not in kw and kw.get("scenario") == "truck_loading":
         kw["model"] = TRUCK_LOADING_DEFAULT_MODEL  # the planner/tracker default (cad_wl)
     return BridgeConfig(**kw)  # type: ignore[arg-type]
+
+
+def dig_area_text(cfg: Any) -> str:
+    """The ground that can be dug, of the configuration of a scene."""
+    if getattr(cfg, "dig_area", None) is None:
+        return ""
+    return f" dig_area={','.join(f'{v:g}' for v in cfg.dig_area)} ground_soil={cfg.ground_soil}"
 
 
 def config_file_lines(sim: SimFile, given: Mapping[str, object], cfg: BridgeConfig,
@@ -587,6 +606,7 @@ def config_file_lines(sim: SimFile, given: Mapping[str, object], cfg: BridgeConf
     resistance = "" if c.resistance == "auto" else f" resistance={c.resistance}"
     resistance += "" if c.relaxation == "isotropic" else f" relaxation={c.relaxation}"
     resistance += "" if c.pile_soil == "loose" else f" pile_soil={c.pile_soil}"
+    resistance += dig_area_text(c)
     response = machine_actuators(cfg.actuators, cfg.model) if cfg.joint_converter else None
     if response is not None and response.model != NO_RESPONSE:
         resistance += f" actuators={response.model}"
@@ -602,7 +622,9 @@ def config_file_lines(sim: SimFile, given: Mapping[str, object], cfg: BridgeConf
     if site:
         from coaria.backends.parts.grain_pool import resolve_pool_size
         from coaria.terrain.heightfield import MATERIALS
-        automatic = resolve_pool_size(None, MATERIALS[c.material], False)
+        # no grains with ground that can be dug
+        automatic = (0 if c.dig_area is not None else
+                     resolve_pool_size(None, MATERIALS[c.material], False))
         if given.get("grains") is None and automatic != c.grain_pool:
             differs("method.grains", c.grain_pool, SITE, automatic)
         return lines

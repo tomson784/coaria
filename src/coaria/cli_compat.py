@@ -261,17 +261,18 @@ def add_dig_area_options(parser_or_group) -> None:
         metavar=("X", "Y", "LENGTH", "WIDTH", "DEPTH"),
         help="part of the flat ground that can be dug, in m: its centre x, y, its length along x, "
              "its width along y and how deep it can be dug (default: no ground can be dug, only "
-             "the piles on it). Excavators only, not with grains or particles")
+             "the piles on it). For scenes with an excavator, not with grains or particles")
     add("--ground-soil", default=None, choices=list(PILE_SOILS),
         help="soil of the --dig-area: firm (default; walls stand upright up to about 1.5 m; only "
              "for --material soil) or loose (walls slump to the repose angle)")
 
 
 def keep_short_options(parser: argparse.ArgumentParser) -> None:
-    """An abbreviation that is unique without the options of `add_firm_soil_options` stays one (for
-    example `--s` of `--seconds` beside `--swell`). Call it when all options are there."""
+    """An abbreviation that is unique without the options of `add_firm_soil_options` and
+    `add_dig_area_options` stays one (for example `--s` of `--seconds` beside `--swell`). Call it when all options are there."""
     options = parser._option_string_actions
-    new = {o for o in ("--pile-soil", "--swell", "--firm-cohesion", "--firm-angle") if o in options}
+    new = {o for o in ("--pile-soil", "--swell", "--firm-cohesion", "--firm-angle", "--dig-area",
+                       "--ground-soil") if o in options}
     for short in {o[:n] for o in new for n in range(3, len(o))}:
         others = {id(a): a for o, a in options.items() if o.startswith(short) and o not in new}
         if len(others) == 1 and short not in options:

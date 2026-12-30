@@ -165,7 +165,8 @@ MAPPED = {
     "run.device": ('"gpu"', "device", "gpu"),
 }
 SKIPPED = {"run.policy": '"idle"', "run.seconds": "5.0"}
-REFUSED = {"method.particles", "world.dig_area", "method.ground_soil"}
+REFUSED = {"method.particles"}
+EXCAVATOR = {"world.dig_area", "method.ground_soil"}  # mapped; test_trench_loading.py
 
 
 def one_key(label: str, value: str, **kw) -> str:
@@ -182,7 +183,7 @@ def test_every_key_is_mapped_skipped_or_refused():
         assert k.bridge == want if want else k.bridge.startswith("--") or not k.bridge, k.label
     # [lidar] is only for layout free, which has a bridge of its own (test_ros2_scene_config.py)
     assert {k.label for k in S.KEYS if k.section != "lidar"} == {
-        *MAPPED, *skipped, *REFUSED, "machine_files"}
+        *MAPPED, *skipped, *REFUSED, *EXCAVATOR, "machine_files"}
 
 
 @pytest.mark.parametrize("label", MAPPED)
@@ -371,8 +372,13 @@ def test_refusals_are_one_line(bridge, capsys, tmp_path):
     for layout, name in ("fleet", "fleet"), ("free", "free_scene"):  # free: the scene bridge
         assert f"layout {layout} cannot be used with the ROS bridge" in error(
             bridge, capsys, *genesis, str(SIM / f"{name}.toml"))
-    assert "world.dig_area cannot be used with the ROS bridge" in error(
-        bridge, capsys, *genesis, str(SIM / "dig_area.toml"))
+    area = "dig_area = [3, 0, 5, 3, 2]"
+    assert "world.dig_area is not used" in refused(text(world=area))
+    assert "dig_area is only for excavators, not 'cad_dozer'" in refused(
+        text(models=("cad_dozer",), world=area), "--joint-converter", "sample_skid_drive")
+    assert "--ground-soil: there is no --dig-area" in refused(
+        text(models=("cad_backhoe",), rest='[method]\nground_soil = "loose"'),
+        "--joint-converter", "sample_skid_drive")
     (tmp_path / "p.yaml").write_text("{}")
     assert "method.particles cannot be used with the ROS bridge" in refused(
         text(rest='[method]\nparticles = "p.yaml"'))
@@ -428,7 +434,8 @@ def test_start_failure_prints_a_traceback_without_a_file_only(bridge, monkeypatc
 
 @needs_genesis
 @pytest.mark.parametrize("name", sorted(p.stem for p in SIM.glob("*.toml")
-                                        if p.stem not in ("fleet", "free_scene", "dig_area")))
+                                        if p.stem not in ("fleet", "free_scene",
+                                                          "trench_loading")))
 def test_shipped_file_reaches_the_simulator(bridge, monkeypatch, capsys, name):
     path = str(SIM / f"{name}.toml")
     sim = S.read(path)
@@ -449,7 +456,8 @@ def test_shipped_file_reaches_the_simulator(bridge, monkeypatch, capsys, name):
         assert (cfg.truck is not None) == (name == "truck_loading")
         assert "method.grains is not set" not in out and cfg.grain_pool == 60
     else:
-        assert "method.grains is not set: 0 in the ROS bridge, 60 in scripts/run_site.py" in out
+        assert ("method.grains is not set: 0 in the ROS bridge, 60 in scripts/run_site.py"
+                in out) == (name != "dig_area")
         assert cfg.grain_pool == 0
     # the namespaces of the teleop sample
     teleop = (ROOT / "scripts" / "ros2_simple_teleop.sh").read_text()
