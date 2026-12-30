@@ -30,6 +30,7 @@ from coaria.terrain.heightfield import (
     MIN_GRAIN_DIAMETER,
     BucketGeometry,
     BucketPose,
+    FirmSoil,
     GrainSpec,
     Material,
     StepReport,
@@ -113,7 +114,8 @@ def ledger_errors(terrain: TerrainModel, initial_volume: float, rel: float = 1e-
 
     `extra_volume`: material that left the terrain ledger into another one the caller tracks
     (e.g. a truck bed `VesselLoad.volume`), so `total + extra` must equal `initial_volume`.
-    Checks: conservation within `rel`, no negative bulk volume (height >= base), finite heights,
+    Checks: conservation within `rel`, no negative bulk volume (height >= base; base <= firm <=
+    height with firm soil), finite heights,
     non-negative payload / outside volume. dynamic_volume may be checked by the particle layer
     that owns it (it must equal the volume of its active particles)."""
     out = []
@@ -123,6 +125,12 @@ def ledger_errors(terrain: TerrainModel, initial_volume: float, rel: float = 1e-
     neg = float(np.min(t.height - t.base)) if t.height.size else 0.0
     if neg < -1e-12:
         out.append(f"negative volume: height below base by {-neg:.3e} m")
+    firm = getattr(t, "firm", None)  # top of the firm soil, optional
+    if firm is not None and firm.size:
+        if float(np.min(firm - t.base)) < -1e-12:
+            out.append("firm soil below base")
+        if (over := float(np.max(firm - t.height))) > 1e-12:
+            out.append(f"firm soil above the surface by {over:.3e} m")
     if t.payload_volume < -1e-12:
         out.append(f"negative payload_volume {t.payload_volume:.3e}")
     if t.outside_volume < -1e-12:
@@ -166,6 +174,8 @@ def validate_material(m: Material) -> None:
         validate_grain(m.name, m.grain)
     if m.strength is not None:
         validate_strength(m.name, m.strength)
+    if m.firm is not None and not isinstance(m.firm, FirmSoil):
+        raise TypeError(f"{m.name}: firm must be a FirmSoil")
 
 
 def validate_grain(name: str, g: GrainSpec) -> None:
