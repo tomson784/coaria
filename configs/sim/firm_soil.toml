@@ -1,0 +1,30 @@
+# One backhoe digs a pile of firm soil: soil that has not been dug yet.
+# Start: python scripts/simulate.py configs/sim/firm_soil.toml   (keys: docs/manual.md)
+# The same pile of loose soil: add --pile-soil loose
+format = "coaria.sim/0.1"
+
+[world]
+layout   = "single_machine"  # single_machine | truck_loading | fleet
+field    = "pit"             # pit | river
+material = "soil"            # the only material with firm soil
+
+[[machines]]
+name  = "backhoe"
+model = "cad_backhoe"
+demo  = { cycles = 3 }       # dig cycles of the built-in demo
+
+[method]
+motion    = "dynamic"        # dynamic | kinematic
+cell      = 0.1              # m, terrain grid
+pile_soil = "firm"           # loose | firm
+# swell         = 1.25       # loose volume / firm volume; omitted = that of the material
+# firm_cohesion = 6.0        # kPa, for the digging resistance wedge
+# firm_angle    = 60.0       # degrees; steeper firm faces break off
+# grains = 0                 # rigid grains; 0 = heightfield only; omitted = automatic
+
+[render]
+cameras    = ["side", "ego"]
+resolution = [640, 360]      # px
+
+[run]
+policy = "demo"              # demo | idle

@@ -184,6 +184,10 @@ class FleetConfig:
     # how the slopes of the terrain and of truck loads slump: "axis" | "isotropic"
     # (HeightfieldTerrain.relax)
     relaxation: str = "isotropic"
+    # soil of the piles before they are dug: "loose" | "firm" (`coaria.terrain.firm`; material "soil",
+    # no particles). firm_soil: a FirmSoil, or some of its values by name; None: of the material
+    pile_soil: str = "loose"
+    firm_soil: object = None
     # "demo" (default): the loading demo (dig cycles, passes, trucks drive in and out); "idle":
     # every machine stands still (coaria.policies.idle: excavator and loader travel 0, joints
     # held; both trucks start parked at their loading spots and stay; `finished()` stays False)
@@ -628,6 +632,10 @@ class FleetSimulator:
     @property
     def proxies(self) -> dict:
         return self._world.proxies
+
+    def firm_soil_report(self) -> dict | None:
+        """The firm soil since the reset (`terrain.firm.firm_soil_report`). For evaluation only."""
+        return self._world.firm_soil_report()
 
     def pool_summary(self) -> dict | None:
         """Grain pool statistics for the run report (None without a pool)."""

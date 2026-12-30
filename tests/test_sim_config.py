@@ -28,7 +28,8 @@ from coaria.machines import package as P
 ROOT = Path(__file__).resolve().parents[1]
 SHIPPED = sorted((ROOT / "configs" / "sim").glob("*.toml"))
 SCRIPT_OF = {"backhoe": S.SITE, "dozer": S.SITE, "dump_truck": S.SITE, "fleet": S.FLEET,
-             "truck_loading": S.TRUCK, "wheel_loader": S.DIG, "free_scene": S.SCENE}
+             "truck_loading": S.TRUCK, "wheel_loader": S.DIG, "free_scene": S.SCENE,
+             "firm_soil": S.SITE}
 
 
 @pytest.fixture(autouse=True)
@@ -131,7 +132,7 @@ def test_manual_lists_every_key_with_its_option(name):
     assert set(options) == keys | {
         "format", "args", "layout", "name", "model", "demo", "terrain_origin", "terrain_size", "pose",
         "motion", "lidars", "sensor_suite", "joint_converter", "actuators", "x", "y", "radius",
-        "height", "top_radius", "length"}
+        "height", "top_radius", "length", "soil"}
 
 
 def test_materials_are_the_terrain_materials():
@@ -287,7 +288,7 @@ PILE = '[[piles]]\nname = "p"\nx = 5\ny = 0\nradius = 2\nheight = 1'
      "piles[0].height must be greater than 0 (got 0)"),
     (free(rest=PILE + "\nlength = -1"), "piles[0].length must be at least 0 (got -1)"),
     (free(rest=PILE + "\nslope = 1"), ("unknown key 'slope' in piles[0] (valid: height, length, "
-                                       "name, radius, top_radius, x, y)")),
+                                       "name, radius, soil, top_radius, x, y)")),
     (free(rest=PILE + "\n" + PILE), "piles: name 'p' is used twice"),
     (free(models=("cad_x",)), ("machines[0].model 'cad_x': unknown machine (built in: cad_wl, "
                               "cad_backhoe, cad_backhoe20, cad_dozer, cad_truck; packages: none)")),

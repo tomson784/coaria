@@ -41,6 +41,7 @@ from coaria.core.naming import (
     BRIDGE_RENDER_MODE_LEGACY,
     BRIDGE_RENDER_MODES,
     LEGACY_MOTION,
+    check_pile_soil,
     check_relaxation,
     check_resistance,
     renamed_fields,
@@ -180,6 +181,10 @@ class BridgeConfig:
     resistance: str = "auto"
     # how slopes slump (Genesis): "axis" | "isotropic"
     relaxation: str = "isotropic"
+    # soil of the piles before they are dug (Genesis): "loose" | "firm"; firm_soil: values of the
+    # firm soil by name (coaria.terrain.heightfield.FirmSoil), None: those of the material
+    pile_soil: str = "loose"
+    firm_soil: object = None
     # response of the machine to its joint commands (Genesis; coaria.core.joint_response): None
     # (that of the machine package, else "none"), a model name or an ActuatorConfig. Not with the
     # lever commands of the wheel loader: their drive model has its own response
@@ -289,6 +294,7 @@ class BridgeConfig:
         check_resistance(self.resistance, self.motion or resolve_motion(self.model, None),
                          machine=self.model)
         check_relaxation(self.relaxation)
+        check_pile_soil(self.pile_soil)
         if is_site_joint_model(self.model) and self.backend == "genesis" \
                 and not self.joint_converter:
             raise ValueError(f"model {self.model!r} (site machine) needs joint_converter "
@@ -540,9 +546,9 @@ def config_from_mapping(values: Mapping[str, object]) -> BridgeConfig:
                    "joint_converter", "motion", "lidar_pattern", "lidar_fields",
                    "lidar_objects", "truck", "topic_map", "camera_transport",
                    "camera_encoder", "camera_preset", "camera_timing_log",
-                   "scenery_field", "plant", "resistance", "relaxation"):
+                   "scenery_field", "plant", "resistance", "relaxation", "pile_soil"):
             kw[k] = str(v)
-        elif k == "actuators":
+        elif k in ("actuators", "firm_soil"):
             kw[k] = v
         else:
             raise ValueError(f"unknown bridge option {k!r}")
@@ -580,6 +586,7 @@ def config_file_lines(sim: SimFile, given: Mapping[str, object], cfg: BridgeConf
     scenario = "" if site else f" scenario={cfg.scenario}"
     resistance = "" if c.resistance == "auto" else f" resistance={c.resistance}"
     resistance += "" if c.relaxation == "isotropic" else f" relaxation={c.relaxation}"
+    resistance += "" if c.pile_soil == "loose" else f" pile_soil={c.pile_soil}"
     response = machine_actuators(cfg.actuators, cfg.model) if cfg.joint_converter else None
     if response is not None and response.model != NO_RESPONSE:
         resistance += f" actuators={response.model}"

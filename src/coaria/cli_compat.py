@@ -34,6 +34,7 @@ from coaria.core.actuator_table import actuators_from_argument
 from coaria.core.joint_response import ActuatorConfig
 from coaria.core.naming import (
     DIGGING_RESISTANCES,
+    PILE_SOILS,
     RELAXATIONS,
     RENDER_QUALITIES,
     RENDER_QUALITY_LEGACY,
@@ -46,6 +47,7 @@ __all__ = [
     "RENAMED_FLAGS",
     "RENAMED_VALUE_EXPANSIONS",
     "SCRIPT_RENAMED_FLAGS",
+    "add_firm_soil_options",
     "add_relaxation_option",
     "add_renamed_option",
     "add_render_options",
@@ -53,6 +55,8 @@ __all__ = [
     "camera_resolution",
     "canonical_argv",
     "check_renamed",
+    "firm_soil_values",
+    "keep_short_options",
     "old_spelling_used",
     "script_renamed_flags",
 ]
@@ -230,6 +234,41 @@ def add_relaxation_option(parser_or_group) -> argparse.Action:
         help="how slopes steeper than the repose angle slump: isotropic (default; the same "
              "angle in every direction) or axis (along the axes of the grid, a slope diagonal to "
              "them can stay steeper)")
+
+
+def add_firm_soil_options(parser_or_group) -> None:
+    """`--pile-soil` and the values of the firm soil (`coaria.terrain.firm`)."""
+    add = parser_or_group.add_argument
+    add("--pile-soil", default="loose", choices=list(PILE_SOILS),
+        help="soil of the piles that set none in the configuration file: loose (default) or firm "
+             "(not dug yet: it stands steeper, is harder to dig and swells when it is dug; only "
+             "for --material soil, not with particles)")
+    add("--swell", type=float, default=None, metavar="RATIO",
+        help="volume of firm soil after digging / before (default: that of the material, 1.25)")
+    add("--firm-cohesion", type=float, default=None, metavar="KPA",
+        help="cohesion of the firm soil in kPa, for --resistance wedge (default: that of the "
+             "material)")
+    add("--firm-angle", type=float, default=None, metavar="DEG",
+        help="exposed faces of firm soil steeper than this break off (default: that of the "
+             "material, 60)")
+
+
+def keep_short_options(parser: argparse.ArgumentParser) -> None:
+    """An abbreviation that is unique without the options of `add_firm_soil_options` stays one (for
+    example `--s` of `--seconds` beside `--swell`). Call it when all options are there."""
+    options = parser._option_string_actions
+    new = {o for o in ("--pile-soil", "--swell", "--firm-cohesion", "--firm-angle") if o in options}
+    for short in {o[:n] for o in new for n in range(3, len(o))}:
+        others = {id(a): a for o, a in options.items() if o.startswith(short) and o not in new}
+        if len(others) == 1 and short not in options:
+            options[short] = next(iter(others.values()))
+
+
+def firm_soil_values(ns: argparse.Namespace) -> dict[str, float] | None:
+    """The values of `add_firm_soil_options` that are set, as `firm_soil` of a configuration."""
+    given = {"swell": ns.swell, "angle_deg": ns.firm_angle,
+             "cohesion": None if ns.firm_cohesion is None else 1e3 * ns.firm_cohesion}
+    return {k: v for k, v in given.items() if v is not None} or None
 
 
 def add_resistance_option(parser_or_group) -> argparse.Action:

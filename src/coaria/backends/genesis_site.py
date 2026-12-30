@@ -606,6 +606,10 @@ class SiteSimulator:
             return self.cfg.granular
         return "rigid_pool" if self.n_grains else "t0"
 
+    def firm_soil_report(self) -> dict | None:
+        """The firm soil since the reset (`terrain.firm.firm_soil_report`). For evaluation only."""
+        return self._host.firm_soil_report()
+
     def pool_summary(self) -> dict | None:
         """Grain pool statistics for report.json (None without a pool)."""
         if self.pool is None:

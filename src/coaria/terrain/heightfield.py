@@ -99,6 +99,8 @@ class FirmSoil:
     """Firm soil: in place and not dug yet (bank soil). Not calibrated."""
     swell: float = 1.25  # loose volume / firm volume of the same soil
     angle_deg: float = 60.0  # exposed firm faces steeper than this break off (assumed)
+    # Pa, of the "wedge" digging resistance, instead of `SoilStrength.cohesion` (assumed)
+    cohesion: float = 6e3
 
     def __post_init__(self) -> None:
         if not (np.isfinite(self.swell) and self.swell >= 1.0):
@@ -106,6 +108,8 @@ class FirmSoil:
         if not 0.0 < self.angle_deg < 90.0:
             raise ValueError("FirmSoil.angle_deg must be between 0 and 90 degrees "
                              f"(got {self.angle_deg!r})")
+        if not (np.isfinite(self.cohesion) and self.cohesion >= 0.0):
+            raise ValueError(f"FirmSoil.cohesion must be >= 0 Pa (got {self.cohesion!r})")
 
 
 @renamed_fields(rock_diameter=("display_stone_diameter", None))  # old name
@@ -138,7 +142,7 @@ MATERIALS: dict[str, Material] = {
                      strength=SoilStrength(34.0, 22.0, cohesion=3e3, adhesion=1.5e3),
                      # swell: typical handbook value of earth (Caterpillar, Earthwork Volumes:
                      # 1900-2020 kg/m^3 in place, 1510-1600 loose); angle: assumed
-                     firm=FirmSoil(swell=1.25, angle_deg=60.0)),
+                     firm=FirmSoil(swell=1.25, angle_deg=60.0, cohesion=6e3)),
     # representative crushed-stone grains (larger than real C-40 aggregate; provisional)
     "crushed_stone": Material("crushed_stone", 1700.0, 40.0, 70e3, 12e3, (0.55, 0.55, 0.53),
                               grain=GrainSpec((0.06, 0.10), porosity=0.4, friction=0.9),
