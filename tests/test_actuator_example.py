@@ -1,5 +1,5 @@
 """The sample of docs/extending/actuator_models.md (examples/actuator_model) and the Python code
-of that guide, run as it is written."""
+of the two guides on writing a model of your own, run as they are written."""
 import re
 from pathlib import Path
 
@@ -80,3 +80,37 @@ def test_the_code_of_the_actuator_guide(monkeypatch):
     space = {}
     exec(check, space)  # noqa: S102
     assert space["speed"] == pytest.approx(dict.fromkeys(("boom_joint", "arm_joint"), 0.5 * 1.5 / 1.8))
+
+
+def test_the_resistance_of_the_terrain_guide():
+    np = pytest.importorskip("numpy")
+    from coaria.terrain.heightfield import (
+        MATERIALS,
+        BucketGeometry,
+        BucketPose,
+        HeightfieldTerrain,
+    )
+    from coaria.terrain.resistance import RESISTANCE_MODELS
+
+    space = {}
+    code = next(b for b in code_blocks("terrain_algorithms") if "class PressureResistance" in b)
+    exec(code, space)  # noqa: S102
+    assert "pressure" not in RESISTANCE_MODELS
+    blade = BucketGeometry(((-0.1, -0.3), (0.05, -0.3), (0.05, 0.8), (-0.1, 0.8)),
+                           edge_xz=(0.05, -0.3), lip_xz=(0.0, 0.8), width=2.0,
+                           side_spill_cost=10.0, mode="push")
+    runs = []
+    for resistance in ("simple", space["PressureResistance"]()):
+        t = HeightfieldTerrain(8.0, 8.0, 0.1, (-4.0, -4.0), MATERIALS["crushed_stone"],
+                               resistance=resistance)
+        t.height[:] = 0.3
+        for k in range(100):
+            pose = BucketPose(np.array([-2.0 + 0.01 * k, 0.0, 0.4]), np.eye(3),
+                              np.array([1.0, 0.0, 0.0]))
+            t.interact(blade, pose, 0.01)
+        runs.append(t)
+    parts = runs[1].last_resistance
+    assert parts.push > 1000.0
+    assert parts.cut[0] == pytest.approx(-parts.push, rel=0.01)
+    assert parts.against(np.array([1.0, 0.0, 0.0])) == pytest.approx([-parts.push, 0.0, 0.0])
+    assert np.array_equal(runs[0].height, runs[1].height)  # a resistance changes forces only

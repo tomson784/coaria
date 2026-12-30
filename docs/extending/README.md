@@ -12,7 +12,10 @@ The documents in this directory describe the extension points in the current cod
 
 <!-- toc:start -->
 - [1. Document list](#1-document-list)
-- [2. What to touch when adding what](#2-what-to-touch-when-adding-what)
+- [2. Where to make a change](#2-where-to-make-a-change)
+  - [2.1 From the command to the motion](#21-from-the-command-to-the-motion)
+  - [2.2 Without changing COARIA](#22-without-changing-coaria)
+  - [2.3 In the sources of COARIA](#23-in-the-sources-of-coaria)
 - [3. Layers and dependency conventions](#3-layers-and-dependency-conventions)
 - [4. Common rules](#4-common-rules)
 - [5. After you change something](#5-after-you-change-something)
@@ -32,6 +35,7 @@ The documents in this directory describe the extension points in the current cod
 | [terrain_algorithms.md](terrain_algorithms.md) | Adding terrain algorithms (terrain functions used by backends, conventions to keep, how to proceed with T1 / T2, swapping and tests) |
 | [policies_and_backends.md](policies_and_backends.md) | Adding policies and backends (use only the Observation as input, `RobotBackend` / `SimulationBackend`, contract tests) |
 | [control_io.md](control_io.md) | Writing the control input/output for your own machine (the two extension points and how to choose, a joint command converter step by step, the rules to keep) |
+| [actuator_models.md](actuator_models.md) | Writing your own hydraulics or actuator model (delays, joints that share a pump): the sample, the rules, how to check it |
 
 The sources also contain short descriptions (in English and Japanese).
 
@@ -47,11 +51,57 @@ Read first:
 
 ---
 
-## 2. What to touch when adding what
+## 2. Where to make a change
+
+### 2.1 From the command to the motion
+
+```mermaid
+flowchart LR
+  A["1. Your control<br/>(Policy, ROS 2 node)"] --> B["2. Converter<br/>your signals → joint commands"] --> C["3. Response<br/>delay, hydraulics"] --> D["4. Joints and body<br/>rigid bodies or kinematics"]
+  D <--> E["5. Soil<br/>digging force, grip"]
+  D --> F["6. Sensors<br/>cameras, LiDAR, encoders"]
+  E --> F
+  F --> A
+```
+
+| Step | Where you hook in | Default |
+|---|---|---|
+| 1. Your control | `Policy`, or a ROS 2 node ([policies_and_backends.md](policies_and_backends.md), [../ros2.md](../ros2.md)) | The built-in motions |
+| 2. Converter | `--joint-converter`, or a RAW profile ([control_io.md](control_io.md)) | None: joint commands as they are |
+| 3. Response | `--actuators` ([actuator_models.md](actuator_models.md)) | None: commands act at once |
+| 4. Joints and body | Machine package: URDF, joint speeds and torques, `[dynamic]` ([machine_package_format.md](machine_package_format.md)) | The values of the machine |
+| 5. Soil | Material, digging resistance, `--ground-grip` ([materials.md](materials.md), [terrain_algorithms.md](terrain_algorithms.md)) | `soil` or `crushed_stone` |
+| 6. Sensors | `[cameras]` and `[lidars]` of a machine package, sensor suites ([../machine_io.md](../machine_io.md)) | The sensors of the machine |
+
+The lever and pedal commands of `cad_wl` (`control_mode="machine"`) and the signals of a RAW profile go through its own drive model (engine, pump, traction) in place of step 3; `--actuators` cannot be used there ([machines.md](machines.md) chapter 6).
+
+### 2.2 Without changing COARIA
+
+You write files of your own and name them in an option, a settings file or Python.
+
+| What you want to do | What you write | Document |
+|---|---|---|
+| **Machine** | | |
+| Your own excavator, bulldozer, wheel loader, dump truck or a machine with its own mechanism | A machine package: URDF + `coaria_machine.toml`, `COARIA_MACHINE_PATH` | [tutorial_own_machine.md](tutorial_own_machine.md) |
+| Add cameras or LiDARs to your machine | `[cameras.<name>]`, `[lidars.<name>]` of the package | [machine_package_format.md](machine_package_format.md) chapter 7 |
+| **Commands, hydraulics, sensors** | | |
+| Your own command signals | A joint command converter (a Python class), or a RAW profile (YAML) | [control_io.md](control_io.md) |
+| Delay of the joints | `actuators`: a TOML file | [../manual.md](../manual.md) §4.6 |
+| Your own hydraulics or actuator model, for example a shared pump | A `JointResponse` class and a TOML file | [actuator_models.md](actuator_models.md) |
+| Engine, pump and traction values of `cad_wl` with lever commands | `drive_params=WheelLoaderDriveParams(...)` from Python | [machines.md](machines.md) §6.2 |
+| Noise, rate and mounting of encoders, IMU and GNSS | A sensor suite (YAML), `--sensor-suite` | [../machine_io.md](../machine_io.md) chapter 5 |
+| **Soil and scene** | | |
+| A material for an experiment | `register_material` from Python | [materials.md](materials.md) §2.2 |
+| Which machines and piles stand where | A configuration file (`configs/sim/`) | [../manual.md](../manual.md) chapter 4 |
+| **Control and data** | | |
+| A policy (script or trained model) | A class with the shape of `Policy` | [policies_and_backends.md](policies_and_backends.md) chapter 2 |
+| Control from ROS 2 | A node of your own on the topics of the bridge | [../ros2.md](../ros2.md) |
+| A LeRobot dataset of the built-in dig motion | `scripts/record_dig_episode.py`, `scripts/lerobot_convert.py`. Driving a machine with a trained model through LeRobot is not implemented | [adapter README](../../src/coaria/adapters/README.md) |
+
+### 2.3 In the sources of COARIA
 
 | What you want to do | Where to touch | Document |
 |---|---|---|
-| Your own excavator, bulldozer, wheel loader, dump truck or a machine with its own mechanism (no code) | A machine package: URDF + `coaria_machine.toml`, `COARIA_MACHINE_PATH` | tutorial_own_machine.md |
 | New wheel loader in the source tree | `WheelLoaderSpec` in `_cad_specs` in `robots/wheel_loader.py` | machines.md chapter 2 |
 | New kind of machine (kinematic motion model) | `robots/site_machines.py` (`SiteMachineSpec`, `ToolSpec`), `policies/site_scripts.py`, `backends/site_scenarios.py` | machines.md chapter 3 |
 | Bring in your own machine model (overall flow) | The steps in own_machine_models.md | own_machine_models.md |
@@ -61,12 +111,11 @@ Read first:
 | Soil and crushed-stone materials | `MATERIALS` in `terrain/heightfield.py`, or `register_material` in `terrain/protocol.py` | materials.md |
 | Tools (bucket, blade) and soil handling | `BucketGeometry` in `terrain/heightfield.py` (`mode`, `heap_factor`, `side_spill_cost`) | materials.md chapter 3, terrain_algorithms.md chapter 2 |
 | Terrain algorithms (T0 improvements, T1, T2) | `terrain/` (new module), `TerrainModel` in `terrain/protocol.py` | terrain_algorithms.md |
+| Digging resistance | `DiggingResistance` and `RESISTANCE_MODELS` in `terrain/resistance.py`, two lists of names in `core/naming.py` | terrain_algorithms.md §5.3 |
 | Policies (scripts, trained models) | `policies/`, `Policy` in `core/interfaces.py` | policies_and_backends.md chapter 2 |
 | Backends (another simulator, replay of recordings) | `backends/`, `RobotBackend` / `SimulationBackend` in `core/interfaces.py` | policies_and_backends.md chapter 3 |
 | ROS 2 connection | `adapters/ros2/` (SIM bridge, tracking and planner nodes), `ros2/coaria_msgs` | [../ros2.md](../ros2.md), policies_and_backends.md §3.3 |
-| Control input/output of your own machine (your signals → joint commands, RAW profiles, topic mapping) | `joint_io/` (converter, samples), `[control]` of a machine package, `configs/machine_io/` | control_io.md |
 | Setpoint tracking control | `control/target_tracking.py` (`TargetTracker`) | [../algorithms.md](../algorithms.md) §11.3 |
-| LeRobot connection | Not implemented (roadmap P5) | — |
 
 ---
 
