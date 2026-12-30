@@ -115,7 +115,9 @@
 | fleet（`FleetConfig`） | 36 × 54 m、原点 (−12, −44) | 0.2 m | 180 × 270 = 48,600 | 掘削機とローダーの山（機種ごとの配置） |
 | site（`site_scenarios.build_scenario`） | シナリオごと（例: cad_backhoe は 10 × 10 m） | 0.1 m | — | シナリオごと |
 
-山は `add_pile` で作ります（円錐台、または y 方向に伸びた尾根、`height = max(height, base + h)`）。高さの読み出し `heights_at` は最近傍のセルで、格子の外では `base` の平均（`base_mean`、`base` を代入したときに計算してキャッシュ）を返します。`base` は書き込み禁止の配列で、変えるときは新しい配列を代入します（その場の書き換えは `ValueError`）。
+山は `add_pile` で作ります（円錐台、または y 方向に伸びた尾根、`height = max(height, base + h)`）。高さの読み出し `heights_at` は最近傍のセルで、格子の外では平らな地面の高さ（`ground_level`。`base` の平均。`open_ground` で一部を下げたときは、下げる前の高さ）を返します。`base` は書き込み禁止の配列で、変えるときは新しい配列を代入します（その場の書き換えは `ValueError`）。
+
+`open_ground` は、平らな地面の長方形の範囲を掘れるようにします。そこの `base` を下げ、`height` は変えません（[manual.ja.md](manual.ja.md) 6.7節）。Genesis の地面の平面は z = 0 のままで、機械は穴の上でもその上に立ちます。
 
 ![高さ場のセルとバケットの外形](images/terrain_materials/heightfield_grid.jpg)
 
@@ -385,7 +387,7 @@ soil・crushed_stone は剛体の密度を嵩密度 / (1 − porosity) にする
 
 **地形のメッシュ**（`wl_visuals._terrain_meshes`、`scene_view.SceneView.pose_scene`）
 - `scene_assets.TerrainTiles`: 32 × 32 セル（3.2 m）のタイルに分け、高さが 1e-4 m を超えて変わったタイルだけを作り直します。隣のタイルと縁の頂点を共有します（すき間なし）。LOD はありません。
-- `scene_assets.grid_mesh`: 1 つの四角形を 2 つの三角形にし、`mask` の頂点に触れる四角形だけを残します。呼ぶ側（`parts/scene_draw.py:terrain_tile_meshes`。`wl_visuals._terrain_meshes`、`SceneView`、`genesis_fleet._render` が使う）が mask = dh > 0.005 m と、z の +0.02 m（床との z-fighting の回避）を与えます。
+- `scene_assets.grid_mesh`: 1 つの四角形を 2 つの三角形にし、`mask` の頂点に触れる四角形だけを残します。呼ぶ側（`parts/scene_draw.py:terrain_tile_meshes`。`wl_visuals._terrain_meshes`、`SceneView`、`genesis_fleet._render` が使う）が mask = dh > 0.005 m と、z の +0.02 m（床との z-fighting の回避）を与えます。掘れる地面（`--dig-area`）は、いつも描きます。掘る前は床と同じ高さに描き、床はその範囲だけ穴を開けます（`scene_assets.floor_hole`）。
 - 頂点色 `rendering/shading.py:terrain_colors`: 材料の色 × (0.78 + 0.3·dh/pile_height + noise·amp)。`terrain_detail`（品質 `balanced`・`camera`。どちらのレンダラーでも）のときは、フラクタルノイズ、傾斜による暗化、凹部の陰、初期の高さからの変化（掘り跡）の色を加えます。dh < 0.05 m では床の色に溶かします。
 
 **表示用の石**（`display_stone_diameter` を持つ coarse_rock のときだけ、`wl_visuals.py`、表示だけ。剛体粒プールの有無とは別）
@@ -439,7 +441,7 @@ genesis_wl の列は、既定の動力学的な型です。site と fleet の列
 - 既定の経路に MPM / DEM はありません。MPM（と PBD）は実験の opt-in の局所パッチだけです（`docs/granular_entities.ja.md`）。T1（局所粒子）として既定で使うのは剛体粒プール（全材料。genesis_wl、fleet、`run_site.py`）だけです（`src/coaria/terrain/README.ja.md`）。SPH は Genesis にありますが、COARIA では使いません。
 - 粒子どうしの粒状体の流れはありません。あるのは Genesis の剛体粒どうしの接触（最大 60 個）と、soil の粒どうしの粘着・粘性減衰の力（COARIA が加える、見た目で決めた値）だけです。
 - 粒度分布・偏析・破砕はありません。剛体粒の大きさは材料ごとの `GrainSpec.diameter` の一様分布、表示用の石は `display_stone_diameter` の有無だけです。
-- 高さ場の斜面には粘着力がなく、含水と締固めもありません。粘着は、剛体粒どうしの結合と、掘削抵抗 `wedge` にだけあります。掘ると土がふくらむのは、山が固い土のときだけです（`--pile-soil firm`、[algorithms.ja.md](algorithms.ja.md) §1.12）。剛体粒の体積換算は `GrainSpec.porosity` を使います（`Material.porosity` は動きに使われません）。
+- 高さ場の斜面には粘着力がなく、含水と締固めもありません。粘着は、剛体粒どうしの結合と、掘削抵抗 `wedge` にだけあります。掘ると土がふくらむのは、固い土だけです。固い山（`--pile-soil firm`、[algorithms.ja.md](algorithms.ja.md) §1.12）と、掘れる固い地面（`--dig-area`、同 §1.13）です。剛体粒の体積換算は `GrainSpec.porosity` を使います（`Material.porosity` は動きに使われません）。
 
 **高さ場の構造からくる限界**
 - 1 列に高さ 1 つなので、オーバーハングやトンネルは表せません。外形の上端より上の材料も列ごと取り除きます（図 2-3）。

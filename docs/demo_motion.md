@@ -196,6 +196,12 @@ PYTHONPATH=src python scripts/run_site.py --machine cad_backhoe20 --motion kinem
 | `home` | To the final pose | Difference from target angle < 0.05 rad |
 | `done` | Do nothing | — |
 
+With `--dig-area` ([manual.md](manual.md) §6.7), `build_scenario` returns `ExcavatorTrenchPolicy` (`TrenchScenario`) for both excavators. It has the same phases and digs a trench straight ahead:
+
+- The path is that of the lowest point of the bucket. The pitch of the bucket is given (`attitudes`), so its back does not cut deeper than its edge.
+- `dig` drags the edge from the radius `reach[0]` to `reach[1]` at one depth. Each cycle digs `layer` deeper, down to `depth`.
+- `curl` curls on the floor of the trench and then lifts straight up, out of the trench, before the swing.
+
 `dump_ready` is the dispatch signal of the multi-machine demo. In `run_site.py` it is always True.
 
 Phases, joint angles and soil volume in the bucket when `cad_backhoe` digs for three cycles.

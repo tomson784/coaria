@@ -443,7 +443,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --config configs/sim/ba
 | `layout = "truck_loading"` | `--scenario truck_loading`. The wheel loader receives the commands; the dump truck is `--truck` |
 | `resolution`, `quality` | `--camera-res`, `--render-quality` |
 | `policy`, `seconds`, `demo`, `args` | Not used. One line lists them |
-| `layout = "fleet"`, `particles` | Refused (exit code 2) |
+| `layout = "fleet"`, `particles`, `dig_area`, `ground_soil` | Refused (exit code 2) |
 
 - A typed `--model` changes the model, not the namespace.
 - `material` of the file, or a typed `--material` together with a file, also applies to the machines other than a wheel loader. Without a file their material is `crushed_stone`, except with `--pile-soil firm`, where `--material` (default `soil`) applies.
@@ -1490,9 +1490,9 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_wl --mode r
 - realtime: a separate thread. The physics thread only hands over a copy of the heights and the pose (0.07 to 0.15 ms each time). If the worker is busy, that tick is skipped and counted (`lidar_skipped`). Physics does not wait.
 - Reset and stop: wait for the running scan (realtime), publish it with its epoch, and then publish the sync marker. The t = 0 scan right after a reset is not fired.
 - `lidar_capture_ms_mean` in `bridge_status` / `lidar_stats` (one LiDAR tick in the physics thread; includes the scan in lockstep) and `lidar_scan_ms_mean` (wall time of one scan).
-- Model: the terrain surface is the bilinear interpolation of the cell-centre heights (the same surface as the display mesh), and the grid sides are solid. A ray that leaves the grid without a hit returns from the flat ground plane outside the grid (`base_mean`), so no phantom walls appear. Beams blocked closer than `rmin` return no point. intensity = clip(cos(incidence), 0, 1) × min(1, (10 m / r)²). Range noise is 0 by default (deterministic); `noise_std` with an `rng` adds normal noise. The mount's `rpy_deg` is R = Rz·Ry·Rx (as for URDF and the cameras).
+- Model: the terrain surface is the bilinear interpolation of the cell-centre heights (the same surface as the display mesh), and the grid sides are solid. A ray that leaves the grid without a hit returns from the flat ground plane outside the grid (`ground_level`), so no phantom walls appear. Beams blocked closer than `rmin` return no point. intensity = clip(cos(incidence), 0, 1) × min(1, (10 m / r)²). Range noise is 0 by default (deterministic); `noise_std` with an `rng` adds normal noise. The mount's `rpy_deg` is R = Rz·Ry·Rx (as for URDF and the cameras).
 
-**What is not seen** (known limitations): by default (`--lidar-objects off`), the machine itself and other machines, the truck bed and payload, rigid grains, and overhangs. Outside the terrain grid there is only flat ground (`base_mean`). With `scene` / `all`, the truck, payload, grains and the own machine appear. The machine and truck are the same triangles as rendering, grains are spheres, and the payload is a height field. Other machines, overhangs and particles are not seen. Genesis's `Raycaster` does not hit the T0 terrain, so it is not used.
+**What is not seen** (known limitations): by default (`--lidar-objects off`), the machine itself and other machines, the truck bed and payload, rigid grains, and overhangs. Outside the terrain grid there is only flat ground (`ground_level`). With `scene` / `all`, the truck, payload, grains and the own machine appear. The machine and truck are the same triangles as rendering, grains are spheres, and the payload is a height field. Other machines, overhangs and particles are not seen. Genesis's `Raycaster` does not hit the T0 terrain, so it is not used.
 
 ### 17.4 Cameras, `joint_states` and reset of cad_backhoe, cad_dozer, cad_truck
 

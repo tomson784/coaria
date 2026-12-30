@@ -300,7 +300,6 @@ A rough guide. Whichever is chosen, the limitations of §3 remain.
 - Whether the IMU tap of the kinematic motion model produces large spikes at T0 cell steps (cad_backhoe, cad_backhoe20, cad_dozer, cad_truck).
 - Whether grains hit the body and rollers of the crawler in the dynamic motion model (an estimate from the mask table; documents and tests cover only dump trucks).
 - Whether the weight of grains resting in the bucket of the crawler in the dynamic motion model enters the external force through the T0 payload (an estimate from the code).
-- Whether T0 cutting can dig below the reference (if it can, machines in the dynamic motion model remain on the z = 0 plane).
 - Whether rigid contact between the loader and dump truck B occurs in the multi-machine scene in the dynamic motion model. The behavior of excavator–loader contact (it has never happened).
 - The cause of excavator shift in the multi-machine dynamic motion model (0.21 m and 1.7°) and of the vertical acceleration spikes.
 - The variation and reproducibility of RTF in the dynamic motion model, and RTF with GPU, ROS 2, `--render async`, quality balanced or higher, and `--telemetry`. Many RTF values are from one run, and some are reference values from concurrent runs.

@@ -115,7 +115,9 @@ The three default materials (`heightfield.py:MATERIALS`; the comment says "illus
 | fleet (`FleetConfig`) | 36 × 54 m, origin (−12, −44) | 0.2 m | 180 × 270 = 48,600 | Excavator and loader piles (layout per machine type) |
 | site (`site_scenarios.build_scenario`) | Per scenario (example: 10 × 10 m for cad_backhoe) | 0.1 m | — | Per scenario |
 
-Piles are made with `add_pile` (a truncated cone, or a ridge stretched in y; `height = max(height, base + h)`). Height lookup `heights_at` uses the nearest cell, and outside the grid it returns the mean of `base` (`base_mean`, computed and cached when `base` is assigned). `base` is a read-only array; to change it, assign a new array (in-place modification raises `ValueError`).
+Piles are made with `add_pile` (a truncated cone, or a ridge stretched in y; `height = max(height, base + h)`). Height lookup `heights_at` uses the nearest cell, and outside the grid it returns the height of the flat ground (`ground_level`: the mean of `base`, unless `open_ground` lowered a part of it). `base` is a read-only array; to change it, assign a new array (in-place modification raises `ValueError`).
+
+`open_ground` makes a rectangle of the flat ground diggable: it lowers `base` there and leaves `height` as it is ([manual.md](manual.md) §6.7). The ground plane of Genesis stays at z = 0 and machines stand on it, also over a pit.
 
 ![Height-field cells and the bucket outline](images/terrain_materials/heightfield_grid.jpg)
 
@@ -385,7 +387,7 @@ Rendering affects neither the ledger nor physics. However, `scene_assets.py` has
 
 **Terrain mesh** (`wl_visuals._terrain_meshes`, `scene_view.SceneView.pose_scene`)
 - `scene_assets.TerrainTiles`: divided into tiles of 32 × 32 cells (3.2 m), and only tiles whose heights changed by more than 1e-4 m are rebuilt. Edge vertices are shared with neighboring tiles (no gaps). There is no LOD.
-- `scene_assets.grid_mesh`: each quad is split into two triangles, and only quads touching a `mask` vertex are kept. The caller (`parts/scene_draw.py:terrain_tile_meshes`, used by `wl_visuals._terrain_meshes`, `SceneView` and `genesis_fleet._render`) gives mask = dh > 0.005 m and z + 0.02 m (to avoid z-fighting with the floor).
+- `scene_assets.grid_mesh`: each quad is split into two triangles, and only quads touching a `mask` vertex are kept. The caller (`parts/scene_draw.py:terrain_tile_meshes`, used by `wl_visuals._terrain_meshes`, `SceneView` and `genesis_fleet._render`) gives mask = dh > 0.005 m and z + 0.02 m (to avoid z-fighting with the floor). Ground that can be dug (`--dig-area`) is always drawn, at the height of the floor while it is not dug, and the floor has a hole there (`scene_assets.floor_hole`).
 - Vertex color `rendering/shading.py:terrain_colors`: material color × (0.78 + 0.3·dh/pile_height + noise·amp). With `terrain_detail` (quality `balanced` or `camera`, either renderer), fractal noise, darkening by slope, shading in hollows and a color for change from the initial height (dig marks) are added. Where dh < 0.05 m, it blends into the floor color.
 
 **Display stones** (only for coarse_rock, which has `display_stone_diameter`; `wl_visuals.py`; display only; separate from whether there is a rigid grain pool)
@@ -439,7 +441,7 @@ Source: `genesis_wl.py:GenesisWheelLoaderBackend.step`, `machine_scene.py:Machin
 - There is no MPM / DEM in the default path. MPM (and PBD) are only experimental opt-in local patches (`docs/granular_entities.md`). The only thing used by default as T1 (local particles) is the rigid grain pool (all materials; genesis_wl, fleet and `run_site.py`) (`src/coaria/terrain/README.md`). Genesis has SPH, but COARIA does not use it.
 - There is no granular flow between particles. There is only contact between Genesis rigid grains (up to 60) and the cohesion and viscous damping forces between soil grains (applied by COARIA, values chosen by appearance).
 - There is no grain size distribution, segregation or crushing. Rigid grain size is a uniform distribution over the per-material `GrainSpec.diameter`, and display stones depend only on whether `display_stone_diameter` is set.
-- The height field has no cohesion in its slopes, no moisture content and no compaction. Cohesion exists as bonding between rigid grains and in the digging resistance `wedge`. Soil swells when it is dug only if the pile is firm soil (`--pile-soil firm`, [algorithms.md](algorithms.md) §1.12). The volume conversion of rigid grains uses `GrainSpec.porosity` (`Material.porosity` is not used for behavior).
+- The height field has no cohesion in its slopes, no moisture content and no compaction. Cohesion exists as bonding between rigid grains and in the digging resistance `wedge`. Soil swells when it is dug only if it is firm soil: a firm pile (`--pile-soil firm`, [algorithms.md](algorithms.md) §1.12) or firm ground (`--dig-area`, §1.13 there). The volume conversion of rigid grains uses `GrainSpec.porosity` (`Material.porosity` is not used for behavior).
 
 **Limits from the height-field structure**
 - One height per column, so overhangs and tunnels cannot be represented. Material above the top of the outline is also removed with the whole column (Figure 2-3).

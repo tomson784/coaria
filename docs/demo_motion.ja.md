@@ -196,6 +196,12 @@ PYTHONPATH=src python scripts/run_site.py --machine cad_backhoe20 --motion kinem
 | `home` | 終わりの姿勢へ | 目標角との差 < 0.05 rad |
 | `done` | 何もしない | — |
 
+`--dig-area`（[manual.ja.md](manual.ja.md) 6.7節）を付けると、どちらのバックホウでも、`build_scenario` は `ExcavatorTrenchPolicy`（`TrenchScenario`）を返します。段階は同じで、正面に溝を掘ります。
+
+- 経路は、バケットのいちばん低い点の通り道です。バケットの傾きも決めておくので（`attitudes`）、背が刃先より深く削ることはありません。
+- `dig` は、刃先を半径 `reach[0]` から `reach[1]` まで、同じ深さで引きます。サイクルごとに `layer` ずつ深くし、`depth` まで掘ります。
+- `curl` は、溝の底で巻き込んでから、まっすぐ上げて溝から出します。旋回はその後です。
+
 `dump_ready` は複数台デモの配車の合図です。`run_site.py` では常に True です。
 
 `cad_backhoe` で3サイクル掘ったときの、段階・各関節の角度・バケットの中の土量です。

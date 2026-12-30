@@ -99,7 +99,7 @@ The T0 terrain turns the height field into a volume ledger. The unit of the ledg
 | `color` | Display of terrain, payload, and rocks (`rendering.shading.terrain_colors` and so on) | Appearance only |
 | `display_stone_diameter` | `backends/wl_visuals.py` (display-only stones on the surface and in the payload, roughness of the payload surface) | Appearance only |
 | `strength` | Digging resistance `wedge`, sliding of the load of a tipped bed (`terrain/bed_flow.py`) | Size of the resistance; tilt at which the load starts to slide, and its speed. `None`: derived from the angle of repose |
-| `firm` | Piles of firm soil (`--pile-soil firm`) | Swell when dug, steepest face, cohesion for the resistance `wedge` |
+| `firm` | Firm soil: piles (`--pile-soil firm`), ground (`--dig-area`) | Swell when dug, steepest face, cohesion for the resistance `wedge` |
 | `grain`, `porosity` | `GrainPool` in `backends/parts/grain_pool.py` (chapter 4) | Whether a rigid grain pool is created; grain shape, size, density, friction, cohesion; volume of one grain |
 
 - The passive earth pressure uses the angle of repose in place of the internal friction angle. The model `simple` contains no cohesion. The model `wedge` uses the friction angles and the cohesion of `strength`, and in firm soil the cohesion of `firm`. The bonds between rigid grains are separate (chapter 4).

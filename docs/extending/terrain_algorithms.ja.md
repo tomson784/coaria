@@ -72,8 +72,10 @@ assert isinstance(my_terrain, TerrainModel)  # members exist (signatures are not
 | `interact(geom, pose, dt)` → `StepReport` | `genesis_wl._terrain_tick`、`genesis_site` の tick、`genesis_fleet` の各道具（どれも `backends/parts/tool.py` の `tool_step` を通る） | 物理の tick ごと（既定 100 Hz） |
 | `relax_local(center, half=3.0)` | 上と同じ。切削・押し出し・こぼれがあった tick だけ | 物理の tick ごと |
 | `relax(iterations=2)` | 全体の緩和 | `terrain_hz`（既定 20 Hz） |
-| `heights_at(x, y)`、`height_at`、`support_plane` | 車輪の支持（`backends/parts/wheel_support.py` の `wheel_support_poses`）、クローラーの当てはめ（`site_unit.SiteUnit.place_base`）、岩の着地 | 物理の tick ごと |
+| `support_heights_at(x, y)`、`support_plane` | 車輪の支持（`backends/parts/wheel_support.py` の `wheel_support_poses`）、クローラーの当てはめ（`site_unit.SiteUnit.place_base`）。地面を掘れる場面では、平らな地面より下を返さない。`HeightfieldTerrain` を継承した地形は `support_heights_at` も引き継ぎ、その中で自分の `heights_at` が使われる。継承しない地形のクラスには、`support_heights_at` も必要 | 物理の tick ごと |
+| `heights_at(x, y)`、`height_at` | 岩の着地、落ちる土 | 物理の tick ごと |
 | `deposit(x, y, volume, radius)` | 岩が地面に戻る、荷台から注ぐ、コンベヤの流れが外れる | 必要なとき |
+| `open_ground(x, y, depth, firm, wall)` | 掘れる地面（`dig_area`、[manual.ja.md](../manual.ja.md) 6.7節）。山より先 | `reset` のとき |
 | `add_pile(...)` | シナリオの初期の山 | `reset` のとき |
 | `fill_polygon` | 積荷の表示（断面） | 表示の周期 |
 | `bucket_capacity` | `interact` の中で使う。バックエンドは直接呼ばない（容量は `StepReport.capacity` で受け取る） | — |
