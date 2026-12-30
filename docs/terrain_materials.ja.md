@@ -68,7 +68,7 @@
 
 ## 1. 材料と粒度
 
-材料は `terrain/heightfield.py:Material`（frozen dataclass）で、フィールドは `name`、`density`（kg/m³、ゆるみ嵩密度、暫定）、`repose_angle_deg`、`cut_resistance`（N/m²）、`fill_resistance`（N/m³）、`color`、`display_stone_diameter`（表示用の石の (min, max) m または None）、`porosity`（既定 0.4）、`grain`（剛体粒プールの `GrainSpec` または None）、`strength`（`SoilStrength`。掘削抵抗 `wedge` の摩擦角と粘着力。または None）、`firm`（`FirmSoil`。掘る前の固い土。または None）です。**含水と粒度分布のフィールドはありません。** 高さ場の斜面には粘着がありません。剛体粒どうしの結合には、別の値があります（`GrainSpec.cohesion`、§4）。
+材料は `terrain/heightfield.py:Material`（frozen dataclass）で、フィールドは `name`、`density`（kg/m³、ゆるみ嵩密度、暫定）、`repose_angle_deg`、`cut_resistance`（N/m²）、`fill_resistance`（N/m³）、`color`、`display_stone_diameter`（表示用の石の (min, max) m または None）、`porosity`（既定 0.4）、`grain`（剛体粒プールの `GrainSpec` または None）、`strength`（`SoilStrength`。掘削抵抗 `wedge` の摩擦角と粘着力。または None）、`firm`（`FirmSoil`。掘る前の固い土。または None）、`grip`（`GripValues`。`--ground-grip soil` で使う車輪と履帯の摩擦。または None）です。**含水と粒度分布のフィールドはありません。** 高さ場の斜面には粘着がありません。剛体粒どうしの結合には、別の値があります（`GrainSpec.cohesion`、§4）。
 
 既定の 3 材料（`heightfield.py:MATERIALS`。コメントには「illustrative values」とある）:
 

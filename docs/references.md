@@ -88,6 +88,10 @@ OPERA stands for Open Platform for Earthwork with Robotics and Autonomy [3]. Ope
 
 - Used in: the swell of firm soil of the material `soil`, 1.25 (algorithms.md §1.12). The table has 1900 to 2020 kg/m³ in place and 1510 to 1600 kg/m³ loose for earth.
 
+**[18]** Table of the coefficient of traction for tires and tracks, in: ENCE 420, lecture notes, chapter 6, PDF. <http://assakkaf.com/Courses/ENCE420/Lectures/Chapter6.pdf>
+
+- Used in: the friction of wheels and tracks with `--ground-grip soil` (manual.md §6.8). COARIA's values come from these notes; the original source of the table was not checked.
+
 ### Signal formats of the machine I/O example
 
 **[14]** Danfoss, "PVE Series 4 for PVG 32/100/120 and PVHC, Technical Information", BC152886484010en-000910, April 2020.
@@ -113,6 +117,7 @@ Details are in [algorithms.md §12](algorithms.md#12-references).
 | Passive earth pressure | [9] | Uses the formula as is. How it is applied to the bucket is COARIA's approximation |
 | Flow of the payload in a tipped bed | [16] | Simplified: only along the bed, one speed per row; the friction angles are not calibrated |
 | Firm soil (`--pile-soil firm`): swell of `soil` | [17] | A typical value. The two heights per cell, the angle and the cohesion are COARIA's own choices, not calibrated |
+| Friction of wheels and tracks by soil (`--ground-grip soil`) | [18] | Typical values: firm ground from the row "dry clay loam", loose `crushed_stone` from "wet sand and gravel". Loose `soil` is assumed, between "wet clay loam" and "loose dry sand". Not calibrated |
 | Cutting resistance and fill resistance | — | COARIA's provisional formula. Neither the FEE ([13]) nor the aggregate rigid body of [1][2] |
 | Soil wedge in front of the tool (`--resistance wedge`) | [13] | Simplified, uncalibrated soil values. In the kinematic motion model the force is only logged. In the dynamic motion model it is available for `cad_wl`, `cad_backhoe`, `cad_backhoe20` and `cad_dozer`, and acts on the machine |
 | Capacity, tool modes, pushing, spillage, wheel support, cohesion between grains | — | COARIA's own approximations (values are provisional) |
