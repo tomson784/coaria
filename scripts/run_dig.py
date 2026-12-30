@@ -25,6 +25,7 @@ from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfi
 from coaria.cli_compat import (
     add_actuators_option,
     add_firm_soil_options,
+    add_ground_grip_option,
     add_relaxation_option,
     add_renamed_option,
     add_render_options,
@@ -150,6 +151,7 @@ add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION, default="dynamic
 add_resistance_option(ap)
 add_relaxation_option(ap)
 add_firm_soil_options(ap)
+add_ground_grip_option(ap)
 add_actuators_option(ap)
 add_config_options(ap)
 args = parse_with_config(ap, "run_dig.py")
@@ -190,7 +192,7 @@ cfg = GenesisWLConfig(model=args.machine, material=args.material, cameras=cams,
                       granular_vis=args.granular_vis, granular_scheme=args.granular_scheme,
                       granular_spawn=args.granular_spawn, motion=args.motion,
                       resistance=args.resistance, relaxation=args.relaxation, pile_soil=args.pile_soil,
-    firm_soil=firm_soil_values(args),
+    firm_soil=firm_soil_values(args), ground_grip=args.ground_grip,
                       actuators=args.actuators,
                       **({"cell": args.cell} if args.cell else {}))
 if args.granular_config:
@@ -310,6 +312,7 @@ report = {
     "cell": cfg.cell,  # T0 heightfield cell (m)
     "resistance": cfg.resistance,  # digging resistance model
     "relaxation": cfg.relaxation, "firm_soil": be.firm_soil_report(),
+    "ground_grip": be.grip_report(),
     # response of the machine to its commands
     "actuators": actuators_table(machine_actuators(cfg.actuators, args.machine)),
     "camera_res": [w, h], "camera_hz": args.camera_hz, "render": args.render,

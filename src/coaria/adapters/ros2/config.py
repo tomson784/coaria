@@ -41,6 +41,7 @@ from coaria.core.naming import (
     BRIDGE_RENDER_MODE_LEGACY,
     BRIDGE_RENDER_MODES,
     LEGACY_MOTION,
+    check_ground_grip,
     check_pile_soil,
     check_relaxation,
     check_resistance,
@@ -185,6 +186,8 @@ class BridgeConfig:
     # firm soil by name (coaria.terrain.heightfield.FirmSoil), None: those of the material
     pile_soil: str = "loose"
     firm_soil: object = None
+    # friction of wheels and tracks (Genesis, dynamic): "fixed" | "soil" (coaria.terrain.grip)
+    ground_grip: str = "fixed"
     # ground that can be dug (Genesis, excavators): x, y, length, width, depth (m); its soil
     dig_area: tuple[float, ...] | None = None
     ground_soil: str = "firm"
@@ -298,6 +301,8 @@ class BridgeConfig:
                          machine=self.model)
         check_relaxation(self.relaxation)
         check_pile_soil(self.pile_soil)
+        check_ground_grip(self.ground_grip, motion="dynamic" if self.backend != "genesis" else
+                          self.motion or resolve_motion(self.model, None))
         check_pile_soil(self.ground_soil, "ground_soil")
         if self.dig_area is not None:
             from coaria.terrain.dig_area import check_dig_area
@@ -554,7 +559,7 @@ def config_from_mapping(values: Mapping[str, object]) -> BridgeConfig:
                    "lidar_objects", "truck", "topic_map", "camera_transport",
                    "camera_encoder", "camera_preset", "camera_timing_log",
                    "scenery_field", "plant", "resistance", "relaxation", "pile_soil",
-                   "ground_soil"):
+                   "ground_soil", "ground_grip"):
             kw[k] = str(v)
         elif k == "dig_area":
             kw[k] = None if v is None or v == "" else tuple(
@@ -606,6 +611,7 @@ def config_file_lines(sim: SimFile, given: Mapping[str, object], cfg: BridgeConf
     resistance = "" if c.resistance == "auto" else f" resistance={c.resistance}"
     resistance += "" if c.relaxation == "isotropic" else f" relaxation={c.relaxation}"
     resistance += "" if c.pile_soil == "loose" else f" pile_soil={c.pile_soil}"
+    resistance += "" if c.ground_grip == "fixed" else f" ground_grip={c.ground_grip}"
     resistance += dig_area_text(c)
     response = machine_actuators(cfg.actuators, cfg.model) if cfg.joint_converter else None
     if response is not None and response.model != NO_RESPONSE:

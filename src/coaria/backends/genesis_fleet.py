@@ -188,6 +188,9 @@ class FleetConfig:
     # no particles). firm_soil: a FirmSoil, or some of its values by name; None: of the material
     pile_soil: str = "loose"
     firm_soil: object = None
+    # friction of the wheels and tracks of the dynamic machines: "fixed" (one value per machine) |
+    # "soil" (from the soil under each of them, `coaria.terrain.grip`; not for every material)
+    ground_grip: str = "fixed"
     # "demo" (default): the loading demo (dig cycles, passes, trucks drive in and out); "idle":
     # every machine stands still (coaria.policies.idle: excavator and loader travel 0, joints
     # held; both trucks start parked at their loading spots and stay; `finished()` stays False)
@@ -442,6 +445,7 @@ class FleetSimulator:
         if self.physical and c.resistance != self._made_resistance:
             raise ValueError(f"FleetConfig.resistance: the machines were made for "
                              f"{self._made_resistance!r}; {c.resistance!r} needs a new simulator")
+        self._world.check_grip(c.ground_grip)
         self.director.reset()
         self._world.new_episode()
         self.clash.reset()
@@ -636,6 +640,11 @@ class FleetSimulator:
     def firm_soil_report(self) -> dict | None:
         """The firm soil since the reset (`terrain.firm.firm_soil_report`). For evaluation only."""
         return self._world.firm_soil_report()
+
+    def grip_report(self) -> dict | None:
+        """The grip of wheels and tracks since the reset (`terrain.grip.grip_report`). For
+        evaluation only."""
+        return self._world.grip_report()
 
     def pool_summary(self) -> dict | None:
         """Grain pool statistics for the run report (None without a pool)."""

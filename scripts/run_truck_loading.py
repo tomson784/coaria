@@ -28,6 +28,7 @@ from coaria.backends.truck_scenario import make_policy, truck_loading_config
 from coaria.cli_compat import (
     add_actuators_option,
     add_firm_soil_options,
+    add_ground_grip_option,
     add_relaxation_option,
     add_renamed_option,
     add_render_options,
@@ -116,6 +117,7 @@ add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION, default="dynamic
 add_resistance_option(ap)
 add_relaxation_option(ap)
 add_firm_soil_options(ap)
+add_ground_grip_option(ap)
 add_actuators_option(ap)
 add_config_options(ap)
 args = parse_with_config(ap, "run_truck_loading.py")
@@ -147,7 +149,7 @@ cfg, params = truck_loading_config(
     render_mode=(args.render if args.render in ("sync", "deferred") else "async"),
     render_wait=args.render != "async-drop", motion=args.motion,
     resistance=args.resistance, relaxation=args.relaxation, pile_soil=args.pile_soil,
-    firm_soil=firm_soil_values(args),
+    firm_soil=firm_soil_values(args), ground_grip=args.ground_grip,
     actuators=args.actuators,
     **({"cell": args.cell} if args.cell else {}))
 if args.no_truck_walls:
@@ -248,6 +250,7 @@ report = {
     "cell": cfg.cell,  # T0 heightfield cell (m)
     "resistance": be.cfg.resistance,  # digging resistance model
     "relaxation": cfg.relaxation, "firm_soil": be.firm_soil_report(),
+    "ground_grip": be.grip_report(),
     # response of the machine to its commands
     "actuators": actuators_table(machine_actuators(cfg.actuators, args.machine)),
     "renderer": args.renderer, "quality": args.quality, "quality_set": args.quality_set,

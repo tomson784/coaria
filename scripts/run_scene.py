@@ -36,6 +36,7 @@ from coaria.cli_compat import (
     add_actuators_option,
     add_dig_area_options,
     add_firm_soil_options,
+    add_ground_grip_option,
     add_lidar_options,
     add_relaxation_option,
     add_render_options,
@@ -101,6 +102,7 @@ ap.add_argument("--cell", type=float, default=0.2, help="T0 heightfield cell (m)
 add_resistance_option(ap)
 add_relaxation_option(ap)
 add_firm_soil_options(ap)
+add_ground_grip_option(ap)
 add_dig_area_options(ap)
 add_actuators_option(ap)
 add_lidar_options(ap)
@@ -132,7 +134,7 @@ cfg = MachineSceneConfig(
     machines=machine_entries(args.machines, args.motion, args.actuators), piles=pile_entries(args.piles),
     material=args.material, cell=args.cell, resistance=args.resistance,
     relaxation=args.relaxation, pile_soil=args.pile_soil,
-    firm_soil=firm_soil_values(args), dig_area=args.dig_area,
+    firm_soil=firm_soil_values(args), ground_grip=args.ground_grip, dig_area=args.dig_area,
     ground_soil=args.ground_soil or "firm", grain_pool=args.grains, **area, out_dir=str(out),
     cameras=cams, camera_res=res, camera_hz=args.camera_hz,
     render_mode=args.render, renderer=args.renderer, render_quality=args.quality,
@@ -211,6 +213,7 @@ report = {
     "material": cfg.material,
     "cell": cfg.cell, "resistance": scene.cfg.resistance,
     "relaxation": cfg.relaxation, "firm_soil": scene.firm_soil_report(),
+    "ground_grip": scene.grip_report(),
     "dig_area": scene.dig_area_report(), "terrain_origin": cfg.terrain_origin, "terrain_size": cfg.terrain_size,
     "machines": {n: {"model": m.model, "motion": m.motion,
                      "actuators": actuators_table(machine_actuators(entries[n].actuators,

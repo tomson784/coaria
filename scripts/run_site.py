@@ -41,6 +41,7 @@ from coaria.cli_compat import (
     add_actuators_option,
     add_dig_area_options,
     add_firm_soil_options,
+    add_ground_grip_option,
     add_relaxation_option,
     add_renamed_option,
     add_render_options,
@@ -162,6 +163,7 @@ add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION, default=None,
 add_resistance_option(ap)
 add_relaxation_option(ap)
 add_firm_soil_options(ap)
+add_ground_grip_option(ap)
 add_dig_area_options(ap)
 add_actuators_option(ap)
 add_config_options(ap)
@@ -191,6 +193,7 @@ gkw = {"material": args.material, "grain_pool": args.grains,
        "granular_psize": args.granular_psize, "granular_grid_density": args.granular_grid_density,
        "motion": args.motion, "resistance": args.resistance, "relaxation": args.relaxation,
        "pile_soil": args.pile_soil, "firm_soil": firm_soil_values(args),
+       "ground_grip": args.ground_grip,
        "dig_area": args.dig_area, "ground_soil": args.ground_soil or "firm",
        "actuators": args.actuators,
        **({"cell": args.cell} if args.cell else {})}
@@ -347,6 +350,7 @@ report = {
     "motion": cfg.motion, "terrain_reaction_fed_back": physical, "cell": cfg.cell,
     "resistance": sim.cfg.resistance,  # digging resistance model
     "relaxation": cfg.relaxation, "firm_soil": sim.firm_soil_report(),
+    "ground_grip": sim.grip_report(),
     "dig_area": sim.dig_area_report(),
     # response of the machine to its commands
     "actuators": actuators_table(machine_actuators(cfg.actuators, args.machine)),

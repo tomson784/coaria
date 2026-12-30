@@ -56,6 +56,7 @@ from typing import Self
 from coaria.cli_compat import (
     add_actuators_option,
     add_firm_soil_options,
+    add_ground_grip_option,
     add_relaxation_option,
     add_renamed_option,
     add_resistance_option,
@@ -173,6 +174,7 @@ class ShmHost:
                                         resistance=cfg.resistance,
                                         relaxation=cfg.relaxation,
                                         pile_soil=cfg.pile_soil, firm_soil=cfg.firm_soil,
+                                        ground_grip=cfg.ground_grip,
                                         actuators=cfg.actuators)
         check_hosted_backend(inner)
         if cfg.joint_converter:  # as SimBridge (topic = the converter's schema)
@@ -723,6 +725,7 @@ def main(argv: list[str] | None = None) -> int:
     add_resistance_option(g)
     add_relaxation_option(g)
     add_firm_soil_options(g)
+    add_ground_grip_option(g)
     add_actuators_option(g)
     p.add_argument("--status-period", type=float, default=1.0)
     p.add_argument("--spin-us", type=float, default=0.0,
@@ -753,7 +756,8 @@ def _config(a: argparse.Namespace) -> BridgeConfig:
                                "joint_converter": a.joint_converter,
                                "motion": a.motion, "resistance": a.resistance,
                                "relaxation": a.relaxation, "pile_soil": a.pile_soil,
-                               "firm_soil": firm_soil_values(a), "actuators": a.actuators,
+                               "firm_soil": firm_soil_values(a),
+                               "ground_grip": a.ground_grip, "actuators": a.actuators,
                                "scenario": a.scenario, "truck": a.truck,
                                "device": a.device, "seed": a.seed,
                                "grain_pool": a.grains,

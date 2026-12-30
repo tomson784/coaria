@@ -17,6 +17,7 @@ from coaria.cli_compat import (
     add_actuators_option,
     add_dig_area_options,
     add_firm_soil_options,
+    add_ground_grip_option,
     add_lidar_options,
     add_relaxation_option,
     add_render_options,
@@ -140,6 +141,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     add_resistance_option(p)
     add_relaxation_option(p)
     add_firm_soil_options(p)
+    add_ground_grip_option(p)
     add_dig_area_options(p)
     add_actuators_option(p)
     p.add_argument("--device", default="cpu", choices=["cpu", "gpu"],
@@ -233,7 +235,8 @@ def scene_from_args(a: argparse.Namespace) -> SceneBackend:
     return make_scene(a.backend, a.machines, a.piles, motion=a.motion, actuators=a.actuators,
                       converters=a.joint_converter, material=a.material,
                       cell=a.cell, resistance=a.resistance, relaxation=a.relaxation,
-                      pile_soil=a.pile_soil, firm_soil=firm_soil_values(a), dig_area=a.dig_area,
+                      pile_soil=a.pile_soil, firm_soil=firm_soil_values(a), ground_grip=a.ground_grip,
+                      dig_area=a.dig_area,
                       ground_soil=a.ground_soil or "firm", grain_pool=a.grains, contacts=False,
                       out_dir="outputs/scene_bridge", **area,
                       lidar_hz=a.lidar_hz, lidar_pattern=a.lidar_pattern,
@@ -253,7 +256,8 @@ def describe(a: argparse.Namespace, scene: SceneBackend) -> list[str]:
     if a.backend == "genesis":
         lines.append(f"material={a.material} cell={a.cell:g} grains={a.grains}"
                      f" resistance={scene.cfg.resistance} relaxation={scene.cfg.relaxation}"
-                     f" pile_soil={scene.cfg.pile_soil}" + dig_area_text(scene.cfg))
+                     f" pile_soil={scene.cfg.pile_soil} ground_grip={scene.cfg.ground_grip}"
+                     + dig_area_text(scene.cfg))
     elif a.cameras or any(m.get("lidars") or m.get("sensor_suite") for m in a.machines):
         lines.append("the mock has no sensors")
     machines: Mapping[str, Any] = scene.machines

@@ -70,6 +70,7 @@ from coaria.backends.site_physical import is_physical_site_machine
 from coaria.backends.site_unit import make_site_unit
 from coaria.core.contracts import ClockDomain, Observation, RobotState, SensorFrame, Stamp
 from coaria.core.naming import (
+    check_ground_grip,
     check_resistance,
     normalize_motion,
     render_fields,
@@ -94,6 +95,7 @@ from coaria.terrain.dig_area import (
     open_dig_area,
 )
 from coaria.terrain.firm import firm_soil_report, scene_firm_soil
+from coaria.terrain.grip import grip_report, scene_grip
 from coaria.terrain.heightfield import MATERIALS, FirmSoil, HeightfieldTerrain
 
 RELAX_HZ = 20  # whole-grid slope relaxation
@@ -148,6 +150,9 @@ class MachineSceneConfig:
     # excavators and dump trucks, no grains (None = 0 then) or particles. ground_soil: "firm" (material "soil") | "loose"
     dig_area: tuple[float, float, float, float, float] | None = None
     ground_soil: str = "firm"
+    # friction of the wheels and tracks of the dynamic machines: "fixed" (one value per machine) |
+    # "soil" (from the soil under each of them, `coaria.terrain.grip`; not for every material)
+    ground_grip: str = "fixed"
     conveyor: ConveyorConfig | None = None  # `parts.conveyor`
     physics_hz: int = 100
     out_dir: str = "outputs"
@@ -420,6 +425,8 @@ class MachineScene:
         if self.n_grains:
             self._grains = self._make_grains()
             self.timing["grains"] = 0.0
+        check_ground_grip(cfg.ground_grip, motion="dynamic" if self._dynamic else "kinematic")
+        scene_grip(self.material, cfg.ground_grip)  # ValueError if it has no values
         self._pour = tuple(self._grains.pour(m) if self._grains else None
                            for m in self._members if m.bed is not None)
         self._particles = None
@@ -504,6 +511,13 @@ class MachineScene:
     def firm_soil_report(self) -> dict | None:
         """The firm soil since the reset (`terrain.firm.firm_soil_report`). For evaluation only."""
         return firm_soil_report(self.terrain, self.firm_start)
+
+    def grip_report(self) -> dict | None:
+        """The grip of wheels and tracks since the reset (`terrain.grip.grip_report`). For
+        evaluation only."""
+        g = getattr(self._physics, "grip", None)
+        return grip_report(scene_grip(self.material, self.cfg.ground_grip),
+                           {} if g is None else g.report())
 
     def _check_rate(self, hz: int) -> None:
         if 1_000_000_000 % hz or hz % RELAX_HZ:
@@ -808,6 +822,10 @@ class MachineScene:
             for m in self._dynamic:
                 m.support(self.terrain)
             t0 = time.perf_counter()
+            if self._physics.grip is not None:
+                self._physics.grip.update(self.terrain)
+                self.timing["terrain"] += time.perf_counter() - t0
+                t0 = time.perf_counter()
             if self._grains is not None:
                 self._grains.before_step()
             if self._particles is not None:

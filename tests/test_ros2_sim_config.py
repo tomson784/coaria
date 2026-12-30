@@ -152,6 +152,7 @@ MAPPED = {
     "method.resistance": ('"wedge"', "resistance", "wedge"),
     "method.relaxation": ('"axis"', "relaxation", "axis"),
     "method.pile_soil": ('"firm"', "pile_soil", "firm"),
+    "method.ground_grip": ('"soil"', "ground_grip", "soil"),
     "method.swell": ("1.3", "firm_soil", {"swell": 1.3}),
     "method.firm_cohesion": ("9.0", "firm_soil", {"cohesion": 9e3}),
     "method.firm_angle": ("70.0", "firm_soil", {"angle_deg": 70.0}),
