@@ -19,6 +19,7 @@ Audience: people who improve the T0 terrain, and people who build T1 (local part
 - [5. Connecting a new implementation](#5-connecting-a-new-implementation)
   - [5.1 How it is connected now](#51-how-it-is-connected-now)
   - [5.2 Example: changing the relaxation method](#52-example-changing-the-relaxation-method)
+  - [5.3 Example: your own digging resistance](#53-example-your-own-digging-resistance)
 - [6. Tests](#6-tests)
 - [7. Checklist](#7-checklist)
 <!-- toc:end -->
@@ -207,6 +208,50 @@ class EightNeighbourTerrain(HeightfieldTerrain):
 ```
 
 This is an example of how to write it. COARIA does not have this class.
+
+### 5.3 Example: your own digging resistance
+
+```python
+import numpy as np
+
+from coaria.terrain.resistance import V_SMOOTH, ResistanceParts, tool_shape
+
+
+class PressureResistance:
+    """Example only: a constant pressure on the cut (not in COARIA, invented value)."""
+
+    name = "pressure"
+    pressure = 100e3  # Pa
+
+    def new_state(self):  # what one tool keeps from tick to tick
+        return None
+
+    def observe(self, terrain, geom, pose):  # before the cut
+        return None
+
+    def force(self, terrain, geom, pose, report, ahead, state, dt):  # after the cut
+        size = self.pressure * geom.width * terrain.depth_filtered  # N
+        v = np.array([*pose.velocity[:2], 0.0])
+        into = pose.rotation[:, 0] * tool_shape(geom).forward  # horizontal, into the opening
+        into = np.array([*into[:2], 0.0]) / max(np.hypot(*into[:2]), 1e-9)
+        return ResistanceParts(cut=-size * v / np.sqrt(v @ v + V_SMOOTH**2),
+                               push=size, forward=into)
+```
+
+What of the result is used depends on the motion model:
+
+| Fields | Used by |
+|---|---|
+| `cut`, `passive` (N, world) | The kinematic motion model: logged as the reaction force, it does not act |
+| `push`, `lift` (N), `forward` (unit vector) | The dynamic motion model: the force on the tool against the motion of the edge. The machine side adds the smoothing near standstill and the limit |
+
+1. **Try it on the terrain alone.** An object can be handed over without registering it: `HeightfieldTerrain(..., resistance=PressureResistance())`. `terrain.last_resistance` has the result after each `interact`.
+2. **Register the name** to choose it with `--resistance pressure`: an entry in `RESISTANCE_MODELS` (`terrain/resistance.py`), in the same order in `DIGGING_RESISTANCES` (`core/naming.py`). The options of the scripts, the configuration files and the ROS bridges take their choices from there.
+3. **Run it in the kinematic motion model** (`--motion kinematic`) and look at the logged force.
+4. **Run it in the dynamic motion model.** Every machine in `DYNAMIC_RESISTANCE_MACHINES` takes it. Compare the work times and look for steps that time out (`phases`, `phase_timeouts` in `report.json`). A resistance that is too large slows the work down.
+
+- Do not change the terrain, the pose or the report in `observe` and `force`. Keep what you need from tick to tick in the object of `new_state`, not in the class: machines can share one model.
+- `auto` goes on choosing between `wedge` and `simple`.
 
 ---
 

@@ -12,7 +12,10 @@
 
 <!-- toc:start -->
 - [1. 文書の一覧](#1-文書の一覧)
-- [2. 何を足すときに、どこを触るか](#2-何を足すときにどこを触るか)
+- [2. どこに手を付けるか](#2-どこに手を付けるか)
+  - [2.1 指令が動きになるまで](#21-指令が動きになるまで)
+  - [2.2 COARIA を変えずにできること](#22-coaria-を変えずにできること)
+  - [2.3 COARIA のソースを変えること](#23-coaria-のソースを変えること)
 - [3. 層と依存の約束](#3-層と依存の約束)
 - [4. 共通の決まり](#4-共通の決まり)
 - [5. 変更したら](#5-変更したら)
@@ -32,6 +35,7 @@
 | [terrain_algorithms.ja.md](terrain_algorithms.ja.md) | 地形のアルゴリズムを足す（バックエンドが使う地形の機能、守る約束、T1 / T2 の進め方、差し替えとテスト） |
 | [policies_and_backends.ja.md](policies_and_backends.ja.md) | 上位の制御とバックエンドを足す（Observation だけを入力にする、`RobotBackend` / `SimulationBackend`、契約テスト） |
 | [control_io.ja.md](control_io.ja.md) | 自分の機械の制御の入出力を書く（2 つの入口と選び方、関節の指令の変換の手順、守る約束） |
+| [actuator_models.ja.md](actuator_models.ja.md) | 油圧・アクチュエータのモデルを書く（遅れ、ポンプを分け合う関節）。サンプル、守る約束、確かめ方 |
 
 ソースの中にも短い説明があります（英語と日本語）。
 
@@ -47,11 +51,57 @@
 
 ---
 
-## 2. 何を足すときに、どこを触るか
+## 2. どこに手を付けるか
+
+### 2.1 指令が動きになるまで
+
+```mermaid
+flowchart LR
+  A["1. 自分の制御<br/>（上位の制御、ROS 2 のノード）"] --> B["2. 変換<br/>自分の信号 → 関節の指令"] --> C["3. 応答<br/>遅れ、油圧"] --> D["4. 関節と車体<br/>剛体か運動学"]
+  D <--> E["5. 土<br/>掘削の力、足元の摩擦"]
+  D --> F["6. センサー<br/>カメラ、LiDAR、エンコーダ"]
+  E --> F
+  F --> A
+```
+
+| 段 | 差し込み口 | 既定 |
+|---|---|---|
+| 1. 自分の制御 | `Policy`、または ROS 2 のノード（[policies_and_backends.ja.md](policies_and_backends.ja.md)、[../ros2.ja.md](../ros2.ja.md)） | 付属の動作 |
+| 2. 変換 | `--joint-converter`、または RAW のプロファイル（[control_io.ja.md](control_io.ja.md)） | なし。関節の指令をそのまま使う |
+| 3. 応答 | `--actuators`（[actuator_models.ja.md](actuator_models.ja.md)） | なし。指令はすぐ効く |
+| 4. 関節と車体 | 機械パッケージ: URDF、関節の速度とトルク、`[dynamic]`（[machine_package_format.ja.md](machine_package_format.ja.md)） | その機械の値 |
+| 5. 土 | 材料、掘削の抵抗、`--ground-grip`（[materials.ja.md](materials.ja.md)、[terrain_algorithms.ja.md](terrain_algorithms.ja.md)） | `soil` か `crushed_stone` |
+| 6. センサー | 機械パッケージの `[cameras]`、`[lidars]`、センサーのセット（[../machine_io.ja.md](../machine_io.ja.md)） | その機械のセンサー |
+
+`cad_wl` のレバーとペダルの指令（`control_mode="machine"`）と、RAW のプロファイルの信号は、3 の代わりに、専用の駆動モデル（エンジン、ポンプ、駆動力）を通ります。ここでは `--actuators` は使えません（[machines.ja.md](machines.ja.md) 6章）。
+
+### 2.2 COARIA を変えずにできること
+
+自分のファイルを書き、オプション、設定ファイル、Python のどれかで指定します。
+
+| やりたいこと | 書くもの | 文書 |
+|---|---|---|
+| **機械** | | |
+| 自分のショベル、ブルドーザー、ホイールローダー、ダンプトラック、独自の機構の機械 | 機械パッケージ: URDF と `coaria_machine.toml`、`COARIA_MACHINE_PATH` | [tutorial_own_machine.ja.md](tutorial_own_machine.ja.md) |
+| 自分の機械にカメラや LiDAR を付ける | パッケージの `[cameras.<name>]`、`[lidars.<name>]` | [machine_package_format.ja.md](machine_package_format.ja.md) 7章 |
+| **指令、油圧、センサー** | | |
+| 自分の指令の信号を使う | 関節の指令の変換（Python のクラス）、または RAW のプロファイル（YAML） | [control_io.ja.md](control_io.ja.md) |
+| 関節の動きに遅れを付ける | `actuators` の TOML ファイル | [../manual.ja.md](../manual.ja.md) 4.6節 |
+| 自分の油圧・アクチュエータのモデル（例: ポンプの共有） | `JointResponse` のクラスと TOML ファイル | [actuator_models.ja.md](actuator_models.ja.md) |
+| レバー指令の `cad_wl` の、エンジン、ポンプ、駆動力の値 | Python で `drive_params=WheelLoaderDriveParams(...)` | [machines.ja.md](machines.ja.md) 6.2節 |
+| エンコーダ、IMU、GNSS の雑音、周期、取り付け位置 | センサーのセット（YAML）、`--sensor-suite` | [../machine_io.ja.md](../machine_io.ja.md) 5章 |
+| **土と場面** | | |
+| 実験用の材料 | Python で `register_material` | [materials.ja.md](materials.ja.md) 2.2節 |
+| 機械と山の配置 | 設定ファイル（`configs/sim/`） | [../manual.ja.md](../manual.ja.md) 4章 |
+| **制御とデータ** | | |
+| 上位の制御（スクリプト、学習済みモデル） | `Policy` の形のクラス | [policies_and_backends.ja.md](policies_and_backends.ja.md) 2章 |
+| ROS 2 から制御する | ブリッジのトピックを使う自分のノード | [../ros2.ja.md](../ros2.ja.md) |
+| 付属の掘削の動作から、LeRobot のデータセットを作る | `scripts/record_dig_episode.py`、`scripts/lerobot_convert.py`。学習したモデルを LeRobot 経由で動かす経路は未実装 | [アダプタの README](../../src/coaria/adapters/README.ja.md) |
+
+### 2.3 COARIA のソースを変えること
 
 | やりたいこと | 触るところ | 文書 |
 |---|---|---|
-| 自分のショベル・ブルドーザー・ホイールローダー・ダンプトラック・独自の機構の機械（コードなし） | 機械パッケージ: URDF と `coaria_machine.toml`、`COARIA_MACHINE_PATH` | tutorial_own_machine.ja.md |
 | ソースツリーの中の新しいホイールローダー | `robots/wheel_loader.py` の `_cad_specs` の `WheelLoaderSpec` | machines.ja.md 2章 |
 | 新しい種類の機械（運動学的な型で動かす） | `robots/site_machines.py`（`SiteMachineSpec`、`ToolSpec`）、`policies/site_scripts.py`、`backends/site_scenarios.py` | machines.ja.md 3章 |
 | 自分の建機モデルを導入する（全体の流れ） | own_machine_models.ja.md の手順 | own_machine_models.ja.md |
@@ -61,12 +111,11 @@
 | 土砂・砕石の材料 | `terrain/heightfield.py` の `MATERIALS`、または `terrain/protocol.py` の `register_material` | materials.ja.md |
 | 道具（バケット・ブレード）と土の扱い | `terrain/heightfield.py` の `BucketGeometry`（`mode`、`heap_factor`、`side_spill_cost`） | materials.ja.md 3章、terrain_algorithms.ja.md 2章 |
 | 地形のアルゴリズム（T0 の改良、T1、T2） | `terrain/`（新しいモジュール）、`terrain/protocol.py` の `TerrainModel` | terrain_algorithms.ja.md |
+| 掘削の抵抗 | `terrain/resistance.py` の `DiggingResistance` と `RESISTANCE_MODELS`、`core/naming.py` の 2 つの名前の一覧 | terrain_algorithms.ja.md 5.3 節 |
 | 上位の制御（スクリプト・学習済みモデル） | `policies/`、`core/interfaces.py` の `Policy` | policies_and_backends.ja.md 2章 |
 | バックエンド（別のシミュレーター、記録の再生） | `backends/`、`core/interfaces.py` の `RobotBackend` / `SimulationBackend` | policies_and_backends.ja.md 3章 |
 | ROS 2 の接続 | `adapters/ros2/`（SIM ブリッジ、追従・計画のノード）、`ros2/coaria_msgs` | [../ros2.ja.md](../ros2.ja.md)、policies_and_backends.ja.md 3.3 節 |
-| 自分の機械の制御の入出力（自分の信号 → 関節の指令、RAW のプロファイル、トピックの対応） | `joint_io/`（変換、サンプル）、機械パッケージの `[control]`、`configs/machine_io/` | control_io.ja.md |
 | 目標値の追従制御 | `control/target_tracking.py`（`TargetTracker`） | [../algorithms.ja.md](../algorithms.ja.md) 11.3 節 |
-| LeRobot の接続 | 未実装（ロードマップ P5） | — |
 
 ---
 

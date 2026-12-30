@@ -71,6 +71,7 @@ Recommended reading order for each goal.
 | [extending/terrain_algorithms.md](extending/terrain_algorithms.md) | Adding terrain algorithms |
 | [extending/policies_and_backends.md](extending/policies_and_backends.md) | Adding policies and backends |
 | [extending/control_io.md](extending/control_io.md) | Writing the control input/output for your own machine |
+| [extending/actuator_models.md](extending/actuator_models.md) | Writing your own hydraulics or actuator model |
 | [../src/coaria/adapters/README.md](../src/coaria/adapters/README.md), [../src/coaria/terrain/README.md](../src/coaria/terrain/README.md) | Module lists of the adapters and the terrain package |
 | [../CONTRIBUTING.md](../CONTRIBUTING.md) | How to contribute (tests, ruff, design decisions, rules to follow) |
 

@@ -19,6 +19,7 @@
 - [5. 新しい実装をつなぐ](#5-新しい実装をつなぐ)
   - [5.1 いまのつなぎ方](#51-いまのつなぎ方)
   - [5.2 例: 緩和のやり方を変える](#52-例-緩和のやり方を変える)
+  - [5.3 例: 自分の掘削の抵抗を書く](#53-例-自分の掘削の抵抗を書く)
 - [6. テスト](#6-テスト)
 - [7. チェックリスト](#7-チェックリスト)
 <!-- toc:end -->
@@ -207,6 +208,50 @@ class EightNeighbourTerrain(HeightfieldTerrain):
 ```
 
 これは書き方の例です。COARIA にこのクラスはありません。
+
+### 5.3 例: 自分の掘削の抵抗を書く
+
+```python
+import numpy as np
+
+from coaria.terrain.resistance import V_SMOOTH, ResistanceParts, tool_shape
+
+
+class PressureResistance:
+    """Example only: a constant pressure on the cut (not in COARIA, invented value)."""
+
+    name = "pressure"
+    pressure = 100e3  # Pa
+
+    def new_state(self):  # what one tool keeps from tick to tick
+        return None
+
+    def observe(self, terrain, geom, pose):  # before the cut
+        return None
+
+    def force(self, terrain, geom, pose, report, ahead, state, dt):  # after the cut
+        size = self.pressure * geom.width * terrain.depth_filtered  # N
+        v = np.array([*pose.velocity[:2], 0.0])
+        into = pose.rotation[:, 0] * tool_shape(geom).forward  # horizontal, into the opening
+        into = np.array([*into[:2], 0.0]) / max(np.hypot(*into[:2]), 1e-9)
+        return ResistanceParts(cut=-size * v / np.sqrt(v @ v + V_SMOOTH**2),
+                               push=size, forward=into)
+```
+
+結果のどこが使われるかは、運動モデルで違います。
+
+| 項目 | 使うところ |
+|---|---|
+| `cut`、`passive`（N、ワールド座標） | 運動学的な型。反力として記録するだけで、機械には加わらない |
+| `push`、`lift`（N）、`forward`（単位ベクトル） | 動力学的な型。刃先の動きに逆らう力として、道具に加わる。止まる直前の平滑化と上限は、機械の側で付ける |
+
+1. **地形だけで試す。** 登録しなくても、`HeightfieldTerrain(..., resistance=PressureResistance())` とオブジェクトを渡せます。`interact` のたびに、結果が `terrain.last_resistance` に入ります。
+2. **名前を登録する。** `--resistance pressure` で選べるようにします。`RESISTANCE_MODELS`（`terrain/resistance.py`）と `DIGGING_RESISTANCES`（`core/naming.py`）に、同じ順で足します。スクリプトのオプション、設定ファイル、ROS ブリッジの選択肢は、ここから決まります。
+3. **運動学的な型で動かす**（`--motion kinematic`）。記録された力を見ます。
+4. **動力学的な型で動かす。** `DYNAMIC_RESISTANCE_MACHINES` にある機械で使えます。作業の時間を比べ、時間切れの段階がないかを見ます（`report.json` の `phases`、`phase_timeouts`）。抵抗が大きすぎると、作業が遅くなります。
+
+- `observe` と `force` の中で、地形、姿勢、レポートを変えてはいけません。tick をまたいで使う値は、クラスではなく `new_state` のオブジェクトに入れます。1 つのモデルを、複数の機械で使うことがあるためです。
+- `auto` は、これまでどおり `wedge` か `simple` を選びます。
 
 ---
 

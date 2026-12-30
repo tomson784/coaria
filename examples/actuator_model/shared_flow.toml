@@ -1,0 +1,9 @@
+# Sample settings of shared_flow.py for an excavator. All values are invented.
+model = "shared_flow.py:SharedFlow"   # path relative to this file
+
+[channels]                            # each joint for itself, as in configs/actuators/
+default = { deadtime_s = 0.1, tau_s = 0.1 }
+
+[params]
+flow = 1.5
+use = { boom = 1.0, arm = 0.8, bucket = 0.6, swing = 0.5 }
