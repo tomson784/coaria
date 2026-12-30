@@ -411,7 +411,7 @@ io = MachineIoBackend(inner, profile, suite, check_binding=False)          # 結
 
 ### 4.8 関節レベルの指令のセンサーセット（`cad_backhoe_basic` など）
 
-関節レベルの指令で動かす機械（cad_backhoe、cad_backhoe20、cad_dozer、cad_truck。動力学的な型・運動学的な型の両方）には RAW プロファイルがない。センサーセットだけを `SensorSuiteBackend` で足す（指令はそのまま内側へ、§1 の RAW の層はない）。セットの先頭に `suite.machine` を書き、リンク・関節は URDF の名前（カメラ・LiDAR の外部パラメータの親、ブリッジの joint_states と同じ）で書く。機械パッケージの機械も同じ形で使える。パッケージの `[control] suites` に書いたセンサーセットは、その ID で `find_suite` と `--sensor-suite <id>/<version>` に渡せる（[extending/machine_package_format.ja.md](extending/machine_package_format.ja.md#11-control) §11）。
+関節レベルの指令で動かす機械（cad_backhoe、cad_backhoe20、cad_dozer、cad_truck。動力学的な型・運動学的な型の両方）には RAW プロファイルがない。センサーセットだけを `SensorSuiteBackend` で足す（指令はそのまま内側へ、§1 の RAW の層はない）。セットの先頭に `suite.machine` を書き、リンク・関節は URDF の名前（カメラ・LiDAR の外部パラメータの親、ブリッジの joint_states と同じ）で書く。機械パッケージの機械も同じ形で使える。パッケージの `[control] suites` に書いたセンサーセットは、その ID で `find_suite` と `--sensor-suite <id>/<version>` に渡せる（[extending/machine_package_format.ja.md](extending/machine_package_format.ja.md#11-controlactuators) §11）。
 
 | セット | 機械 | センサー（暫定の例、公開の CAD のメッシュの範囲から） |
 |---|---|---|
@@ -497,7 +497,7 @@ sensors:
     params: {wheels: all}                            # all（全輪の平均の周速 m/s。front / rear は未実装でエラー）
 ```
 
-- `suite.machine`（任意、既定 `wheel_loader`）: どの機械のリンク・関節の名前で書くか。`cad_backhoe`、`cad_backhoe20`、`cad_dozer`、`cad_truck` は URDF の名前（§4.8）。機械パッケージの名前も書ける（そのパッケージの URDF のリンク・関節の名前。ホイールローダーのパッケージは `wheel_loader` と同じ論理名。[extending/machine_package_format.ja.md](extending/machine_package_format.ja.md#11-control) §11）。プロファイル（`bind`）は `wheel_loader` のセットだけと結ぶ。
+- `suite.machine`（任意、既定 `wheel_loader`）: どの機械のリンク・関節の名前で書くか。`cad_backhoe`、`cad_backhoe20`、`cad_dozer`、`cad_truck` は URDF の名前（§4.8）。機械パッケージの名前も書ける（そのパッケージの URDF のリンク・関節の名前。ホイールローダーのパッケージは `wheel_loader` と同じ論理名。[extending/machine_package_format.ja.md](extending/machine_package_format.ja.md#11-controlactuators) §11）。プロファイル（`bind`）は `wheel_loader` のセットだけと結ぶ。
 - `mount.link` は論理名（ホイールローダー: `rear_body`、`front_body`、`boom`、`bucket`）。読み込んだモデルのリンクに実行時に対応づける（モデルにない名前は接続時にエラー）。座標は REP-103（x 前、y 左、z 上）、quaternion は xyzw。
 - 論理リンクの原点: `rear_body` = 後車軸の中央の真下の地面の点（向きは後車体）、`front_body` = 屈曲の関節（ヒンジ）、`boom` = ブームのピン、`bucket` = バケットのピン。Genesis ではモデルの関節からリンクをたどって対応づける（`rear_body` は屈曲の関節の親リンク。後車軸の位置は reset 時の後輪の中心から車輪半径を引いて求める）。Mock は同じ定義の近似（平地 z = 0）。
 - `type` と出力の中身（Core の `SensorFrame.payload`、`encoding`）:

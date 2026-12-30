@@ -1,0 +1,9 @@
+# Response of cad_dozer to its commands: published or assumed values, none measured on this machine.
+# Use: --actuators configs/actuators/cad_dozer.toml   (keys: docs/manual.md, "Response to commands")
+#
+# [1] US patent 11898321 B2, background section: a delay of about 0.1 to 0.3 s in conventional
+#     blade control systems. A statement, not a measurement.
+[channels]
+lift   = { deadtime_s = 0.1, tau_s = 0.1 }   # sum within [1]; the split is assumed
+tilt   = { deadtime_s = 0.1, tau_s = 0.1 }   # sum within [1]; the split is assumed
+travel = { deadtime_s = 0.2, tau_s = 0.3 }   # assumed

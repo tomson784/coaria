@@ -2,8 +2,9 @@
 
 One folder per episode:
 
-- `meta.json`: format, machine, command schema, fps, task text, names and units of the columns,
-  cameras (size, optional static calibration);
+- `meta.json`: format, machine, command schema, response of the machine to its commands
+  (`actuators`), fps, task text, names and units of the columns, cameras (size, optional static
+  calibration);
 - `steps.npz`: one row per control period: `state` (the feedback of the joint command schema:
   what joint and wheel encoders report), `action` (the command computed from that observation),
   `stamp_ns` (of the observation) and `<camera>_stamp_ns` (acquisition of its image);
@@ -22,7 +23,9 @@ from pathlib import Path
 
 import numpy as np
 
+from coaria.core.actuator_table import actuators_table
 from coaria.core.contracts import INTERFACE_VERSION, Observation
+from coaria.core.joint_response import NO_RESPONSE, ActuatorConfig
 from coaria.core.machine import MachineCommand, MachineSchema
 
 FORMAT = "coaria-episode/0.1"
@@ -32,9 +35,11 @@ CAMERA_PREFIX = "camera_"
 class EpisodeRecorder:
     """`add(obs, cmd)` once per control period with the command computed from `obs`, then
     `close()`. `cameras`: names without the `camera_` prefix. An image may be at most
-    `max_image_age_ns` older than its observation (0: rendered at the same tick)."""
+    `max_image_age_ns` older than its observation (0: rendered at the same tick). `actuators`:
+    the response that the machine ran with (`machines.package.machine_actuators`)."""
 
     def __init__(self, out: Path, schema: MachineSchema, *, machine: str, fps: int, task: str,
+                 actuators: ActuatorConfig,
                  cameras: tuple[str, ...] = (), max_image_age_ns: int = 0,
                  calibration: dict | None = None) -> None:
         if fps < 1 or 1_000_000_000 % fps:
@@ -48,6 +53,7 @@ class EpisodeRecorder:
         self.schema, self.machine, self.fps, self.task = schema, machine, fps, task
         self.cameras, self.max_age = tuple(cameras), max_image_age_ns
         self.calibration = calibration or {}
+        self.actuators = actuators_table(actuators)
         self.period_ns = 1_000_000_000 // fps
         self._epoch: tuple | None = None
         self._state: list[tuple] = []
@@ -109,7 +115,7 @@ class EpisodeRecorder:
         if result is not None:
             (self.out / "result.json").write_text(json.dumps(result, indent=1))
         meta = {"format": FORMAT, "interface": INTERFACE_VERSION, "machine": self.machine,
-                "schema": S.id, "fps": self.fps, "steps": len(self), "task": self.task,
+                "schema": S.id, "actuators": self.actuators, "fps": self.fps, "steps": len(self), "task": self.task,
                 "state": [{"name": c.name, "unit": c.unit} for c in S.outputs],
                 "action": [{"name": c.name, "unit": c.unit, "low": c.lo, "high": c.hi}
                            for c in S.inputs],
@@ -126,6 +132,7 @@ def load_episode(folder: Path) -> tuple[dict, dict[str, np.ndarray], dict[str, n
     meta = json.loads((folder / "meta.json").read_text())
     if meta["format"] != FORMAT:
         raise ValueError(f"{folder}: format {meta['format']!r}, expected {FORMAT!r}")
+    meta.setdefault("actuators", {"model": NO_RESPONSE})  # recorded without a response
     with np.load(folder / "steps.npz") as z:
         cols = {k: z[k] for k in z.files}
     n = meta["steps"]

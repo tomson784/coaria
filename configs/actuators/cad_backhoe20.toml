@@ -1,0 +1,17 @@
+# Response of cad_backhoe20 to its commands: published or assumed values, none measured on this machine.
+# Use: --actuators configs/actuators/cad_backhoe20.toml   (keys: docs/manual.md, "Response to commands")
+#
+# The work joints have a dead time only: in the dynamic motion model the change of their speeds is
+# limited already.
+#
+# [1] Yamamoto et al., A Position Controller for Hydraulic Excavators With Deadtime and Regenerative
+#     Pipelines, IEEE T-ASE 22, 2025. 13 t class, dead times read from graphs by the authors:
+#     boom 0.15 and 0.25 s, arm 0.35 and 0.6 s.
+# [2] Yamamoto et al., A Sliding-Mode Set-Point Position Controller for Hydraulic Excavators,
+#     IEEE Access 9, 2021. Setting of a simulation, not a measurement: swing 0.3 s.
+[channels]
+boom   = { deadtime_s = 0.2 }                # middle of [1]
+arm    = { deadtime_s = 0.35 }               # smaller value of [1]
+bucket = { deadtime_s = 0.2 }                # assumed, as the boom
+swing  = { deadtime_s = 0.3 }                # [2]
+travel = { deadtime_s = 0.2, tau_s = 0.2 }   # assumed

@@ -197,6 +197,9 @@ class SiteConfig:
     # visual triangle meshes the renderer draws, posed with the display linkage, cylinders and
     # rods included; and the vessel load of cad_truck)
     lidar_objects: str = "off"
+    # response to the commands (coaria.core.joint_response): "none" = at once, a model name or an
+    # ActuatorConfig; None: that of the machine package, else "none". Read when the machine is made
+    actuators: object = None
 
     def __post_init__(self) -> None:
         if self.motion is None:

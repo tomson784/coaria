@@ -139,6 +139,7 @@ from coaria.core.contracts import (
     SensorFrame,
     Stamp,
 )
+from coaria.core.joint_response import NO_RESPONSE, actuator_config
 from coaria.core.machine import (
     WHEEL_LOADER_SCHEMA,
     MachineCommand,
@@ -340,6 +341,10 @@ class GenesisWLConfig:
     # grains as spheres) | "all" (scene + the machine's own links as the visual triangle meshes
     # the renderer draws, cylinders and rods included)
     lidar_objects: str = "off"
+    # response to the commands (coaria.core.joint_response): "none" = at once, a model name or an
+    # ActuatorConfig; None: that of the machine package, else "none". Read when the machine is made. Not in control mode "machine", whose
+    # drive model has its own response
+    actuators: object = None
 
 
 GRANULAR_KINDS = ("t0", "mpm", "pbd")
@@ -527,6 +532,7 @@ class GenesisWheelLoaderBackend(SensorHandover):
         if motion != self.cfg.motion:
             self.cfg = replace(self.cfg, motion=motion)
         self.kinematic = motion == "kinematic"
+        self._refuse_second_response(self.cfg.control_mode)
         self._resolve_resistance()
         check_resistance(self.cfg.resistance, motion, "GenesisWLConfig.resistance",
                          self.cfg.model)
@@ -624,8 +630,8 @@ class GenesisWheelLoaderBackend(SensorHandover):
             c = self.cfg
             self.unit = KinematicLoader(KinematicLoaderConfig(
                 model=c.model, max_speed=c.max_speed, steer_rate=c.steer_rate,
-                boom_rate=c.boom_rate, bucket_rate=c.bucket_rate), self.material,
-                Path(c.out_dir))
+                boom_rate=c.boom_rate, bucket_rate=c.bucket_rate, actuators=c.actuators),
+                self.material, Path(c.out_dir))
             self.timing["machine"] = 0.0  # kinematic integration and axle placement
             self.proxy_log = {"tool_jumps": 0, "carried": 0}
         self._kin = self.unit if self.kinematic else None
@@ -943,6 +949,7 @@ class GenesisWheelLoaderBackend(SensorHandover):
         if self.kinematic:
             raise ValueError("motion='kinematic' takes the 4-value Action only "
                              "(docs/dynamics_scope.md)")
+        self._refuse_second_response(mode)
         self.control_mode = mode
         self.schema = self.joint_schema if mode == "joint" else WHEEL_LOADER_SCHEMA
         self._action = None
@@ -950,6 +957,12 @@ class GenesisWheelLoaderBackend(SensorHandover):
         if self._built:
             self.unit.hold_here()
             self.unit.configure(mode)
+
+    def _refuse_second_response(self, mode: str) -> None:
+        """ValueError for `cfg.actuators` in control mode "machine"."""
+        if mode == "machine" and actuator_config(self.cfg.actuators).model != NO_RESPONSE:
+            raise ValueError("actuators: the drive model of control mode 'machine' has its own "
+                             "response (engine, valves); use mode 'action' or 'joint'")
 
     def _reset_machine(self) -> None:
         self._commands = CommandSlot(self.schema)  # of the control mode's schema
@@ -1184,8 +1197,8 @@ class GenesisWheelLoaderBackend(SensorHandover):
 
     def _apply_joint(self, dt: float) -> None:
         """One control tick of the joint-level path."""
-        self._commands.take(self._stamp())
-        self.targets_log = self.unit.apply_joint(self._commands.applied, dt)
+        valid = self._commands.take(self._stamp())
+        self.targets_log = self.unit.apply_joint(self._commands.applied, dt, hold=not valid)
 
     def _bucket_pose(self) -> BucketPose:
         if self.kinematic:

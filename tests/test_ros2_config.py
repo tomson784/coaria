@@ -666,6 +666,12 @@ SITE_ARGV = ["--backend", "genesis", "--model", "cad_backhoe",
 WL_ARGV = ["--backend", "genesis", "--model", "cad_wl"]
 
 
+def test_host_cli_actuators(monkeypatch):
+    rc, cfg = _host_cli(monkeypatch, SITE_ARGV + ["--actuators", "0.1,0.2"])
+    assert rc == 0 and cfg.actuators.channels["default"].tau_s == 0.2
+    assert _host_cli(monkeypatch, SITE_ARGV)[1].actuators is None
+
+
 def test_host_cli_motion_and_its_old_spellings(monkeypatch, capsys):
     for argv, want, warn in (
             (SITE_ARGV, None, ""),

@@ -1,0 +1,5 @@
+# Response of cad_truck to its commands: assumed values, no published ones were found.
+# Use: --actuators configs/actuators/cad_truck.toml   (keys: docs/manual.md, "Response to commands")
+[channels]
+vessel = { deadtime_s = 0.2, tau_s = 0.1 }   # assumed
+travel = { deadtime_s = 0.2, tau_s = 0.3 }   # assumed

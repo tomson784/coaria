@@ -360,3 +360,33 @@ def test_edge_off_the_tool_outline_is_an_error(monkeypatch, tmp_path):
     from coaria.robots.site_machines import site_machine
     with pytest.raises(ValueError, match=r"tool.edge_xz .* off the tool outline .*corners"):
         site_machine(NAME)
+
+
+# ---------------------------------------------------------- response to the commands
+LAG = """
+[actuators.channels]
+default = { deadtime_s = 0.1 }
+boom_joint_name = { tau_s = 0.2 }
+"""
+
+
+def test_actuators_of_the_package_are_the_default_of_its_machine(tmp_path, monkeypatch):
+    boom = P.load_package(SAMPLE).joints["boom"]
+    d = _copy(tmp_path, edit=lambda t: t + LAG.replace("boom_joint_name", boom))
+    pkg = P.load_package(d)
+    assert pkg.actuators.model == "per_joint" and list(pkg.actuators.channels) == ["default", boom]
+    assert P.load_package(SAMPLE).actuators is None
+    monkeypatch.setenv(P.ENV_VAR, str(d))
+    assert P.machine_actuators(None, NAME) == pkg.actuators
+    assert P.machine_actuators("none", NAME).model == "none"  # an explicit setting wins
+    assert P.machine_actuators(None, "cad_wl").model == "none"
+
+
+@pytest.mark.parametrize("extra, message", [
+    ("[actuators.channels]\nblade = { tau_s = 0.1 }", "actuators.channels: no channel 'blade'"),
+    ("[actuators.channels]\nboom = { tau = 0.1 }", "actuators.channels.boom: unknown key 'tau'"),
+    ("[actuators]\nmodel = 'fast'", "actuators: unknown actuator model 'fast'")])
+def test_actuators_errors_name_the_key(tmp_path, extra, message):
+    with pytest.raises(P.PackageError, match=message) as e:
+        P.load_package(_copy(tmp_path, edit=lambda t: f"{t}\n{extra}\n"))
+    assert P.MANIFEST in str(e.value)

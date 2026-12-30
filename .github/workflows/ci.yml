@@ -65,6 +65,7 @@ jobs:
           tests/test_gt_isolation.py
           tests/test_idle_policy.py
           tests/test_joint_command.py
+          tests/test_joint_response.py
           tests/test_local_models.py
           tests/test_machine_contract.py
           tests/test_machine_io_intent_book.py

@@ -105,7 +105,7 @@ RMW_IMPLEMENTATION=rmw_cyclonedds_cpp python3 -m coaria.adapters.ros2.bridge
 | `--tick-profile` | | Measurement only (opt-in): adds the time per tick of the backend timer to `bridge_status` and prints a `tick_profile` line on stop. In realtime, also the delay from each tick's deadline and its breakdown (§16.7.2). Rejected with `--frontend cpp` |
 | `--no-lockstep-prepare` | | lockstep: do not run the terrain work of the next tick ahead after the response (by default it runs; only effective for Genesis; §12.10) |
 | `--config` | | Configuration file of the simulator (§12.1) |
-| `--model`, `--motion`, `--resistance`, `--relaxation`, `--material`, `--scenario`, `--truck`, `--device`, `--seed`, `--grains`, `--field`, `--no-scenery`, `--plant`, `--cell` | | Genesis only (§12, §15.1). The Mock computes no digging force, but refuses `wedge` for the same machines and motion models as the Genesis backend. |
+| `--model`, `--motion`, `--resistance`, `--relaxation`, `--actuators`, `--material`, `--scenario`, `--truck`, `--device`, `--seed`, `--grains`, `--field`, `--no-scenery`, `--plant`, `--cell` | | Genesis only (§12, §15.1). The Mock computes no digging force, but refuses `wedge` for the same machines and motion models as the Genesis backend. |
 
 ## 3. Topics and services
 
@@ -411,6 +411,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_wl --scenar
 | `--motion` | `dynamic` | Motion model: `kinematic` or `dynamic` (§16.6). The wheel loader takes `dynamic` only: `--motion kinematic` is rejected (the kinematic wheel loader takes the 4-value `Action` only) |
 | `--resistance` | `auto` | Digging resistance model: `auto`, `simple`, or `wedge`. `auto` is `wedge` where its force acts on the machine, else `simple`. In the kinematic motion model the force of `wedge` is only logged. In the dynamic motion model `wedge` is available for `cad_wl`, `cad_backhoe`, `cad_backhoe20` and `cad_dozer`, and acts on the machine. The wheel loader is always dynamic here, so the force acts on it. The parts of the force are not published. The same option exists in `shm_host` (`--frontend cpp`) |
 | `--relaxation` | `isotropic` | How slopes steeper than the angle of repose collapse: `isotropic` or `axis` ([algorithms.md](algorithms.md) §1.8). The same option exists in `shm_host` |
+| `--actuators` | None | Response of the machine to its joint commands: `none`, `DEADTIME,TAU` (s) or a `.toml` file ([manual.md](manual.md) §4.6). For `cad_wl` it needs `--joint-converter`: the lever commands have a drive model with its own response, so a start with both is refused. The same option exists in `shm_host` |
 | `--field`, `--no-scenery` | `pit`, scenery drawn | Background field (`pit`, `river`); do not draw the scenery |
 | `--plant` | `field` | Wheel loaders only: `field` (the plant of the field) or `cad` (the conveyor of `assets/models`) |
 | `--cell` | 0.1 | Terrain grid (m) |
@@ -1744,7 +1745,7 @@ python3 -m coaria.adapters.ros2.scene_bridge --config configs/sim/free_scene.tom
 python3 -m coaria.adapters.ros2.scene_bridge --config configs/sim/free_scene.toml --mode ros2_lockstep
 ```
 
-- `--motion`, `--resistance`, `--relaxation`, `--material`, `--grains`, `--cell` and `--machine-file` override the file. The dynamic motion model is the default.
+- `--motion`, `--resistance`, `--relaxation`, `--actuators`, `--material`, `--grains`, `--cell` and `--machine-file` override the file. The dynamic motion model is the default.
 - `--backend mock` keeps the names of the machines but has no physics: two joints and two drives each.
 - `[run]` and `args` of the file are skipped with one line, without cameras and viewer also `world.field`, `world.scenery` and `[render]`.
 - `--rtf`, `--no-clock`, `--no-joint-states` and `--status-period` are as in the bridge of one machine.

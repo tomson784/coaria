@@ -36,6 +36,7 @@ from coaria.adapters.ros2.backend import (
     resolve_truck,
 )
 from coaria.cli_compat import old_spelling_used
+from coaria.core.joint_response import NO_RESPONSE
 from coaria.core.naming import (
     BRIDGE_RENDER_MODE_LEGACY,
     BRIDGE_RENDER_MODES,
@@ -47,6 +48,7 @@ from coaria.core.naming import (
     take_renamed,
     warn_renamed,
 )
+from coaria.machines.package import machine_actuators
 from coaria.sim_config import DIG, SITE, TRUCK, SimFile, not_in_bridge
 
 DEFAULT_SIM_DOMAIN_IDS = "42"
@@ -178,6 +180,10 @@ class BridgeConfig:
     resistance: str = "auto"
     # how slopes slump (Genesis): "axis" | "isotropic"
     relaxation: str = "isotropic"
+    # response of the machine to its joint commands (Genesis; coaria.core.joint_response): None
+    # (that of the machine package, else "none"), a model name or an ActuatorConfig. Not with the
+    # lever commands of the wheel loader: their drive model has its own response
+    actuators: object = None
     # cameras: opt-in; none by default (the no-sensor bridge is unchanged)
     cameras: tuple[str, ...] = ()  # e.g. ("ego",); Genesis: CAMERA_PRESETS; Mock: synthetic
     camera_res: tuple[int, int] = (640, 360)  # (width, height)
@@ -536,6 +542,8 @@ def config_from_mapping(values: Mapping[str, object]) -> BridgeConfig:
                    "camera_encoder", "camera_preset", "camera_timing_log",
                    "scenery_field", "plant", "resistance", "relaxation"):
             kw[k] = str(v)
+        elif k == "actuators":
+            kw[k] = v
         else:
             raise ValueError(f"unknown bridge option {k!r}")
     if "model" not in kw and kw.get("scenario") == "truck_loading":
@@ -572,6 +580,9 @@ def config_file_lines(sim: SimFile, given: Mapping[str, object], cfg: BridgeConf
     scenario = "" if site else f" scenario={cfg.scenario}"
     resistance = "" if c.resistance == "auto" else f" resistance={c.resistance}"
     resistance += "" if c.relaxation == "isotropic" else f" relaxation={c.relaxation}"
+    response = machine_actuators(cfg.actuators, cfg.model) if cfg.joint_converter else None
+    if response is not None and response.model != NO_RESPONSE:
+        resistance += f" actuators={response.model}"
     lines.append(f"model={cfg.model} namespace=/{cfg.machine}{scenario}{truck} "
                  f"motion={c.motion}{resistance} material={c.material} field={c.scenery_field} "
                  f"scenery={'on' if c.scenery else 'off'}{plant} cell={c.cell:g} "

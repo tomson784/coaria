@@ -43,6 +43,9 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from coaria.core.actuator_table import actuators_from_table
+from coaria.core.joint_response import DEFAULT_KEY, TRAVEL, ActuatorConfig, actuator_config
+
 ENV_VAR = "COARIA_MACHINE_PATH"
 MANIFEST = "coaria_machine.toml"
 FORMAT = 2  # the newest format
@@ -104,6 +107,8 @@ class MachinePackage:
     # custom kind: role -> {"mode", "effort", "positive"} and [locomotion]
     drive: dict = field(default_factory=dict)
     locomotion: dict = field(default_factory=dict)
+    # [actuators]: response to the commands; None: none is given
+    actuators: ActuatorConfig | None = None
 
     def drive_mode(self, role: str) -> str:
         """Drive mode of a role's joint ("velocity" for every built-in kind)."""
@@ -635,6 +640,34 @@ def _demo(t: _T | None, kind: str, roles: tuple) -> dict:
 
 
 # ------------------------------------------------------------------------------ loading
+def _actuators(top: _T, base: Path, roles: tuple, joints: dict, wheels: tuple
+               ) -> ActuatorConfig | None:
+    """[actuators]: the table of `coaria.core.actuator_table`."""
+    if not top.has("actuators"):
+        return None
+    try:
+        out = actuators_from_table(top.raw("actuators"), top.where("actuators"), base)
+    except ValueError as e:
+        raise PackageError(str(e)) from None
+    if clash := {DEFAULT_KEY, TRAVEL} & set(roles):
+        raise PackageError(f"{top.where('actuators')}: the role names {sorted(clash)} have another "
+                           "meaning here; rename the roles")
+    known = (DEFAULT_KEY, TRAVEL, *roles, *joints.values(), *wheels)
+    for key in out.channels:
+        if key not in known:
+            raise PackageError(f"{top.where('actuators')}.channels: no channel {key!r} (one of "
+                               f"{', '.join(dict.fromkeys(known))})")
+    return out
+
+
+def machine_actuators(value: object, model: str) -> ActuatorConfig:
+    """The response of the machine `model` to its commands: the setting `value` (a model name or
+    an `ActuatorConfig`), None: that of its machine package, else "none"."""
+    if value is None and (pkg := find(model)) is not None and pkg.actuators is not None:
+        return pkg.actuators
+    return actuator_config(value)
+
+
 def load_package(path: str | Path) -> MachinePackage:
     """Read and validate one package (`path`: the manifest or the package directory)."""
     p = Path(path).expanduser()
@@ -751,6 +784,8 @@ def load_package(path: str | Path) -> MachinePackage:
             converter = f"{_rel_file(ct, 'converter', base, file, '.py')}:{attr}"
         suites = tuple(_rel_file(ct, "suites", base, s, ".yaml") for s in ct.strs("suites"))
         ct.done()
+    actuators = _actuators(top, base, roles, joints,
+                           wheels if kind == "wheel_loader" else ())
     gt = top.table("granular")
     if gt is not None:
         granular = gt.bool("particles", True)
@@ -764,7 +799,7 @@ def load_package(path: str | Path) -> MachinePackage:
     top.done()
     return MachinePackage(name, kind, base, src, urdf, note, model, joints, joint_speed,
                           travel, body_link, tool, cameras, lidars, dynamic, demo, converter,
-                          suites, granular, wheels, bed, fmt, drive, locomotion)
+                          suites, granular, wheels, bed, fmt, drive, locomotion, actuators)
 
 
 def _entries(value: str) -> list[Path]:
@@ -870,4 +905,5 @@ def apply_machine_files(ap, args) -> None:
 __all__ = ["CRAWLER_KINDS", "CUSTOM", "DRIVE_MODES", "ENV_VAR", "FORMAT", "FORMATS", "KINDS",
            "LOCOMOTION", "MANIFEST", "ROLES", "SITE_KINDS",
            "MachinePackage", "PackageError", "add_machine_file", "add_machine_file_option",
-           "apply_machine_files", "find", "find_kind", "kind_of", "load_package", "packages"]
+           "apply_machine_files", "find", "find_kind", "kind_of", "load_package",
+           "machine_actuators", "packages"]

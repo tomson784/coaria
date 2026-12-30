@@ -533,3 +533,36 @@ def test_unknown_camera_lists_the_fixed_views(monkeypatch, tmp_path, capsys):
     err = _exit(monkeypatch, tmp_path, capsys, path)
     names = err.split("choose from ")[1].strip().split(", ")
     assert {"truck_side", "bed", "ego"} <= set(names) and len(names) == len(set(names))
+
+
+@pytest.mark.parametrize("script, args", [
+    (S.DIG, ()), (S.SITE, ()), (S.TRUCK, ()), (S.FLEET, ())])
+def test_typed_actuators_reach_the_simulator(monkeypatch, tmp_path, script, args):
+    pytest.importorskip("genesis")
+    got = _run(monkeypatch, tmp_path, script, "--actuators", "0.1,0.25", *args)["cfg"]
+    assert got.count("tau_s=0.25") == (4 if script == S.FLEET else 1)
+    assert "tau_s" not in _run(monkeypatch, tmp_path, script, *args)["cfg"]
+
+
+def test_actuators_of_the_free_scene(monkeypatch, tmp_path):
+    pytest.importorskip("genesis")
+    text = FREE.read_text(encoding="utf-8").replace(
+        'name  = "digger_1"\n', 'name  = "digger_1"\nactuators = { channels = { swing = '
+        '{ tau_s = 0.25 } } }\n', 1)
+    path = tmp_path / "in.toml"
+    path.write_text(text, encoding="utf-8")
+    run = [S.SCENE, "--config", str(path)]
+    assert _run(monkeypatch, tmp_path / "o", *run)["cfg"].count("tau_s=0.25") == 1
+    got = _run(monkeypatch, tmp_path / "o", *run, "--actuators", "0,0.5")["cfg"]
+    assert (got.count("tau_s=0.25"), got.count("tau_s=0.5")) == (0, 4)  # for every machine
+
+
+def test_channel_that_the_machine_does_not_have(monkeypatch, tmp_path, capsys):
+    path = tmp_path / "lag.toml"
+    path.write_text("[channels]\nswing = { tau_s = 0.1 }\n")
+    monkeypatch.setattr(sys, "argv", ["run_dig.py", "--actuators", str(path), "--out",
+                                      str(tmp_path / "o")])
+    with pytest.raises(SystemExit) as e:
+        runpy.run_path(str(ROOT / "scripts" / S.DIG), run_name="__main__")
+    err = capsys.readouterr().err
+    assert e.value.code == 2 and "cad_wl: actuators has no channel 'swing'" in err

@@ -54,6 +54,7 @@ from pathlib import Path
 from typing import Self
 
 from coaria.cli_compat import (
+    add_actuators_option,
     add_relaxation_option,
     add_renamed_option,
     add_resistance_option,
@@ -167,7 +168,7 @@ class ShmHost:
                                         control_mode="joint" if cfg.joint_converter
                                         else "machine", motion=cfg.motion,
                                         resistance=cfg.resistance,
-                                        relaxation=cfg.relaxation)
+                                        relaxation=cfg.relaxation, actuators=cfg.actuators)
         check_hosted_backend(inner)
         if cfg.joint_converter:  # as SimBridge (topic = the converter's schema)
             from coaria.joint_io import ConvertingBackend, load_converter, wheel_loader_info
@@ -716,6 +717,7 @@ def main(argv: list[str] | None = None) -> int:
                    help="rigid grain pool size (default: material default); 0 = T0 only")
     add_resistance_option(g)
     add_relaxation_option(g)
+    add_actuators_option(g)
     p.add_argument("--status-period", type=float, default=1.0)
     p.add_argument("--spin-us", type=float, default=0.0,
                    help="lockstep: poll the shared memory for up to this many µs before "
@@ -743,7 +745,7 @@ def _config(a: argparse.Namespace) -> BridgeConfig:
                                "model": a.model, "material": a.material,
                                "joint_converter": a.joint_converter,
                                "motion": a.motion, "resistance": a.resistance,
-                               "relaxation": a.relaxation,
+                               "relaxation": a.relaxation, "actuators": a.actuators,
                                "scenario": a.scenario, "truck": a.truck,
                                "device": a.device, "seed": a.seed,
                                "grain_pool": a.grains,

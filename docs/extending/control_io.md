@@ -51,6 +51,7 @@ How to choose:
 
 - **Your signal is the final command of your machine** (the values your embedded system takes: lever counts, travel and joint rates, CAN values) and you want the joints driven directly: write a **joint command converter**. It is the closest match to "writing a plugin for my robot", and §3 walks through it.
 - **You want COARIA's drive model with your signal format in front of it** (lever stroke, joystick axis or pedal percent through calibration curves, actuator delay and lag per tick, a CAN encoding) and a fixed sensor suite: write a **machine I/O profile** ([../machine_io.md](../machine_io.md) §9). A profile and a joint converter cannot be used together. A sensor suite can be added to a joint converter on cad_backhoe, cad_backhoe20, cad_dozer and cad_truck (`--sensor-suite cad_backhoe_basic/0.1`, [../machine_io.md](../machine_io.md) §4.8).
+- **Your joints should answer with a delay** (dead time, lag): this needs no converter. Set `actuators` ([../manual.md](../manual.md) §4.6); it acts after the converter, on the joint commands.
 - If you only need other names for the SIM bridge's topics, the SIM bridge's `--topic-map` renames them (tables in `configs/machine_io/remaps/`, [../machine_io.md](../machine_io.md) §7.3).
 - On the other direction of a profile, the RAW command towards a machine, the interface is `RawCommandSink` (`coaria.core.machine_io`: a `schema` and `write(cmd)`). COARIA defines the Protocol only; the implementation is yours ([../machine_io.md](../machine_io.md) §10).
 
@@ -116,7 +117,7 @@ What COARIA checks for you:
 
 - On load (`check_converter`): the converter has `schema`, `joint_schema` and `convert`; `joint_schema` equals the machine's; `schema.outputs` equals `joint_schema.outputs`; the neutral and fallback inputs convert to values inside the joint limits; the fallback inputs convert to the joint schema's fallback. Any failure stops the bridge at start with an error.
 - On every command (`ConvertingBackend.send_command`): the `schema_id` matches, the inputs are inside your ranges (rejected otherwise), and the converted values are inside the joint limits (the command is rejected otherwise, so a converter that can exceed them should limit its output itself). Clock domain, epoch, expiry and sequence are checked by the backend behind the converter.
-- `convert` runs once per accepted command. Per-tick dynamics (filters, ramps, dead time) do not belong here; they are the actuator model of a machine I/O profile.
+- `convert` runs once per accepted command. Per-tick dynamics (filters, ramps, dead time) do not belong here; use `actuators` for them ([../manual.md](../manual.md) §4.6). With a machine I/O profile they are its actuator model.
 - On expiry the backend applies the joint fallback (all 0 for the built-in machines), and the feedback reports your schema's fallback in `applied_inputs`.
 
 ### 3.3 Copy a sample and change it

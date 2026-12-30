@@ -188,6 +188,9 @@ class FleetConfig:
     # every machine stands still (coaria.policies.idle: excavator and loader travel 0, joints
     # held; both trucks start parked at their loading spots and stay; `finished()` stays False)
     policy: str = "demo"
+    # response to the commands by machine ("excavator", "loader", "truck_a", "truck_b"), values as
+    # `machine_scene.MachineEntry.actuators`; a machine without an entry: None
+    actuators: dict = field(default_factory=dict)
 
 
 # layout (world frame): excavator group around the origin, loader group 24 m to the right (-y)

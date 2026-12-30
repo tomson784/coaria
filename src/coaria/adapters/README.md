@@ -60,9 +60,9 @@ Adapters connect COARIA to third-party frameworks. Core (`coaria.core`, `machine
 
 ## LeRobot (`lerobot/`, provisional)
 
-- `recording.py` (NumPy only): records one episode driven by joint-level commands into a folder: the joint feedback, the commands, the camera images, the times and the task text. No ground truth goes into it. How the work went is written to a separate `result.json`, which the conversion does not read.
-- `scripts/record_dig_episode.py`: records the built-in dig motion (cad_wl, 20 Hz, forward camera fixed to the machine).
-- `scripts/lerobot_convert.py`: converts recordings to a LeRobot dataset and reads it back to check it. It runs in a LeRobot environment, separate from that of COARIA because the two need different PyAV versions. Checked with lerobot 0.7.1 (dataset format v3.0). Nothing is uploaded.
+- `recording.py` (NumPy only): records one episode driven by joint-level commands into a folder: the joint feedback, the commands, the camera images, the times, the task text and the response of the machine to its commands (`actuators`, [manual.md](../../../docs/manual.md) §4.6). No ground truth goes into it. How the work went is written to a separate `result.json`, which the conversion does not read.
+- `scripts/record_dig_episode.py`: records the built-in dig motion (cad_wl, 20 Hz, forward camera fixed to the machine; `--actuators` gives the machine a delay).
+- `scripts/lerobot_convert.py`: converts recordings to a LeRobot dataset and reads it back to check it. Recordings of machines with a different response are not put into one dataset. It runs in a LeRobot environment, separate from that of COARIA because the two need different PyAV versions. Checked with lerobot 0.7.1 (dataset format v3.0). Nothing is uploaded.
 
 ```bash
 python scripts/record_dig_episode.py --out EPISODE            # COARIA environment

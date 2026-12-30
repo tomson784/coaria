@@ -1,0 +1,14 @@
+# Response of cad_backhoe to its commands: published or assumed values, none measured on this machine.
+# Use: --actuators configs/actuators/cad_backhoe.toml   (keys: docs/manual.md, "Response to commands")
+#
+# [1] Yamamoto et al., A Position Controller for Hydraulic Excavators With Deadtime and Regenerative
+#     Pipelines, IEEE T-ASE 22, 2025. 13 t class, dead times read from graphs by the authors:
+#     boom 0.15 and 0.25 s, arm 0.35 and 0.6 s.
+# [2] Yamamoto et al., A Sliding-Mode Set-Point Position Controller for Hydraulic Excavators,
+#     IEEE Access 9, 2021. Setting of a simulation, not a measurement: swing 0.3 s.
+[channels]
+boom   = { deadtime_s = 0.2,  tau_s = 0.1 }   # dead time: middle of [1]; tau assumed
+arm    = { deadtime_s = 0.35, tau_s = 0.1 }   # dead time: smaller value of [1]; tau assumed
+bucket = { deadtime_s = 0.2,  tau_s = 0.1 }   # assumed, as the boom
+swing  = { deadtime_s = 0.3,  tau_s = 0.05 }  # dead time: [2]; tau assumed
+travel = { deadtime_s = 0.2,  tau_s = 0.2 }   # assumed

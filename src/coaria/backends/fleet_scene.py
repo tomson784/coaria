@@ -46,12 +46,19 @@ def scene_config(sim) -> MachineSceneConfig:
         from coaria.backends.site_physical import crawler_params
         params = replace(crawler_params(c.excavator), roller_shape="sphere_pair")
     park = EXCAVATOR_GROUPS[c.excavator]
+    unknown = sorted(set(c.actuators) - {"excavator", "loader", *sim.routes})
+    if unknown:
+        raise ValueError(f"FleetConfig.actuators: no machine {unknown} (excavator, loader, "
+                         f"{', '.join(sim.routes)})")
     return MachineSceneConfig(
         machines=(MachineEntry("excavator", c.excavator, motion=c.motion,
-                               joints=dict(park["init"]), params=params),
+                               joints=dict(park["init"]), params=params,
+                               actuators=c.actuators.get("excavator")),
                   MachineEntry("loader", c.loader, LOADER_START, c.motion,
-                               params=c.physical_params.get("loader")),
-                  *(MachineEntry(n, c.truck, r.start(), "dynamic")
+                               params=c.physical_params.get("loader"),
+                               actuators=c.actuators.get("loader")),
+                  *(MachineEntry(n, c.truck, r.start(), "dynamic",
+                                 actuators=c.actuators.get(n))
                     for n, r in sim.routes.items())),
         piles=(EXC_PILE, LOADER_PILE), material=c.material,
         terrain_origin=tuple(c.terrain_origin), terrain_size=tuple(c.terrain_size), cell=c.cell,

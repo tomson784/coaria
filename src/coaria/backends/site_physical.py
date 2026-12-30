@@ -38,6 +38,7 @@ Imports Genesis only through the entities handed in (no module-level import).
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -1219,7 +1220,7 @@ class PhysicalSiteCrawler:
         self._rollers(w_left, w_right)
         self._joint_targets(rates, dt)
 
-    def command_joints(self, values: np.ndarray, hold: bool, dt: float) -> None:
+    def command_joints(self, values: np.ndarray, hold: bool | Sequence[bool], dt: float) -> None:
         """Joint-level work-joint command with a drive mode per joint, values in
         `roles` order: velocity -> rate (clipped to the joint speed), as `_joint_targets`;
         position -> target joint value (clipped to the limits), approached at most at the joint
@@ -1227,20 +1228,22 @@ class PhysicalSiteCrawler:
         applied as it is (no holding-torque feed-forward: gravity is the sender's).
         hold (the command expired or none arrived yet): position and torque joints hold the
         position they had when the hold began, with the PD and the effort limit (never zero
-        torque); velocity joints get rate 0. A simulator convention, not a safety function."""
+        torque); velocity joints get rate 0. One value, or one per joint. A simulator convention,
+        not a safety function."""
         p, sim, spec = self.p, self.sim, self.sim.spec
         values = np.asarray(values, float)
         q = np.array([sim.q[j] for j in self.driven])
         lo = np.array([sim.kin.limits(j)[0] for j in self.driven])
         hi = np.array([sim.kin.limits(j)[1] for j in self.driven])
         speed = np.array([float(spec.joint_speed[r]) for r in self.roles])
+        holds = np.broadcast_to(np.asarray(hold, bool), len(self.roles))
         rates = np.zeros(len(self.roles))
         torque = np.zeros(len(self.roles), bool)
         for i, mode in enumerate(self.modes):
             if mode == "velocity":
                 rates[i] = float(np.clip(values[i], -speed[i], speed[i]))
                 continue
-            if hold:
+            if holds[i]:
                 if not self.held[i]:  # the hold begins here: keep this position
                     self.q_target[i] = q[i]
                 self.held[i] = True
@@ -1278,7 +1281,7 @@ class PhysicalSiteCrawler:
             self.torque_clamped_ticks[tq] += np.abs(values[tq]) > self.tau_lim[tq]
             self.entity.control_dofs_force(tau, jdof[tq])
 
-    def command_drive(self, lay, drives: dict, values: np.ndarray, hold: bool,
+    def command_drive(self, lay, drives: dict, values: np.ndarray, hold: bool | Sequence[bool],
                       w_meas: float, dt: float) -> None:
         """Joint-level command of a custom machine: drives by `lay.steering`
         (skid: the left / right roller speeds as they are; articulated: the `drive` speed with

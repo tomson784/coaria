@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 from coaria.cli_compat import _reset, canonical_argv
+from coaria.core.actuator_table import actuators_from_table, actuators_table
 from coaria.core.naming import (
     MOTION_MODELS,
     RENDER_QUALITY_LEGACY,
@@ -154,6 +155,7 @@ _PROFILE_OPTIONS = ("granular", "granular_scheme", "granular_spawn", "granular_p
 # options that `script_for` reads -> their shortest unique abbreviation in the run scripts
 _IN_FULL = {"--machine-file": "--machine-", "--model": "--mod", "--config": "--co"}
 _NAME = re.compile(r"[A-Za-z0-9_]+")
+_BARE = re.compile(r"[A-Za-z0-9_-]+")  # a TOML key without quotes
 
 
 @dataclass(frozen=True)
@@ -161,8 +163,8 @@ class SimFile:
     """A configuration file after the checks that need no script option."""
     path: str  # as given
     layout: str
-    # name, model, demo; layout free: also pose and, if set, motion, lidars, sensor_suite,
-    # joint_converter
+    # name, model, demo and, if set, actuators (ActuatorConfig); layout free: also pose and, if
+    # set, motion, lidars, sensor_suite, joint_converter
     machines: tuple[dict, ...]
     values: dict[Key, Any]  # without `demo`
     args: tuple[str, ...]
@@ -304,7 +306,7 @@ def _machine(i: int, m: Any, base: Path, free: bool) -> dict:
     where = f"machines[{i}]"
     if not isinstance(m, dict):
         raise _Invalid("machines must be written as [[machines]] tables")
-    _check_names(m, ("name", "model", *(("pose", "motion", "lidars", "sensor_suite",
+    _check_names(m, ("name", "model", "actuators", *(("pose", "motion", "lidars", "sensor_suite",
                                          "joint_converter") if free else ("demo",))),
                  f"in {where}")
     for name in ("name", "model"):
@@ -315,12 +317,14 @@ def _machine(i: int, m: Any, base: Path, free: bool) -> dict:
     if not _NAME.fullmatch(m["name"]):
         raise _Invalid(f"{where}.name must have only letters, digits and _ "
                        f"(got {_show(m['name'])})")
+    own = ({"actuators": actuators_from_table(m["actuators"], f"{where}.actuators", base)}
+           if "actuators" in m else {})
     if free:
         if "pose" not in m:
             raise _Invalid(f"{where}.pose is required")
         if isinstance(m["pose"], dict):
             _check_names(m["pose"], tuple(_POSE), f"in {where}.pose")
-        out = {"name": m["name"], "model": m["model"], "demo": {},
+        out = {"name": m["name"], "model": m["model"], "demo": {}, **own,
                "pose": _numbers(m["pose"], _POSE, f"{where}.pose")}
         if "motion" in m:
             if m["motion"] not in MOTION_MODELS:
@@ -348,7 +352,7 @@ def _machine(i: int, m: Any, base: Path, free: bool) -> dict:
         raise _Invalid(f"{where}.demo must be a table (got {_show(demo)})")
     keys = _known("demo")
     _check_names(demo, tuple(keys), f"in {where}.demo")
-    return {"name": m["name"], "model": m["model"],
+    return {"name": m["name"], "model": m["model"], **own,
             "demo": {keys[k]: _value(keys[k], v, f"{where}.demo.{k}", base)
                      for k, v in demo.items()}}
 
@@ -497,6 +501,14 @@ def _resolve(sim: SimFile, machine: str | None, truck: str | None,
                                "the file")
         models = {"machines": [{k: v for k, v in m.items() if k != "demo"} for m in sim.machines],
                   **sim.scene}
+    else:
+        given = {m["name"]: m["actuators"] for m in sim.machines if "actuators" in m}
+        for i, (m, kind) in enumerate(zip(sim.machines, kinds, strict=True)):
+            if script == TRUCK and kind == registry.DUMP_TRUCK and m["name"] in given:
+                raise _Invalid(f"machines[{i}].actuators is not used: the truck stands still in "
+                               "layout truck_loading")
+        if given:  # one machine takes commands, except in the fleet
+            models["actuators"] = given if script == FLEET else next(iter(given.values()))
     for key in sim.values:
         if script not in key.scripts:
             raise _Invalid(f"{key.label} is not used {where}{remedy}")
@@ -618,6 +630,7 @@ def _file_args(ap: argparse.ArgumentParser, sim: SimFile) -> dict[str, Any]:
         error(f"{pair[1]} is an old name, use {pair[2]}" if pair
               else f"old value of {olds[0].option_strings[0]}")
     labels = {k.dest: (k.option, k.label) for k in KEYS}
+    labels["actuators"] = ("--actuators", "machines[].actuators")
     labels["no_scenery"] = ("--scenery / --no-scenery", "world.scenery")
     labels |= {d: (f"--{d}", "machines[].model") for d in ("machine", "truck")}
     for dest in given:
@@ -722,6 +735,8 @@ def _bridge_values(ap: argparse.ArgumentParser, path: str, typed: dict[str, Any]
             raise _Invalid(f"machines[{host}].name {name!r} cannot be a ROS namespace (it must "
                            "start with a letter); type another one with --machine")
         values |= {"model": models["machine"], "machine": name}
+        if "actuators" in models:
+            values["actuators"] = models["actuators"]
         if "material" in values or "material" in typed:
             values["apply_material"] = True
     except ValueError as e:
@@ -876,7 +891,8 @@ def _toml_value(v: Any) -> str:
     if isinstance(v, list):
         return "[" + ", ".join(map(_toml_value, v)) + "]"
     if isinstance(v, dict):  # inline table
-        return "{ " + ", ".join(f"{k} = {_toml_value(x)}" for k, x in v.items()) + " }"
+        return "{ " + ", ".join(f"{k if _BARE.fullmatch(k) else _toml_value(k)} = {_toml_value(x)}"
+                                for k, x in v.items()) + " }"
     return repr(v)
 
 
@@ -944,6 +960,18 @@ def _run_machines(script: str, sim: SimFile | None, args: argparse.Namespace) ->
     return [{"name": n, "model": m} for n, m in zip(names, models, strict=True)]
 
 
+def _actuators_of(m: dict, script: str, given: Any) -> Any:
+    """The `ActuatorConfig` that a run set for the machine `m`, None if it set none. `given`: the
+    value of `--actuators` or, in the fleet, also the table of the file by machine name."""
+    if given is None:
+        return m.get("actuators")
+    if isinstance(given, dict):
+        return given.get(m["name"])
+    if script == TRUCK and _kind(m["model"]) == registry.DUMP_TRUCK:
+        return None
+    return given
+
+
 def _left_out(reason: object) -> None:
     print(f"{CONFIG_NAME}: {reason}; it is left out", file=sys.stderr)
 
@@ -973,14 +1001,6 @@ def _settings(ap: argparse.ArgumentParser, args: argparse.Namespace) -> dict[str
         else:
             for dest in _profile_options(profile):
                 given.pop(dest, None)
-    machines = _run_machines(script, sim, args)
-    layout = {TRUCK: "truck_loading", FLEET: "fleet", SCENE: "free"}.get(script, "single_machine")
-    data: dict[str, Any] = {"format": FORMAT, "machine_files": [], "args": [],
-                            "world": {"layout": layout,
-                                      **{k: given[k] for k in _TERRAIN if k in given}},
-                            "machines": machines, "piles": given.get("piles", []),
-                            **{s: {} for s in SECTIONS if s != "world"}}
-
     def usable(what: str, check: Any) -> bool:
         """False, with one printed line, for a value that a file cannot hold."""
         try:
@@ -993,6 +1013,21 @@ def _settings(ap: argparse.ArgumentParser, args: argparse.Namespace) -> dict[str
             return True
         _left_out(reason)
         return False
+
+    machines = _run_machines(script, sim, args)
+    for m in machines:
+        config = _actuators_of(m, script, given.get("actuators"))
+        m.pop("actuators", None)
+        if config is not None:
+            table = actuators_table(config)
+            if usable("machines[].actuators", lambda t=table: _toml_value(t).encode()):
+                m["actuators"] = table
+    layout = {TRUCK: "truck_loading", FLEET: "fleet", SCENE: "free"}.get(script, "single_machine")
+    data: dict[str, Any] = {"format": FORMAT, "machine_files": [], "args": [],
+                            "world": {"layout": layout,
+                                      **{k: given[k] for k in _TERRAIN if k in given}},
+                            "machines": machines, "piles": given.get("piles", []),
+                            **{s: {} for s in SECTIONS if s != "world"}}
 
     for m in machines:
         if registry.builtin_kind(m["model"]) is None and (pkg := find(m["model"])):
@@ -1013,7 +1048,7 @@ def _settings(ap: argparse.ArgumentParser, args: argparse.Namespace) -> dict[str
             if _kind(m["model"]) == _DEMO_KINDS[key.name]:
                 m["demo"] = {key.name: v}
     own = {k.dest for k in KEYS} | {"machine", "truck", "out", "tag", "config", "machines",
-                                    "piles", *_TERRAIN}
+                                    "piles", "actuators", *_TERRAIN}
     for dest, v in given.items():
         if dest not in own:
             tokens = _tokens(ap, dest, v)

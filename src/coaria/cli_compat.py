@@ -30,6 +30,8 @@ import sys
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from coaria.core.actuator_table import actuators_from_argument
+from coaria.core.joint_response import ActuatorConfig
 from coaria.core.naming import (
     DIGGING_RESISTANCES,
     RELAXATIONS,
@@ -238,6 +240,21 @@ def add_resistance_option(parser_or_group) -> argparse.Action:
              "tool; kinematic motion model: its force is only logged; dynamic: cad_wl, "
              "cad_backhoe, cad_backhoe20 and cad_dozer only, it acts on the machine), simple, or "
              "auto (default: wedge where it acts on the machine, else simple)")
+
+
+def add_actuators_option(parser_or_group) -> argparse.Action:
+    """`--actuators` (`coaria.core.actuator_table`): an `ActuatorConfig`, None if not given."""
+    def value(text: str) -> ActuatorConfig:
+        try:
+            return actuators_from_argument(text)
+        except ValueError as e:
+            raise argparse.ArgumentTypeError(str(e)) from None
+    return parser_or_group.add_argument(
+        "--actuators", default=None, type=value, metavar="VALUE",
+        help="response of the machines to their commands: none (at once) | DEADTIME,TAU (dead time "
+             "and time constant in s, for every joint and the travel) | a .toml file with model, "
+             "channels and params. Default: that of the configuration file, else of the machine "
+             "package, else none")
 
 
 def _resolve_render(parser: argparse.ArgumentParser, ns: argparse.Namespace,
