@@ -61,7 +61,7 @@ from coaria.backends.parts.loader_kinematics import (
     KinematicLoaderConfig,
     loader_joint_schema,
 )
-from coaria.backends.parts.scene_start import check_scenery, check_start
+from coaria.backends.parts.scene_start import check_scenery, check_start, support_points
 from coaria.backends.parts.tool import _ToolSlot
 from coaria.backends.parts.truck_bed import HingedBed, spill_into_beds
 from coaria.backends.site_config import Pile, SiteConfig, start_joints
@@ -79,6 +79,7 @@ from coaria.core.scene import MachineLink, SimClock, check_ticks
 from coaria.core.sensors import SensorSetup
 from coaria.robots.registry import (
     DUMP_TRUCK,
+    EXCAVATOR,
     WHEEL_LOADER,
     default_motion,
     list_machines,
@@ -86,6 +87,12 @@ from coaria.robots.registry import (
 )
 from coaria.robots.site_commands import SiteJointCommand
 from coaria.robots.site_machines import site_machine
+from coaria.terrain.dig_area import (
+    PitWatch,
+    check_dig_area,
+    dig_area_report,
+    open_dig_area,
+)
 from coaria.terrain.firm import firm_soil_report, scene_firm_soil
 from coaria.terrain.heightfield import MATERIALS, FirmSoil, HeightfieldTerrain
 
@@ -136,6 +143,11 @@ class MachineSceneConfig:
     # no particles). firm_soil: a FirmSoil, or some of its values by name; None: of the material
     pile_soil: str = "loose"
     firm_soil: object = None
+    # the part of the flat ground that can be dug (`coaria.terrain.dig_area`): x, y (its centre),
+    # length along x, width along y, depth (m); None: no ground can be dug. Excavators only, not
+    # with grains (None = 0 then) or particles. ground_soil: "firm" (material "soil") | "loose"
+    dig_area: tuple[float, float, float, float, float] | None = None
+    ground_soil: str = "firm"
     conveyor: ConveyorConfig | None = None  # `parts.conveyor`
     physics_hz: int = 100
     out_dir: str = "outputs"
@@ -389,6 +401,7 @@ class MachineScene:
             if len(e.pose) != 3 or not all(math.isfinite(v) for v in e.pose):
                 raise ValueError(f"machine {e.name!r}: pose must be finite x, y, yaw")
         self.material = MATERIALS[cfg.material]
+        self._check_dig_area()
         self._firm_soil()
         self.dt = 1.0 / cfg.physics_hz
         self.clock = SimClock(self.tick_ns)
@@ -399,7 +412,8 @@ class MachineScene:
             {m.name: m for m in self._members})
         self._dynamic = tuple(m for m in self._members if m.dynamic)
         self._beds = tuple(m.bed for m in self._members if m.bed is not None)
-        self.n_grains = resolve_pool_size(cfg.grain_pool, self.material, False)
+        pool = 0 if cfg.grain_pool is None and cfg.dig_area is not None else cfg.grain_pool
+        self.n_grains = resolve_pool_size(pool, self.material, False)
         self.conveyor = (Conveyor(cfg.conveyor, self.material) if cfg.conveyor is not None
                          else None)
         self._grains = None
@@ -459,10 +473,30 @@ class MachineScene:
                          self.conveyor, self._particles)
 
     def _firm_soil(self) -> FirmSoil | None:
-        """Values of the firm soil, None if every pile is loose. ValueError if they do not fit."""
+        """Values of the firm soil, None if all soil is loose. ValueError if they do not fit."""
         c = self.cfg
         return scene_firm_soil(self.material, c.pile_soil, [p.soil for p in c.piles], c.firm_soil,
-                               c.particles is not None)
+                               c.particles is not None,
+                               None if c.dig_area is None else c.ground_soil)
+
+    def _check_dig_area(self) -> None:
+        """ValueError for a `dig_area` that does not fit its values or the scene."""
+        c = self.cfg
+        if check_dig_area(c.dig_area, c.ground_soil) is None:
+            return
+        if c.particles is not None or c.grain_pool:
+            raise ValueError(f"dig_area cannot be combined with "
+                             f"{'grains' if c.particles is None else 'particles'} "
+                             "(set them to 0 or off)")
+        for e in c.machines:
+            if machine_kind(e.model) not in (EXCAVATOR, None):  # None: `SceneMachine` says so
+                raise ValueError(f"machine {e.name!r}: dig_area is only for scenes with "
+                                 f"excavators, not {e.model!r}")
+
+    def dig_area_report(self) -> dict | None:
+        """The ground that can be dug since the reset (`terrain.dig_area.dig_area_report`). For
+        evaluation only."""
+        return dig_area_report(self.terrain, self.cfg.dig_area, self.cfg.ground_soil, self._pits)
 
     def firm_soil_report(self) -> dict | None:
         """The firm soil since the reset (`terrain.firm.firm_soil_report`). For evaluation only."""
@@ -671,6 +705,10 @@ class MachineScene:
         t = HeightfieldTerrain(c.terrain_size[0], c.terrain_size[1], c.cell, c.terrain_origin,
                                self.material, resistance=c.resistance,
                                relaxation=c.relaxation, firm_soil=self._firm_soil())
+        self._pits = None
+        if c.dig_area is not None:
+            open_dig_area(t, c.dig_area, c.ground_soil)
+            self._pits = PitWatch()
         for p in c.piles:
             t.add_pile(p.center, p.radius, p.height, p.top_radius, p.length,
                        firm=(p.soil or c.pile_soil) == "firm")
@@ -756,6 +794,9 @@ class MachineScene:
             t.other_blocked = self._tool_cells()  # the slots are out
             t.relax(iterations=2)
             t.other_blocked = None
+            if self._pits is not None:
+                self._pits.update(t, ((m.name, support_points(m)) for m in self._members),
+                                  1.0 / RELAX_HZ)
             self.timing["terrain"] += time.perf_counter() - t0
 
     def _bodies_part(self) -> None:

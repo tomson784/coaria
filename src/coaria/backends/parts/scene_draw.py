@@ -70,20 +70,36 @@ def pose_entities(poses) -> None:
 
 
 # ---------------------------------------------------------------- terrain
+def _colour_base(t) -> np.ndarray:
+    """The level that `rendering.shading` takes for the ground without material: `base`, and
+    where the ground can be dug one that gives dug cells and the cells beside them (the upper edge
+    of a wall) the colour of the soil and the others that of the floor."""
+    if t.diggable is None:
+        return t.base
+    from coaria.backends.scene_assets import _spread
+    h, level = t.height, t.ground_level
+    dug = level - (np.minimum(h, t.firm) if t.ground_wall else h)
+    dug = _spread(dug)
+    return np.where(t.diggable, h - np.maximum(h - level, np.minimum(dug, 0.06)), t.base)
+
+
 def terrain_tile_meshes(terrain, tiles, rgb, *, noise: np.ndarray, noise_amp: float,
                         pile_height: float, shade: tuple[float, float], detail: bool,
-                        h0: np.ndarray, fnoise: np.ndarray | None) -> Iterator[tuple]:
+                        h0: np.ndarray, fnoise: np.ndarray | None,
+                        floor: np.ndarray | None = None) -> Iterator[tuple]:
     """(key, mesh) of every tile of `tiles` (TerrainTiles) that changed since the last call;
     only these are coloured. mesh None: no material in the tile. `pile_height`: height above
     the ground at which the height shade is full; the other colour arguments as in
     `rendering.shading.terrain_colors`. The meshes lie 2 cm above the terrain, so that they do
-    not flicker with the floor."""
+    not flicker with the floor. `floor`: colours of the floor at the cells, for ground that can
+    be dug and is not dug yet (None: one colour)."""
     from coaria.backends.scene_assets import grid_mesh, terrain_tile_arrays
     t = terrain
-    dirty = tiles.dirty(t.height)
-    cols = terrain_tile_colors(t.height, t.base, t.cell, rgb, [sl for _, sl in dirty],
+    dirty = tiles.dirty(t.height, beside=t.diggable is not None)
+    own = {} if floor is None else {"floor_rgb": floor}
+    cols = terrain_tile_colors(t.height, _colour_base(t), t.cell, rgb, [sl for _, sl in dirty],
                                noise=noise, noise_amp=noise_amp, pile_height=pile_height,
-                               shade=shade, detail=detail, h0=h0, fnoise=fnoise)
+                               shade=shade, detail=detail, h0=h0, fnoise=fnoise, **own)
     for (key, sl), col in zip(dirty, cols, strict=True):
         X, Y, Z, m = terrain_tile_arrays(t, sl, z_offset=0.02, min_depth=0.005)
         yield key, grid_mesh(X, Y, Z, col, mask=m)

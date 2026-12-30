@@ -4,6 +4,7 @@ Scenario geometry (pile sizes, conveyor position, camera poses) is demo data, no
 """
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 
 import numpy as np
@@ -27,10 +28,13 @@ from coaria.policies.site_scripts import (
     DumpTruckScenario,
     ExcavatorDigPolicy,
     ExcavatorScenario,
+    ExcavatorTrenchPolicy,
+    TrenchScenario,
 )
-from coaria.robots.registry import default_motion
+from coaria.robots.registry import EXCAVATOR, default_motion
 from coaria.robots.site_machines import CAD_SITE_MACHINES as SITE_MACHINE_NAMES
 from coaria.robots.site_machines import site_machine
+from coaria.terrain.dig_area import check_dig_area, dig_rectangle
 
 
 def build_scenario(machine: str, cycles: int = 3, **common):
@@ -38,7 +42,8 @@ def build_scenario(machine: str, cycles: int = 3, **common):
     granular options). With granular != "t0" (or an explicit granular_scene) the machine's
     particle scene is used: cad_backhoe "small_pile",
     cad_dozer "small_windrow", cad_truck "dump"; it sets the particle region / domain
-    (cad_backhoe20 has none: ValueError)."""
+    (cad_backhoe20 has none: ValueError). With `dig_area` an excavator digs a trench in the
+    ground instead of a pile."""
     common = {"material": "crushed_stone", **common, "machine": machine}
     common["motion"] = motion_arg(common.get("motion"), common.pop("dynamics", None),
                                   "build_scenario", default=default_motion(machine))
@@ -56,6 +61,13 @@ def build_scenario(machine: str, cycles: int = 3, **common):
     spec = site_machine(machine)
     from coaria.machines.package import find
     pkg = find(machine) if machine not in SITE_MACHINE_NAMES else None
+    if common.get("dig_area") is not None:
+        if spec.kind != EXCAVATOR:
+            raise ValueError(f"dig_area is only for excavators, not {machine!r}")
+        cfg, policy = build_scenario(cycles=cycles, **{**common, "dig_area": None})
+        demo = {} if pkg is None else pkg.demo
+        return _trench_scenario(replace(cfg, dig_area=common["dig_area"]), policy,
+                                float(demo.get("scale", 1.0)), demo.get("scenario", {}))
     if pkg is not None:
         return _package_scenario(pkg, spec, common, gscene, cycles)
     if machine == "cad_backhoe":
@@ -206,6 +218,34 @@ def _excavator_scenario(machine: str, spec, common: dict, gscene: str, cycles: i
                                                  "overview": ((-7.5, -10.0, 9.0),
                                                               (2.0, 1.0, 0.0))}, k))
     return cfg, ExcavatorDigPolicy(spec, sc, cycles=cycles)
+
+
+def _trench_scenario(cfg: SiteConfig, dig: ExcavatorDigPolicy, k: float, over: dict):
+    """The scene `cfg` of an excavator at a pile (its policy `dig`) without the pile: the built-in
+    motion digs a trench into the ground of `cfg.dig_area`. The terrain grows to hold the area.
+    `k`: the lengths against those of cad_backhoe; `over`: a package's [demo.scenario]."""
+    area = check_dig_area(cfg.dig_area, cfg.ground_soil)
+    sc, big = dig.sc, cfg.machine == "cad_backhoe20"
+    own = {"reach": (8.0, 5.0), "lift_rz": (5.6, 4.2), "layer": 0.25, "dig_speed": 0.7,
+           "dump_z": 3.6, "depth": 1.5} if big else \
+        {"reach": (3.6 * k, 2.5 * k), "lift_rz": (2.4 * k, 1.6 * k), "layer": 0.2 * k,
+         "dig_speed": 0.45, "dump_z": 1.6 * k, "depth": 1.0 * k}
+    own["depth"] = min(own["depth"], area[4])
+    own.update({n: v for n, v in over.items() if n in own})
+    sc = TrenchScenario(**{**vars(sc), **own}, area=area)
+    sc = replace(sc, pile_height=0.0, dig_azimuths=(0.0,), dump_azimuths=(1.4, 1.55, 1.7, 1.85))
+    (x0, x1), (y0, y1) = dig_rectangle(area)
+    (ox, oy), (lx, ly), m = cfg.terrain_origin, cfg.terrain_size, 1.0
+    low = min(ox, math.floor(x0 - m)), min(oy, math.floor(y0 - m))
+    high = max(ox + lx, math.ceil(x1 + m)), max(oy + ly, math.ceil(y1 + m))
+    # from the front and above: into the trench
+    r0, r1 = sc.reach
+    mid, far = 0.5 * (r0 + r1), 1.2 * r0
+    views = {**cfg.camera_fixed, "front": ((mid + 0.6 * far, -0.9 * far, 0.85 * far),
+                                           (mid - 0.1 * far, 0.0, -0.1 * far))}
+    cfg = replace(cfg, piles=(), camera_fixed=views, terrain_origin=low,
+                  terrain_size=(high[0] - low[0], high[1] - low[1]))
+    return cfg, ExcavatorTrenchPolicy(dig.spec, sc, cycles=dig.cycles)
 
 
 def _dozer_scenario(machine: str, spec, common: dict, gscene: str, k: float = 1.0,

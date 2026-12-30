@@ -95,7 +95,7 @@ class Key:
     """One file key. `section` "" = top level, "demo" = the `demo` table of a machine."""
     section: str
     name: str
-    type: str  # string | boolean | integer | number | path | paths | names | size
+    type: str  # string | boolean | integer | number | path | paths | names | size | area
     option: str
     scripts: tuple[str, ...] = ALL
     inverted: bool = False  # the option switches the key off
@@ -120,12 +120,14 @@ KEYS: tuple[Key, ...] = (
     Key("world", "scenery", "boolean", "--no-scenery", inverted=True),
     Key("world", "plant", "string", "--plant", (DIG, TRUCK)),
     Key("world", "material", "string", "--material"),
+    Key("world", "dig_area", "area", "--dig-area", (SITE,), bridge=REFUSED),
     Key("demo", "cycles", "integer", "--cycles", (SITE, FLEET), minimum=0, bridge=SKIPPED),
     Key("demo", "passes", "integer", "--passes", (TRUCK, FLEET), minimum=0, bridge=SKIPPED),
     Key("method", "motion", "string", "--motion"),
     Key("method", "resistance", "string", "--resistance"),
     Key("method", "relaxation", "string", "--relaxation"),
     Key("method", "pile_soil", "string", "--pile-soil"),
+    Key("method", "ground_soil", "string", "--ground-soil", (SITE,), bridge=REFUSED),
     Key("method", "swell", "number", "--swell", minimum=1),
     Key("method", "firm_cohesion", "number", "--firm-cohesion", minimum=0, zero=True),
     Key("method", "firm_angle", "number", "--firm-angle", minimum=0),
@@ -226,6 +228,10 @@ def _value(key: Key, v: Any, label: str, base: Path) -> Any:
         if not (isinstance(v, list) and len(v) == 2 and all(is_int(x) and x > 0 for x in v)):
             raise bad("[width, height] in pixels")
         return f"{v[0]}x{v[1]}"
+    if key.type == "area":
+        if not (isinstance(v, list) and len(v) == 5 and all(map(_finite, v)) and min(v[2:]) > 0):
+            raise bad("[x, y, length, width, depth] in m, the last three greater than 0")
+        return [float(x) for x in v]
     if key.type == "names":
         if not _strings(v) or any("," in x for x in v):
             raise bad("a list of names")
@@ -710,12 +716,16 @@ def _key_values(ap: argparse.ArgumentParser, sim: SimFile, typed: dict[str, Any]
                        f"render.renderer = {_show(r)} (choose from "
                        f"{', '.join(RENDERER_QUALITIES[r])})")
     _drop_render_conflict(sim, values, typed, quality)
-    if typed.get("pile_soil") == "loose" \
-            and not any(p.get("soil") == "firm" for p in sim.scene.get("piles", ())):
+    now = {**values, **typed}
+    loose = [o for o, k in (("--pile-soil", "pile_soil"), ("--ground-soil", "ground_soil"))
+             if typed.get(k) == "loose"]
+    soils = [now.get("pile_soil"), *(p.get("soil") for p in sim.scene.get("piles", ())),
+             (now.get("ground_soil") or "firm") if now.get("dig_area") is not None else None]
+    if loose and "firm" not in soils:
         for name in ("swell", "firm_cohesion", "firm_angle"):
             if name in values:
                 print(f"{sim.path}: method.{name} = {_show(values.pop(name))} is not used with "
-                      "--pile-soil loose", file=sys.stderr)
+                      f"{loose[-1]} loose", file=sys.stderr)
     material = typed.get("material", MATERIALS[0])
     if material not in MATERIALS:
         raise _Invalid(f"--material {material!r}: choose from {', '.join(MATERIALS)}")
@@ -891,17 +901,30 @@ def _check_firm_soil(args: argparse.Namespace) -> None:
     from coaria.terrain.firm import scene_firm_soil
     from coaria.terrain.heightfield import MATERIALS as TERRAIN
     if args.material in TERRAIN:  # else the simulator names the choice
-        scene_firm_soil(TERRAIN[args.material], args.pile_soil, (None,), firm_soil_values(args))
+        area = getattr(args, "dig_area", None)
+        # with an area the scene has no pile
+        scene_firm_soil(TERRAIN[args.material], args.pile_soil, (None,), firm_soil_values(args),
+                        ground=None if area is None else args.ground_soil or "firm")
+
+
+def _check_dig_area(args: argparse.Namespace) -> None:
+    from coaria.terrain.dig_area import check_dig_area
+    if getattr(args, "dig_area", None) is not None:
+        check_dig_area(args.dig_area)
+    elif getattr(args, "ground_soil", None) is not None:
+        raise ValueError("--ground-soil: there is no --dig-area")
 
 
 def check_method(ap: argparse.ArgumentParser, args: argparse.Namespace,
                  machines: Sequence[str] = ()) -> None:
-    """End a run script with one error line if --resistance does not fit --motion, or the firm soil
-    does not fit --material. Call it after `check_renamed`. `machines`: the models with a tool, default that of --machine."""
+    """End a run script with one error line if --resistance does not fit --motion, or the soil
+    does not fit --material and --dig-area. Call it after `check_renamed`. `machines`: the models
+    with a tool, default that of --machine."""
     try:
         with file_errors(args):
             for m in machines or (args.machine,):
                 check_resistance(args.resistance, args.motion, "--resistance", m)
+            _check_dig_area(args)
             _check_firm_soil(args)
     except ValueError as e:
         ap.error(str(e))

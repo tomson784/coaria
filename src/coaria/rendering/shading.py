@@ -48,7 +48,8 @@ def terrain_colors_window(height: np.ndarray, base: np.ndarray, cell: float, rgb
                           h0: np.ndarray | None = None,
                           fnoise: np.ndarray | None = None) -> np.ndarray:
     """`terrain_colors(...)[window]` without colouring the rest of the grid (same values, bit
-    for bit). `window`: (rows, cols) slices with step 1; the inputs are whole grids.
+    for bit). `window`: (rows, cols) slices with step 1; the inputs are whole grids, also
+    `floor_rgb` if it is not one colour.
 
     Every term is per cell except two neighbour terms of `detail=True`, which read one cell
     around the window: the slope (`np.gradient`: central differences inside the grid,
@@ -86,7 +87,8 @@ def terrain_colors_window(height: np.ndarray, base: np.ndarray, cell: float, rgb
             dist = np.clip(np.abs(hw - h0[sl]) / 0.05, 0, 1)[..., None]
             col = col * (1.0 - 0.12 * dist) * (1.0 + dist * np.array([0.0, -0.01, -0.03]))
     a = np.clip(dh / 0.05, 0, 1)[..., None]
-    col = a * col + (1 - a) * np.asarray(floor_rgb)
+    floor = np.asarray(floor_rgb)
+    col = a * col + (1 - a) * (floor[sl] if floor.ndim == 3 else floor)
     return np.clip(col, 0, 1)
 
 

@@ -101,13 +101,17 @@ class TerrainTiles:
                       for i0 in range(0, nx - 1, tile) for j0 in range(0, ny - 1, tile)]
         self.last: np.ndarray | None = None
 
-    def dirty(self, height: np.ndarray) -> list[tuple[str, tuple[slice, slice]]]:
-        """Keys and index slices of the tiles to redraw; remembers `height` as drawn."""
+    def dirty(self, height: np.ndarray, beside: bool = False
+              ) -> list[tuple[str, tuple[slice, slice]]]:
+        """Keys and index slices of the tiles to redraw; remembers `height` as drawn. `beside`:
+        also the tiles beside a changed cell, for colours that depend on the neighbours."""
         if self.last is None:
             out = list(enumerate(self.tiles))
             self.last = height.copy()
         else:
             ch = np.abs(height - self.last) > self.eps
+            if beside:
+                ch = _spread(ch)
             out = [(k, sl) for k, sl in enumerate(self.tiles) if ch[sl].any()]
             for _, sl in out:  # tiles below eps keep their reference (no silent drift)
                 self.last[sl] = height[sl]
@@ -117,10 +121,106 @@ class TerrainTiles:
 def terrain_tile_arrays(t, sl: tuple[slice, slice], z_offset: float = 0.02,
                         min_depth: float = 0.005):
     """X, Y, Z (height + z_offset) and the material mask (height - base > min_depth) of one
-    display tile: the same values as slicing whole-grid arrays, without building them."""
+    display tile: the same values as slicing whole-grid arrays, without building them. Ground
+    that can be dug is always drawn, in place of the floor of the scenery (`floor_hole`) and at
+    its height while it is not dug."""
     X, Y = np.meshgrid(t.xs[sl[0]], t.ys[sl[1]], indexing="ij")
     h = t.height[sl]
-    return X, Y, h + z_offset, (h - t.base[sl]) > min_depth
+    Z, mask = h + z_offset, (h - t.base[sl]) > min_depth
+    if t.diggable is not None:
+        i0, i1, j0, j1 = _dig_cells(t)
+        i, j = (np.arange(t.height.shape[k])[sl[k]] for k in (0, 1))
+        rim = np.ix_((i >= i0 - 1) & (i <= i1 + 1), (j >= j0 - 1) & (j <= j1 + 1))
+        Z[rim] = np.where(np.abs(h[rim] - t.ground_level) < 1e-9, t.ground_level + FLOOR_Z, Z[rim])
+        mask = mask | t.diggable[sl]
+    return X, Y, Z, mask
+
+
+def _spread(a: np.ndarray) -> np.ndarray:
+    """The largest value of each cell and its four neighbours."""
+    p = np.pad(a, 1, mode="edge")
+    return np.maximum.reduce([a, p[:-2, 1:-1], p[2:, 1:-1], p[1:-1, :-2], p[1:-1, 2:]])
+
+
+def _dig_cells(t) -> tuple[int, int, int, int]:
+    """First and last cell along x and y of the ground that can be dug."""
+    i, j = np.flatnonzero(t.diggable.any(1)), np.flatnonzero(t.diggable.any(0))
+    return int(i[0]), int(i[-1]), int(j[0]), int(j[-1])
+
+
+def floor_hole(t) -> tuple[float, float, float, float] | None:
+    """x0, x1, y0, y1 of the floor that the tiles of the terrain replace, None if no ground can be
+    dug: the rectangle of `HeightfieldTerrain.open_ground` with the cell around it."""
+    if t.diggable is None:
+        return None
+    i0, i1, j0, j1 = _dig_cells(t)
+    return float(t.xs[i0 - 1]), float(t.xs[i1 + 1]), float(t.ys[j0 - 1]), float(t.ys[j1 + 1])
+
+
+# ---------------------------------------------------------------- floors
+FLOOR_Z = -0.005  # m, of the drawn floor
+
+
+def _on_grid(xs: np.ndarray, ys: np.ndarray, F: np.ndarray, x: np.ndarray,
+             y: np.ndarray) -> np.ndarray:
+    """`F` (nx, ny, 3) on the regular grid xs, ys, linear between its points, at all x and y."""
+    def at(g, v):
+        u = np.clip((v - g[0]) / (g[1] - g[0]), 0.0, len(g) - 1.0)
+        i = np.minimum(u.astype(int), len(g) - 2)
+        return i, u - i
+    (i, u), (j, w) = at(xs, x), at(ys, y)
+    u, w = u[:, None, None], w[None, :, None]
+    return (F[np.ix_(i, j)] * (1 - u) + F[np.ix_(i + 1, j)] * u) * (1 - w) \
+        + (F[np.ix_(i, j + 1)] * (1 - u) + F[np.ix_(i + 1, j + 1)] * u) * w
+
+
+def _floor_mesh(xs, ys, col, inside, hole) -> trimesh.Trimesh:
+    """Flat floor on the grid xs, ys with the colours `col`; `inside(X, Y)`: the part that is
+    drawn, None: all. `hole`: a rectangle (x0, x1, y0, y1) left out."""
+    def part(x, y, c):
+        X, Y = np.meshgrid(x, y, indexing="ij")
+        return grid_mesh(X, Y, np.full(X.shape, FLOOR_Z), c,
+                         None if inside is None else inside(X, Y))
+    if hole is None:
+        return part(xs, ys, col)
+    x0, x1, y0, y1 = hole
+    out = []
+    for (a, b), (c, d) in (((-np.inf, x0), (-np.inf, np.inf)), ((x1, np.inf), (-np.inf, np.inf)),
+                           ((x0, x1), (-np.inf, y0)), ((x0, x1), (y1, np.inf))):
+        a, b, c, d = max(a, xs[0]), min(b, xs[-1]), max(c, ys[0]), min(d, ys[-1])
+        if a < b and c < d:
+            x = np.concatenate([[a], xs[(xs > a) & (xs < b)], [b]])
+            y = np.concatenate([[c], ys[(ys > c) & (ys < d)], [d]])
+            out.append(part(x, y, _on_grid(xs, ys, col, x, y)))
+    return trimesh.util.concatenate([m for m in out if m is not None])
+
+
+def checker_floor(hole, half: float = 60.0, square: float = 0.5) -> trimesh.Trimesh:
+    """Flat checkered ground around the rectangle `hole` (x0, x1, y0, y1), at least `half` m to
+    each side, like the ground plane of Genesis."""
+    def lines(a, b):
+        n = np.arange(np.floor((a - half) / square), np.ceil((b + half) / square) + 1) * square
+        return np.unique(np.concatenate([n, [a, b]]))
+    x0, x1, y0, y1 = hole
+    xs, ys = lines(x0, x1), lines(y0, y1)
+    X, Y = np.meshgrid(0.5 * (xs[1:] + xs[:-1]), 0.5 * (ys[1:] + ys[:-1]), indexing="ij")
+    i, j = np.nonzero(~((X > x0) & (X < x1) & (Y > y0) & (Y < y1)))
+    odd = (np.floor(X[i, j] / square) + np.floor(Y[i, j] / square)) % 2 > 0
+    # four vertices per square: its colour does not run into the next one
+    v = np.stack([np.stack([xs[i + a], ys[j + b], np.full(len(i), FLOOR_Z)], 1)
+                  for a, b in ((0, 0), (1, 0), (1, 1), (0, 1))], 1).reshape(-1, 3)
+    k = 4 * np.arange(len(i))[:, None]
+    f = np.concatenate([k + [0, 1, 2], k + [0, 2, 3]])
+    m = trimesh.Trimesh(v, f, process=False)
+    col = np.where(odd[:, None], (0.20, 0.30, 0.40), (0.10, 0.20, 0.30))
+    m.visual.vertex_colors = _colors(np.repeat(col, 4, 0))
+    return m
+
+
+def floor_colors(field: str, center, seed: int, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """(len(x), len(y), 3) colours of the floor of `field_scenery` at all x and y."""
+    floor = {"pit": _quarry_floor_grid, "river": _river_floor_grid}[field]
+    return _on_grid(*floor(center=center, seed=seed + 1), x, y)
 
 
 # ---------------------------------------------------------------- quarry scenery
@@ -173,8 +273,13 @@ def quarry_pit(center=(8.0, 0.0), floor_radius=38.0, extent=170.0, res=1.5,
     return grid_mesh(X, Y, Z, col, mask)
 
 
-def quarry_floor(center=(8.0, 0.0), radius=45.0, res=1.0, seed=1) -> trimesh.Trimesh:
-    """Gravel working floor (slightly above z=0 to cover the collision plane). Visual only."""
+def quarry_floor(center=(8.0, 0.0), radius=45.0, res=1.0, seed=1, hole=None) -> trimesh.Trimesh:
+    """Gravel working floor, visual only. `hole`: a rectangle (x0, x1, y0, y1) left out."""
+    return _floor_mesh(*_quarry_floor_grid(center, radius, res, seed), None, hole)
+
+
+def _quarry_floor_grid(center=(8.0, 0.0), radius=45.0, res=1.0, seed=1):
+    """xs, ys and colours of `quarry_floor`."""
     rng = np.random.default_rng(seed)
     xs = np.arange(-radius, radius + res, res) + center[0]
     ys = np.arange(-radius, radius + res, res) + center[1]
@@ -182,9 +287,7 @@ def quarry_floor(center=(8.0, 0.0), radius=45.0, res=1.0, seed=1) -> trimesh.Tri
     n = rng.normal(0, 1, X.shape)
     base = np.array([0.60, 0.57, 0.52])
     tracks = 0.07 * np.sin(Y * 0.8) * (np.abs(X - center[0]) < 25)
-    col = base[None, None] * (0.92 + 0.05 * n[..., None] - tracks[..., None])
-    Z = np.full(X.shape, -0.005)
-    return grid_mesh(X, Y, Z, col)
+    return xs, ys, base[None, None] * (0.92 + 0.05 * n[..., None] - tracks[..., None])
 
 
 def stockpile(center, radius, height, color, seed) -> trimesh.Trimesh:
@@ -379,8 +482,15 @@ def river_water(center=(8.0, 0.0), extent=170.0, res=1.5, seed=0) -> trimesh.Tri
     return grid_mesh(X, Y, W, col, wet)
 
 
-def river_floor(center=(8.0, 0.0), res=1.0, seed=1) -> trimesh.Trimesh:
-    """Working floor of rounded river gravel (grey, slightly bluish), slightly above z=0."""
+def river_floor(center=(8.0, 0.0), res=1.0, seed=1, hole=None) -> trimesh.Trimesh:
+    """Working floor of rounded river gravel (grey, slightly bluish). `hole`: a rectangle (x0, x1,
+    y0, y1) left out."""
+    return _floor_mesh(*_river_floor_grid(center, res, seed),
+                       lambda X, Y: _river_toe_norm(X, Y, center) < 1.04, hole)
+
+
+def _river_floor_grid(center=(8.0, 0.0), res=1.0, seed=1):
+    """xs, ys and colours of `river_floor`."""
     rng = np.random.default_rng(seed)
     hx, hy = RIVER_PIT_AXES[0] * 1.12, RIVER_PIT_AXES[1] * 1.12
     xs = np.arange(-hx, hx + res, res) + center[0]
@@ -390,9 +500,8 @@ def river_floor(center=(8.0, 0.0), res=1.0, seed=1) -> trimesh.Trimesh:
     base = np.array([0.57, 0.57, 0.56])
     damp = 0.08 * (np.sin(X / 7.0 + 1.0) * np.sin(Y / 5.0) > 0.7)  # damp patches
     tracks = 0.05 * np.sin(X * 0.7) * (np.abs(Y - center[1]) < 18)
-    col = base[None, None] * (0.93 + 0.05 * n[..., None] - damp[..., None] - tracks[..., None])
-    Z = np.full(X.shape, -0.005)
-    return grid_mesh(X, Y, Z, col, _river_toe_norm(X, Y, center) < 1.04)
+    return xs, ys, base[None, None] * (0.93 + 0.05 * n[..., None] - damp[..., None]
+                                       - tracks[..., None])
 
 
 def trees(points: np.ndarray, seed: int = 0) -> trimesh.Trimesh | None:
@@ -489,21 +598,25 @@ def field_heights(field: str, center, seed: int = 0):
     return xs, ys, Z
 
 
-def field_scenery(field: str, center, seed: int, piles, plant: bool | str = False) -> list:
+def field_scenery(field: str, center, seed: int, piles, plant: bool | str = False,
+                  hole=None) -> list:
     """Background display meshes of the field. `piles`: [((x, y), radius, height, rgb)] (world);
     the river field keeps their places and sizes but uses its own product colours.
     `plant`: the processing plant at the side of the floor (True: crusher / wash and screening
-    of the field; "cad": the assets/models belt conveyor with hopper)."""
+    of the field; "cad": the assets/models belt conveyor with hopper). `hole`: a rectangle
+    (x0, x1, y0, y1) of the floor that is left out (`floor_hole`)."""
     if plant == "cad":
-        return field_scenery(field, center, seed, piles, False) + [cad_plant()]
+        return field_scenery(field, center, seed, piles, False, hole) + [cad_plant()]
     if field == "pit":
-        out = [quarry_pit(center=center, seed=seed), quarry_floor(center=center, seed=seed + 1)]
+        out = [quarry_pit(center=center, seed=seed), quarry_floor(
+            center=center, seed=seed + 1, hole=hole)]
         out += [stockpile(c, r, h, rgb, 2 + k) for k, (c, r, h, rgb) in enumerate(piles)]
         if plant:
             out.append(crusher_plant())
         return out
     if field == "river":
-        out = [river_pit(center=center, seed=seed), river_floor(center=center, seed=seed + 1),
+        out = [river_pit(center=center, seed=seed),
+               river_floor(center=center, seed=seed + 1, hole=hole),
                river_water(center=center, seed=seed), river_trees(center=center, seed=seed)]
         out += [stockpile(c, r, h, _RIVER_PILES[k % len(_RIVER_PILES)], 2 + k)
                 for k, (c, r, h, _rgb) in enumerate(piles)]

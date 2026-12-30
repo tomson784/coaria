@@ -88,7 +88,7 @@ def _as_arguments(path: Path) -> tuple[str, list[str], set[str]]:
     argv, dests = [], set()
     for key, v in items:
         assert key.type not in ("boolean", "paths"), key  # none in the shipped files
-        argv += [key.option, str(v)]
+        argv += [key.option, *map(str, v if key.type == "area" else [v])]
         dests.add(key.dest)
     if sim.layout == "single_machine":
         argv += ["--machine", sim.machines[0]["model"]]
@@ -115,8 +115,10 @@ def test_every_key_is_an_option_of_its_scripts_only(monkeypatch):
             assert (key.option in options) == (script in key.scripts), (script, key.label)
             if script in key.scripts:
                 assert options[key.option].dest == key.dest, key.label
-                kind = {"integer": int, "number": float}.get(key.type)
+                kind = {"integer": int, "number": float, "area": float}.get(key.type)
                 assert options[key.option].type is kind, (script, key.label)
+                if key.type == "area":
+                    assert options[key.option].nargs == 5, key.label
         for dest in S._PROFILE_OPTIONS:
             opt = "--" + dest.replace("_", "-")
             assert (opt in options) == (script in (S.DIG, S.SITE)), (script, opt)

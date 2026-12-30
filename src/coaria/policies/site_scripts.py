@@ -344,6 +344,118 @@ class ExcavatorDigPolicy(_Phased):
         return SiteDriveCommand()
 
 
+@dataclass
+class TrenchScenario(ExcavatorScenario):
+    """`ExcavatorTrenchPolicy`; of the fields of `ExcavatorScenario` it uses the dump, the home
+    pose and `size`."""
+    depth: float = 1.0  # m, of the finished trench
+    layer: float = 0.25  # m, how much deeper each cycle digs
+    reach: tuple[float, float] = (8.0, 5.0)  # radius of the cutting edge at the ends of a drag
+    lift_rz: tuple[float, float] = (5.6, 4.2)  # bucket pin above the ground, before the swing
+    lift_speed: float = 0.5  # m/s straight up out of the trench
+    # pitch of the bucket against the ground (rad): start and end of the drag, curled
+    attitudes: tuple[float, float, float] = (-0.35, 0.0, 1.3)
+    # the ground that can be dug: `terrain.dig_area.check_dig_area`, None: not checked
+    area: tuple[float, float, float, float, float] | None = None
+
+
+class ExcavatorTrenchPolicy(ExcavatorDigPolicy):
+    """Digs a trench along x in front of a standing excavator, one layer per cycle, and dumps
+    beside it. The path is that of the lowest point of the bucket, at a given pitch of the bucket:
+    its back does not cut deeper than its edge, and it leaves the trench before the swing."""
+
+    def __init__(self, spec: SiteMachineSpec, sc: TrenchScenario, cycles: int = 3) -> None:
+        super().__init__(spec, sc, cycles)
+        a = [self._pitch(self._tool_T(np.array([0.2, -0.3, b]))) for b in (0.0, 0.1)]
+        self._sign = 1.0 if a[1] > a[0] else -1.0  # of the bucket joint in the pitch
+
+    def check(self) -> None:
+        """ValueError if the trench does not fit into the ground that can be dug; also at the
+        first command."""
+        sc = self.sc
+        if sc.area is None:
+            return
+        x, y, length, width, _ = sc.area
+        w = 0.5 * self.spec.tool.geometry.width
+        r0, r1 = sc.reach
+        e = 1e-6  # rounding of the values typed
+        if x + length / 2 < r0 - e or x - length / 2 > r1 + e or abs(y) + w > width / 2 + e:
+            raise ValueError(
+                f"dig_area does not hold the trench of the built-in motion of {self.spec.name} "
+                f"(x {r1:g} to {r0:g} m, y {-w:.3f} to {w:.3f} m): change the area or use "
+                "--policy idle")
+
+    def _tool_T(self, q: np.ndarray) -> np.ndarray:
+        k = self.ik
+        return k.k.link_transform(k.pin_link, {k.j[r]: v for r, v in
+                                               zip(("boom", "arm", "bucket"), q, strict=True)})
+
+    @staticmethod
+    def _pitch(T: np.ndarray) -> float:
+        return float(np.arctan2(T[0, 2], T[0, 0]))
+
+    def _pose(self, r: float, z: float, pitch: float, q0: np.ndarray, edge: bool = True
+              ) -> np.ndarray:
+        """Joints with the lowest point of the bucket at height `z` and its cutting edge
+        (`edge`) or its pin at the radius `r`."""
+        g = self.spec.tool.geometry
+        c, s = np.cos(pitch), np.sin(pitch)
+        p = np.asarray(g.profile_xz, float)
+        pin_r = r - (c * g.edge_xz[0] + s * g.edge_xz[1] if edge else 0.0)
+        pin_z = z - float((c * p[:, 1] - s * p[:, 0]).min())
+        q = np.array(q0, float)
+        for _ in range(4):  # the pin does not depend on the bucket joint: converges at once
+            b = q[2]
+            q = self.ik.solve(pin_r, pin_z, b, q)
+            err = _wrap(pitch - self._pitch(self._tool_T(np.array([q[0], q[1], b]))))
+            q[2] = float(np.clip(b + self._sign * err, self.ik.lo[2], self.ik.hi[2]))
+        return q
+
+    def act(self, s: SiteState) -> SiteDriveCommand:
+        if self.phase == "start":
+            self.check()
+            self._goto("to_dig", s.t)
+        ph = self.phase
+        if ph not in ("to_dig", "penetrate", "dig", "curl"):
+            return super().act(s)
+        self._tick(s)
+        sc, q = self.sc, self._q_now(s)
+        depth = min(sc.layer * (self.cycle + 1), sc.depth)
+        r0, r1 = sc.reach
+        p0, p1, p2 = sc.attitudes
+        az = sc.dig_azimuths[self.cycle % len(sc.dig_azimuths)]
+        if ph == "to_dig":
+            late = self._late(s.t)
+            if abs(_wrap(az - s.joints["swing"])) > 0.05 and not late:
+                return self._track(s, self.ik.solve(*sc.lift_rz, 0.5, q), az)  # high until there
+            q_t = self._pose(r0, 0.3, p0, q)
+            if self._close(s, q_t, az, 0.05) or late:
+                self._goto("penetrate", s.t)
+            return self._track(s, q_t, az)
+        if ph == "penetrate":
+            q_t = self._pose(r0, -depth, p0, q)
+            if self._close(s, q_t, az, 0.04) or self.phase_t > 4.0:
+                self._goto("dig", s.t)
+            return self._track(s, q_t, az)
+        if ph == "dig":
+            f = min(self.phase_t * sc.dig_speed / (r0 - r1), 1.0)
+            if f >= 1.0:
+                self._goto("curl", s.t)
+                self._curl_r = float(self._tool_T(q)[0, 3])
+            return self._track(s, self._pose(r0 - f * (r0 - r1), -depth, p0 + (p1 - p0) * f, q),
+                               az, gain=4.0)
+        # curl on the floor of the trench, then straight up, then to the height of the swing
+        up = max(self.phase_t - 2.0, 0.0) * sc.lift_speed
+        if up < depth + 0.9:
+            pitch = p1 + (p2 - p1) * min(self.phase_t / 2.0, 1.0)
+            q_t = self._pose(self._curl_r, up - depth + 0.03, pitch, q, edge=False)
+        else:
+            q_t = self.ik.solve(*sc.lift_rz, sc.bucket_angles[2], q)
+            if (self._close(s, q_t, az, 0.06) or self.phase_t > 15.0) and self.dump_ready:
+                self._goto("swing_dump", s.t)
+        return self._track(s, q_t, az, gain=4.0)
+
+
 # ---------------------------------------------------------------------------- dozer
 @dataclass
 class DozerScenario:

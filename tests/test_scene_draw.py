@@ -169,7 +169,7 @@ def _view(members=(), piles=(1.1, 1.7), cls=scene_view.SceneView):
         members=members, cfg=SimpleNamespace(piles=[SimpleNamespace(height=h) for h in piles]),
         quality=SimpleNamespace(terrain_detail=True), _drawn_rev=-1, _flow=None,
         _tiles=scene_assets.TerrainTiles(t.height.shape), _h0=t.height.copy(),
-        _noise=_noise(t.height.shape), _fnoise=_noise(t.height.shape, 1))
+        _noise=_noise(t.height.shape), _fnoise=_noise(t.height.shape, 1), _floor=None)
     return v
 
 
@@ -189,7 +189,8 @@ def test_scene_terrain_tiles(drawn, calls, piles, peak):
     assert terrain is v.terrain and tiles is v._tiles and rgb == SOIL.color
     assert kw.pop("noise") is v._noise and kw.pop("fnoise") is v._fnoise
     assert kw.pop("h0") is v._h0
-    assert kw == {"noise_amp": 0.05, "pile_height": peak, "shade": (0.8, 0.25), "detail": True}
+    assert kw == {"noise_amp": 0.05, "pile_height": peak, "shade": (0.8, 0.25), "detail": True,
+                  "floor": None}
     drawn.clear()
     v._draw_material()  # the same terrain revision: no tiles
     assert drawn == []
