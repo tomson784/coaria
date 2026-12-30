@@ -57,6 +57,7 @@ from coaria.machines.package import (
     machine_actuators,
 )
 from coaria.provenance import run_provenance
+from coaria.rendering.video import write_videos
 from coaria.robots.registry import SITE_KINDS, builtin_kind, default_motion, list_machines
 from coaria.robots.site_machines import is_site_machine, site_machine
 from coaria.sim_config import (
@@ -409,24 +410,9 @@ with open(out / "log.csv", "w") as f:
     f.writelines(",".join(str(x) for x in r) + "\n" for r in rows)
 np.save(out / "height_final.npy", sim.terrain.height)
 if cams:
-    import imageio
-    for c, fr in frames.items():
-        imageio.mimsave(out / f"site_{c}.mp4", fr, fps=control_hz, macro_block_size=8)
-    if len(cams) >= 2:
-        blank = np.zeros_like(frames[cams[0]][0])
-        grid = []
-        for i in range(len(rows)):
-            tiles = [frames[c][i] for c in cams] + [blank] * (-len(cams) % 2)
-            grid.append(np.concatenate([np.concatenate(tiles[j:j + 2], 1)
-                                        for j in range(0, len(tiles), 2)], 0))
-        imageio.mimsave(out / "site_grid.mp4", grid, fps=control_hz, macro_block_size=8)
-        src = grid
-    else:
-        src = frames[cams[0]]
     phases = [r[1] for r in rows]
-    for ph in dict.fromkeys(phases):
-        i = min(phases.index(ph) + 20, len(src) - 1)
-        imageio.imwrite(out / f"frame_{ph}.png", src[i])
+    write_videos(out, "site", frames, control_hz,
+                 {ph: phases.index(ph) + 20 for ph in dict.fromkeys(phases)})
 
 # ------------------------------------------------------------------ plots
 import matplotlib
