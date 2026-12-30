@@ -288,7 +288,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --no-sce
 PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 ```
 
-- `configs/sim/` has seven files: `wheel_loader.toml`, `backhoe.toml`, `dozer.toml`, `dump_truck.toml`, `truck_loading.toml`, `fleet.toml` and `free_scene.toml`. Copy one and edit it to make your own.
+- `configs/sim/` has eight files: `wheel_loader.toml`, `backhoe.toml`, `firm_soil.toml` (§6.6), `dozer.toml`, `dump_truck.toml`, `truck_loading.toml`, `fleet.toml` and `free_scene.toml`. Copy one and edit it to make your own.
 - The file comes first. All arguments after it are arguments of the started script.
 - The order is: default of the script < file < typed argument. A typed argument also wins when it equals the default.
 - An omitted key keeps the default of the started script. The defaults of `material`, `motion` and `cell` differ between the scripts, so the shipped files write these three.
@@ -326,9 +326,12 @@ Keys of the file:
 | | `joint_converter` | Only in `free`, for the ROS bridge ([ros2.md](ros2.md) §20.4); `run_scene.py` names it and goes on. Converter of the command signal: `identity`, `sample_wl_drive`, `sample_skid_drive`, `package`, `package.module:Factory` or `file.py:Factory` | – |
 | | `demo` | `{ cycles = 3 }` for an excavator, `{ passes = 2 }` for a wheel loader that loads a truck. Not in `free` | `--cycles`, `--passes` |
 | `[[piles]]` | `name`, `x`, `y`, `radius`, `height`, `top_radius`, `length` | Only in `free`. A pile (m): cone with `radius` at the ground; `top_radius` makes its top flat, `length` stretches it along y. The last two may be omitted (0) | – |
+| | `soil` | Only in `free`. `loose`, `firm`: soil of this pile. Omitted = `method.pile_soil` | – |
 | `[method]` | `motion` | `dynamic`, `kinematic` | `--motion` |
 | | `resistance` | Digging resistance model of the terrain: `auto` (default), `simple`, `wedge`. `auto` is `wedge` where its force acts on the machine, else `simple`. In the kinematic motion model the force of `wedge` is only logged. In the dynamic motion model `wedge` is available for `cad_wl`, `cad_backhoe`, `cad_backhoe20` and `cad_dozer`, and acts on the machine | `--resistance` |
 | | `relaxation` | How slopes steeper than the angle of repose collapse: `isotropic` (the same angle in every direction), `axis` | `--relaxation` |
+| | `pile_soil` | Soil of the piles before they are dug: `loose` (default), `firm` (§6.6). `firm` needs `material = "soil"` | `--pile-soil` |
+| | `swell`, `firm_cohesion`, `firm_angle` | Values of the firm soil: volume after digging / before (at least 1), cohesion (kPa), steepest face (degrees). Omitted: those of the material. An error if no pile is firm | `--swell`, `--firm-cohesion`, `--firm-angle` |
 | | `cell` | Terrain grid (m) | `--cell` |
 | | `grains` | Number of rigid grains. 0 = heightfield only. Omitted = automatic (none in `free`) | `--grains` |
 | | `particles` | Path of a particle profile (experimental, §6.4). Not in `truck_loading` and `free` | `--granular-config` |
@@ -347,6 +350,7 @@ Keys of the file:
 - The file takes the current names only. Old names of options and values work only as typed arguments.
 - `--machine` and `--truck` change the model of that machine, not its `name`. The script is chosen after this change. If the file has a key that the new machine does not use (such as `demo`), the start stops. Remove the key.
 - If a typed `--renderer` does not go with `quality` in the file, or the other way round, the value in the file is dropped and one line says so.
+- With a typed `--pile-soil loose`, the values of the firm soil in the file are dropped and one line says so. A pile with its own `soil` keeps it.
 - With `particles`, typed options such as `--granular` or `--granular-psize` are an error, because the profile sets them. `--particle-budget` can be used if the profile has no `budget`. `--granular-config ""` drops the profile.
 - `grains` and `seconds` cannot be set back to automatic by an argument, and an on/off option in `args` cannot be switched off by one. Edit the file for that.
 
@@ -434,6 +438,7 @@ PYTHONPATH=src python scripts/run_dig.py --cameras side,front,chase,closeup --qu
 | `--motion` | `dynamic` | Motion model: `dynamic` (Genesis rigid bodies), `kinematic` (pose set directly from the same command; terrain reaction force is not fed back). Table in §4 |
 | `--resistance` | `auto` | Digging resistance model: `auto`, `simple`, or `wedge` (soil wedge in front of the tool, uncalibrated soil values). `auto` is `wedge` where its force acts on the machine, else `simple`. In the kinematic motion model the force of `wedge` is only logged. In the dynamic motion model `wedge` is available for `cad_wl`, `cad_backhoe`, `cad_backhoe20` and `cad_dozer`, and acts on the machine. With `wedge`, `log.csv` has the parts of the force (§9.6) |
 | `--relaxation` | `isotropic` | How slopes steeper than the angle of repose collapse: `isotropic` or `axis`. With `isotropic` the angle is the same in every direction; with `axis` a slope diagonal to the grid can stay steeper ([algorithms.md](algorithms.md) §1.8). It also holds for the loads of truck beds |
+| `--pile-soil`, `--swell`, `--firm-cohesion`, `--firm-angle` | `loose`, values of the material | `--pile-soil firm`: the piles are firm soil, which has not been dug yet. The other three set its values (§6.6) |
 | `--actuators` | None | Response of the machines to their commands: `none`, `DEADTIME,TAU` (s) or a `.toml` file (§4.6) |
 | `--cell` | scene default | Grid of the T0 height field (m). Default 0.1 m. A coarser grid means fewer cells to dig, collapse and draw, so it runs faster, and the terrain appearance and dig marks become coarser ("T0 grid size" in GALLERY.md). Tried: 0.1, 0.2 and 0.3 m |
 | `--no-plots` | none | Does not create plots |
@@ -467,6 +472,7 @@ Differences from `run_dig.py`:
 | `--motion` | `dynamic` | Same as `run_dig.py`. With `kinematic`, the dead-reckoning yaw-rate correction `yaw_rate_scale` is set to 1.0 (no slip, same as fleet) |
 | `--resistance` | `auto` | Same as `run_dig.py`. This script logs no digging force |
 | `--relaxation` | `isotropic` | How slopes steeper than the angle of repose collapse: `isotropic` or `axis`. With `isotropic` the angle is the same in every direction; with `axis` a slope diagonal to the grid can stay steeper ([algorithms.md](algorithms.md) §1.8). It also holds for the loads of truck beds |
+| `--pile-soil`, `--swell`, `--firm-cohesion`, `--firm-angle` | `loose`, values of the material | `--pile-soil firm`: the piles are firm soil, which has not been dug yet. The other three set its values (§6.6) |
 | `--actuators` | None | Response of the machines to their commands: `none`, `DEADTIME,TAU` (s) or a `.toml` file (§4.6) |
 | `--cell` | scene default | Grid of the T0 height field (m). Default 0.1 m. A coarser grid means fewer cells to dig, collapse and draw, so it runs faster, and the terrain appearance and dig marks become coarser ("T0 grid size" in GALLERY.md). Tried: 0.1, 0.2 and 0.3 m |
 | `--no-truck-walls` | none | Does not place the 4 bed walls as collision shapes (`truck_wall_colliders` in §9.2, [contacts.md](contacts.md)) |
@@ -519,6 +525,7 @@ The output goes to `outputs/site/<machine>[_<tag>]/`. It contains `site_grid.mp4
 | `--motion` | `dynamic` | Motion model: `dynamic`, `kinematic` (below the table in §4). Can be combined with `--granular mpm` and `--granular-config` (below the table in §4) |
 | `--resistance` | `auto` | Digging resistance model: `auto`, `simple`, or `wedge` (soil wedge in front of the tool, uncalibrated soil values). `auto` is `wedge` where its force acts on the machine, else `simple`. In the kinematic motion model the force of `wedge` is only logged. In the dynamic motion model `wedge` is available for `cad_wl`, `cad_backhoe`, `cad_backhoe20` and `cad_dozer`, and acts on the machine. `wedge` with `cad_dozer` in the dynamic motion model is slow on the GPU. Use `--device cpu` (the default). With `wedge`, `log.csv` has the parts of the force (§9.6) |
 | `--relaxation` | `isotropic` | How slopes steeper than the angle of repose collapse: `isotropic` or `axis`. With `isotropic` the angle is the same in every direction; with `axis` a slope diagonal to the grid can stay steeper ([algorithms.md](algorithms.md) §1.8). It also holds for the loads of truck beds, except while a bed is tipped |
+| `--pile-soil`, `--swell`, `--firm-cohesion`, `--firm-angle` | `loose`, values of the material | `--pile-soil firm`: the piles are firm soil, which has not been dug yet. The other three set its values (§6.6) |
 | `--actuators` | None | Response of the machines to their commands: `none`, `DEADTIME,TAU` (s) or a `.toml` file (§4.6) |
 | `--grains`, `--grain-cohesion` | auto, 1.0 | Rigid grain pool. Auto = 60 when the material has a grain setting and `--granular` is `t0`, otherwise 0. `--grains 0` for the height field (T0) only |
 | `--cell` | scene default | Grid of the T0 height field (m). Default 0.1 m. A coarser grid means fewer cells to dig, collapse and draw, so it runs faster, and the terrain appearance and dig marks become coarser ("T0 grid size" in GALLERY.md). Tried: 0.1, 0.2 and 0.3 m |
@@ -558,6 +565,7 @@ PYTHONPATH=src python scripts/run_fleet.py --cameras overview,excavator,loader,f
 | `--motion` | `dynamic` | Motion model of the excavator and the wheel loader. Below the table in §4. Can be combined with `--granular-config` |
 | `--resistance` | `auto` | Digging resistance model of the excavator and the wheel loader: `auto`, `simple`, or `wedge`. `auto` is `wedge` where its force acts on the machine, else `simple`. In the kinematic motion model the force of `wedge` is only logged; in the dynamic one it acts on both machines. Not together with particles of a tool `region` (`auto` is then `simple`). With `--telemetry`, `telemetry.csv` also has the parts of the force (`exc_R_*`, `wl_R_*`) |
 | `--relaxation` | `isotropic` | How slopes steeper than the angle of repose collapse: `isotropic` or `axis`. With `isotropic` the angle is the same in every direction; with `axis` a slope diagonal to the grid can stay steeper ([algorithms.md](algorithms.md) §1.8). It also holds for the loads of truck beds |
+| `--pile-soil`, `--swell`, `--firm-cohesion`, `--firm-angle` | `loose`, values of the material | `--pile-soil firm`: the piles are firm soil, which has not been dug yet. The other three set its values (§6.6) |
 | `--actuators` | None | Response of the machines to their commands: `none`, `DEADTIME,TAU` (s) or a `.toml` file (§4.6) |
 | `--cell` | scene default | Grid of the T0 height field (m). Default 0.2 m (`FleetConfig.cell`). A coarser grid means fewer cells to dig, collapse and draw, so it runs faster, and the terrain appearance and dig marks become coarser ("T0 grid size" in GALLERY.md). Tried: 0.1, 0.2 and 0.3 m |
 | `--material` | `crushed_stone` | Terrain material (§6) |
@@ -650,6 +658,7 @@ print(digger.schema.named(obs["digger_1"].machine.values, outputs=True))
 | `--lidar-fields` | `xyzi` | `xyzi`; `xyzirt` adds ring and time |
 | `--lidar-objects` | `off` | What a LiDAR sees besides the terrain: `off`, `scene` (the other machines, loads of truck beds, grains), `all` (also its own machine) |
 | `--resistance`, `--relaxation` | `auto`, `isotropic` | As for `run_site.py` (§4.3). `auto` is `wedge` if every dynamic machine with a tool takes it, else `simple`. `--resistance wedge` holds for every machine with a tool; a model that does not take it stops the run with a message |
+| `--pile-soil`, `--swell`, `--firm-cohesion`, `--firm-angle` | `loose`, values of the material | Soil of the piles that set no `soil` in the file, and the values of firm soil (§6.6) |
 | `--actuators` | None | Response to the commands, for every machine (§4.6). Per machine: `actuators` in the file |
 | `--viewer`, `--realtime` | None | Interactive window; not faster than the wall clock |
 | `--render` | `deferred` (`sync` with `--viewer`) | `sync`, `deferred` (§5.3) |
@@ -1080,6 +1089,31 @@ The background (quarry terrain, work floor, stockpiles, plant) can be chosen fro
   PYTHONPATH=src python scripts/run_fleet.py --field river --cameras overview
   ```
 
+### 6.6 Firm soil (`--pile-soil firm`)
+
+By default every pile is loose soil, as if it had been dug and heaped up. `--pile-soil firm` makes the piles of firm soil, which has not been dug yet:
+
+```bash
+PYTHONPATH=src python scripts/simulate.py configs/sim/firm_soil.toml
+# the same pile of loose soil
+PYTHONPATH=src python scripts/simulate.py configs/sim/firm_soil.toml --pile-soil loose
+```
+
+| | Loose soil | Firm soil (values of `soil`) | Option |
+|---|---|---|---|
+| Volume when it is dug | The same | 1.25 times as much | `--swell` |
+| Steepest slope | Angle of repose, 34° | 60°; steeper faces break off | `--firm-angle` |
+| Cohesion for the digging force | 3 kPa | 6 kPa | `--firm-cohesion` |
+
+- 1.25 is a typical handbook value for earth. The angle and the cohesion are assumed values. None is calibrated.
+- Soil that was dug or broke off is loose. It does not become firm again.
+- All volumes of the report are loose soil: a firm pile counts 1.25 times its space. Only `firm_soil` in the report is the volume in place.
+- The larger cohesion acts only in the digging resistance `wedge`, which is the default where the force acts on the machine. With `simple`, firm soil swells and stands steep, but is not harder to dig.
+- Only `soil` has firm soil. The start stops with a message for the other materials, and with particles (§6.4). Rigid grains can be used.
+- The ground (z = 0) cannot be dug, so only piles can be firm.
+- The built-in motions are planned for loose piles. On firm soil `cad_backhoe20` tilts by 6 to 7° (`--material soil --cycles 3`, one run each with and without rigid grains, 2026-12-30). With 10 kPa and more, `cad_backhoe` tilts by up to about 15° as well.
+- From Python: `pile_soil="firm"` and `firm_soil={"swell": 1.3}` in the configuration of every simulator, `Pile(..., soil="firm")` for one pile.
+
 ---
 
 ## 7. Machine models
@@ -1196,7 +1230,7 @@ Run with `cad_wl`, this example prints `camera_chase rgb8 (180, 320, 3) 2.0`.
 |---|---|
 | Machine and material | `model="cad_wl"`, `material="soil"`, `actuators=None` (response to the commands: `"none"` or an `ActuatorConfig`; `None`: that of the machine package, §4.6) |
 | Rates | `physics_hz=100`, `substeps=2`, `terrain_hz=20`, `camera_hz=20` |
-| Terrain | `terrain_origin=(-4,-10)`, `terrain_size=(24,20)`, `cell=0.1`, pile shape `pile_center`, `pile_radius`, `pile_height`, `pile_top_radius`, `pile_length`, `resistance="auto"`\|`"simple"`\|`"wedge"` (digging resistance model; `"auto"` is `"wedge"` where its force acts on the machine, else `"simple"`, and `cfg.resistance` of the simulator then names the chosen model; `"wedge"` with `motion="dynamic"` is available for `cad_wl`, `cad_backhoe`, `cad_backhoe20` and `cad_dozer`, ValueError otherwise, at creation and at each reset. Once the scene of a dynamic `cad_backhoe20` or `cad_dozer` is built, a reset with another `resistance` is also a ValueError: make a new simulator. With a dynamic `cad_wl`, `max_terrain_force` limits only the resistance of `"wedge"`, not the payload weight, and `"wedge"` with the particle scheme `region` is a ValueError), `relaxation="isotropic"`\|`"axis"` (how slopes collapse) |
+| Terrain | `terrain_origin=(-4,-10)`, `terrain_size=(24,20)`, `cell=0.1`, pile shape `pile_center`, `pile_radius`, `pile_height`, `pile_top_radius`, `pile_length`, `resistance="auto"`\|`"simple"`\|`"wedge"` (digging resistance model; `"auto"` is `"wedge"` where its force acts on the machine, else `"simple"`, and `cfg.resistance` of the simulator then names the chosen model; `"wedge"` with `motion="dynamic"` is available for `cad_wl`, `cad_backhoe`, `cad_backhoe20` and `cad_dozer`, ValueError otherwise, at creation and at each reset. Once the scene of a dynamic `cad_backhoe20` or `cad_dozer` is built, a reset with another `resistance` is also a ValueError: make a new simulator. With a dynamic `cad_wl`, `max_terrain_force` limits only the resistance of `"wedge"`, not the payload weight, and `"wedge"` with the particle scheme `region` is a ValueError), `relaxation="isotropic"`\|`"axis"` (how slopes collapse), `pile_soil="loose"`\|`"firm"` and `firm_soil=None` (firm soil and its values, §6.6) |
 | Grains | `grain_pool=None` (auto: 60 / 0), `grain_cohesion=1.0`, `hide_parked_grains=True`, `grain_spawn_rate=60`, `grain_cut_fraction=0.5`, `grain_settle_time=0.8`, `grain_bucket_max=12` |
 | Cameras | `cameras=()`, `camera_res=(640,360)`, `camera_fixed={}` |
 | Rendering | `render_mode="sync"\|"async"\|"deferred"`, `render_wait=True` (False for async-drop), `shadow=True`, `scenery=True` |
@@ -1266,6 +1300,7 @@ ta, tb = sim.trucks                            # FleetTruck: phase, load.volume,
 | `motion`, `terrain_reaction_fed_back` | Motion model (`dynamic` or `kinematic`) and whether the terrain reaction force was fed back to the machine. The kinematic genesis_wl also writes `proxy` (tracking error of the bucket proxy, pose jumps) |
 | `resistance` | Digging resistance model used (`simple` or `wedge`) |
 | `relaxation` | How slopes collapse (`isotropic` or `axis`) |
+| `firm_soil` | Firm soil (§6.6), `null` without: `swell`, `cohesion_kPa`, `angle_deg`, volume at the start `start_m3`, and `loosened_m3`: how much of it was dug or broke off (both as volume in place) |
 | `actuators` | Response of the machine to its commands that was used (§4.6); `run_fleet.py`: by machine name, `run_scene.py`: in the entry of each machine |
 | `phase_timeouts` | Phases of the work sequence that ended by timeout (time and phase). Empty means none fired |
 | `machine_contacts` | `run_fleet.py`, `run_truck_loading.py`: contact monitor between the machines' work tools and the dump trucks (report only, [contacts.md](contacts.md) §3). Per pair: `contact_ticks`, `max_depth_m` (depth to which points of the work tool collision shape entered the box of a dump truck part), `worst`, `box_overlap_ticks` (conservative box overlap; not contact). The dynamic variant of multi-machine has `physics` (number of ticks with contact forces that the physics engine produced on the excavator work tool collision shape, and the maximum force) |

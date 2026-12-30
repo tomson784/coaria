@@ -37,6 +37,7 @@
 | `display_stone_diameter` | m | (最小, 最大)。地表と積荷の**表示用の石**（剛体プールとは無関係） | `None` |
 | `porosity` | — | 堆積の間隙率（coarse_rock の剛体の岩 1 個のかさ体積の換算） | 0.4 |
 | `grain` | — | 剛体粒プールの `GrainSpec`（4章）。`None` ならプールなし（T0 だけ） | `None` |
+| `firm` | — | `FirmSoil`。掘る前の土（`swell`、`angle_deg`、`cohesion`。[algorithms.ja.md](../algorithms.ja.md) §1.12）。`None` なら山はいつもゆるい土。`soil` だけにある | `None` |
 
 いまある材料:
 
@@ -98,9 +99,10 @@ T0 地形は、高さ場を体積の台帳にします。台帳の単位はか�
 | `color` | 地形・積荷・岩の表示（`rendering.shading.terrain_colors` など） | 見た目だけ |
 | `display_stone_diameter` | `backends/wl_visuals.py`（地表・積荷の表示用の石、積荷の面の粗さ） | 見た目だけ |
 | `strength` | 掘削の抵抗 `wedge`、傾けた荷台の積荷の滑り（`terrain/bed_flow.py`） | 抵抗の大きさ、荷が滑り始める傾きと速さ。`None` なら安息角から決める |
+| `firm` | 固い土の山（`--pile-soil firm`） | 掘ったときのふくらみ、面の最大の角度、抵抗 `wedge` の粘着力 |
 | `grain`、`porosity` | `backends/parts/grain_pool.py` の `GrainPool`（4章） | 剛体粒プールを作るかどうか、粒の形・大きさ・密度・摩擦・粘着、粒 1 個の体積 |
 
-- 受働土圧は、安息角を内部摩擦角の代わりに使っています。高さ場の反力に粘着力は入っていません（粘着は剛体粒どうしの結合だけ、4章）。
+- 受働土圧は、安息角を内部摩擦角の代わりに使っています。モデル `simple` に粘着力は入っていません。モデル `wedge` は `strength` の摩擦角と粘着力を使い、固い土では `firm` の粘着力を使います。剛体粒どうしの結合は、これとは別です（4章）。
 - 反力はバックエンドで上限をかけます（`GenesisWLConfig.max_terrain_force`、既定 250 kN、仮）。
 - 道具の側の設定（`BucketGeometry` の `heap_factor`、`side_spill_cost`、`mode`）も、材料の見え方に効きます。材料ごとに道具の値を変える仕組みはありません。
 
@@ -112,7 +114,7 @@ T0 地形は、高さ場を体積の台帳にします。台帳の単位はか�
 
 ### 3.1 T0 で表せないこと
 
-- 粘着力、含水、締固め、ほぐし率（地山とほぐした土の体積の違い）。台帳は1つのかさ密度だけを使います。
+- 粘着で保つ斜面、含水、締固め。台帳は、ゆるい土のかさ密度 1 つだけを使います。固い土は、その分だけ多く数えます（`FirmSoil.swell`）。
 - 1つの地形に1つの材料だけです（`HeightfieldTerrain.material`）。材料の混合・層は扱いません。
 - 荷台の積荷（`VesselLoad`）も、地形と同じ材料を使います。
 - オーバーハング、空洞、粒のかみ合い（高さ場は 2.5 次元です）。

@@ -121,6 +121,7 @@ A schematic that combines the calls of §2.2 and the hook conventions of §2.3 i
 1. **One ledger.** A given volume of soil is in exactly one term of `total_volume()`. When moving it, subtract and add within the same call.
 2. **Do not count twice.** Volume turned into particles is first subtracted from the height field and then added to `dynamic_volume`. Display-only particles (such as instances of surface rocks) are not put in the ledger.
 3. **Do not create negative volume.** Keep `height >= base`. The amount moved by relaxation does not exceed the soil thickness of the source cell (the current `relax` moves up to half).
+   With firm soil (`terrain.firm`, `None` without), also keep `base <= firm <= height`: code that lowers `height` must lower `firm` with it.
 4. **Do not delete.** Put volume that leaves the grid into `outside_volume`. Do not allow decreases with an unknown cause.
 5. **Increase `revision`.** Always increase it when you rewrite `height`. The display (which rebuilds only changed tiles), the state snapshot for asynchronous rendering, and the rendering of the truck payload run only when `revision` changes.
 6. **Check display, collision, and LiDAR separately.** The current state is as follows.

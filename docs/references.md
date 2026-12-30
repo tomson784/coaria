@@ -84,6 +84,10 @@ OPERA stands for Open Platform for Earthwork with Robotics and Autonomy [3]. Ope
 
 - Used in: the flow of the payload in a tipped bed (algorithms.md §1.11).
 
+**[17]** Caterpillar, "Earthwork Volumes: Reference Tables", web page. <https://www.cat.com/en_US/articles/ci-articles/earthwork-volumes-reference-tables.html>
+
+- Used in: the swell of firm soil of the material `soil`, 1.25 (algorithms.md §1.12). The table has 1900 to 2020 kg/m³ in place and 1510 to 1600 kg/m³ loose for earth.
+
 ### Signal formats of the machine I/O example
 
 **[14]** Danfoss, "PVE Series 4 for PVG 32/100/120 and PVHC, Technical Information", BC152886484010en-000910, April 2020.
@@ -108,6 +112,7 @@ Details are in [algorithms.md §12](algorithms.md#12-references).
 | Angle-of-repose relaxation (4-neighborhood) | [8]. Same kind: avalanching of [1], thermal erosion of [6] | Follows the thermal erosion method of [8] |
 | Passive earth pressure | [9] | Uses the formula as is. How it is applied to the bucket is COARIA's approximation |
 | Flow of the payload in a tipped bed | [16] | Simplified: only along the bed, one speed per row; the friction angles are not calibrated |
+| Firm soil (`--pile-soil firm`): swell of `soil` | [17] | A typical value. The two heights per cell, the angle and the cohesion are COARIA's own choices, not calibrated |
 | Cutting resistance and fill resistance | — | COARIA's provisional formula. Neither the FEE ([13]) nor the aggregate rigid body of [1][2] |
 | Soil wedge in front of the tool (`--resistance wedge`) | [13] | Simplified, uncalibrated soil values. In the kinematic motion model the force is only logged. In the dynamic motion model it is available for `cad_wl`, `cad_backhoe`, `cad_backhoe20` and `cad_dozer`, and acts on the machine |
 | Capacity, tool modes, pushing, spillage, wheel support, cohesion between grains | — | COARIA's own approximations (values are provisional) |
