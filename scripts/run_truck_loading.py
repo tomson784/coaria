@@ -44,6 +44,7 @@ from coaria.machines.package import (
     machine_actuators,
 )
 from coaria.provenance import run_provenance
+from coaria.rendering.video import write_videos
 from coaria.robots.dump_truck import TRUCKS
 from coaria.robots.wheel_loader import MODELS
 from coaria.sim_config import (
@@ -321,30 +322,15 @@ with open(out / "log.csv", "w") as f:
 np.save(out / "height_final.npy", be.terrain.height)
 np.save(out / "truck_bed_final.npy", be.truck_load.hf.height - be.truck_load.hf.base)
 if any(frames.values()):
-    import imageio
-    for c, fr in frames.items():
-        imageio.mimsave(out / f"load_{c}.mp4", fr, fps=20, macro_block_size=8)
-    views = list(frames)
-    n = min(len(fr) for fr in frames.values())
-    if len(views) >= 2:
-        blank = np.zeros_like(frames[views[0]][0])
-        grid = []
-        for i in range(n):
-            tiles = [frames[c][i] for c in views] + [blank] * (-len(views) % 2)
-            grid.append(np.concatenate([np.concatenate(tiles[j:j + 2], 1)
-                                        for j in range(0, len(tiles), 2)], 0))
-        imageio.mimsave(out / "load_grid.mp4", grid, fps=20, macro_block_size=8)
-        src = grid
-    else:
-        src = frames[views[0]]
     phases = [r[1] for r in rows]
+    stills = {}
     for ph in ("crowd", "reverse_turn", "to_truck", "dump", "back_off", "return_turn", "done"):
         idx = [i for i, p_ in enumerate(phases) if p_ == ph]
         if idx:
             # last pass, a moment into the phase
-            i = min(idx[-1] if ph == "done" else
-                    [j for j in idx if j - 1 not in idx][-1] + 30, len(src) - 1)
-            imageio.imwrite(out / f"frame_{ph}.png", src[i])
+            stills[ph] = (idx[-1] if ph == "done" else
+                          [j for j in idx if j - 1 not in idx][-1] + 30)
+    write_videos(out, "load", frames, 20, stills)
 be.disconnect()
 
 # ------------------------------------------------------------------ plots

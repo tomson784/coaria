@@ -42,6 +42,7 @@ from coaria.machines.package import (
 )
 from coaria.policies.wheel_loader_dig import DigParams, WheelLoaderDigPolicy
 from coaria.provenance import run_provenance
+from coaria.rendering.video import write_videos
 from coaria.robots.wheel_loader import MODELS
 from coaria.sim_config import (
     add_config_options,
@@ -390,29 +391,10 @@ with open(out / "log.csv", "w") as f:
     f.write(",".join(cols) + "\n")
     f.writelines(",".join(str(x) for x in r) + "\n" for r in rows)
 if any(frames.values()):
-    import imageio
-    for c, fr in frames.items():
-        imageio.mimsave(out / f"dig_{c}.mp4", fr, fps=20, macro_block_size=8)
-    n = min(len(fr) for fr in frames.values())
-    views = list(frames)
-    if len(views) >= 2:
-        grid_cols = 2
-        grid = []
-        blank = np.zeros_like(frames[views[0]][0])
-        for i in range(n):
-            tiles = [frames[c][i] for c in views] + [blank] * (-len(views) % grid_cols)
-            rows_img = [np.concatenate(tiles[j:j + grid_cols], 1)
-                        for j in range(0, len(tiles), grid_cols)]
-            grid.append(np.concatenate(rows_img, 0))
-        imageio.mimsave(out / "dig_grid.mp4", grid, fps=20, macro_block_size=8)
-        src = grid
-    else:
-        src = frames[views[0]]
     phases = [r[1] for r in rows]
-    for ph in ("approach", "crowd", "curl", "reverse", "dump"):
-        if ph in phases:
-            i = min(phases.index(ph) + 10, len(src) - 1)
-            imageio.imwrite(out / f"frame_{ph}.png", src[i])
+    write_videos(out, "dig", frames, 20,
+                 {ph: phases.index(ph) + 10
+                  for ph in ("approach", "crowd", "curl", "reverse", "dump") if ph in phases})
 np.save(out / "height_final.npy", be.terrain.height)
 be.disconnect()
 if not args.no_plots:
