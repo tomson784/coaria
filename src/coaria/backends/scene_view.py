@@ -45,6 +45,7 @@ from coaria.rendering.ego_camera import ego_pose
 from coaria.rendering.shading import fractal_noise
 from coaria.robots.camera_mounts import ego_mount
 from coaria.robots.registry import WHEEL_LOADER
+from coaria.terrain.dig_area import dig_rectangle
 from coaria.terrain.heightfield import BucketPose
 
 SCENE_CAMERAS = ("overview", "top")
@@ -163,9 +164,11 @@ class SceneView:
 
     # ------------------------------------------------------------------ cameras
     def _overview_poses(self) -> dict:
-        """Poses of the cameras that stand still: around the start poses and the piles."""
+        """Poses of the cameras that stand still: around the start poses, the piles and the
+        ground that can be dug."""
         c = self.cfg
-        pts = np.array([m.entry.pose[:2] for m in self.members] + [p.center for p in c.piles]
+        dug = [] if c.dig_area is None else list(zip(*dig_rectangle(c.dig_area), strict=True))
+        pts = np.array([m.entry.pose[:2] for m in self.members] + [p.center for p in c.piles] + dug
                        or [np.add(c.terrain_origin, np.multiply(c.terrain_size, 0.5))], float)
         lo, hi = pts.min(axis=0), pts.max(axis=0)
         mid = np.array([*(0.5 * (lo + hi)), 0.5])

@@ -144,8 +144,8 @@ class MachineSceneConfig:
     pile_soil: str = "loose"
     firm_soil: object = None
     # the part of the flat ground that can be dug (`coaria.terrain.dig_area`): x, y (its centre),
-    # length along x, width along y, depth (m); None: no ground can be dug. Excavators only, not
-    # with grains (None = 0 then) or particles. ground_soil: "firm" (material "soil") | "loose"
+    # length along x, width along y, depth (m); None: no ground can be dug. Only
+    # excavators and dump trucks, no grains (None = 0 then) or particles. ground_soil: "firm" (material "soil") | "loose"
     dig_area: tuple[float, float, float, float, float] | None = None
     ground_soil: str = "firm"
     conveyor: ConveyorConfig | None = None  # `parts.conveyor`
@@ -488,10 +488,13 @@ class MachineScene:
             raise ValueError(f"dig_area cannot be combined with "
                              f"{'grains' if c.particles is None else 'particles'} "
                              "(set them to 0 or off)")
-        for e in c.machines:
-            if machine_kind(e.model) not in (EXCAVATOR, None):  # None: `SceneMachine` says so
+        kinds = [machine_kind(e.model) for e in c.machines]
+        for e, kind in zip(c.machines, kinds, strict=True):
+            if kind not in (EXCAVATOR, DUMP_TRUCK, None):  # None: `SceneMachine` says so
                 raise ValueError(f"machine {e.name!r}: dig_area is only for scenes with "
-                                 f"excavators, not {e.model!r}")
+                                 f"excavators and dump trucks, not {e.model!r}")
+        if EXCAVATOR not in kinds and None not in kinds:
+            raise ValueError("dig_area needs an excavator in the scene")
 
     def dig_area_report(self) -> dict | None:
         """The ground that can be dug since the reset (`terrain.dig_area.dig_area_report`). For

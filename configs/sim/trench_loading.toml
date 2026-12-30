@@ -1,0 +1,32 @@
+# An excavator digs a trench into the flat ground and fills the dump truck beside it.
+# Start: python scripts/simulate.py configs/sim/trench_loading.toml   (keys: docs/manual.md)
+format = "coaria.sim/0.1"
+
+[world]
+layout         = "free"             # any machines at any place
+field          = "pit"              # pit | river
+material       = "soil"             # the only material with firm soil
+dig_area       = [6.0, 0.0, 9.0, 4.0, 3.0]  # m: centre x, y, length along x, width along y, depth
+terrain_origin = [-7.0, -7.0]       # m; corner of the terrain with the smallest x and y
+terrain_size   = [20.0, 18.0]       # m
+
+[[machines]]
+name  = "digger"
+model = "cad_backhoe20"
+pose  = { x = 0.0, y = 0.0, yaw_deg = 0.0 }     # m, degrees; yaw 0 looks along +x
+
+[[machines]]
+name  = "truck"
+model = "cad_truck"                 # 5.4 to 6 m beside the excavator for the policy trench
+pose  = { x = 0.0, y = 5.7, yaw_deg = 180.0 }
+
+[method]
+motion      = "dynamic"             # dynamic | kinematic; [[machines]] motion = ... for one machine
+cell        = 0.1                   # m
+ground_soil = "firm"                # firm | loose
+
+[render]
+cameras = ["overview"]              # overview | top | follow_<name> | ego_<name>
+
+[run]
+policy = "trench"                   # trench (5 cycles) | sample (joints move to and fro) | idle

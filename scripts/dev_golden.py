@@ -887,6 +887,17 @@ def haul_config(motion: str, **kw):
         piles=(Pile((5.6, 0.0), 2.4, 1.5, 0.6),), **kw)
 
 
+def trench_config(motion: str, **kw):
+    """`MachineSceneConfig` of an excavator that digs a trench and fills a truck
+    (`site_scenarios.trench_loading`)."""
+    from coaria.backends.machine_scene import MachineEntry, MachineSceneConfig
+    return MachineSceneConfig(
+        machines=(MachineEntry("digger", "cad_backhoe20", (0.0, 0.0, 0.0), motion),
+                  MachineEntry("truck", "cad_truck", (0.0, 5.7, math.pi), motion)),
+        material="soil", cell=0.1, terrain_origin=(-7.0, -7.0), terrain_size=(20.0, 18.0),
+        dig_area=(6.0, 0.0, 9.0, 4.0, 3.0), **kw)
+
+
 def haul_inputs(k: int, scene) -> dict:
     """Inputs by machine of control step k: the excavator digs, swings and fills the bed (until
     14 s), the truck drives ahead (16 s), tips (21 s) and lowers its bed."""
@@ -916,11 +927,11 @@ def haul_inputs(k: int, scene) -> dict:
 
 
 def run_scene(ticks: int, motion: str, cameras: tuple = (), render: str = "sync",
-              episodes: int = 1, haul: bool = False, grains: int = 0,
+              episodes: int = 1, haul: bool = False, trench: bool = False, grains: int = 0,
               sensors: bool = False, **method) -> dict:
     """Four machines on one terrain, one model twice (`machine_scene.MachineScene`), with
     joint-level commands. haul: an excavator loads a dump truck, which carries and tips it.
-    sensors: LiDARs and sensor suites on two machines, their frames are recorded. method: other
+    trench: an excavator digs a trench and fills a dump truck. sensors: LiDARs and sensor suites on two machines, their frames are recorded. method: other
     fields of the configuration."""
     from coaria.backends.genesis_site import Pile
     from coaria.backends.machine_scene import MachineEntry, MachineScene, MachineSceneConfig
@@ -937,6 +948,9 @@ def run_scene(ticks: int, motion: str, cameras: tuple = (), render: str = "sync"
     if haul:
         cfg = haul_config(motion, out_dir=cfg.out_dir, cameras=cameras, camera_res=CAMERA_RES,
                           render_mode=render, grain_pool=grains, **method)
+    if trench:
+        cfg = trench_config(motion, out_dir=cfg.out_dir, cameras=cameras, camera_res=CAMERA_RES,
+                            render_mode=render, **method)
     if sensors:
         own = {"loader_1": {"lidars": ("roof", "rear"), "sensor_suite": "cad_wl_multi_sensor"},
                "digger_1": {"lidars": ("roof",), "sensor_suite": "cad_backhoe_basic"}}
@@ -965,8 +979,16 @@ def run_scene(ticks: int, motion: str, cameras: tuple = (), render: str = "sync"
         if ep > 0 and k == 0:
             obs = scene.reset()
             out.setdefault("resets", []).append(state(obs))
+        if trench:
+            if k == 0:
+                from coaria.backends.site_scenarios import trench_loading
+                from coaria.policies.trench_loading import TrenchLoading
+                policy = TrenchLoading({n: m.schema for n, m in scene.machines.items()},
+                                       *trench_loading(cfg))
+            for n, cmd in policy.act(obs).items():
+                scene.machines[n].send_command(cmd)
         hauled = haul_inputs(k, scene) if haul else {}
-        for n, m in scene.machines.items():
+        for n, m in () if trench else scene.machines.items():
             inputs = hauled[n] if haul else _scene_inputs(k, m)
             if inputs is not None:
                 st = obs[n].stamp
@@ -1173,6 +1195,9 @@ SCENARIOS = {
     # an excavator fills a truck, which tips; the reset comes with a part of the load in the bed
     "scene_haul_reset": (run_scene, {"motion": "kinematic", "haul": True, "episodes": 2}, 390,
                          False),
+    # an excavator digs a trench into the ground and fills a truck; the reset closes the trench
+    "scene_trench_reset": (run_scene, {"motion": "kinematic", "trench": True, "episodes": 2}, 360,
+                           False),
     "draw_scene_haul_dynamic": (run_scene, {"motion": "dynamic", "haul": True,
                                             "render": "deferred", "cameras": ("overview",)},
                                 480, True),

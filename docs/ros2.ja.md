@@ -412,6 +412,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_wl --scenar
 | `--resistance` | `auto` | 掘削抵抗のモデル: `auto`、`simple`、`wedge`。`auto` は、`wedge` の力が機械に加わる設定なら `wedge`、それ以外なら `simple`。`wedge` の力は、運動学的な型では記録するだけ。動力学的な型では `cad_wl`、`cad_backhoe`、`cad_backhoe20`、`cad_dozer` で使え、力を機械に加える。ここのホイールローダーは常に動力学的な型なので、力が機械に加わる。力の内訳は配信しない。`shm_host`（`--frontend cpp`）にも同じオプションがある |
 | `--relaxation` | `isotropic` | 安息角より急な斜面の崩れ方: `isotropic`、`axis`（[algorithms.ja.md](algorithms.ja.md) §1.8）。`shm_host` にも同じオプションがある |
 | `--pile-soil`、`--swell`、`--firm-cohesion`、`--firm-angle` | `loose`、材料の値 | `--pile-soil firm`: 山を、まだ掘られていない固い土にする（[manual.ja.md](manual.ja.md) 6.6節。材料は `soil`）。ほかの 3 つはその値。`shm_host` にも同じオプションがある |
+| `--dig-area`、`--ground-soil` | なし、`firm` | 平らな地面のうち、バックホウが掘れる範囲と、その土（§16.6） |
 | `--actuators` | なし | 関節の指令への応答: `none`、`むだ時間,時定数`（s）、`.toml` ファイルのどれか（[manual.ja.md](manual.ja.md) 4.6節）。`cad_wl` では `--joint-converter` が要る。レバーの指令には応答を含む駆動モデルが別にあるので、一緒に指定すると起動を拒否する。`shm_host` にも同じ引数がある |
 | `--field`、`--no-scenery` | `pit`、背景あり | 背景のフィールド（`pit`、`river`）。背景を描かない |
 | `--plant` | `field` | ホイールローダーだけ: `field`（フィールドのプラント）か `cad`（`assets/models` のコンベヤ） |
@@ -443,10 +444,11 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --config configs/sim/ba
 | `layout = "truck_loading"` | `--scenario truck_loading`。指令を受けるのはホイールローダー。ダンプトラックは `--truck` |
 | `resolution`、`quality` | `--camera-res`、`--render-quality` |
 | `policy`、`seconds`、`demo`、`args` | 使わない。使わなかったものを 1 行で表示する |
-| `layout = "fleet"`、`particles`、`dig_area`、`ground_soil` | 拒否する（終了コード 2） |
+| `dig_area`、`ground_soil` | `--dig-area`、`--ground-soil`。バックホウだけ。ほかのモデルでは拒否する |
+| `layout = "fleet"`、`particles` | 拒否する（終了コード 2） |
 
 - 打った `--model` で変わるのはモデルだけです。名前空間は変わりません。
-- ファイルの `material` と、ファイルと一緒に打った `--material` は、ホイールローダー以外の機械にも効きます。ファイルがなければ、これらの機械の材料は `crushed_stone` です。ただし `--pile-soil firm` のときは `--material`（既定は `soil`）が効きます。
+- ファイルの `material` と、ファイルと一緒に打った `--material` は、ホイールローダー以外の機械にも効きます。ファイルがなければ、これらの機械の材料は `crushed_stone` です。ただし、固い土（`--pile-soil firm` か、`--dig-area` の固い地面）のときは `--material`（既定は `soil`）が効きます。
 - ブリッジは、場面の設定を表示します。書かなかったキーのうち、スクリプトと既定値が違うものも 1 行ずつ表示します。
   - ホイールローダー以外の機械の `grains`: ブリッジでは 0、`run_site.py` では 60。
   - ホイールローダーの `plant`: ブリッジでは `field`、スクリプトでは `cad`。
@@ -1184,7 +1186,8 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_truck --mac
 - 関節の指令だけ（`--joint-converter` が要る）。
 - 制限:
   - カメラ・LiDAR・`joint_states` は §17。
-  - 現場のシナリオのまま（`--scenario` は効かない。`--material` は `--config` か `--pile-soil firm` と一緒のときだけ効く。§12.1）。粒は既定で 0。
+  - 現場のシナリオのまま（`--scenario` は効かない。`--material` は `--config` か固い土と一緒のときだけ効く。§12.1）。粒は既定で 0。
+- `--dig-area X Y LENGTH WIDTH DEPTH` を付けると、バックホウで平らな地面を掘れる（[manual.ja.md](manual.ja.md) 6.7節）。土の深さを出すトピックはない。`--frontend cpp` では拒否し、Mock では無視する。
 - 変換を書くときは `src/coaria/joint_io/samples/skid_steer_drive.py` を写す。`MachineInfo.wheel_sides` と `track` で、左右と間隔が分かる。
 
 **未確認・未実装**:
@@ -1746,9 +1749,10 @@ python3 -m coaria.adapters.ros2.scene_bridge --config configs/sim/free_scene.tom
 python3 -m coaria.adapters.ros2.scene_bridge --config configs/sim/free_scene.toml --mode ros2_lockstep
 ```
 
-- `--motion`、`--resistance`、`--relaxation`、`--pile-soil`、`--swell`、`--firm-cohesion`、`--firm-angle`、`--actuators`、`--material`、`--grains`、`--cell`、`--machine-file` は、ファイルの値より優先します。既定は動力学的な型です。
+- `--motion`、`--resistance`、`--relaxation`、`--pile-soil`、`--swell`、`--firm-cohesion`、`--firm-angle`、`--dig-area`、`--ground-soil`、`--actuators`、`--material`、`--grains`、`--cell`、`--machine-file` は、ファイルの値より優先します。既定は動力学的な型です。
 - `--backend mock` では、機械の名前はそのままで、物理は計算しません。どの機械も関節 2 つと駆動 2 つになります。
 - ファイルの `[run]` と `args` は、1 行表示して読み飛ばします。カメラもビューアもなければ、`world.field`、`world.scenery`、`[render]` も同じです。
+- `configs/sim/trench_loading.toml` では、掘れる地面の前にバックホウとダンプトラックが並びます。ブリッジが自分で掘ることはありません。`--policy trench` の動作は `run_scene.py` のものです。溝の深さや荷台の土の量を出すトピックはありません。
 - `--rtf`、`--no-clock`、`--no-joint-states`、`--status-period` は、1 台用のブリッジと同じです。
 - 機械の名前に `sim` は使えません。`__` を含む名前と、`_` で終わる名前も使えません。
 

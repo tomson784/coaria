@@ -222,6 +222,7 @@ $C run --rm coaria-nyx python scripts/run_fleet.py --renderer nyx --cameras over
 | ダンプトラック `cad_truck`（単独、コンベヤの場面） | `scripts/run_site.py --machine cad_truck` | ベルトコンベヤの下で積込み → 運搬 → ダンプ（4.3節） | ![](images/demo_motion/cad_truck_conveyor.jpg) |
 | ホイールローダー → ダンプトラック | `scripts/run_truck_loading.py` | 砕石をすくってダンプトラックの荷台へ積込み（2杯、4.2節） | ![](images/truck_dump_cad_wl.jpg) |
 | 複数台の連携（バックホウ＋ホイールローダー＋ダンプ2台） | `scripts/run_fleet.py` | ダンプ2台が到着し、バックホウとホイールローダーがそれぞれ積み込み、ダンプが出ていく（4.4節） | ![](images/demo_motion/fleet_cad_overview.jpg) |
+| バックホウ → ダンプトラック（平らな地面の溝） | `scripts/simulate.py configs/sim/trench_loading.toml` | 溝を掘り、横に停まったダンプトラックに土を積む（5サイクル、6.7節） | – |
 | 好きな機械を好きな場所に | `scripts/simulate.py configs/sim/free_scene.toml` | どの機械も、自分の名前あての指令を受ける。付属のサンプルは関節を往復させるだけ（4.5節） | – |
 
 どのスクリプトも、材料は `--material` で選びます（既定は `run_dig.py` が `soil`、ほかは `crushed_stone`。6.2節）。剛体粒プールは既定で使います（6.3節）。`run_scene.py` だけは、`--grains` を付けたときだけ粒を使います。
@@ -288,7 +289,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --no-sce
 PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 ```
 
-- `configs/sim/` に 9 つのファイルがあります: `wheel_loader.toml`、`backhoe.toml`、`firm_soil.toml`（6.6節）、`dig_area.toml`（6.7節）、`dozer.toml`、`dump_truck.toml`、`truck_loading.toml`、`fleet.toml`、`free_scene.toml`。自分用のファイルは、どれかをコピーして書き換えて作ります。
+- `configs/sim/` に 10 個のファイルがあります: `wheel_loader.toml`、`backhoe.toml`、`firm_soil.toml`（6.6節）、`dig_area.toml`（6.7節）、`dozer.toml`、`dump_truck.toml`、`truck_loading.toml`、`fleet.toml`、`free_scene.toml`、`trench_loading.toml`（6.7節）。自分用のファイルは、どれかをコピーして書き換えて作ります。
 - ファイルを最初に書きます。その後ろの引数は、すべて起動するスクリプトの引数です。
 - 優先の順は、スクリプトの既定値 < ファイル < 打った引数です。打った引数は、既定値と同じ値でも優先されます。
 - 書かなかったキーは、起動するスクリプトの既定値になります。`material`・`motion`・`cell` の既定値はスクリプトごとに違うので、同梱のファイルはこの 3 つを書いています。
@@ -316,7 +317,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 | | `scenery` | `true`、`false` | `--scenery`、`--no-scenery` |
 | | `plant` | `field`、`cad`。`run_dig.py` と `run_truck_loading.py` だけ | `--plant` |
 | | `material` | `soil`、`crushed_stone`、`coarse_rock` | `--material` |
-| | `dig_area` | 平らな地面のうち、掘れる範囲（6.7節）: `[x, y, 長さ, 幅, 深さ]`（m）。`run_site.py` のバックホウだけ | `--dig-area` |
+| | `dig_area` | 平らな地面のうち、掘れる範囲（6.7節）: `[x, y, 長さ, 幅, 深さ]`（m）。`run_site.py` と `run_scene.py` の、バックホウがいる場面だけ | `--dig-area` |
 | `[[machines]]` | `name` | 必須。英字・数字・`_`。同じ名前は使えない | – |
 | | `model` | 必須。組み込みのモデルか機械パッケージ | `--machine`、`--truck` |
 | | `actuators` | 指令への応答（4.6節）: モデルの名前か `{ model = ..., channels = { ... } }`。書かなければ機械パッケージの値、それもなければ遅れなし。`truck_loading` の停まったままのトラックには書けない | `--actuators` |
@@ -342,7 +343,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 | | `renderer`、`quality` | 5.4節。`free` ではラスタライザだけ | `--renderer`、`--quality` |
 | `[lidar]` | `hz`、`pattern` | `free` だけ。場面のすべての LiDAR に効く。1 秒あたりのスキャン数（10 まで）。`generic16`、`generic32` | `--lidar-hz`、`--lidar-pattern` |
 | | `fields`、`objects` | `xyzi`、`xyzirt`。`off`、`scene`、`all`（4.5節） | `--lidar-fields`、`--lidar-objects` |
-| `[run]` | `policy`、`seconds` | `demo` か `idle`（`free` では `sample` か `idle`）、長さ（s） | `--policy`、`--seconds` |
+| `[run]` | `policy`、`seconds` | `demo` か `idle`（`free` では `sample`、`trench`、`idle` のどれか）、長さ（s） | `--policy`、`--seconds` |
 | | `device` | `cpu`、`gpu`。`truck_loading` と `free` では使えない | `--device` |
 
 - ROS のブリッジも `--config` で同じファイルを読みます（[ros2.ja.md](ros2.ja.md) §12.1）。`layout` が `free` のファイルは、場面のブリッジ（[ros2.ja.md](ros2.ja.md) §20）で使います。`fleet` は使えません。
@@ -613,7 +614,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/free_scene.toml --viewer -
 
 同じモデルを何台でも置けます。機械の名前が宛先になります。指令、フィードバック、カメラ名、レポートは、この名前を使います。
 
-`--policy sample`（既定）は、すべての関節と走行をゆっくり往復させるだけで、作業はしません。作業をさせるには、自分のプログラムから指令を送ります。Python の例:
+`--policy sample`（既定）は、すべての関節と走行をゆっくり往復させるだけで、作業はしません。`--policy trench` は、溝を掘ってダンプトラックに積みます（6.7節）。ほかの作業をさせるには、自分のプログラムから指令を送ります。Python の例:
 
 ```python
 from coaria.backends.genesis_site import Pile
@@ -651,9 +652,9 @@ print(digger.schema.named(obs["digger_1"].machine.values, outputs=True))
 
 | オプション | 既定 | 説明 |
 |---|---|---|
-| `--policy` | `sample` | `sample`、`idle`（どの機械も動かない） |
+| `--policy` | `sample` | `sample`、`trench`（溝を掘って、横のダンプトラックに積む。6.7節）、`idle`（どの機械も動かない） |
 | `--motion` | `dynamic` | ファイルに `motion` を書いていない機械の運動モデル: `dynamic`、`kinematic` |
-| `--seconds` | 20（`--policy idle` では 30） | 実行の長さ |
+| `--seconds` | 20（`--policy idle` では 30、`--policy trench` では 200） | 実行の長さ。`trench` は、作業が済めばそこで終わる |
 | `--grains` | 0 | すべての機械が共有する剛体粒の数（6.3節） |
 | `--cameras` | なし | `overview`・`top`（固定）、`follow_<名前>`（機械の後ろから）、`ego_<名前>`（機械に固定、5.1節） |
 | `--lidar-hz` | 10 | LiDAR の 1 秒あたりのスキャン数。10 まで |
@@ -662,6 +663,7 @@ print(digger.schema.named(obs["digger_1"].machine.values, outputs=True))
 | `--lidar-objects` | `off` | 地形のほかに LiDAR に写すもの: `off`、`scene`（ほかの機械、荷台の荷、粒）、`all`（自分の機械も） |
 | `--resistance`, `--relaxation` | `auto`、`isotropic` | `run_site.py` と同じ（4.3節）。`auto` は、動力学的な型で道具のある機械がすべて `wedge` に対応していれば `wedge`、それ以外なら `simple`。`--resistance wedge` は、道具のあるすべての機械に効く。対応しないモデルがあれば、理由を表示して止まる |
 | `--pile-soil`、`--swell`、`--firm-cohesion`、`--firm-angle` | `loose`、材料の値 | ファイルに `soil` を書いていない山の土と、固い土の値（6.6節） |
+| `--dig-area`、`--ground-soil` | なし、`firm` | 平らな地面のうち、掘れる範囲と、その土（6.7節） |
 | `--actuators` | なし | 指令への応答。すべての機械に効く（4.6節）。機械ごとの値は、ファイルの `actuators` に書く |
 | `--viewer`, `--realtime` | なし | 対話ウィンドウ。実時間より速く進めない |
 | `--render` | `deferred`（`--viewer` では `sync`） | `sync`・`deferred`（5.3節） |
@@ -1129,7 +1131,7 @@ PYTHONPATH=src python scripts/run_site.py --machine cad_backhoe --material soil 
 PYTHONPATH=src python scripts/run_site.py --machine cad_backhoe20 --material soil --dig-area 6 0 9 4 3 --cycles 5 --cameras side,front
 ```
 
-`X`、`Y` は長方形の中心、`LENGTH` は x 方向の長さ、`WIDTH` は y 方向の幅、`DEPTH` は掘れる深さです（どれも m）。バックホウは (0, 0) に立ち、+x を向きます。
+`X`、`Y` は長方形の中心、`LENGTH` は x 方向の長さ、`WIDTH` は y 方向の幅、`DEPTH` は掘れる深さです（どれも m）。`run_site.py` のバックホウは (0, 0) に立ち、+x を向きます。
 
 | `--ground-soil` | 溝の壁 | 掘ったときの体積 |
 |---|---|---|
@@ -1138,12 +1140,24 @@ PYTHONPATH=src python scripts/run_site.py --machine cad_backhoe20 --material soi
 
 - 1.5 m は仮定した値で、校正していません。
 - `firm` には `--material soil` が必要です。ほかの材料は `--ground-soil loose` で使えます。
-- バックホウの場面だけで使えます。剛体粒や粒子とは一緒に使えません。粒の数は、自動なら 0 になります。`--grains 60` や `--granular mpm` を付けると、始める前にメッセージを出して止まります。
+- 使えるのは、バックホウとダンプトラックだけの場面です。バックホウは 1 台以上必要です。剛体粒や粒子とは一緒に使えません。粒の数は、自動なら 0 になります。`--grains 60` や `--granular mpm` を付けると、始める前にメッセージを出して止まります。
 - 1 サイクルで 1 層ずつ掘ります。`cad_backhoe` は 0.2 m ずつ 1.0 m まで、`cad_backhoe20` は 0.25 m ずつ 1.5 m までです。`DEPTH` より深くは掘りません。
 - 長方形にこの溝が入らないときは、始める前にメッセージを出して止まります。`--policy idle` なら、地形の中のどの長方形でも使えます。
 - 機械は溝の中に下りません。車輪と履帯は、地面の高さのままです。0.1 m より深い穴の上に来ると、警告を出し、その時間をレポートの `over_pit_s` に書きます。壁に衝突の形状はありません。道具に加わるのは、掘削の力だけです。
-- `run_scene.py`、`run_fleet.py`、ホイールローダー、ROS のブリッジでは使えません。
+- この設定は、`run_site.py`、`run_scene.py`、2 つの ROS ブリッジ（[ros2.ja.md](ros2.ja.md) §12.1 と §20）で使えます。`run_fleet.py` とホイールローダーのスクリプトでは使えません。
+- `run_scene.py` の `cell` の既定は 0.2 m です。0.1 m にすると、溝の壁がよりはっきり出ます。
 - Python では、`SiteConfig`、`MachineSceneConfig`、`build_scenario(...)` で `dig_area=(3, 0, 5, 3, 2)` と `ground_soil="firm"` を使います。
+
+**溝の土をダンプトラックに積む**: `run_scene.py` の `--policy trench` は、同じ溝を掘り、バックホウの横に停まったダンプトラックに土を落とします。
+
+```bash
+PYTHONPATH=src python scripts/simulate.py configs/sim/trench_loading.toml
+```
+
+- 場面には、`cad_backhoe20` と `cad_truck` がちょうど 1 台ずつ必要です。ほかのバックホウがいてもかまいませんが、動きません。
+- ダンプトラックは、バックホウの左か右へ 5.4〜6 m の所に、平行に置きます。前後のずれは 1 m までです。バックホウの場所と向きは自由ですが、正面の溝が `dig_area` に入る必要があります。合わないときは、始める前にメッセージを出して止まります。
+- 5 サイクルで終わります。ダンプトラックは走り去りません。
+- この動作が使うのは、ファイルに書いた位置と、バックホウが報告する関節の角度です。溝の深さや荷台の土の量は読みません。
 
 ---
 
@@ -1332,7 +1346,8 @@ ta, tb = sim.trucks                            # FleetTruck: phase, load.volume,
 | `resistance` | 使った掘削抵抗のモデル（`simple` か `wedge`） |
 | `relaxation` | 斜面の崩れ方（`isotropic` か `axis`） |
 | `firm_soil` | 固い土（6.6節）。なければ `null`。`swell`、`cohesion_kPa`、`angle_deg`、最初の体積 `start_m3`、掘られたか崩れた量 `loosened_m3`（どちらも掘る前の体積） |
-| `dig_area` | `run_site.py`: 掘れる地面（6.7節）。なければ `null`。`area`、`soil`、壁がまっすぐ立つ高さ `wall_m`、いちばん深いセルの深さ `deepest_m`、地面より下の空間 `pit_m3`、機械が穴の上にいた時間（秒）`over_pit_s` |
+| `dig_area` | `run_site.py`、`run_scene.py`: 掘れる地面（6.7節）。なければ `null`。`area`、`soil`、壁がまっすぐ立つ高さ `wall_m`、いちばん深いセルの深さ `deepest_m`、地面より下の空間 `pit_m3`、機械が穴の上にいた時間（秒）`over_pit_s` |
+| `trench` | `run_scene.py --policy trench`（6.7節）: バックホウの名前 `excavator`、終わりの段階 `phase` とサイクル数 `cycles`、各段階の始まり `phases`、`phase_timeouts`、ダンプトラックを避けた回数 `clearance` |
 | `actuators` | 使った、指令への応答（4.6節）。`run_fleet.py` では機械の名前ごと、`run_scene.py` では各機械の項目の中 |
 | `phase_timeouts` | 作業手順の段階のうち、タイムアウトで終わったもの（時刻と段階）。空なら発火していない |
 | `machine_contacts` | `run_fleet.py`・`run_truck_loading.py`: 機械の作業具とダンプの接触の監視（報告だけ、[contacts.ja.md](contacts.ja.md) §3）。組ごとの `contact_ticks`・`max_depth_m`（作業具の衝突形状の点がダンプの部品の箱に入った深さ）・`worst`・`box_overlap_ticks`（保守的な箱の重なり。接触ではない）。複数台の動力学的な型は `physics`（ショベルの作業具の衝突形状に物理エンジンが出した接触力の tick 数・最大の力） |

@@ -412,6 +412,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_wl --scenar
 | `--resistance` | `auto` | Digging resistance model: `auto`, `simple`, or `wedge`. `auto` is `wedge` where its force acts on the machine, else `simple`. In the kinematic motion model the force of `wedge` is only logged. In the dynamic motion model `wedge` is available for `cad_wl`, `cad_backhoe`, `cad_backhoe20` and `cad_dozer`, and acts on the machine. The wheel loader is always dynamic here, so the force acts on it. The parts of the force are not published. The same option exists in `shm_host` (`--frontend cpp`) |
 | `--relaxation` | `isotropic` | How slopes steeper than the angle of repose collapse: `isotropic` or `axis` ([algorithms.md](algorithms.md) §1.8). The same option exists in `shm_host` |
 | `--pile-soil`, `--swell`, `--firm-cohesion`, `--firm-angle` | `loose`, values of the material | `--pile-soil firm`: the piles are firm soil, which has not been dug yet ([manual.md](manual.md) §6.6; material `soil`). The other three set its values. The same options exist in `shm_host` |
+| `--dig-area`, `--ground-soil` | None, `firm` | Part of the flat ground that an excavator can dig, and its soil (§16.6) |
 | `--actuators` | None | Response of the machine to its joint commands: `none`, `DEADTIME,TAU` (s) or a `.toml` file ([manual.md](manual.md) §4.6). For `cad_wl` it needs `--joint-converter`: the lever commands have a drive model with its own response, so a start with both is refused. The same option exists in `shm_host` |
 | `--field`, `--no-scenery` | `pit`, scenery drawn | Background field (`pit`, `river`); do not draw the scenery |
 | `--plant` | `field` | Wheel loaders only: `field` (the plant of the field) or `cad` (the conveyor of `assets/models`) |
@@ -443,10 +444,11 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --config configs/sim/ba
 | `layout = "truck_loading"` | `--scenario truck_loading`. The wheel loader receives the commands; the dump truck is `--truck` |
 | `resolution`, `quality` | `--camera-res`, `--render-quality` |
 | `policy`, `seconds`, `demo`, `args` | Not used. One line lists them |
-| `layout = "fleet"`, `particles`, `dig_area`, `ground_soil` | Refused (exit code 2) |
+| `dig_area`, `ground_soil` | `--dig-area`, `--ground-soil`. Only for excavators; any other model is refused |
+| `layout = "fleet"`, `particles` | Refused (exit code 2) |
 
 - A typed `--model` changes the model, not the namespace.
-- `material` of the file, or a typed `--material` together with a file, also applies to the machines other than a wheel loader. Without a file their material is `crushed_stone`, except with `--pile-soil firm`, where `--material` (default `soil`) applies.
+- `material` of the file, or a typed `--material` together with a file, also applies to the machines other than a wheel loader. Without a file their material is `crushed_stone`, except with firm soil (`--pile-soil firm`, or `--dig-area` with firm ground), where `--material` (default `soil`) applies.
 - The bridge prints the settings of the scene. It also prints one line for each omitted key that has another default in the run scripts:
   - `grains` for the machines other than a wheel loader: 0 in the bridge, 60 in `run_site.py`.
   - `plant` for a wheel loader: `field` in the bridge, `cad` in the scripts.
@@ -1184,7 +1186,8 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_truck --mac
 - Joint commands only (`--joint-converter` is required).
 - Limitations:
   - Cameras, LiDAR and `joint_states` are in §17.
-  - The site scenario stays as it is (`--scenario` has no effect, `--material` only together with `--config` or `--pile-soil firm`, §12.1). Grains are 0 by default.
+  - The site scenario stays as it is (`--scenario` has no effect, `--material` only together with `--config` or firm soil, §12.1). Grains are 0 by default.
+- `--dig-area X Y LENGTH WIDTH DEPTH` lets an excavator dig the flat ground ([manual.md](manual.md) §6.7). No topic gives the depth of the soil. `--frontend cpp` refuses the option; the mock ignores it.
 - When writing a conversion, copy `src/coaria/joint_io/samples/skid_steer_drive.py`. `MachineInfo.wheel_sides` and `track` give the left/right sides and the spacing.
 
 **Not verified / not implemented**:
@@ -1746,9 +1749,10 @@ python3 -m coaria.adapters.ros2.scene_bridge --config configs/sim/free_scene.tom
 python3 -m coaria.adapters.ros2.scene_bridge --config configs/sim/free_scene.toml --mode ros2_lockstep
 ```
 
-- `--motion`, `--resistance`, `--relaxation`, `--pile-soil`, `--swell`, `--firm-cohesion`, `--firm-angle`, `--actuators`, `--material`, `--grains`, `--cell` and `--machine-file` override the file. The dynamic motion model is the default.
+- `--motion`, `--resistance`, `--relaxation`, `--pile-soil`, `--swell`, `--firm-cohesion`, `--firm-angle`, `--dig-area`, `--ground-soil`, `--actuators`, `--material`, `--grains`, `--cell` and `--machine-file` override the file. The dynamic motion model is the default.
 - `--backend mock` keeps the names of the machines but has no physics: two joints and two drives each.
 - `[run]` and `args` of the file are skipped with one line, without cameras and viewer also `world.field`, `world.scenery` and `[render]`.
+- `configs/sim/trench_loading.toml` starts the excavator and the dump truck at the ground that can be dug. The bridge does not dig by itself: the motion of `--policy trench` belongs to `run_scene.py`. No topic gives the depth of the trench or the load of the truck.
 - `--rtf`, `--no-clock`, `--no-joint-states` and `--status-period` are as in the bridge of one machine.
 - A machine cannot be called `sim`, and its name cannot contain `__` or end with `_`.
 

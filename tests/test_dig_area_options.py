@@ -145,7 +145,8 @@ def test_scenes_with_it(tmp_path):
     s.connect()
     s.reset()
     assert s.dig_area_report()["deepest_m"] == 0.0
-    with pytest.raises(ValueError, match="machine 'a': dig_area is only for scenes with excav"):
+    with pytest.raises(ValueError, match="machine 'a': dig_area is only for scenes with excavators and "
+                                         "dump trucks"):
         scene("cad_dozer")
     with pytest.raises(ValueError, match="dig_area cannot be combined with grains"):
         scene(grain_pool=10)
@@ -275,8 +276,7 @@ def test_values_of_a_file(tmp_path, value):
         S.read(str(path))
 
 
-@pytest.mark.parametrize("layout, model", [("truck_loading", "cad_wl"), ("free", "cad_backhoe"),
-                                           ("single_machine", "cad_wl")])
+@pytest.mark.parametrize("layout, model", [("truck_loading", "cad_wl"), ("single_machine", "cad_wl")])
 def test_other_scenes_do_not_take_it(tmp_path, layout, model):
     path = tmp_path / "a.toml"
     truck = '[[machines]]\nname = "t"\nmodel = "cad_truck"\n' if layout == "truck_loading" else ""

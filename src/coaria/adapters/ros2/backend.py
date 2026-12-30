@@ -42,10 +42,12 @@ from coaria.core.naming import (
 from coaria.private_models import check_private_model, is_private, private_models_allowed
 from coaria.robots.registry import (
     DUMP_TRUCK,
+    EXCAVATOR,
     SITE_KINDS,
     WHEEL_LOADER,
     default_motion,
     list_machines,
+    machine_kind,
 )
 
 BACKENDS = ("mock", "genesis")
@@ -317,7 +319,8 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
                  control_mode: str = "machine",
                  motion: str | None = None, resistance: str = "auto",
                  relaxation: str = "isotropic", pile_soil: str = "loose",
-                 firm_soil: object = None, actuators: object = None,
+                 firm_soil: object = None, dig_area: tuple[float, ...] | None = None,
+                 ground_soil: str = "firm", actuators: object = None,
                  lidars: tuple[str, ...] = (), lidar_hz: int = 10,
                  lidar_pattern: str = "generic16",
                  lidar_wait: bool = True, truck: str = "",
@@ -352,12 +355,14 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
     "simple"). `relaxation` (Genesis): how slopes slump, "isotropic" (default) or "axis".
     `pile_soil` (Genesis): soil of the piles before they are dug, "loose" (default) or "firm"
     (material "soil"); `firm_soil`: its values by name, None = those of the material.
+    `dig_area` (Genesis, excavators): x, y, length, width, depth (m) of the ground that can be dug,
+    `ground_soil`: "firm" (default) or "loose".
     `actuators` (Genesis, `control_mode` "joint"): response of the machine to its commands
     (`coaria.core.joint_response`), None = that of the machine package, else "none".
     A site machine (`SITE_JOINT_MODELS`) is hosted as a
     `coaria.backends.site_joint.SiteJointBackend` (its site scenario: terrain, piles, material
     crushed stone; `scenario` does not apply, `material` only with `apply_material`
-    or `pile_soil` "firm"): control
+    or with firm soil): control
     mode "joint" only; cameras with `render_mode` "auto" -> the site's "deferred" with `render_wait` (lockstep, direct) and
     "split" without (realtime), "sync" -> "sync", "deferred" / "split" force that mode
     (`SITE_RENDER_MODES`; "split" only for the site machines; the bridge's
@@ -411,6 +416,7 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
     vkw = {"show_viewer": True, "viewer_realtime_factor": None} if show_viewer else {}
     check_relaxation(relaxation, "make_backend: relaxation")
     check_pile_soil(pile_soil, "make_backend: pile_soil")
+    check_pile_soil(ground_soil, "make_backend: ground_soil")
     if name == "mock":
         # it computes no force, but takes what the Genesis backend takes
         check_resistance(resistance, LEGACY_MOTION.get(motion, motion) if motion
@@ -428,6 +434,8 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
         check_genesis_options(tick_ns, model, material, scenario, device, truck)
         motion = resolve_motion(model, motion, "make_backend: motion")
         check_resistance(resistance, motion, "make_backend: resistance", model)
+        if dig_area is not None and machine_kind(model) != EXCAVATOR:
+            raise ValueError(f"dig_area is only for excavators, not {model!r}")
         if importlib.util.find_spec("genesis") is None:
             raise RuntimeError("Genesis is not installed in this environment "
                                "(use the coaria:ros2-genesis image, docs/ros2.md §12)")
@@ -444,6 +452,8 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
             scene["pile_soil"] = pile_soil
         if firm_soil:
             scene["firm_soil"] = firm_soil
+        if dig_area is not None:
+            scene |= {"dig_area": dig_area, "ground_soil": ground_soil}
         if actuators is not None:
             scene["actuators"] = actuators
         scene |= {k: v for k, v in (("scenery_field", scenery_field), ("plant", plant),
@@ -451,7 +461,9 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
         if is_site_joint_model(model):
             if plant is not None:
                 raise ValueError(f"plant is not used for {model!r} (wheel loaders only)")
-            if apply_material or pile_soil == "firm":  # crushed stone has no firm soil
+            if apply_material or pile_soil == "firm" or (dig_area is not None
+                                                         and ground_soil == "firm"):
+                # crushed stone has no firm soil
                 scene["material"] = material
             ckw = ({"cameras": tuple(cameras), "camera_res": tuple(camera_res),
                     "camera_hz": camera_hz, "render_quality": render_quality,
@@ -517,7 +529,8 @@ def _site_backend(model: str, control_mode: str, motion: str, device: str, seed:
     """`sensors`: SiteConfig camera / LiDAR fields (cameras, camera_res, camera_hz,
     render_quality, renderer, render_mode, lidars, lidar_hz, lidar_pattern, lidar_wait, lidar_fields,
     lidar_objects; show_viewer, viewer_realtime_factor) and scene fields (material, cell,
-    scenery, scenery_field, resistance, relaxation, pile_soil, firm_soil, actuators),
+    scenery, scenery_field, resistance, relaxation, pile_soil, firm_soil,
+    dig_area, ground_soil, actuators),
     only those
     asked for."""
     if control_mode != "joint":

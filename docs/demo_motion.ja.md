@@ -201,6 +201,7 @@ PYTHONPATH=src python scripts/run_site.py --machine cad_backhoe20 --motion kinem
 - 経路は、バケットのいちばん低い点の通り道です。バケットの傾きも決めておくので（`attitudes`）、背が刃先より深く削ることはありません。
 - `dig` は、刃先を半径 `reach[0]` から `reach[1]` まで、同じ深さで引きます。サイクルごとに `layer` ずつ深くし、`depth` まで掘ります。
 - `curl` は、溝の底で巻き込んでから、まっすぐ上げて溝から出します。旋回はその後です。
+- 溝の横にダンプトラックがいるとき（`run_scene.py --policy trench`、`TrenchLoading`）は、荷台の上でバケットを開きます。開く場所は、サイクルごとに荷台の前後へずらします。ダンプトラックには当たらないように動きます（[contacts.ja.md](contacts.ja.md) §2）。
 
 `dump_ready` は複数台デモの配車の合図です。`run_site.py` では常に True です。
 

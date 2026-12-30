@@ -419,6 +419,9 @@ class ExcavatorTrenchPolicy(ExcavatorDigPolicy):
         if ph not in ("to_dig", "penetrate", "dig", "curl"):
             return super().act(s)
         self._tick(s)
+        if self.clear is not None:
+            self._base_motion(s)
+        track = self._track if self.clear is None else self._track_clear
         sc, q = self.sc, self._q_now(s)
         depth = min(sc.layer * (self.cycle + 1), sc.depth)
         r0, r1 = sc.reach
@@ -427,23 +430,23 @@ class ExcavatorTrenchPolicy(ExcavatorDigPolicy):
         if ph == "to_dig":
             late = self._late(s.t)
             if abs(_wrap(az - s.joints["swing"])) > 0.05 and not late:
-                return self._track(s, self.ik.solve(*sc.lift_rz, 0.5, q), az)  # high until there
+                return track(s, self.ik.solve(*sc.lift_rz, 0.5, q), az)  # high until there
             q_t = self._pose(r0, 0.3, p0, q)
             if self._close(s, q_t, az, 0.05) or late:
                 self._goto("penetrate", s.t)
-            return self._track(s, q_t, az)
+            return track(s, q_t, az)
         if ph == "penetrate":
             q_t = self._pose(r0, -depth, p0, q)
             if self._close(s, q_t, az, 0.04) or self.phase_t > 4.0:
                 self._goto("dig", s.t)
-            return self._track(s, q_t, az)
+            return self._track_low(s, q_t, az)
         if ph == "dig":
             f = min(self.phase_t * sc.dig_speed / (r0 - r1), 1.0)
             if f >= 1.0:
                 self._goto("curl", s.t)
                 self._curl_r = float(self._tool_T(q)[0, 3])
-            return self._track(s, self._pose(r0 - f * (r0 - r1), -depth, p0 + (p1 - p0) * f, q),
-                               az, gain=4.0)
+            return self._track_low(s, self._pose(r0 - f * (r0 - r1), -depth, p0 + (p1 - p0) * f,
+                                                 q), az, gain=4.0)
         # curl on the floor of the trench, then straight up, then to the height of the swing
         up = max(self.phase_t - 2.0, 0.0) * sc.lift_speed
         if up < depth + 0.9:
@@ -453,7 +456,7 @@ class ExcavatorTrenchPolicy(ExcavatorDigPolicy):
             q_t = self.ik.solve(*sc.lift_rz, sc.bucket_angles[2], q)
             if (self._close(s, q_t, az, 0.06) or self.phase_t > 15.0) and self.dump_ready:
                 self._goto("swing_dump", s.t)
-        return self._track(s, q_t, az, gain=4.0)
+        return self._track_low(s, q_t, az, gain=4.0)
 
 
 # ---------------------------------------------------------------------------- dozer

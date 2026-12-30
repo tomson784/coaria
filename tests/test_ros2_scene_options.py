@@ -256,3 +256,46 @@ def test_a_converter_for_one_machine(tmp_path):
             until(lambda: s and values_of(s[-1])["raw_accepted"] == "1", "counters")
         finally:
             cl.close()
+
+
+def test_a_trench_is_dug_through_the_bridge(tmp_path):
+    """The commands of the built-in motion, sent through ROS and directly, give the same ground;
+    the reset closes the trench."""
+    from pathlib import Path
+
+    from coaria.adapters.ros2.mapping import command_to_msg
+    from coaria.adapters.ros2.scene_config import parse_args, scene_from_args
+    from coaria.backends.site_scenarios import trench_loading
+    from coaria.policies.trench_loading import TrenchLoading
+    from coaria.robots.cad_models import CAD_MODELS
+    if not all(CAD_MODELS[m].available() for m in ("cad_backhoe20", "cad_truck")):
+        pytest.skip("assets/models not present")
+    a = parse_args(["--config", str(Path(__file__).parents[1] / "configs/sim/trench_loading.toml"),
+                    "--motion", "kinematic", "--mode", "ros2_lockstep"])
+    direct, hosted = scene_from_args(a), scene_from_args(a)
+    direct.connect()
+    obs = direct.reset()
+    policy = TrenchLoading({n: m.schema for n, m in direct.machines.items()},
+                           *trench_loading(direct.cfg))
+    with SceneBridge(hosted, lockstep()) as br:
+        cl = Receiver(br, {})
+        try:
+            for _ in range(20 * 18):  # one cycle: the soil lies in the truck
+                cmds = policy.act(obs)
+                for n, c in cmds.items():
+                    direct.machines[n].send_command(c)
+                epoch = cl.fb["digger"][-1].epoch
+                msgs = {n: command_to_msg(c) for n, c in cmds.items()}
+                for m in msgs.values():
+                    m.epoch = epoch
+                r = cl.step(5, msgs)
+                assert r.success, r.message
+                obs = direct.step(5)
+            np.testing.assert_array_equal(hosted.terrain.height, direct.terrain.height)
+            assert hosted.dig_area_report()["deepest_m"] > 0.2
+            load = direct.machines["truck"].payload_volume
+            assert load > 0.5 and hosted.machines["truck"].payload_volume == pytest.approx(load)
+            assert cl.call(cl.reset_cli, SceneReset.Request()).success
+            assert hosted.dig_area_report()["deepest_m"] == 0.0
+        finally:
+            cl.close()

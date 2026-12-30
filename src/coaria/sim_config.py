@@ -120,14 +120,14 @@ KEYS: tuple[Key, ...] = (
     Key("world", "scenery", "boolean", "--no-scenery", inverted=True),
     Key("world", "plant", "string", "--plant", (DIG, TRUCK)),
     Key("world", "material", "string", "--material"),
-    Key("world", "dig_area", "area", "--dig-area", (SITE,), bridge=REFUSED),
+    Key("world", "dig_area", "area", "--dig-area", (SITE, SCENE)),
     Key("demo", "cycles", "integer", "--cycles", (SITE, FLEET), minimum=0, bridge=SKIPPED),
     Key("demo", "passes", "integer", "--passes", (TRUCK, FLEET), minimum=0, bridge=SKIPPED),
     Key("method", "motion", "string", "--motion"),
     Key("method", "resistance", "string", "--resistance"),
     Key("method", "relaxation", "string", "--relaxation"),
     Key("method", "pile_soil", "string", "--pile-soil"),
-    Key("method", "ground_soil", "string", "--ground-soil", (SITE,), bridge=REFUSED),
+    Key("method", "ground_soil", "string", "--ground-soil", (SITE, SCENE)),
     Key("method", "swell", "number", "--swell", minimum=1),
     Key("method", "firm_cohesion", "number", "--firm-cohesion", minimum=0, zero=True),
     Key("method", "firm_angle", "number", "--firm-angle", minimum=0),
@@ -791,7 +791,7 @@ def _on_machines(cameras: str) -> tuple[str, str]:
 def _in_scene_bridge(key: Key, draws: bool) -> bool:
     """Whether the scene bridge uses the key: it runs no built-in demo and draws (`draws`) only
     for cameras on the machines and for the viewer."""
-    return (key.section in ("", "method", "lidar") or key.name == "material"
+    return (key.section in ("", "method", "lidar") or key.name in ("material", "dig_area")
             or (draws and key.section in ("world", "render")))
 
 
@@ -907,7 +907,8 @@ def _check_firm_soil(args: argparse.Namespace) -> None:
                         ground=None if area is None else args.ground_soil or "firm")
 
 
-def _check_dig_area(args: argparse.Namespace) -> None:
+def check_dig_area_options(args: argparse.Namespace) -> None:
+    """ValueError if --dig-area does not fit, or for --ground-soil without it."""
     from coaria.terrain.dig_area import check_dig_area
     if getattr(args, "dig_area", None) is not None:
         check_dig_area(args.dig_area)
@@ -924,7 +925,7 @@ def check_method(ap: argparse.ArgumentParser, args: argparse.Namespace,
         with file_errors(args):
             for m in machines or (args.machine,):
                 check_resistance(args.resistance, args.motion, "--resistance", m)
-            _check_dig_area(args)
+            check_dig_area_options(args)
             _check_firm_soil(args)
     except ValueError as e:
         ap.error(str(e))

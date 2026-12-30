@@ -179,6 +179,7 @@ from sensor_msgs.msg import JointState
 
 from coaria.cli_compat import (
     add_actuators_option,
+    add_dig_area_options,
     add_firm_soil_options,
     add_relaxation_option,
     add_renamed_option,
@@ -193,7 +194,12 @@ from coaria.core.naming import (
     LEGACY_MOTION,
     MOTION_MODELS,
 )
-from coaria.sim_config import BRIDGE, is_setting_error, parse_with_config
+from coaria.sim_config import (
+    BRIDGE,
+    check_dig_area_options,
+    is_setting_error,
+    parse_with_config,
+)
 
 try:  # coaria_msgs built before srv/Reset.srv (images other than coaria:ros2-mio): no service
     from coaria_msgs.srv import Reset
@@ -290,6 +296,7 @@ class SimBridge(BridgeHost):
             control_mode="joint" if cfg.joint_converter else "machine",
             motion=cfg.motion, resistance=cfg.resistance, relaxation=cfg.relaxation,
             pile_soil=cfg.pile_soil, firm_soil=cfg.firm_soil,
+            dig_area=cfg.dig_area, ground_soil=cfg.ground_soil,
             actuators=cfg.actuators,
             lidars=cfg.lidars, lidar_hz=cfg.lidar_hz,
             lidar_pattern=cfg.lidar_pattern, lidar_wait=lockstep, truck=cfg.truck,
@@ -1036,6 +1043,7 @@ class _LidarPublishers(LidarTopics):
 
 def _cli_config(a) -> BridgeConfig:
     """BridgeConfig from the parsed CLI arguments (ValueError on invalid options)."""
+    check_dig_area_options(a)
     return config_from_mapping({"machine": a.machine, "mode": a.mode,
                                 "backend": a.backend, "tick_ns": a.tick_ns,
                                 "real_time_factor": a.rtf, "publish_clock": not a.no_clock,
@@ -1049,7 +1057,9 @@ def _cli_config(a) -> BridgeConfig:
                                 "joint_converter": a.joint_converter,
                                 "motion": a.motion, "resistance": a.resistance,
                                 "relaxation": a.relaxation, "pile_soil": a.pile_soil,
-                                "firm_soil": firm_soil_values(a), "actuators": a.actuators,
+                                "firm_soil": firm_soil_values(a), "dig_area": a.dig_area,
+                                "ground_soil": a.ground_soil or "firm",
+                                "actuators": a.actuators,
                                 "sensor_suite": a.sensor_suite,
                                 "publish_tf_static": a.publish_tf_static,
                                 "publish_eval_gt": a.publish_eval_gt,
@@ -1150,6 +1160,7 @@ def main(argv: list[str] | None = None) -> int:
     add_resistance_option(g)
     add_relaxation_option(g)
     add_firm_soil_options(g)
+    add_dig_area_options(g)
     add_actuators_option(g)
     g.add_argument("--field", default=None, choices=list(SCENERY_FIELDS),
                    help="background field (default pit)")
