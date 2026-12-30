@@ -769,7 +769,7 @@ travel  = { deadtime_s = 0.1, tau_s = 0.3 }
 - フィードバックの `applied_inputs` は受け付けた指令で、遅れた後の値ではありません。
 - ホイールローダーのレバーの指令（`control_mode="machine"`。ROS ブリッジの `cad_wl` の既定）には、応答を含む駆動モデルが別にあります。`actuators` と一緒に使うとエラーです。機械パッケージの値は、このときは使いません。
 - 使った応答は、`report.json` と LeRobot 用の記録に残ります。
-- 自作のクラスは、[`joint_response.py`](../src/coaria/core/joint_response.py) の `JointResponse` を継承します。`step` は物理の tick ごとに、全チャンネルの指令・位置・速度を受け取り、その tick で効く指令を返します。まとめて受け取るので、関節どうしが影響し合うモデル（1 台のポンプを分け合うなど）も書けます。
+- 自作のクラスは、[`joint_response.py`](../src/coaria/core/joint_response.py) の `JointResponse` を継承します。`step` は物理の tick ごとに、全チャンネルの指令・位置・速度を受け取り、その tick で効く指令を返します。まとめて受け取るので、関節どうしが影響し合うモデル（1 台のポンプを分け合うなど）も書けます。手順とサンプル: [extending/actuator_models.ja.md](extending/actuator_models.ja.md)。
 
 ---
 

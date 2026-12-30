@@ -769,7 +769,7 @@ There are three places for the settings. The first one that is given counts:
 - `applied_inputs` of the feedback is the accepted command, not the delayed one.
 - The lever commands of the wheel loader (`control_mode="machine"`, the default of the ROS bridge for `cad_wl`) have their own drive model with a response. `actuators` together with them is an error; values from a machine package are not used there.
 - `report.json` and the recordings for LeRobot hold the response that was used.
-- A class of your own derives from `JointResponse` in [`joint_response.py`](../src/coaria/core/joint_response.py). Its `step` gets the commands, positions and velocities of all channels in every physics tick and returns the commands that act, so channels can depend on each other (for example joints that share a pump).
+- A class of your own derives from `JointResponse` in [`joint_response.py`](../src/coaria/core/joint_response.py). Its `step` gets the commands, positions and velocities of all channels in every physics tick and returns the commands that act, so channels can depend on each other (for example joints that share a pump). Steps and a sample: [extending/actuator_models.md](extending/actuator_models.md).
 
 ---
 

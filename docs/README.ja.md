@@ -71,6 +71,7 @@ COARIA の文書は英語と日本語の両方があります。英語版が `fo
 | [extending/terrain_algorithms.ja.md](extending/terrain_algorithms.ja.md) | 地形のアルゴリズムを足す |
 | [extending/policies_and_backends.ja.md](extending/policies_and_backends.ja.md) | 上位の制御とバックエンドを足す |
 | [extending/control_io.ja.md](extending/control_io.ja.md) | 自分の機械の制御の入出力を書く |
+| [extending/actuator_models.ja.md](extending/actuator_models.ja.md) | 油圧・アクチュエータのモデルを書く |
 | [../src/coaria/adapters/README.ja.md](../src/coaria/adapters/README.ja.md)、[../src/coaria/terrain/README.ja.md](../src/coaria/terrain/README.ja.md) | アダプタと地形のパッケージのモジュールの一覧 |
 | [../CONTRIBUTING.ja.md](../CONTRIBUTING.ja.md) | 開発の参加の仕方（テスト、ruff、設計の判断、守ること） |
 
