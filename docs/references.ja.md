@@ -84,6 +84,10 @@ OPERA は Open Platform for Earthwork with Robotics and Autonomy の略です [3
 
 - 使っている場所: 傾けた荷台の積荷の流れ（algorithms.ja.md §1.11）。
 
+**[17]** Caterpillar, "Earthwork Volumes: Reference Tables", web page. <https://www.cat.com/en_US/articles/ci-articles/earthwork-volumes-reference-tables.html>
+
+- 使っている場所: 材料 `soil` の固い土のほぐし率 1.25（algorithms.ja.md §1.12）。表の土の値は、掘る前が 1900〜2020 kg/m³、ゆるい状態が 1510〜1600 kg/m³ です。
+
 ### 機械の入出力の例の信号の形式
 
 **[14]** Danfoss, "PVE Series 4 for PVG 32/100/120 and PVHC, Technical Information", BC152886484010en-000910, April 2020.
@@ -108,6 +112,7 @@ OPERA は Open Platform for Earthwork with Robotics and Autonomy の略です [3
 | 安息角の緩和（4 近傍） | [8]。同じ種類: [1] の avalanching、[6] の熱侵食 | [8] の熱侵食の方法に倣う |
 | 受働土圧 | [9] | 式をそのまま用いる。バケットへの当て方は COARIA の近似 |
 | 傾けた荷台の積荷の流れ | [16] | 簡略化。前後方向の流れだけで、幅方向の速さの違いはない。摩擦角は未校正 |
+| 固い土（`--pile-soil firm`）: `soil` のほぐし率 | [17] | 代表的な値。セルごとに高さを 2 つ持つこと、角度、粘着力は COARIA が決めたもので、校正していない |
 | 切削抵抗・充填の抵抗 | — | COARIA の暫定の式。FEE（[13]）でも [1][2] の集約剛体でもない |
 | 道具の前の土のくさび（`--resistance wedge`） | [13] | 簡略化。土の値は未校正。運動学的な型では、力は記録するだけ。動力学的な型では `cad_wl`、`cad_backhoe`、`cad_backhoe20`、`cad_dozer` で使え、力を機械に加える |
 | 容量・道具のモード・押し出し・こぼれ・車輪の支持・粒どうしの粘着 | — | COARIA の独自の近似（値は暫定） |

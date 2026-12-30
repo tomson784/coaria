@@ -38,10 +38,11 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, NoReturn
 
-from coaria.cli_compat import _reset, canonical_argv
+from coaria.cli_compat import _reset, canonical_argv, firm_soil_values, keep_short_options
 from coaria.core.actuator_table import actuators_from_table, actuators_table
 from coaria.core.naming import (
     MOTION_MODELS,
+    PILE_SOILS,
     RENDER_QUALITY_LEGACY,
     RENDERER_QUALITIES,
     check_resistance,
@@ -99,6 +100,7 @@ class Key:
     scripts: tuple[str, ...] = ALL
     inverted: bool = False  # the option switches the key off
     minimum: float | None = None  # smallest value; a "number" with minimum 0 must be above it
+    zero: bool = False  # a "number" with minimum 0 may be 0
     bridge: str = ""  # option of the ROS bridge ("" = `option`), SKIPPED or REFUSED
 
     @property
@@ -123,6 +125,10 @@ KEYS: tuple[Key, ...] = (
     Key("method", "motion", "string", "--motion"),
     Key("method", "resistance", "string", "--resistance"),
     Key("method", "relaxation", "string", "--relaxation"),
+    Key("method", "pile_soil", "string", "--pile-soil"),
+    Key("method", "swell", "number", "--swell", minimum=1),
+    Key("method", "firm_cohesion", "number", "--firm-cohesion", minimum=0, zero=True),
+    Key("method", "firm_angle", "number", "--firm-angle", minimum=0),
     Key("method", "cell", "number", "--cell", minimum=0),
     Key("method", "grains", "integer", "--grains", minimum=0),
     Key("method", "particles", "path", "--granular-config", (DIG, SITE, FLEET), bridge=REFUSED),
@@ -211,7 +217,7 @@ def _value(key: Key, v: Any, label: str, base: Path) -> Any:
     if key.type == "number":
         if not (is_int(v) or isinstance(v, float)) or not math.isfinite(v):
             raise bad("a number")
-        if not key.minimum and v <= 0:
+        if not key.minimum and v <= 0 and not key.zero:
             raise bad("greater than 0")
         if v < key.minimum:
             raise bad(f"at least {key.minimum:g}")
@@ -292,12 +298,18 @@ def _scene(data: dict) -> dict[str, Any]:
         raise _Invalid("piles must be written as [[piles]] tables")
     for i, p in enumerate(piles):
         where = f"piles[{i}]"
-        _check_names(p, ("name", *_PILE), f"in {where}")
+        _check_names(p, ("name", "soil", *_PILE), f"in {where}")
         name = p.get("name")
         if not isinstance(name, str) or not _NAME.fullmatch(name):
             raise _Invalid(f"{where}.name must have only letters, digits and _ "
                            f"(got {_show(name)})" if "name" in p else f"{where}.name is required")
-        out.setdefault("piles", []).append({"name": name, **_numbers(p, _PILE, where)})
+        pile = {"name": name, **_numbers(p, _PILE, where)}
+        if "soil" in p:
+            if p["soil"] not in PILE_SOILS:
+                raise _Invalid(f"{where}.soil = {_show(p['soil'])}: choose from "
+                               f"{', '.join(PILE_SOILS)}")
+            pile["soil"] = p["soil"]
+        out.setdefault("piles", []).append(pile)
     _unique([p["name"] for p in out.get("piles", [])], "piles")
     return out
 
@@ -698,6 +710,12 @@ def _key_values(ap: argparse.ArgumentParser, sim: SimFile, typed: dict[str, Any]
                        f"render.renderer = {_show(r)} (choose from "
                        f"{', '.join(RENDERER_QUALITIES[r])})")
     _drop_render_conflict(sim, values, typed, quality)
+    if typed.get("pile_soil") == "loose" \
+            and not any(p.get("soil") == "firm" for p in sim.scene.get("piles", ())):
+        for name in ("swell", "firm_cohesion", "firm_angle"):
+            if name in values:
+                print(f"{sim.path}: method.{name} = {_show(values.pop(name))} is not used with "
+                      "--pile-soil loose", file=sys.stderr)
     material = typed.get("material", MATERIALS[0])
     if material not in MATERIALS:
         raise _Invalid(f"--material {material!r}: choose from {', '.join(MATERIALS)}")
@@ -849,6 +867,7 @@ def parse_with_config(ap: argparse.ArgumentParser, script: str,
     caller goes on as after `parse_args` (`check_renamed`, ...). The parser keeps what was set,
     for `save_config`."""
     argv = sys.argv[1:] if argv is None else list(argv)
+    keep_short_options(ap)
     flags = [a.partition("=")[0] for a in argv]
     if any(f.startswith(_IN_FULL["--config"]) and "--config".startswith(f) for f in flags):
         _add_scenery(ap)
@@ -868,14 +887,22 @@ def parse_with_config(ap: argparse.ArgumentParser, script: str,
     return ap.parse_args(argv)
 
 
+def _check_firm_soil(args: argparse.Namespace) -> None:
+    from coaria.terrain.firm import scene_firm_soil
+    from coaria.terrain.heightfield import MATERIALS as TERRAIN
+    if args.material in TERRAIN:  # else the simulator names the choice
+        scene_firm_soil(TERRAIN[args.material], args.pile_soil, (None,), firm_soil_values(args))
+
+
 def check_method(ap: argparse.ArgumentParser, args: argparse.Namespace,
                  machines: Sequence[str] = ()) -> None:
-    """End a run script with one error line if --resistance does not fit --motion. Call it after
-    `check_renamed`. `machines`: the models with a tool, default that of --machine."""
+    """End a run script with one error line if --resistance does not fit --motion, or the firm soil
+    does not fit --material. Call it after `check_renamed`. `machines`: the models with a tool, default that of --machine."""
     try:
         with file_errors(args):
             for m in machines or (args.machine,):
                 check_resistance(args.resistance, args.motion, "--resistance", m)
+            _check_firm_soil(args)
     except ValueError as e:
         ap.error(str(e))
 

@@ -27,12 +27,14 @@ from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, dynamic_layer
 from coaria.backends.truck_scenario import make_policy, truck_loading_config
 from coaria.cli_compat import (
     add_actuators_option,
+    add_firm_soil_options,
     add_relaxation_option,
     add_renamed_option,
     add_render_options,
     add_resistance_option,
     camera_resolution,
     check_renamed,
+    firm_soil_values,
 )
 from coaria.core.actuator_table import actuators_table
 from coaria.core.naming import LEGACY_MOTION
@@ -112,6 +114,7 @@ add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION, default="dynamic
                         "reaction not fed back (formerly --dynamics physical|kinematic)")
 add_resistance_option(ap)
 add_relaxation_option(ap)
+add_firm_soil_options(ap)
 add_actuators_option(ap)
 add_config_options(ap)
 args = parse_with_config(ap, "run_truck_loading.py")
@@ -142,7 +145,8 @@ cfg, params = truck_loading_config(
     grain_pool=args.grains, grain_cohesion=args.grain_cohesion, camera_hz=args.camera_hz,
     render_mode=(args.render if args.render in ("sync", "deferred") else "async"),
     render_wait=args.render != "async-drop", motion=args.motion,
-    resistance=args.resistance, relaxation=args.relaxation,
+    resistance=args.resistance, relaxation=args.relaxation, pile_soil=args.pile_soil,
+    firm_soil=firm_soil_values(args),
     actuators=args.actuators,
     **({"cell": args.cell} if args.cell else {}))
 if args.no_truck_walls:
@@ -242,7 +246,7 @@ report = {
     "scene": "truck_loading",  # demo scene (scripts/demo_manifest.py scene_of_report)
     "cell": cfg.cell,  # T0 heightfield cell (m)
     "resistance": be.cfg.resistance,  # digging resistance model
-    "relaxation": cfg.relaxation,
+    "relaxation": cfg.relaxation, "firm_soil": be.firm_soil_report(),
     # response of the machine to its commands
     "actuators": actuators_table(machine_actuators(cfg.actuators, args.machine)),
     "renderer": args.renderer, "quality": args.quality, "quality_set": args.quality_set,

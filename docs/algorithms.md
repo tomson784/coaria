@@ -312,6 +312,23 @@ Figure: height above the floor after loading one pass of 3 m³ at x = +0.9 m (fi
 
 Figure: payload in the bed in Genesis. The top row is the bed seen from the bed camera: 3.7 m³ after the first pass (t = 30.55 s) and 6.9 m³ after the second pass (t = 71.55 s) (each 3 s after entering back_off). Note how the load placed at two spots spreads to the front and rear of the bed. The bottom row is the second dump seen from the truck_side camera (t ≈ 67 s). cad_wl, crushed_stone, cad_truck, CAD plant, two passes, one run of about 77 s of simulation (`scripts/docs_figures/genesis_shots.py truck_bed`).
 
+### 1.12 Firm soil
+
+A pile can be firm soil, which has not been dug yet (`add_pile(..., firm=True)`, `--pile-soil firm`; [manual.md](manual.md) §6.6). Each cell then has a second height $f_{ij}$, the top of the firm soil, with $b_{ij} \le f_{ij} \le h_{ij}$. Loose soil lies between $f$ and $h$. Without a firm pile there is no $f$, and the computation is that of the other sections.
+
+- **Ledger**: all volumes stay loose soil. 1 m³ of firm soil counts as $s$ m³ ($s$: swell, 1.25 for `soil`):
+
+$$
+V_\text{ground} = A\sum_{ij}(h_{ij} - b_{ij}) + (s - 1)\,A\sum_{ij}(f_{ij} - b_{ij})
+$$
+
+- **Cutting**: a tool that takes away the depth $d$ of firm soil gets $s\,d$ of loose soil per unit area. Loose soil that is dug again does not swell again. Pushed soil (§1.6) swells in the same way.
+- **Slopes**: the relaxation of §1.8 moves only the loose soil, at most what lies on $f$. A firm wall counts for the slope of the soil at its foot only with the loose soil that lies on the wall.
+- **Faces that break off**: at 20 Hz, a firm cell whose slope down to the surface of its neighbours exceeds the angle of the firm soil (60°) turns a part of the excess into loose soil in place. A face that is covered by loose soil stays.
+- **Digging force** (`wedge`, §1.9): the profile ahead of the edge is also read on $f$. The share of firm soil in the first 0.9 m, for a bucket up to its lip, weights the cohesion and the density of the wedge between the loose and the firm values. The density of firm soil is $s$ times the loose one. The term of the cutting edge takes the firm values once the firm soil reaches 0.1 m above the edge. The friction angles stay those of loose soil, a simplification.
+
+Source: the swell of `soil` is a typical handbook value for earth [17]. The two heights per cell, the angle and the cohesion are COARIA's own choices and are not calibrated.
+
 ## 2. Rigid grain pool (T1)
 
 Location: `GrainPool` in `src/coaria/backends/parts/grain_pool.py`. **Default for all materials that have `Material.grain` (`GrainSpec`)**. `grain_pool=0` (`--grains 0`) gives T0 only; in particle mode it is automatically 0. Below, "rock" means a rigid grain (soil clods for soil, angular grains for crushed_stone, rocks for coarse_rock).
@@ -1001,6 +1018,7 @@ Reference numbers are those of [references.md](references.md).
 | Angle-of-repose relaxation | §1.8 | [8] (same kind: [1], [6]) | Follows [8] |
 | Passive earth pressure | §1.9 | [9] | Uses the equation as is |
 | Flow of the payload in a tipped bed | §1.11 | [16] | Simplified (only along the bed, one speed per row) |
+| Swell of firm soil | §1.12 | [17] | A typical value; the method is COARIA's own |
 | Cutting and filling resistance | §1.9 | — | COARIA's provisional equation. Not FEE [13] |
 | Rigid grain pool | §2 | [1][2], [6] ([4][5]) | Referred to. Counts and thresholds are COARIA's values |
 | Cohesion and viscous damping between grains | §2, `terrain/grain_cohesion.py` | — | COARIA's approximation (because Genesis 1.5.0 rigid bodies have no cohesion parameter). Values chosen by appearance |
@@ -1009,7 +1027,7 @@ Reference numbers are those of [references.md](references.md).
 
 ### 12.2 Simplifications (not modelled)
 
-1. Voxels, compaction, swell factor and material layers (these are in [1][2]). The height field (T0) also has no cohesion term (only the bonds between rigid grains).
+1. Voxels, compaction and layers of different materials (these are in [1][2]). Firm soil, which swells when it is dug, is an option for piles (§1.12). The slopes of the height field (T0) have no cohesion. Cohesion acts only in the digging resistance `wedge` (§1.9) and in the bonds between rigid grains.
 2. The shape of the failure wedge (active zone), and penetration and cutting resistance and pushing reaction based on FEE [13] or aggregate bodies. The current coefficients are not calibrated.
 3. Wheel sinkage and ruts, and vehicle contact against deformed terrain.
 4. Amount of grains: COARIA's rigid grains are representative grains, and most of the cut amount stays in the height-field ledger. Particle mode and the rigid grain pool are not used at the same time.

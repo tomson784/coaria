@@ -68,7 +68,7 @@
 
 ## 1. 材料と粒度
 
-材料は `terrain/heightfield.py:Material`（frozen dataclass）で、フィールドは `name`、`density`（kg/m³、ゆるみ嵩密度、暫定）、`repose_angle_deg`、`cut_resistance`（N/m²）、`fill_resistance`（N/m³）、`color`、`display_stone_diameter`（表示用の石の (min, max) m または None）、`porosity`（既定 0.4）、`grain`（剛体粒プールの `GrainSpec` または None）です。**高さ場（T0）には粘着力・含水・粒度分布・内部摩擦角（安息角と別の値）のフィールドはありません。** 粘着は剛体粒どうしの結合（`GrainSpec.cohesion`）としてだけあります（§4）。
+材料は `terrain/heightfield.py:Material`（frozen dataclass）で、フィールドは `name`、`density`（kg/m³、ゆるみ嵩密度、暫定）、`repose_angle_deg`、`cut_resistance`（N/m²）、`fill_resistance`（N/m³）、`color`、`display_stone_diameter`（表示用の石の (min, max) m または None）、`porosity`（既定 0.4）、`grain`（剛体粒プールの `GrainSpec` または None）、`strength`（`SoilStrength`。掘削抵抗 `wedge` の摩擦角と粘着力。または None）、`firm`（`FirmSoil`。掘る前の固い土。または None）です。**含水と粒度分布のフィールドはありません。** 高さ場の斜面には粘着がありません。剛体粒どうしの結合には、別の値があります（`GrainSpec.cohesion`、§4）。
 
 既定の 3 材料（`heightfield.py:MATERIALS`。コメントには「illustrative values」とある）:
 
@@ -95,7 +95,7 @@
 
 ![3 材料のパラメータ](images/terrain_materials/materials_params.png)
 
-*図 1-1（COARIA のモデルのパラメータ、`MATERIALS` を読んで作図）: 3 材料のパラメータ（暫定値、未校正）。Kp は安息角を内部摩擦角とみなして計算する（`_reaction` と同じ）。下の注記のとおり、粘着力・含水・粒度分布のフィールドはない（`terrain_materials.py params`）。*
+*図 1-1（COARIA のモデルのパラメータ、`MATERIALS` を読んで作図）: 3 材料のパラメータ（暫定値、未校正）。Kp は安息角を内部摩擦角とみなして計算する（`_reaction` と同じ）。`strength` と `firm` は図にない（`terrain_materials.py params`）。*
 
 ![同じカメラで見た 3 材料](images/terrain_materials/materials_side_by_side.jpg)
 
@@ -439,7 +439,7 @@ genesis_wl の列は、既定の動力学的な型です。site と fleet の列
 - 既定の経路に MPM / DEM はありません。MPM（と PBD）は実験の opt-in の局所パッチだけです（`docs/granular_entities.ja.md`）。T1（局所粒子）として既定で使うのは剛体粒プール（全材料。genesis_wl、fleet、`run_site.py`）だけです（`src/coaria/terrain/README.ja.md`）。SPH は Genesis にありますが、COARIA では使いません。
 - 粒子どうしの粒状体の流れはありません。あるのは Genesis の剛体粒どうしの接触（最大 60 個）と、soil の粒どうしの粘着・粘性減衰の力（COARIA が加える、見た目で決めた値）だけです。
 - 粒度分布・偏析・破砕はありません。剛体粒の大きさは材料ごとの `GrainSpec.diameter` の一様分布、表示用の石は `display_stone_diameter` の有無だけです。
-- 高さ場には粘着力・含水・圧密・膨張率（ほぐし率）はありません（粘着は剛体粒どうしの結合だけ）。剛体粒の体積換算は `GrainSpec.porosity` を使います（`Material.porosity` は動きに使われません）。
+- 高さ場の斜面には粘着力がなく、含水と締固めもありません。粘着は、剛体粒どうしの結合と、掘削抵抗 `wedge` にだけあります。掘ると土がふくらむのは、山が固い土のときだけです（`--pile-soil firm`、[algorithms.ja.md](algorithms.ja.md) §1.12）。剛体粒の体積換算は `GrainSpec.porosity` を使います（`Material.porosity` は動きに使われません）。
 
 **高さ場の構造からくる限界**
 - 1 列に高さ 1 つなので、オーバーハングやトンネルは表せません。外形の上端より上の材料も列ごと取り除きます（図 2-3）。

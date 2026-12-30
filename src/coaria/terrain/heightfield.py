@@ -9,6 +9,13 @@ No simulator imports. Mass accounting:
 `dynamic_volume` is bulk volume currently carried by simulator particles (e.g. the rigid grain
 pool, T1);
 `outside_volume` records material deposited outside the grid so nothing disappears silently.
+All volumes are loose soil. Firm (undisturbed) soil is optional (`add_pile(firm=True)`): it lies
+between `base` and `firm`, loose soil between `firm` and `height`, and 1 m^3 of it counts, and is
+cut, as `FirmSoil.swell` m^3 of loose soil:
+
+    total_volume = cell_area * (sum(height - base) + (swell - 1) * sum(firm - base)) + ...
+
+Nothing turns loose soil into firm soil. Code that lowers `height` must lower `firm` with it.
 Hooks `cut_sink` / `spill_sink` let a particle layer take part of the cut / spilled volume; the
 part they do not take is handled by the heightfield as before (no double counting).
 This is an operability model (scoop / carry / dump), not a soil-mechanics model. The force on the
@@ -87,6 +94,24 @@ class GrainSpec:
         return float(self.rho) if self.rho is not None else bulk_density / (1 - self.porosity)
 
 
+@dataclass(frozen=True, slots=True)
+class FirmSoil:
+    """Firm soil: in place and not dug yet (bank soil). Not calibrated."""
+    swell: float = 1.25  # loose volume / firm volume of the same soil
+    angle_deg: float = 60.0  # exposed firm faces steeper than this break off (assumed)
+    # Pa, of the "wedge" digging resistance, instead of `SoilStrength.cohesion` (assumed)
+    cohesion: float = 6e3
+
+    def __post_init__(self) -> None:
+        if not (np.isfinite(self.swell) and self.swell >= 1.0):
+            raise ValueError(f"FirmSoil.swell must be >= 1 (got {self.swell!r})")
+        if not 0.0 < self.angle_deg < 90.0:
+            raise ValueError("FirmSoil.angle_deg must be between 0 and 90 degrees "
+                             f"(got {self.angle_deg!r})")
+        if not (np.isfinite(self.cohesion) and self.cohesion >= 0.0):
+            raise ValueError(f"FirmSoil.cohesion must be >= 0 Pa (got {self.cohesion!r})")
+
+
 @renamed_fields(rock_diameter=("display_stone_diameter", None))  # old name
 @dataclass(frozen=True, slots=True)
 class Material:
@@ -104,6 +129,8 @@ class Material:
     # shear strength for the "wedge" digging resistance and the load of a tipped truck bed
     # (uncalibrated); None = from the angle of repose (`resistance.soil_strength`)
     strength: SoilStrength | None = None
+    # the soil before it is dug; None = piles of this material are always loose
+    firm: FirmSoil | None = None
 
 
 MATERIALS: dict[str, Material] = {
@@ -112,7 +139,10 @@ MATERIALS: dict[str, Material] = {
                      grain=GrainSpec((0.06, 0.12), porosity=0.0, friction=0.8, shape="clod",
                                      cohesion=4000.0, cohesion_range=0.02,
                                      viscous_damping=10.0),
-                     strength=SoilStrength(34.0, 22.0, cohesion=3e3, adhesion=1.5e3)),
+                     strength=SoilStrength(34.0, 22.0, cohesion=3e3, adhesion=1.5e3),
+                     # swell: typical handbook value of earth (Caterpillar, Earthwork Volumes:
+                     # 1900-2020 kg/m^3 in place, 1510-1600 loose); angle: assumed
+                     firm=FirmSoil(swell=1.25, angle_deg=60.0, cohesion=6e3)),
     # representative crushed-stone grains (larger than real C-40 aggregate; provisional)
     "crushed_stone": Material("crushed_stone", 1700.0, 40.0, 70e3, 12e3, (0.55, 0.55, 0.53),
                               grain=GrainSpec((0.06, 0.10), porosity=0.4, friction=0.9),
@@ -478,6 +508,22 @@ def warm_up() -> None:
                   0.5)
 
 
+def _warm_up_firm() -> None:
+    """`warm_up` of what firm soil adds, by the first firm pile of a process."""
+    if _NB.get("warm_firm") or _nb() is None:
+        return
+    _NB["warm_firm"] = True
+    b = np.zeros((10, 10), bool)
+    for relaxation in ("isotropic", "axis"):
+        t = HeightfieldTerrain(1.0, 1.0, 0.1, relaxation=relaxation, firm_soil=FirmSoil())
+        t.add_pile((0.5, 0.5), 0.3, 0.5, firm=True)
+        for bl in (None, b):
+            t.relax(iterations=1, blocked=bl)
+            t.relax(iterations=1, window=(1, 9, 1, 9), tol=0.005,
+                    blocked=None if bl is None else bl[1:9, 1:9])
+        t._active_windows(0.1, 4, relaxation == "isotropic", t.firm)
+
+
 def _numba_kernels():
     if "k" in _NB:
         return _NB["k"]
@@ -506,11 +552,11 @@ class _Kernels:
 
 
 _KERNEL_NAMES = ("npmax", "npmin", "nan_add", "nan_sub", "pw_leaf", "pairwise", "sweep", "settled", "relax",
-                 "iso_sweep", "iso_active", "iso_relax", "clip_below_nb", "clip_hp_area", "plane_fill", "corners",
+                 "iso_sweep", "iso_active", "iso_relax", "firm_cross", "firm_sweep", "firm_relax", "firm_fail", "clip_below_nb", "clip_hp_area", "plane_fill", "corners",
                  "columns")
 # set to the compiled kernels by _numba_kernels (None until then)
 _nbk_npmax = _nbk_npmin = _nbk_nan_add = _nbk_nan_sub = _nbk_pw_leaf = _nbk_pairwise = _nbk_sweep = _nbk_settled = None
-_nbk_clip_hp_area = _nbk_iso_sweep = None
+_nbk_clip_hp_area = _nbk_iso_sweep = _nbk_firm_cross = _nbk_firm_sweep = None
 
 
 # kernel sources (compiled by _numba_kernels with njit(cache=True, nogil=True); never called
@@ -830,6 +876,106 @@ def _py_iso_relax(h, base, blocked, has_blocked, iterations, rate, max_dh, tol):
     return moved
 
 
+def _py_firm_cross(d, loose):  # pragma: no cover - compiled
+    """`_firm_part` of one pair: d: neighbour - cell, loose: of the neighbour."""
+    if d <= 0.0 or loose >= d:
+        return d, 1.0
+    c = max(loose, 0.0)
+    return c, c / d
+
+
+def _py_firm_sweep(h, firm, blocked, has_blocked, axis, rate, max_dh, flux, cross, count):
+    # pragma: no cover - compiled
+    """`_py_iso_sweep` over firm soil (`_firm_cross_slope`): (sum |flux|, largest |flux| / rate)."""
+    nx, ny = h.shape
+    di, dj = (1, 0) if axis == 0 else (0, 1)
+    mx, my = nx - di, ny - dj
+    if mx <= 0 or my <= 0:
+        return 0.0, 0.0
+    for i in range(nx):
+        for j in range(ny):
+            s = n = 0.0
+            up, down = i + dj, j + di  # the neighbours across the axis
+            if up < nx and down < ny and not (has_blocked and (blocked[up, down] or blocked[i, j])):
+                c, w = _nbk_firm_cross(h[up, down] - h[i, j], h[up, down] - firm[up, down])
+                s, n = s + c, n + w
+            up, down = i - dj, j - di
+            if up >= 0 and down >= 0 and not (has_blocked and (blocked[up, down] or blocked[i, j])):
+                c, w = _nbk_firm_cross(h[up, down] - h[i, j], h[up, down] - firm[up, down])
+                s, n = s - c, n + w
+            cross[i, j], count[i, j] = s, n
+    lim = max_dh * max_dh
+    top = 0.0
+    for i in range(mx):
+        for j in range(my):
+            a, b = h[i, j], h[i + di, j + dj]
+            dh = b - a
+            t = (cross[i, j] + cross[i + di, j + dj]) / max(1.0, count[i, j] + count[i + di, j + dj])
+            g2 = dh * dh + t * t
+            f = 0.0
+            if g2 > lim and not (has_blocked and (blocked[i + di, j + dj] or blocked[i, j])):
+                f = dh * (1.0 - max_dh / np.sqrt(g2)) * rate
+            if f > 0:  # loose soil only
+                f = min((b - firm[i + di, j + dj]) * 0.5, f)
+            else:
+                f = max(-(a - firm[i, j]) * 0.5, f)
+            top = max(top, abs(f))
+            flux[i * my + j] = f
+    for i in range(mx):
+        for j in range(my):
+            h[i + di, j + dj] -= flux[i * my + j]
+    for i in range(mx):
+        for j in range(my):
+            h[i, j] += flux[i * my + j]
+    n = mx * my
+    for q in range(n):
+        flux[q] = abs(flux[q])
+    return 0.0 + _nbk_pairwise(flux, 0, n), top / rate
+
+
+def _py_firm_relax(h, firm, blocked, has_blocked, iterations, rate, max_dh, tol):
+    # pragma: no cover - compiled
+    nx, ny = h.shape
+    flux = np.empty(max(nx * ny, 1))
+    cross, count = np.empty((nx, ny)), np.empty((nx, ny))
+    moved = 0.0
+    for _ in range(iterations):
+        m0, e0 = _nbk_firm_sweep(h, firm, blocked, has_blocked, 0, rate, max_dh, flux, cross, count)
+        m1, e1 = _nbk_firm_sweep(h, firm, blocked, has_blocked, 1, rate, max_dh, flux, cross, count)
+        moved += m0
+        moved += m1
+        if e0 < tol and e1 < tol:
+            break
+    return moved
+
+
+def _py_firm_fail(h, firm, base, blocked, has_blocked, rate, max_dh, out):
+    # pragma: no cover - compiled
+    """`_firm_failure` into `out`; True if any cell breaks off."""
+    nx, ny = h.shape
+    some = False
+    for i in range(nx):
+        for j in range(ny):
+            out[i, j] = 0.0
+            z = firm[i, j]
+            if z <= base[i, j] or (has_blocked and blocked[i, j]):
+                continue
+            a = b = 0.0
+            if i + 1 < nx and not (has_blocked and blocked[i + 1, j]):
+                a = max(a, z - h[i + 1, j])
+            if i >= 1 and not (has_blocked and blocked[i - 1, j]):
+                a = max(a, z - h[i - 1, j])
+            if j + 1 < ny and not (has_blocked and blocked[i, j + 1]):
+                b = max(b, z - h[i, j + 1])
+            if j >= 1 and not (has_blocked and blocked[i, j - 1]):
+                b = max(b, z - h[i, j - 1])
+            g = np.sqrt(a * a + b * b)
+            if g > max_dh:
+                out[i, j] = min((g - max_dh) * rate, z - base[i, j])
+                some = True
+    return some
+
+
 def _py_relax(h, base, blocked, has_blocked, iterations, rate, max_dh, tol, has_tol):
     # pragma: no cover - compiled
     nx, ny = h.shape
@@ -1145,6 +1291,97 @@ def _iso_relax_block(h: np.ndarray, base: np.ndarray, iterations: int, rate: flo
     return moved
 
 
+def _firm_part(d: np.ndarray, loose: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """What a neighbour that stands `d` higher (d < 0: lower) counts in the slope of a cell, and
+    with which weight: only the loose soil on it, since nothing comes down from firm soil."""
+    up = (d > 0) & (loose < d)
+    c = np.where(up, np.maximum(loose, 0.0), d)
+    return c, np.where(up, c / np.where(up, d, 1.0), 1.0)
+
+
+def _firm_cross_slope(h: np.ndarray, loose: np.ndarray, axis: int,
+                      blocked: np.ndarray | None) -> np.ndarray:
+    """`_cross_slope` over firm soil. Loose soil at the foot of a firm wall does not lie on a
+    slope as steep as the wall: the wall counts with the loose soil on it only (`_firm_part`)."""
+    if axis == 1:
+        return _firm_cross_slope(h.T, loose.T, 0, None if blocked is None else blocked.T).T
+    d = np.diff(h, axis=1)
+    right, w_right = _firm_part(d, loose[:, 1:])
+    left, w_left = _firm_part(-d, loose[:, :-1])
+    if blocked is not None:
+        pair = blocked[:, 1:] | blocked[:, :-1]
+        right, w_right, left, w_left = (np.where(pair, 0.0, a)
+                                        for a in (right, w_right, left, w_left))
+    s, n = np.zeros(h.shape), np.zeros(h.shape)
+    s[:, :-1] += right
+    n[:, :-1] += w_right
+    s[:, 1:] -= left
+    n[:, 1:] += w_left
+    return (s[:-1] + s[1:]) / np.maximum(n[:-1] + n[1:], 1.0)
+
+
+def _firm_relax_block(h: np.ndarray, firm: np.ndarray, iterations: int, rate: float,
+                      max_dh: float, tol: float | None, blocked: np.ndarray | None) -> float:
+    """`_iso_relax_block` of the loose soil on `firm`. Where every cell has as much loose soil as
+    it stands above its neighbours (no firm soil on a flat base), it gives the same bits."""
+    tol = 0.0 if tol is None else float(tol)
+    k = _nb()
+    if k is not None:
+        has_b = blocked is not None
+        return k.firm_relax(h, firm, blocked if has_b else _NO_BLOCK, has_b, int(iterations),
+                            float(rate), float(max_dh), tol)
+    moved = 0.0
+    for _ in range(iterations):
+        top = 0.0
+        for axis in (0, 1):
+            loose = h - firm
+            dh = np.diff(h, axis=axis)
+            t = _firm_cross_slope(h, loose, axis, blocked)
+            g2 = dh * dh + t * t
+            m = g2 > max_dh * max_dh
+            if blocked is not None:
+                m &= ~((blocked[1:, :] | blocked[:-1, :]) if axis == 0
+                       else (blocked[:, 1:] | blocked[:, :-1]))
+            flux = np.where(m, dh * (1.0 - max_dh / np.sqrt(np.where(m, g2, 1.0))), 0.0) * rate
+            hi, lo, up, down = (h[1:, :], h[:-1, :], loose[1:, :], loose[:-1, :]) if axis == 0 \
+                else (h[:, 1:], h[:, :-1], loose[:, 1:], loose[:, :-1])
+            flux = np.where(flux > 0, np.minimum(flux, up * 0.5), np.maximum(flux, -down * 0.5))
+            top = max(top, float(np.abs(flux).max(initial=0.0)) / rate)
+            hi -= flux
+            lo += flux
+            moved += float(np.abs(flux).sum())
+        if top < tol:
+            break
+    return moved
+
+
+def _firm_failure(h: np.ndarray, firm: np.ndarray, base: np.ndarray, rate: float, max_dh: float,
+                  blocked: np.ndarray | None) -> np.ndarray | None:
+    """Thickness of the firm soil that breaks off per cell, None: none does. The steps from the
+    firm soil of a cell down to the surface of its neighbours along the two axes make its slope;
+    `rate` of what exceeds max_dh breaks off. Buried faces do not count."""
+    k = _nb()
+    if k is not None:
+        out = np.empty(h.shape)
+        has_b = blocked is not None
+        some = k.firm_fail(h, firm, base, blocked if has_b else _NO_BLOCK, has_b, float(rate),
+                           float(max_dh), out)
+        return out if some else None
+    s = h if blocked is None else np.where(blocked, np.inf, h)
+    step = []
+    for axis in (0, 1):
+        a, z, n = np.zeros(h.shape), np.swapaxes(firm, 0, axis), np.swapaxes(s, 0, axis)
+        v = np.swapaxes(a, 0, axis)  # view
+        v[:-1] = np.maximum(v[:-1], z[:-1] - n[1:])
+        v[1:] = np.maximum(v[1:], z[1:] - n[:-1])
+        step.append(a)
+    g = np.sqrt(step[0] * step[0] + step[1] * step[1])
+    m = (g > max_dh) & (firm > base)
+    if blocked is not None:
+        m &= ~blocked
+    return np.where(m, np.minimum((g - max_dh) * rate, firm - base), 0.0) if m.any() else None
+
+
 def _settled(h: np.ndarray, max_dh: float, tol: float, blocked: np.ndarray | None) -> bool:
     """Largest slope excess over unblocked pairs below tol (relax early stop)."""
     d0, d1 = np.abs(np.diff(h, axis=0)), np.abs(np.diff(h, axis=1))
@@ -1214,7 +1451,7 @@ class HeightfieldTerrain:
     def __init__(self, size_x: float, size_y: float, cell: float, origin=(0.0, 0.0),
                  material: Material = MATERIALS["soil"], base_height: float = 0.0,
                  resistance: str | DiggingResistance = "simple",
-                 relaxation: str = "isotropic") -> None:
+                 relaxation: str = "isotropic", firm_soil: FirmSoil | None = None) -> None:
         check_relaxation(relaxation)
         if cell <= 0 or size_x <= 0 or size_y <= 0:
             raise ValueError("invalid terrain dimensions")
@@ -1222,6 +1459,10 @@ class HeightfieldTerrain:
         self.nx, self.ny = round(size_x / cell), round(size_y / cell)
         self.x0, self.y0 = float(origin[0]), float(origin[1])
         self.material = material
+        # top of the firm soil per cell (base <= firm <= height), None: all soil is loose. Made by
+        # `add_pile(firm=True)`; firm_soil: its values, None = those of the material
+        self.firm: np.ndarray | None = None
+        self.firm_soil = material.firm if firm_soil is None else firm_soil
         self.base = np.full((self.nx, self.ny), float(base_height))
         self.height = self.base.copy()
         # how `relax` measures a slope: "axis" along the grid axes | "isotropic" by its gradient
@@ -1290,6 +1531,8 @@ class HeightfieldTerrain:
         b.flags.writeable = False
         self._base = b
         self._base_mean = float(b.mean())
+        if self.firm is not None:
+            self.firm = np.maximum(self.firm, b)
 
     def __getstate__(self) -> dict:  # copy / pickle: the work buffers are not part of the state
         state = self.__dict__.copy()
@@ -1300,6 +1543,8 @@ class HeightfieldTerrain:
         state = dict(state)
         state.setdefault("_buffers", {})
         state.setdefault("relaxation", "axis")
+        state.setdefault("firm", None)
+        state.setdefault("firm_soil", None)
         legacy = state.pop("base", None)  # state pickled before `base` became a property
         self.__dict__.update(state)
         if legacy is not None:
@@ -1317,8 +1562,11 @@ class HeightfieldTerrain:
         return self.cell * self.cell
 
     def add_pile(self, center, radius: float, height: float, top_radius: float = 0.0,
-                 length: float = 0.0) -> None:
-        """Truncated cone (length=0) or ridge elongated along y."""
+                 length: float = 0.0, firm: bool = False) -> None:
+        """Truncated cone (length=0) or ridge elongated along y. firm: of firm soil, which may
+        stand steeper than loose soil (`FirmSoil`). ValueError for a material without it."""
+        if firm and self.firm_soil is None:
+            raise ValueError(f"material {self.material.name!r} has no firm soil (Material.firm)")
         cx, cy = center
         X, Y = np.meshgrid(self.xs - cx, self.ys - cy, indexing="ij")
         dy = np.maximum(np.abs(Y) - length / 2, 0.0)
@@ -1326,10 +1574,21 @@ class HeightfieldTerrain:
         slope_len = max(radius - top_radius, 1e-6)
         h = height * np.clip((radius - r) / slope_len, 0.0, 1.0)
         self.height = np.maximum(self.height, self.base + h)
+        if firm:
+            _warm_up_firm()
+            self.firm = np.maximum(self.base if self.firm is None else self.firm, self.base + h)
         self.revision += 1
 
     def ground_volume(self) -> float:
-        return float(np.sum(self.height - self.base)) * self.cell_area
+        """Soil on the grid as loose soil (m^3): firm soil counts `FirmSoil.swell` times."""
+        v = float(np.sum(self.height - self.base)) * self.cell_area
+        return v if self.firm is None else v + (self.firm_soil.swell - 1.0) * self.firm_volume()
+
+    def firm_volume(self) -> float:
+        """Space that the firm soil takes (m^3). What it loses is the soil dug in place;
+        `StepReport.cut_volume` also counts loose soil that is pushed and cut again."""
+        return 0.0 if self.firm is None \
+            else float(np.sum(self.firm - self.base)) * self.cell_area
 
     def total_volume(self) -> float:
         return self.volumes()[1]
@@ -1704,11 +1963,18 @@ class HeightfieldTerrain:
                         new_h = np.where(hit, np.maximum(t_lo, self.base[i0:i1, j0:j1]), sub)
                         removed = np.where(hit, sub - new_h, 0.0)
                         rsum = removed.sum()
+                    depth = removed  # height; `removed`: loose soil from here on
+                    if self.firm is not None and rsum > 0:
+                        firm = self.firm[i0:i1, j0:j1]
+                        cut = np.maximum(np.minimum(firm, sub) - new_h, 0.0)
+                        self.firm[i0:i1, j0:j1] = np.where(cut > 0, new_h, firm)
+                        removed = removed + (self.firm_soil.swell - 1.0) * cut
+                        rsum = removed.sum()
                     dv = float(rsum) * self.cell_area
                     if dv > 0:
                         self.height[i0:i1, j0:j1] = new_h
                         rep.cut_volume = dv
-                        rep.contact_depth = float(removed.max())
+                        rep.contact_depth = float(depth.max())
                         shell = 0.0
                         cut_all = removed
                         # full against the bucket's size, not a tilted attitude's small
@@ -1723,7 +1989,7 @@ class HeightfieldTerrain:
                             # cut is pushed ahead as before (split, the shell's share followed
                             # the physical wheel loader's +-0.5 m/s sideways jitter while it
                             # stalled in the pile and spread 2 m3 a cycle to its sides)
-                            share = self._opening_share(geom, pose, pb, d, new_h, new_h + removed,
+                            share = self._opening_share(geom, pose, pb, d, new_h, new_h + depth,
                                                         t_hi, hit)  # (sub is already new_h)
                             if share is not None:
                                 removed = removed * share
@@ -1739,7 +2005,7 @@ class HeightfieldTerrain:
                                 # carry): report the net cut (telemetry, cutting force)
                                 net = cut_all - back
                                 rep.cut_volume = float(net.sum()) * self.cell_area
-                                rep.contact_depth = float(max(net.max(), 0.0))
+                                rep.contact_depth = float(max((depth - back).max(), 0.0))
                         room = 0.0 if self.cut_exclusive else max(capacity - self.payload_volume,
                                                                   0.0)
                         take = min(dv, room)
@@ -2120,7 +2386,11 @@ class HeightfieldTerrain:
 
         The whole-grid call (no window / tol / blocked) only computes the parts of the grid
         where material can move (`_active_windows`); the heights are the same as relaxing every
-        cell (only the summation order of the returned volume differs, ~1e-16 relative)."""
+        cell (only the summation order of the returned volume differs, ~1e-16 relative).
+
+        Firm soil (`firm`) does not flow: only the loose soil on it does. The whole-grid call also
+        lets exposed firm faces steeper than `FirmSoil.angle_deg` break off: a share `rate` of
+        the excess per iteration becomes loose soil in its cell."""
         tan = np.tan(np.radians(self.material.repose_angle_deg))
         max_dh = tan * self.cell
         iso = self.relaxation == "isotropic"
@@ -2135,34 +2405,57 @@ class HeightfieldTerrain:
             if self.other_blocked is not None:  # the other tools of a shared terrain
                 grid_blocked = self.other_blocked if grid_blocked is None \
                     else grid_blocked | self.other_blocked
+        floor, broken = self.base, 0.0  # floor: what the flowing soil lies on
+        if self.firm is not None:
+            if window is None:
+                broken = self._break_firm(iterations, rate,
+                                          grid_blocked if blocked is None else blocked)
+            floor = self.firm
         if window is not None:
             i0, i1, j0, j1 = window
             wins = [(i0, i1, j0, j1)]
         elif tol is None and blocked is None and iterations > 0 \
                 and self.height.size >= RELAX_ACTIVE_MIN_CELLS:
-            wins = self._active_windows(max_dh, 2 * iterations, iso)
+            wins = self._active_windows(max_dh, 2 * iterations, iso, floor)
         else:
             wins = [None]
         moved = 0.0
         for w in wins:
             bl = blocked
             if w is None:
-                h, base = self.height, self.base
+                h, base = self.height, floor
                 if grid_blocked is not None:
                     bl = grid_blocked
             else:
                 i0, i1, j0, j1 = w
-                h, base = self.height[i0:i1, j0:j1], self.base[i0:i1, j0:j1]
+                h, base = self.height[i0:i1, j0:j1], floor[i0:i1, j0:j1]
                 if grid_blocked is not None:
                     bl = grid_blocked[i0:i1, j0:j1]
-            if iso:
+            if iso and self.firm is not None:
+                moved += _firm_relax_block(h, base, iterations, rate, max_dh, tol, bl)
+            elif iso:
                 moved += _iso_relax_block(h, base, iterations, rate, max_dh, tol, bl)
             else:
                 moved += _relax_block(h, base, iterations, rate, max_dh, tol, bl,
                                       self._scratch)
-        if moved > 0:
+        if moved > 0 or broken > 0:
             self.revision += 1
         return moved * self.cell_area
+
+    def _break_firm(self, iterations: int, rate: float, blocked: np.ndarray | None) -> float:
+        """Too steep exposed firm faces break off (`_firm_failure`): firm soil becomes loose soil
+        in its cell. Its firm volume / cell_area."""
+        s = self.firm_soil
+        max_dh = np.tan(np.radians(max(s.angle_deg, self.material.repose_angle_deg))) * self.cell
+        total = 0.0
+        for _ in range(iterations):
+            drop = _firm_failure(self.height, self.firm, self.base, rate, max_dh, blocked)
+            if drop is None:
+                break
+            self.firm -= drop
+            self.height += (s.swell - 1.0) * drop
+            total += float(drop.sum())
+        return total
 
     def _scratch(self, key: str, shape: tuple[int, ...], dtype) -> np.ndarray:
         """Reused C-contiguous work buffer of `shape` (contents undefined), one per key. Avoids
@@ -2174,7 +2467,8 @@ class HeightfieldTerrain:
         return buf[:n].reshape(shape)  # C-contiguous view
 
     def _active_windows(self, max_dh: float, steps: int,
-                        iso: bool = False) -> list[tuple[int, int, int, int]]:
+                        iso: bool = False, floor: np.ndarray | None = None
+                        ) -> list[tuple[int, int, int, int]]:
         """Disjoint windows outside which a whole-grid relax of `steps` axis sweeps (2 per
         iteration) changes nothing.
 
@@ -2191,8 +2485,10 @@ class HeightfieldTerrain:
         iso: a pair also reads the neighbours of its cells across the axis, which are 1 cell
         away too. Its slope across counts here as the largest difference there, not the mean:
         a mean over fewer cells (at the edge of a window, next to a blocked cell) is never
-        larger, so a pair outside A0 cannot start to move because of the cut."""
-        h, base = self.height, self.base
+        larger, so a pair outside A0 cannot start to move because of the cut.
+
+        floor: what the flowing soil lies on (`base`, or `firm`)."""
+        h, base = self.height, self.base if floor is None else floor
         nx, ny = h.shape
         # cells below base, or NaN in height / base (a NaN cell spreads NaN into the cell above
         # it through the clamp, as in the whole-grid computation)

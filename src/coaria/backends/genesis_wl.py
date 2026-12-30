@@ -290,6 +290,10 @@ class GenesisWLConfig:
     # how the slopes of the terrain and of truck loads slump: "axis" | "isotropic"
     # (HeightfieldTerrain.relax)
     relaxation: str = "isotropic"
+    # soil of the piles before they are dug: "loose" | "firm" (`coaria.terrain.firm`; material "soil",
+    # no particles). firm_soil: a FirmSoil, or some of its values by name; None: of the material
+    pile_soil: str = "loose"
+    firm_soil: object = None
     out_dir: str = "outputs"
     seed: int = 0
     # EXPERIMENTAL entity versions (docs/granular_entities.md). Opt-in; T0 stays the
@@ -931,6 +935,10 @@ class GenesisWheelLoaderBackend(SensorHandover):
         if self.control_mode == "machine":
             self._taps_setup()
         return self.observe()
+
+    def firm_soil_report(self) -> dict | None:
+        """The firm soil since the reset (`terrain.firm.firm_soil_report`). For evaluation only."""
+        return self._host.firm_soil_report()
 
     def _new_episode(self) -> HeightfieldTerrain:
         """Bodies back at their start, a new epoch at tick 0; the terrain of the new episode."""

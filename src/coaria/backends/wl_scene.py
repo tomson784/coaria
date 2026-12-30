@@ -44,7 +44,7 @@ def scene_config(be) -> MachineSceneConfig:
                     c.pile_length),),
         material=c.material, terrain_origin=tuple(c.terrain_origin),
         terrain_size=tuple(c.terrain_size), cell=c.cell, resistance=c.resistance,
-        relaxation=c.relaxation, physics_hz=c.physics_hz, out_dir=c.out_dir, contacts=False,
+        relaxation=c.relaxation, pile_soil=c.pile_soil, firm_soil=c.firm_soil, physics_hz=c.physics_hz, out_dir=c.out_dir, contacts=False,
         grain_pool=c.grain_pool, grain_cohesion=c.grain_cohesion,
         cameras=tuple(c.cameras) if here else (), camera_res=tuple(c.camera_res),
         camera_hz=c.camera_hz, render_mode=c.render_mode if here else "sync", scenery=c.scenery,

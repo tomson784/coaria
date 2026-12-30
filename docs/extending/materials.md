@@ -37,6 +37,7 @@ All current material values are assumed. They are not values measured on real ma
 | `display_stone_diameter` | m | (min, max). **Display-only stones** on the surface and in the payload (unrelated to the rigid pool) | `None` |
 | `porosity` | — | Packing porosity (conversion to the bulk volume of one rigid rock of coarse_rock) | 0.4 |
 | `grain` | — | `GrainSpec` of the rigid grain pool (chapter 4). `None` means no pool (T0 only) | `None` |
+| `firm` | — | `FirmSoil`: the soil before it is dug (`swell`, `angle_deg`, `cohesion`; [algorithms.md](../algorithms.md) §1.12). `None` means piles are always loose. Only `soil` has it | `None` |
 
 Current materials:
 
@@ -98,9 +99,10 @@ The T0 terrain turns the height field into a volume ledger. The unit of the ledg
 | `color` | Display of terrain, payload, and rocks (`rendering.shading.terrain_colors` and so on) | Appearance only |
 | `display_stone_diameter` | `backends/wl_visuals.py` (display-only stones on the surface and in the payload, roughness of the payload surface) | Appearance only |
 | `strength` | Digging resistance `wedge`, sliding of the load of a tipped bed (`terrain/bed_flow.py`) | Size of the resistance; tilt at which the load starts to slide, and its speed. `None`: derived from the angle of repose |
+| `firm` | Piles of firm soil (`--pile-soil firm`) | Swell when dug, steepest face, cohesion for the resistance `wedge` |
 | `grain`, `porosity` | `GrainPool` in `backends/parts/grain_pool.py` (chapter 4) | Whether a rigid grain pool is created; grain shape, size, density, friction, cohesion; volume of one grain |
 
-- The passive earth pressure uses the angle of repose in place of the internal friction angle. The height-field reaction force contains no cohesion (cohesion exists only as bonds between rigid grains, chapter 4).
+- The passive earth pressure uses the angle of repose in place of the internal friction angle. The model `simple` contains no cohesion. The model `wedge` uses the friction angles and the cohesion of `strength`, and in firm soil the cohesion of `firm`. The bonds between rigid grains are separate (chapter 4).
 - The backend caps the reaction force (`GenesisWLConfig.max_terrain_force`, default 250 kN, assumed).
 - The tool-side settings (`heap_factor`, `side_spill_cost`, `mode` of `BucketGeometry`) also affect how a material appears. There is no mechanism to change tool values per material.
 
@@ -112,7 +114,7 @@ We compared, for three materials, how the difference in angle of repose affects 
 
 ### 3.1 What T0 cannot represent
 
-- Cohesion, water content, compaction, bulking factor (the difference in volume between in-situ and loosened soil). The ledger uses only one bulk density.
+- Slopes held by cohesion, water content, compaction. The ledger uses only one bulk density, that of loose soil; firm soil counts as more of it (`FirmSoil.swell`).
 - Only one material per terrain (`HeightfieldTerrain.material`). Mixing and layering of materials are not handled.
 - The truck-bed payload (`VesselLoad`) also uses the same material as the terrain.
 - Overhangs, cavities, interlocking of grains (the height field is 2.5-dimensional).

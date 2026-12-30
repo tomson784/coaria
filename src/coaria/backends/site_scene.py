@@ -35,7 +35,7 @@ def scene_config(sim) -> MachineSceneConfig:
                                actuators=c.actuators),),
         piles=tuple(c.piles), material=c.material, terrain_origin=tuple(c.terrain_origin),
         terrain_size=tuple(c.terrain_size), cell=c.cell, resistance=c.resistance,
-        relaxation=c.relaxation, conveyor=c.conveyor, physics_hz=c.physics_hz, out_dir=c.out_dir,
+        relaxation=c.relaxation, pile_soil=c.pile_soil, firm_soil=c.firm_soil, conveyor=c.conveyor, physics_hz=c.physics_hz, out_dir=c.out_dir,
         contacts=False, grain_pool=sim.n_grains, grain_cohesion=c.grain_cohesion,
         grain_spawn_rate=c.grain_spawn_rate, grain_cut_fraction=c.grain_cut_fraction,
         grain_settle_time=c.grain_settle_time, grain_bucket_max=c.grain_bucket_max,
@@ -137,6 +137,7 @@ class SiteScene(HostedScene):
         if self._beds:
             self._hook_spill(t)
         self.terrain = t
+        self.firm_start = t.firm_volume()
         if self._view is not None:
             self._view.set_terrain(t)
 

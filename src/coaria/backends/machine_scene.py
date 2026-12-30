@@ -86,7 +86,8 @@ from coaria.robots.registry import (
 )
 from coaria.robots.site_commands import SiteJointCommand
 from coaria.robots.site_machines import site_machine
-from coaria.terrain.heightfield import MATERIALS, HeightfieldTerrain
+from coaria.terrain.firm import firm_soil_report, scene_firm_soil
+from coaria.terrain.heightfield import MATERIALS, FirmSoil, HeightfieldTerrain
 
 RELAX_HZ = 20  # whole-grid slope relaxation
 CONTACT_HZ = 10  # `machine_contacts`
@@ -131,6 +132,10 @@ class MachineSceneConfig:
     # how the slopes of the terrain and of truck loads slump: "axis" | "isotropic"
     # (HeightfieldTerrain.relax)
     relaxation: str = "isotropic"
+    # soil of the piles that set none, before they are dug: "loose" | "firm" (`coaria.terrain.firm`; material "soil",
+    # no particles). firm_soil: a FirmSoil, or some of its values by name; None: of the material
+    pile_soil: str = "loose"
+    firm_soil: object = None
     conveyor: ConveyorConfig | None = None  # `parts.conveyor`
     physics_hz: int = 100
     out_dir: str = "outputs"
@@ -384,6 +389,7 @@ class MachineScene:
             if len(e.pose) != 3 or not all(math.isfinite(v) for v in e.pose):
                 raise ValueError(f"machine {e.name!r}: pose must be finite x, y, yaw")
         self.material = MATERIALS[cfg.material]
+        self._firm_soil()
         self.dt = 1.0 / cfg.physics_hz
         self.clock = SimClock(self.tick_ns)
         self.timing = {"machine": 0.0, "terrain": 0.0, "contacts": 0.0}
@@ -451,6 +457,16 @@ class MachineScene:
         from coaria.backends.scene_view import SceneView
         return SceneView(self.cfg, self._members, self.material, self.timing, self._grains,
                          self.conveyor, self._particles)
+
+    def _firm_soil(self) -> FirmSoil | None:
+        """Values of the firm soil, None if every pile is loose. ValueError if they do not fit."""
+        c = self.cfg
+        return scene_firm_soil(self.material, c.pile_soil, [p.soil for p in c.piles], c.firm_soil,
+                               c.particles is not None)
+
+    def firm_soil_report(self) -> dict | None:
+        """The firm soil since the reset (`terrain.firm.firm_soil_report`). For evaluation only."""
+        return firm_soil_report(self.terrain, self.firm_start)
 
     def _check_rate(self, hz: int) -> None:
         if 1_000_000_000 % hz or hz % RELAX_HZ:
@@ -654,9 +670,11 @@ class MachineScene:
         c = self.cfg
         t = HeightfieldTerrain(c.terrain_size[0], c.terrain_size[1], c.cell, c.terrain_origin,
                                self.material, resistance=c.resistance,
-                               relaxation=c.relaxation)
+                               relaxation=c.relaxation, firm_soil=self._firm_soil())
         for p in c.piles:
-            t.add_pile(p.center, p.radius, p.height, p.top_radius, p.length)
+            t.add_pile(p.center, p.radius, p.height, p.top_radius, p.length,
+                       firm=(p.soil or c.pile_soil) == "firm")
+        self.firm_start = t.firm_volume()  # m3
         if self._beds or self.n_grains:
             self._hook_spill(t)
         self.terrain = t
@@ -798,7 +816,7 @@ def machine_entries(machines, motion: str | None = None, actuators: object = Non
 def pile_entries(piles) -> tuple[Pile, ...]:
     """The `piles` of such a file."""
     return tuple(Pile((p["x"], p["y"]), p["radius"], p["height"], p.get("top_radius", 0.0),
-                      p.get("length", 0.0)) for p in piles)
+                      p.get("length", 0.0), p.get("soil")) for p in piles)
 
 
 def _auto_resistance(machines: tuple[MachineEntry, ...], particles=None) -> str:

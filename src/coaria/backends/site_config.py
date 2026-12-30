@@ -78,6 +78,7 @@ class Pile:
     height: float
     top_radius: float = 0.0
     length: float = 0.0  # ridge length along y (0 = cone)
+    soil: str | None = None  # "loose" | "firm"; None: `pile_soil` of the configuration
 
 
 @render_fields()  # renderer + render_quality, old presets photo / raytrace
@@ -182,6 +183,10 @@ class SiteConfig:
     # how the slopes of the terrain and of truck loads slump: "axis" | "isotropic"
     # (HeightfieldTerrain.relax)
     relaxation: str = "isotropic"
+    # soil of the piles before they are dug: "loose" | "firm" (`coaria.terrain.firm`; material "soil",
+    # no particles). firm_soil: a FirmSoil, or some of its values by name; None: of the material
+    pile_soil: str = "loose"
+    firm_soil: object = None
     # LiDAR: mount names of coaria.robots.lidar_mounts (e.g. ("roof",)),
     # scan rate (divides physics_hz), pattern preset (coaria.rendering.lidar_model.PRESETS) and
     # lidar_wait (True = lockstep: scanned inline on the physics thread, none lost; False =

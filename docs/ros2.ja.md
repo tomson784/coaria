@@ -105,7 +105,7 @@ RMW_IMPLEMENTATION=rmw_cyclonedds_cpp python3 -m coaria.adapters.ros2.bridge
 | `--tick-profile` | | 計測だけ（opt-in）: バックエンドのタイマーの 1 刻みあたりの時間を `bridge_status` に足し、止めるときに `tick_profile` の行を出す。realtime では刻みごとの締め切りからの遅れと内訳も（§16.7.2）。`--frontend cpp` では拒否 |
 | `--no-lockstep-prepare` | | lockstep: 応答の後に次の刻みの地形の分を先に回すのをやめる（既定は回す。Genesis だけ効く。§12.10） |
 | `--config` | | シミュレータの設定ファイル（§12.1） |
-| `--model`、`--motion`、`--resistance`、`--relaxation`、`--actuators`、`--material`、`--scenario`、`--truck`、`--device`、`--seed`、`--grains`、`--field`、`--no-scenery`、`--plant`、`--cell` | | Genesis だけ（§12、§15.1）。Mock は掘削の力を計算しないが、`wedge` を拒否する機械と運動モデルは Genesis のバックエンドと同じ |
+| `--model`、`--motion`、`--resistance`、`--relaxation`、`--pile-soil`、`--swell`、`--firm-cohesion`、`--firm-angle`、`--actuators`、`--material`、`--scenario`、`--truck`、`--device`、`--seed`、`--grains`、`--field`、`--no-scenery`、`--plant`、`--cell` | | Genesis だけ（§12、§15.1）。Mock は掘削の力を計算しないが、`wedge` を拒否する機械と運動モデルは Genesis のバックエンドと同じ |
 
 ## 3. トピックとサービス
 
@@ -411,6 +411,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_wl --scenar
 | `--motion` | `dynamic` | 運動モデル: `kinematic` か `dynamic`（16.6節）。ホイールローダーは `dynamic` だけです。`--motion kinematic` は拒否します（運動学的な型のホイールローダーは 4 値の `Action` だけを受けます） |
 | `--resistance` | `auto` | 掘削抵抗のモデル: `auto`、`simple`、`wedge`。`auto` は、`wedge` の力が機械に加わる設定なら `wedge`、それ以外なら `simple`。`wedge` の力は、運動学的な型では記録するだけ。動力学的な型では `cad_wl`、`cad_backhoe`、`cad_backhoe20`、`cad_dozer` で使え、力を機械に加える。ここのホイールローダーは常に動力学的な型なので、力が機械に加わる。力の内訳は配信しない。`shm_host`（`--frontend cpp`）にも同じオプションがある |
 | `--relaxation` | `isotropic` | 安息角より急な斜面の崩れ方: `isotropic`、`axis`（[algorithms.ja.md](algorithms.ja.md) §1.8）。`shm_host` にも同じオプションがある |
+| `--pile-soil`、`--swell`、`--firm-cohesion`、`--firm-angle` | `loose`、材料の値 | `--pile-soil firm`: 山を、まだ掘られていない固い土にする（[manual.ja.md](manual.ja.md) 6.6節。材料は `soil`）。ほかの 3 つはその値。`shm_host` にも同じオプションがある |
 | `--actuators` | なし | 関節の指令への応答: `none`、`むだ時間,時定数`（s）、`.toml` ファイルのどれか（[manual.ja.md](manual.ja.md) 4.6節）。`cad_wl` では `--joint-converter` が要る。レバーの指令には応答を含む駆動モデルが別にあるので、一緒に指定すると起動を拒否する。`shm_host` にも同じ引数がある |
 | `--field`、`--no-scenery` | `pit`、背景あり | 背景のフィールド（`pit`、`river`）。背景を描かない |
 | `--plant` | `field` | ホイールローダーだけ: `field`（フィールドのプラント）か `cad`（`assets/models` のコンベヤ） |
@@ -445,7 +446,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --config configs/sim/ba
 | `layout = "fleet"`、`particles` | 拒否する（終了コード 2） |
 
 - 打った `--model` で変わるのはモデルだけです。名前空間は変わりません。
-- ファイルの `material` と、ファイルと一緒に打った `--material` は、ホイールローダー以外の機械にも効きます。ファイルがなければ、これらの機械の材料はいつも `crushed_stone` です。
+- ファイルの `material` と、ファイルと一緒に打った `--material` は、ホイールローダー以外の機械にも効きます。ファイルがなければ、これらの機械の材料は `crushed_stone` です。ただし `--pile-soil firm` のときは `--material`（既定は `soil`）が効きます。
 - ブリッジは、場面の設定を表示します。書かなかったキーのうち、スクリプトと既定値が違うものも 1 行ずつ表示します。
   - ホイールローダー以外の機械の `grains`: ブリッジでは 0、`run_site.py` では 60。
   - ホイールローダーの `plant`: ブリッジでは `field`、スクリプトでは `cad`。
@@ -1183,7 +1184,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_truck --mac
 - 関節の指令だけ（`--joint-converter` が要る）。
 - 制限:
   - カメラ・LiDAR・`joint_states` は §17。
-  - 現場のシナリオのまま（`--scenario` は効かない。`--material` は `--config` と一緒のときだけ効く。§12.1）。粒は既定で 0。
+  - 現場のシナリオのまま（`--scenario` は効かない。`--material` は `--config` か `--pile-soil firm` と一緒のときだけ効く。§12.1）。粒は既定で 0。
 - 変換を書くときは `src/coaria/joint_io/samples/skid_steer_drive.py` を写す。`MachineInfo.wheel_sides` と `track` で、左右と間隔が分かる。
 
 **未確認・未実装**:
@@ -1745,7 +1746,7 @@ python3 -m coaria.adapters.ros2.scene_bridge --config configs/sim/free_scene.tom
 python3 -m coaria.adapters.ros2.scene_bridge --config configs/sim/free_scene.toml --mode ros2_lockstep
 ```
 
-- `--motion`、`--resistance`、`--relaxation`、`--actuators`、`--material`、`--grains`、`--cell`、`--machine-file` は、ファイルの値より優先します。既定は動力学的な型です。
+- `--motion`、`--resistance`、`--relaxation`、`--pile-soil`、`--swell`、`--firm-cohesion`、`--firm-angle`、`--actuators`、`--material`、`--grains`、`--cell`、`--machine-file` は、ファイルの値より優先します。既定は動力学的な型です。
 - `--backend mock` では、機械の名前はそのままで、物理は計算しません。どの機械も関節 2 つと駆動 2 つになります。
 - ファイルの `[run]` と `args` は、1 行表示して読み飛ばします。カメラもビューアもなければ、`world.field`、`world.scenery`、`[render]` も同じです。
 - `--rtf`、`--no-clock`、`--no-joint-states`、`--status-period` は、1 台用のブリッジと同じです。

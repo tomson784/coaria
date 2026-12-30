@@ -68,7 +68,7 @@ The meshes of the background quarry walls and floor (`scene_assets.quarry_pit_fi
 
 ## 1. Materials and grain size
 
-A material is `terrain/heightfield.py:Material` (frozen dataclass), with the fields `name`, `density` (kg/m³, loose bulk density, provisional), `repose_angle_deg`, `cut_resistance` (N/m²), `fill_resistance` (N/m³), `color`, `display_stone_diameter` ((min, max) m of display stones, or None), `porosity` (default 0.4) and `grain` (`GrainSpec` of the rigid grain pool, or None). **The height field (T0) has no fields for cohesion, moisture content, grain size distribution or internal friction angle (a value separate from the angle of repose).** Cohesion exists only as bonding between rigid grains (`GrainSpec.cohesion`) (§4).
+A material is `terrain/heightfield.py:Material` (frozen dataclass), with the fields `name`, `density` (kg/m³, loose bulk density, provisional), `repose_angle_deg`, `cut_resistance` (N/m²), `fill_resistance` (N/m³), `color`, `display_stone_diameter` ((min, max) m of display stones, or None), `porosity` (default 0.4), `grain` (`GrainSpec` of the rigid grain pool, or None), `strength` (`SoilStrength`: friction angles and cohesion for the digging resistance `wedge`, or None) and `firm` (`FirmSoil`: the soil before it is dug, or None). **There are no fields for moisture content or grain size distribution.** The slopes of the height field have no cohesion. The bonding between rigid grains has its own value (`GrainSpec.cohesion`, §4).
 
 The three default materials (`heightfield.py:MATERIALS`; the comment says "illustrative values"):
 
@@ -95,7 +95,7 @@ The three default materials (`heightfield.py:MATERIALS`; the comment says "illus
 
 ![Parameters of the three materials](images/terrain_materials/materials_params.png)
 
-*Figure 1-1 (COARIA model parameters, plotted by reading `MATERIALS`): parameters of the three materials (provisional values, not calibrated). Kp is computed by treating the angle of repose as the internal friction angle (the same as `_reaction`). As the note below says, there are no fields for cohesion, moisture content or grain size distribution (`terrain_materials.py params`).*
+*Figure 1-1 (COARIA model parameters, plotted by reading `MATERIALS`): parameters of the three materials (provisional values, not calibrated). Kp is computed by treating the angle of repose as the internal friction angle (the same as `_reaction`). `strength` and `firm` are not shown (`terrain_materials.py params`).*
 
 ![The three materials seen with the same camera](images/terrain_materials/materials_side_by_side.jpg)
 
@@ -439,7 +439,7 @@ Source: `genesis_wl.py:GenesisWheelLoaderBackend.step`, `machine_scene.py:Machin
 - There is no MPM / DEM in the default path. MPM (and PBD) are only experimental opt-in local patches (`docs/granular_entities.md`). The only thing used by default as T1 (local particles) is the rigid grain pool (all materials; genesis_wl, fleet and `run_site.py`) (`src/coaria/terrain/README.md`). Genesis has SPH, but COARIA does not use it.
 - There is no granular flow between particles. There is only contact between Genesis rigid grains (up to 60) and the cohesion and viscous damping forces between soil grains (applied by COARIA, values chosen by appearance).
 - There is no grain size distribution, segregation or crushing. Rigid grain size is a uniform distribution over the per-material `GrainSpec.diameter`, and display stones depend only on whether `display_stone_diameter` is set.
-- The height field has no cohesion, moisture content, consolidation or swell factor (bulking factor) (cohesion exists only as bonding between rigid grains). The volume conversion of rigid grains uses `GrainSpec.porosity` (`Material.porosity` is not used for behavior).
+- The height field has no cohesion in its slopes, no moisture content and no compaction. Cohesion exists as bonding between rigid grains and in the digging resistance `wedge`. Soil swells when it is dug only if the pile is firm soil (`--pile-soil firm`, [algorithms.md](algorithms.md) §1.12). The volume conversion of rigid grains uses `GrainSpec.porosity` (`Material.porosity` is not used for behavior).
 
 **Limits from the height-field structure**
 - One height per column, so overhangs and tunnels cannot be represented. Material above the top of the outline is also removed with the whole column (Figure 2-3).

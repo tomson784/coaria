@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from coaria.terrain.heightfield import (
         BucketGeometry,
         BucketPose,
+        FirmSoil,
         HeightfieldTerrain,
         Material,
         StepReport,
@@ -258,11 +259,13 @@ def tool_shape(geom: BucketGeometry) -> ToolShape:
 @dataclass(slots=True)
 class SoilAhead:
     """Soil in front of the edge before the cut: h (slices, points) is the height of the surface
-    above the edge at the distances x (points; x[0] = 0) along `forward` (horizontal, unit)."""
+    above the edge at the distances x (points; x[0] = 0) along `forward` (horizontal, unit).
+    firm: the same up to the top of the firm soil, near the edge only; None: all soil is loose."""
 
     x: np.ndarray
     h: np.ndarray
     forward: np.ndarray
+    firm: np.ndarray | None = None
 
 
 def forward_direction(geom: BucketGeometry, rotation: np.ndarray) -> np.ndarray:
@@ -376,17 +379,28 @@ class WedgeResistance:
                 pose: BucketPose) -> SoilAhead:
         """The profile ahead on the present heights. A slice ends at the border of the grid (its
         last height goes on level), and soil is counted down to `terrain.base` at most."""
-        t, R = terrain, pose.rotation
+        x, h, fwd = self._profile(terrain, terrain.height, geom, pose)
+        if terrain.firm is None:
+            return SoilAhead(x, h, fwd)
+        # the points near the edge are the same ones: only the far ones depend on the heights
+        firm = self._profile(terrain, terrain.firm, geom, pose)[1]
+        return SoilAhead(x, h, fwd, firm[:, :1 + sum(NEAR_SAMPLES)])
+
+    @staticmethod
+    def _profile(t: HeightfieldTerrain, height: np.ndarray, geom: BucketGeometry,
+                 pose: BucketPose) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """x, h and forward of `SoilAhead` under the surface `height`."""
+        R = pose.rotation
         ex, ey, ez = pose.origin + R @ np.array([geom.edge_xz[0], 0.0, geom.edge_xz[1]])
         fwd = forward_direction(geom, R)
         y = ((np.arange(SLICES) + 0.5) / SLICES - 0.5) * geom.width
         x0, y0 = ex + y * R[0, 1], ey + y * R[1, 1]
         k = _nb()
         if k is not None:
-            got = k[0](t.height, t.base, x0, y0, float(fwd[0]), float(fwd[1]), float(ez), t.x0,
+            got = k[0](height, t.base, x0, y0, float(fwd[0]), float(fwd[1]), float(ez), t.x0,
                        t.y0, t.cell)
             if got[2]:
-                return SoilAhead(got[0], got[1], fwd)
+                return got[0], got[1], fwd
 
         def surface(dist: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
             """Soil above the edge (linear between the cell centres), and inside the grid."""
@@ -400,7 +414,7 @@ class WedgeResistance:
             j0, j1 = np.clip(j, 0, t.ny - 1), np.clip(j + 1, 0, t.ny - 1)
 
             def soil(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-                return t.height[a, b] - np.maximum(t.base[a, b], ez)
+                return height[a, b] - np.maximum(t.base[a, b], ez)
             h = (1 - fi) * ((1 - fj) * soil(i0, j0) + fj * soil(i0, j1)) \
                 + fi * ((1 - fj) * soil(i1, j0) + fj * soil(i1, j1))
             return np.where(ok, h, 0.0), ok
@@ -423,13 +437,17 @@ class WedgeResistance:
             last = np.maximum.accumulate(np.where(np.logical_and.accumulate(ok, axis=1),
                                                   np.arange(SAMPLES), 0), axis=1)
             h = np.where(last > 0, np.take_along_axis(h, last, axis=1), 0.0)
-        return SoilAhead(x, np.maximum(undo_slump(x, h), 0.0), fwd)
+        return x, np.maximum(undo_slump(x, h), 0.0), fwd
 
     def sizes(self, geom: BucketGeometry, rotation: np.ndarray, material: Material,
-              ahead: SoilAhead, payload: float, speed_in: float) -> ResistanceParts:
+              ahead: SoilAhead, payload: float, speed_in: float,
+              firm: FirmSoil | None = None) -> ResistanceParts:
         """The sizes of the parts without any low-pass: wedge, speed, edge, fill and vertical for an
         edge moving straight into the opening at `speed_in`, breakout for one moving straight up (so
-        `total` is not the force of any motion). `force` sets `cut`."""
+        `total` is not the force of any motion). `force` sets `cut`. Soil ahead that is partly
+        `firm` has the cohesion and the density of both, by their shares near the edge; the edge
+        itself is in the firm soil once this reaches 0.1 m above it. Soil in the bucket is
+        loose."""
         out = ResistanceParts()
         tool, soil = tool_shape(geom), soil_strength(material)
         h = ahead.h
@@ -440,7 +458,8 @@ class WedgeResistance:
         # itself: the ground behind the pile says nothing about its edge
         out.edge_depth = d_e = float(h.min(1).mean()) if tool.push else d
         phi, delta = np.radians(soil.friction_deg), np.radians(soil.tool_friction_deg)
-        gamma = material.density * GRAVITY
+        density = material.density
+        gamma = density * GRAVITY
         c, ca, fill, plate_area = soil.cohesion, soil.adhesion, 0.0, np.inf
         mu = float(np.tan(delta))
         if not tool.push:  # soil above the lip slides over the bucket
@@ -449,6 +468,15 @@ class WedgeResistance:
             delta = delta + fill * (phi - delta)
             ca = ca + fill * (c - ca)
             plate_area = tool.side_area
+        gamma_load, c_edge, gamma_edge = gamma, c, gamma
+        if ahead.firm is not None and firm is not None:
+            near = h[:, :ahead.firm.shape[1]]  # of a bucket: up to its lip
+            part = np.minimum(ahead.firm, near)
+            share = float(part.sum()) / float(near.sum())
+            at_edge = min(float(part[:, 0].mean()) / 0.1, 1.0)
+            c, c_edge = (c + s * (firm.cohesion - c) for s in (share, at_edge))
+            density *= 1.0 + share * (firm.swell - 1.0)
+            gamma, gamma_edge = density * GRAVITY, gamma * (1.0 + at_edge * (firm.swell - 1.0))
         out.rake = rake = self.rake(tool, rotation, fill, phi, delta)
         p, b = solve_wedge(ahead.x, h, rake, phi, delta, c, ca, gamma, plate_area,
                            tool.width if self.side_faces else 0.0)
@@ -460,18 +488,18 @@ class WedgeResistance:
         v = min(max(speed_in, 0.0), SPEED_MAX)
         inertia = float((d0 * np.cos(phi) * np.sin(rake)
                          / (np.sin(rake + b) * np.sin(rake + delta + phi + b))).sum()) \
-            * material.density * v * v * w
+            * density * v * v * w
         out.speed = max(inertia * sin_rd, 0.0)
         out.vertical = stick - (float(p.sum()) * w + inertia) * cos_rd
         out.failure_angle = float(b.mean())
         nq, nc = bearing_factors(phi)
-        q_e = gamma * min(d_e, EDGE_DEPTH_MAX) * nq + c * nc * min(d_e / 0.1, 1.0)
+        q_e = gamma_edge * min(d_e, EDGE_DEPTH_MAX) * nq + c_edge * nc * min(d_e / 0.1, 1.0)
         thickness = self.edge_thickness if geom.edge_thickness is None else geom.edge_thickness
         out.edge = soil.edge_factor * thickness * tool.edge_width * q_e
         d = float(d0.mean())
         over_plate = min(max(0.5 * d * d / np.tan(rake), 0.0), plate_area)
         if not tool.push:  # the payload behind the soil that is already in the wedge
-            out.fill = (1.0 - fill) * mu * gamma * max(payload - over_plate * tool.width, 0.0)
+            out.fill = (1.0 - fill) * mu * gamma_load * max(payload - over_plate * tool.width, 0.0)
         # upwards: a vertical front face and two side faces of the soil above the plate
         length = min(max(d / np.tan(rake), 0.0), plate_area / max(d, DEPTH_MIN))
         shear = c * d + 0.5 * (1.0 - np.sin(phi)) * gamma * d * d * np.tan(phi)
@@ -498,7 +526,7 @@ class WedgeResistance:
         a = min(dt / FILTER_TAU, 1.0)
         state.speed_in += a * (max(v_in, 0.0) - state.speed_in)
         out = self.sizes(geom, pose.rotation, terrain.material, ahead, terrain.payload_volume,
-                         state.speed_in)
+                         state.speed_in, terrain.firm_soil)
         now = np.array([out.wedge, out.speed, out.edge, out.fill, out.breakout, out.vertical])
         state.sizes = state.sizes + a * (now - state.sizes)
         into = max(v_in, 0.0) / speed if speed > 0 else 0.0

@@ -25,12 +25,14 @@ import numpy as np
 from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
 from coaria.cli_compat import (
     add_actuators_option,
+    add_firm_soil_options,
     add_relaxation_option,
     add_renamed_option,
     add_render_options,
     add_resistance_option,
     camera_resolution,
     check_renamed,
+    firm_soil_values,
 )
 from coaria.core.actuator_table import actuators_table
 from coaria.core.naming import LEGACY_MOTION
@@ -108,6 +110,7 @@ add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION, default="dynamic
                         "Formerly --dynamics physical|kinematic")
 add_resistance_option(ap)
 add_relaxation_option(ap)
+add_firm_soil_options(ap)
 add_actuators_option(ap)
 add_config_options(ap)
 args = parse_with_config(ap, "run_fleet.py")
@@ -135,7 +138,8 @@ cfg = FleetConfig(cameras=cams, camera_res=(w, h), excavator_cycles=args.cycles,
                   device=args.device, granular_substeps=args.granular_substeps,
                   grain_pool=args.grains, grain_cohesion=args.grain_cohesion,
                   material=args.material, motion=args.motion, policy=args.policy,
-                  resistance=args.resistance, relaxation=args.relaxation,
+                  resistance=args.resistance, relaxation=args.relaxation, pile_soil=args.pile_soil,
+    firm_soil=firm_soil_values(args),
                   actuators=actuators,
                   **({"cell": args.cell} if args.cell else {}),
                   excavator="cad_backhoe", loader="cad_wl", truck="cad_truck", plant="cad")
@@ -278,7 +282,7 @@ report = {
     "motion": cfg.motion, "terrain_reaction_fed_back": cfg.motion == "dynamic",
     "cell": cfg.cell,  # T0 heightfield cell (m)
     "resistance": sim.cfg.resistance,  # digging resistance model
-    "relaxation": cfg.relaxation,
+    "relaxation": cfg.relaxation, "firm_soil": sim.firm_soil_report(),
     # response of the machines to their commands
     "actuators": {n: actuators_table(machine_actuators(cfg.actuators.get(n), m))
                   for n, m in FLEET_MACHINES.items()},

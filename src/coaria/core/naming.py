@@ -28,12 +28,14 @@ __all__ = [
     "KIND_LEGACY",
     "LEGACY_MOTION",
     "MOTION_MODELS",
+    "PILE_SOILS",
     "RELAXATIONS",
     "RENDERERS",
     "RENDERER_QUALITIES",
     "RENDER_QUALITIES",
     "RENDER_QUALITY_LEGACY",
     "STATE_SOURCES_LEGACY",
+    "check_pile_soil",
     "check_relaxation",
     "check_resistance",
     "legacy_preset_name",
@@ -57,6 +59,8 @@ LEGACY_MOTION: dict[str, str] = {"physical": "dynamic"}
 DIGGING_RESISTANCES: tuple[str, ...] = ("simple", "wedge")
 # How the slopes of the terrain slump (coaria.terrain.heightfield.HeightfieldTerrain.relax)
 RELAXATIONS: tuple[str, ...] = ("axis", "isotropic")
+# State of the soil of a pile at the start (coaria.terrain.firm)
+PILE_SOILS: tuple[str, ...] = ("loose", "firm")
 # Machines on which the force of a model other than "simple" acts in the dynamic motion model
 DYNAMIC_RESISTANCE_MACHINES: tuple[str, ...] = ("cad_wl", "cad_backhoe", "cad_backhoe20",
                                                 "cad_dozer")
@@ -157,6 +161,12 @@ def check_relaxation(relaxation: str, where: str = "relaxation") -> None:
     if relaxation not in RELAXATIONS:
         raise ValueError(f"{where}: unknown slope relaxation {relaxation!r} (one of "
                          f"{', '.join(RELAXATIONS)})")
+
+
+def check_pile_soil(soil: str, where: str = "pile_soil") -> None:
+    """ValueError for a state of the soil of a pile that is unknown."""
+    if soil not in PILE_SOILS:
+        raise ValueError(f"{where}: unknown soil {soil!r} (one of {', '.join(PILE_SOILS)})")
 
 
 def motion_arg(motion: str | None, dynamics: str | None, where: str,

@@ -32,12 +32,14 @@ from coaria.backends.machine_scene import (
 )
 from coaria.cli_compat import (
     add_actuators_option,
+    add_firm_soil_options,
     add_lidar_options,
     add_relaxation_option,
     add_render_options,
     add_resistance_option,
     camera_resolution,
     check_renamed,
+    firm_soil_values,
 )
 from coaria.core.actuator_table import actuators_table
 from coaria.machines.package import add_machine_file_option, machine_actuators
@@ -86,6 +88,7 @@ ap.add_argument("--grains", type=int, default=0,
 ap.add_argument("--cell", type=float, default=0.2, help="T0 heightfield cell (m)")
 add_resistance_option(ap)
 add_relaxation_option(ap)
+add_firm_soil_options(ap)
 add_actuators_option(ap)
 add_lidar_options(ap)
 ap.add_argument("--out", default="outputs/scene")
@@ -113,7 +116,8 @@ area = {k: tuple(v) for k in ("terrain_origin", "terrain_size") if (v := getattr
 cfg = MachineSceneConfig(
     machines=machine_entries(args.machines, args.motion, args.actuators), piles=pile_entries(args.piles),
     material=args.material, cell=args.cell, resistance=args.resistance,
-    relaxation=args.relaxation, grain_pool=args.grains, **area, out_dir=str(out),
+    relaxation=args.relaxation, pile_soil=args.pile_soil,
+    firm_soil=firm_soil_values(args), grain_pool=args.grains, **area, out_dir=str(out),
     cameras=cams, camera_res=res, camera_hz=args.camera_hz,
     render_mode=args.render, renderer=args.renderer, render_quality=args.quality,
     render_overrides=args.quality_set, render_randomize=args.randomize_camera,
@@ -186,7 +190,7 @@ report = {
     "scene": "free", "policy": args.policy, "motion": motions[0] if len(motions) == 1 else "mixed",
     "material": cfg.material,
     "cell": cfg.cell, "resistance": scene.cfg.resistance,
-    "relaxation": cfg.relaxation, "terrain_origin": cfg.terrain_origin, "terrain_size": cfg.terrain_size,
+    "relaxation": cfg.relaxation, "firm_soil": scene.firm_soil_report(), "terrain_origin": cfg.terrain_origin, "terrain_size": cfg.terrain_size,
     "machines": {n: {"model": m.model, "motion": m.motion,
                      "actuators": actuators_table(machine_actuators(entries[n].actuators,
                                                                     m.model)),

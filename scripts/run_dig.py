@@ -24,12 +24,14 @@ import numpy as np
 from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfig, dynamic_layer
 from coaria.cli_compat import (
     add_actuators_option,
+    add_firm_soil_options,
     add_relaxation_option,
     add_renamed_option,
     add_render_options,
     add_resistance_option,
     camera_resolution,
     check_renamed,
+    firm_soil_values,
 )
 from coaria.core.actuator_table import actuators_table
 from coaria.core.naming import LEGACY_MOTION
@@ -146,6 +148,7 @@ add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION, default="dynamic
                         "not fed back (formerly --dynamics physical|kinematic)")
 add_resistance_option(ap)
 add_relaxation_option(ap)
+add_firm_soil_options(ap)
 add_actuators_option(ap)
 add_config_options(ap)
 args = parse_with_config(ap, "run_dig.py")
@@ -185,7 +188,8 @@ cfg = GenesisWLConfig(model=args.machine, material=args.material, cameras=cams,
                       granular_grid_density=args.granular_grid_density,
                       granular_vis=args.granular_vis, granular_scheme=args.granular_scheme,
                       granular_spawn=args.granular_spawn, motion=args.motion,
-                      resistance=args.resistance, relaxation=args.relaxation,
+                      resistance=args.resistance, relaxation=args.relaxation, pile_soil=args.pile_soil,
+    firm_soil=firm_soil_values(args),
                       actuators=args.actuators,
                       **({"cell": args.cell} if args.cell else {}))
 if args.granular_config:
@@ -304,7 +308,7 @@ report = {
     "policy": args.policy,
     "cell": cfg.cell,  # T0 heightfield cell (m)
     "resistance": cfg.resistance,  # digging resistance model
-    "relaxation": cfg.relaxation,
+    "relaxation": cfg.relaxation, "firm_soil": be.firm_soil_report(),
     # response of the machine to its commands
     "actuators": actuators_table(machine_actuators(cfg.actuators, args.machine)),
     "camera_res": [w, h], "camera_hz": args.camera_hz, "render": args.render,
