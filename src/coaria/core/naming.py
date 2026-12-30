@@ -35,6 +35,7 @@ __all__ = [
     "RENDER_QUALITIES",
     "RENDER_QUALITY_LEGACY",
     "STATE_SOURCES_LEGACY",
+    "check_ground_grip",
     "check_pile_soil",
     "check_relaxation",
     "check_resistance",
@@ -61,6 +62,8 @@ DIGGING_RESISTANCES: tuple[str, ...] = ("simple", "wedge")
 RELAXATIONS: tuple[str, ...] = ("axis", "isotropic")
 # State of the soil of a pile at the start (coaria.terrain.firm)
 PILE_SOILS: tuple[str, ...] = ("loose", "firm")
+# Friction of wheels and tracks on the ground (coaria.terrain.grip)
+GROUND_GRIPS: tuple[str, ...] = ("fixed", "soil")
 # Machines on which the force of a model other than "simple" acts in the dynamic motion model
 DYNAMIC_RESISTANCE_MACHINES: tuple[str, ...] = ("cad_wl", "cad_backhoe", "cad_backhoe20",
                                                 "cad_dozer")
@@ -154,6 +157,16 @@ def resolve_resistance(resistance: str, motion: str, machines: Sequence[str],
     ok = motion == "dynamic" and machines and not particles \
         and all(m in DYNAMIC_RESISTANCE_MACHINES for m in machines)
     return "wedge" if ok else "simple"
+
+
+def check_ground_grip(ground_grip: str, where: str = "ground_grip", motion: str = "dynamic"
+                      ) -> None:
+    """ValueError for a grip that is unknown, or for "soil" with a `motion` that has no friction."""
+    if ground_grip not in GROUND_GRIPS:
+        raise ValueError(f"{where}: unknown ground grip {ground_grip!r} (one of "
+                         f"{', '.join(GROUND_GRIPS)})")
+    if ground_grip != "fixed" and motion != "dynamic":
+        raise ValueError(f"{where} {ground_grip!r} needs a machine in the dynamic motion model")
 
 
 def check_relaxation(relaxation: str, where: str = "relaxation") -> None:

@@ -170,7 +170,8 @@ def _sim_without_genesis(machine, **kw):
     sim = SiteSimulator(cfg)
     host = sim._host
     parts, host._physics = host.particles, SimpleNamespace(step=lambda: None,
-                                                           restart=lambda: None, scene=None)
+                                                           restart=lambda: None, scene=None,
+                                                           grip=None, ground_grip="fixed")
     parts.patch = _np_patch(sim.particle_config.spec)
     for t in parts.tools:
         t.proxies = {part: _Drives() for part in parts._plates(t)}

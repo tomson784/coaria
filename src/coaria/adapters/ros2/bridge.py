@@ -181,6 +181,7 @@ from coaria.cli_compat import (
     add_actuators_option,
     add_dig_area_options,
     add_firm_soil_options,
+    add_ground_grip_option,
     add_relaxation_option,
     add_renamed_option,
     add_render_options,
@@ -296,6 +297,7 @@ class SimBridge(BridgeHost):
             control_mode="joint" if cfg.joint_converter else "machine",
             motion=cfg.motion, resistance=cfg.resistance, relaxation=cfg.relaxation,
             pile_soil=cfg.pile_soil, firm_soil=cfg.firm_soil,
+            ground_grip=cfg.ground_grip,
             dig_area=cfg.dig_area, ground_soil=cfg.ground_soil,
             actuators=cfg.actuators,
             lidars=cfg.lidars, lidar_hz=cfg.lidar_hz,
@@ -1057,7 +1059,8 @@ def _cli_config(a) -> BridgeConfig:
                                 "joint_converter": a.joint_converter,
                                 "motion": a.motion, "resistance": a.resistance,
                                 "relaxation": a.relaxation, "pile_soil": a.pile_soil,
-                                "firm_soil": firm_soil_values(a), "dig_area": a.dig_area,
+                                "firm_soil": firm_soil_values(a),
+                                "ground_grip": a.ground_grip, "dig_area": a.dig_area,
                                 "ground_soil": a.ground_soil or "firm",
                                 "actuators": a.actuators,
                                 "sensor_suite": a.sensor_suite,
@@ -1160,6 +1163,7 @@ def main(argv: list[str] | None = None) -> int:
     add_resistance_option(g)
     add_relaxation_option(g)
     add_firm_soil_options(g)
+    add_ground_grip_option(g)
     add_dig_area_options(g)
     add_actuators_option(g)
     g.add_argument("--field", default=None, choices=list(SCENERY_FIELDS),

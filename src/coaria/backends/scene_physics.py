@@ -12,6 +12,8 @@ motion model has no body here."""
 from __future__ import annotations
 
 from coaria.backends.parts.genesis_start import start_genesis
+from coaria.terrain.grip import scene_grip
+from coaria.terrain.heightfield import MATERIALS
 
 SUBSTEPS = 2
 # rigid collision pairs: the default of Genesis for one or two machines
@@ -24,6 +26,9 @@ class ScenePhysics:
     `scene_grains.SceneGrains` of the scene, `particles`: its `scene_particles.SceneParticles`, which
     has its own `substeps`. `fixed_boxes`: colliders that stand still, (centre,
     size, yaw [deg]) each."""
+
+    ground_grip = "fixed"  # that the scene was built with
+    grip = None  # `parts.ground_grip.SoilGrip`, None with "fixed"
 
     def __init__(self, cfg, members, grains=None, *, particles=None, substeps: int = SUBSTEPS,
                  fixed_boxes=()) -> None:
@@ -44,7 +49,9 @@ class ScenePhysics:
                 max_collision_pairs=max(PAIRS_MIN, PAIRS_PER_MACHINE * len(self.members))
                 + (PAIRS_PER_GRAIN * grains.n if grains is not None else 0), **cone),
             **({} if particles is None else particles.scene_options()), show_viewer=False)
+        before = len(self.scene.entities)
         self._add_ground(gs, cfg)
+        ground = self.scene.entities[before:]
         for m in self.members:
             couple = None if particles is None else particles.couples(m)
             m.add_body(self.scene, gs, cfg, hollow_bucket=grains is not None or bool(couple),
@@ -67,6 +74,12 @@ class ScenePhysics:
             particles.post_build()
         for m in self.members:
             m.bind_body()
+        self.ground_grip = cfg.ground_grip
+        values = scene_grip(MATERIALS[cfg.material], cfg.ground_grip)
+        if values is not None:
+            from coaria.backends.parts.ground_grip import SoilGrip
+            self.grip = SoilGrip(self.scene, ground, [(m.name, m.unit) for m in self.members],
+                                 values, cfg.physics_hz)
 
     def _add_ground(self, gs, cfg) -> None:
         """What the bodies stand on, before the scene is built."""
@@ -79,6 +92,8 @@ class ScenePhysics:
         self.scene.reset()
         for m in self.members:
             m.restart_body()
+        if self.grip is not None:
+            self.grip.restart()
 
     def step(self) -> None:
         self.scene.step()

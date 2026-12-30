@@ -119,6 +119,22 @@ class FirmSoil:
             raise ValueError(f"FirmSoil.cohesion must be >= 0 Pa (got {self.cohesion!r})")
 
 
+@dataclass(frozen=True, slots=True)
+class GripValues:
+    """Friction between the ground and wheels or tracks, for `ground_grip` "soil" (`terrain.grip`):
+    the largest pull / the weight on them. Not calibrated."""
+    tire_firm: float
+    tire_loose: float
+    track_firm: float
+    track_loose: float
+
+    def __post_init__(self) -> None:
+        for k in ("tire_firm", "tire_loose", "track_firm", "track_loose"):
+            v = getattr(self, k)
+            if not 0.05 <= v <= 2.0:
+                raise ValueError(f"GripValues.{k} must be between 0.05 and 2 (got {v!r})")
+
+
 @renamed_fields(rock_diameter=("display_stone_diameter", None))  # old name
 @dataclass(frozen=True, slots=True)
 class Material:
@@ -138,7 +154,14 @@ class Material:
     strength: SoilStrength | None = None
     # the soil before it is dug; None = piles of this material are always loose
     firm: FirmSoil | None = None
+    # friction of wheels and tracks with `ground_grip` "soil"; None: the material has no values
+    grip: GripValues | None = None
 
+
+# Coefficients of traction of a table that lecture notes on earthmoving share (for example Assakkaf,
+# ENCE 420, chapter 6): dry clay loam 0.50-0.70 (tires) and 0.90 (tracks), wet clay loam 0.40-0.50 and 0.70,
+# wet sand and gravel 0.30-0.40 and 0.35, loose dry sand 0.20-0.30 and 0.30.
+_FIRM_GRIP = {"tire_firm": 0.6, "track_firm": 0.9}  # dry clay loam
 
 MATERIALS: dict[str, Material] = {
     # soil clods: a clod is bulk soil (packing porosity 0, rigid density = bulk density)
@@ -149,11 +172,15 @@ MATERIALS: dict[str, Material] = {
                      strength=SoilStrength(34.0, 22.0, cohesion=3e3, adhesion=1.5e3),
                      # swell: typical handbook value of earth (Caterpillar, Earthwork Volumes:
                      # 1900-2020 kg/m^3 in place, 1510-1600 loose); angle: assumed
-                     firm=FirmSoil(swell=1.25, angle_deg=60.0, cohesion=6e3)),
+                     firm=FirmSoil(swell=1.25, angle_deg=60.0, cohesion=6e3),
+                     # loose: assumed, between wet clay loam and loose dry sand
+                     grip=GripValues(**_FIRM_GRIP, tire_loose=0.45, track_loose=0.6)),
     # representative crushed-stone grains (larger than real C-40 aggregate; provisional)
     "crushed_stone": Material("crushed_stone", 1700.0, 40.0, 70e3, 12e3, (0.55, 0.55, 0.53),
                               grain=GrainSpec((0.06, 0.10), porosity=0.4, friction=0.9),
-                              strength=SoilStrength(40.0, 26.0)),
+                              strength=SoilStrength(40.0, 26.0),
+                              # loose: wet sand and gravel
+                              grip=GripValues(**_FIRM_GRIP, tire_loose=0.35, track_loose=0.35)),
     # blasted / primary-crusher feed, 10-20 cm rocks (illustrative values)
     "coarse_rock": Material("coarse_rock", 1750.0, 42.0, 110e3, 15e3, (0.52, 0.49, 0.45),
                             display_stone_diameter=(0.10, 0.20), porosity=0.42,

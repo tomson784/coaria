@@ -35,7 +35,8 @@ def scene_config(sim) -> MachineSceneConfig:
                                actuators=c.actuators),),
         piles=tuple(c.piles), material=c.material, terrain_origin=tuple(c.terrain_origin),
         terrain_size=tuple(c.terrain_size), cell=c.cell, resistance=c.resistance,
-        relaxation=c.relaxation, pile_soil=c.pile_soil, firm_soil=c.firm_soil, dig_area=c.dig_area,
+        relaxation=c.relaxation, pile_soil=c.pile_soil, firm_soil=c.firm_soil,
+        ground_grip=c.ground_grip, dig_area=c.dig_area,
         ground_soil=c.ground_soil, conveyor=c.conveyor, physics_hz=c.physics_hz, out_dir=c.out_dir,
         contacts=False, grain_pool=sim.n_grains, grain_cohesion=c.grain_cohesion,
         grain_spawn_rate=c.grain_spawn_rate, grain_cut_fraction=c.grain_cut_fraction,
@@ -86,6 +87,8 @@ class SiteScene(HostedScene):
     def _restart_bodies(self) -> None:
         for m in self._dynamic:
             m.unit.restart()
+        if self._physics.grip is not None:
+            self._physics.grip.restart()
 
     def _take_config(self) -> None:
         """The configuration of the simulator can have changed since the scene was made."""

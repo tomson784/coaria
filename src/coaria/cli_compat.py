@@ -34,6 +34,7 @@ from coaria.core.actuator_table import actuators_from_argument
 from coaria.core.joint_response import ActuatorConfig
 from coaria.core.naming import (
     DIGGING_RESISTANCES,
+    GROUND_GRIPS,
     PILE_SOILS,
     RELAXATIONS,
     RENDER_QUALITIES,
@@ -49,6 +50,7 @@ __all__ = [
     "SCRIPT_RENAMED_FLAGS",
     "add_dig_area_options",
     "add_firm_soil_options",
+    "add_ground_grip_option",
     "add_relaxation_option",
     "add_renamed_option",
     "add_render_options",
@@ -237,6 +239,15 @@ def add_relaxation_option(parser_or_group) -> argparse.Action:
              "them can stay steeper)")
 
 
+def add_ground_grip_option(parser_or_group) -> argparse.Action:
+    """`--ground-grip` (`coaria.terrain.grip`)."""
+    return parser_or_group.add_argument(
+        "--ground-grip", default="fixed", choices=list(GROUND_GRIPS),
+        help="friction of wheels and tracks on the ground: fixed (default; one value per machine) or "
+             "soil (from the soil under each wheel: less on loose soil than on firm ground; dynamic "
+             "motion model, materials soil and crushed_stone)")
+
+
 def add_firm_soil_options(parser_or_group) -> None:
     """`--pile-soil` and the values of the firm soil (`coaria.terrain.firm`)."""
     add = parser_or_group.add_argument
@@ -268,11 +279,12 @@ def add_dig_area_options(parser_or_group) -> None:
 
 
 def keep_short_options(parser: argparse.ArgumentParser) -> None:
-    """An abbreviation that is unique without the options of `add_firm_soil_options` and
-    `add_dig_area_options` stays one (for example `--s` of `--seconds` beside `--swell`). Call it when all options are there."""
+    """An abbreviation that is unique without the options of `add_firm_soil_options`,
+    `add_dig_area_options` and `add_ground_grip_option` stays one (for example `--s` of
+    `--seconds` beside `--swell`). Call it when all options are there."""
     options = parser._option_string_actions
     new = {o for o in ("--pile-soil", "--swell", "--firm-cohesion", "--firm-angle", "--dig-area",
-                       "--ground-soil") if o in options}
+                       "--ground-soil", "--ground-grip") if o in options}
     for short in {o[:n] for o in new for n in range(3, len(o))}:
         others = {id(a): a for o, a in options.items() if o.startswith(short) and o not in new}
         if len(others) == 1 and short not in options:

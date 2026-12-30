@@ -187,6 +187,9 @@ class SiteConfig:
     # no particles). firm_soil: a FirmSoil, or some of its values by name; None: of the material
     pile_soil: str = "loose"
     firm_soil: object = None
+    # friction of the wheels and tracks of the dynamic machines: "fixed" (one value per machine) |
+    # "soil" (from the soil under each of them, `coaria.terrain.grip`; not for every material)
+    ground_grip: str = "fixed"
     # the part of the flat ground that can be dug (`coaria.terrain.dig_area`): x, y (its centre),
     # length along x, width along y, depth (m); None: no ground can be dug. Excavators only, not
     # with grains (None = 0 then) or particles. ground_soil: "firm" (material "soil") | "loose"

@@ -389,7 +389,8 @@ $$
 3. The box is placed with its top face at height $a$, pitch $\theta = \arctan(\operatorname{clip}(m, \pm 0.9))$, and yaw along the heading.
 4. If the maximum below is at most floor + 0.03 m, the box returns to its parked position (the flat floor is supported by the Genesis plane).
 
-- Wheel contact and friction are solved by Genesis. There is no lateral tilt, sinkage or rutting. The wheels do not deform the height field.
+- Wheel contact and friction are solved by Genesis. With `--ground-grip soil` ([manual.md](manual.md) §6.8) the friction of each wheel or roller is that of the soil under it: 9 points of a 0.3 m square are read 20 times per second, and the value lies between the firm and the loose one by the share of points with more than 3 cm of loose soil. Genesis takes the larger friction of two bodies in contact, so the ground, the boxes and the plates then have the smallest one (0.01).
+- There is no lateral tilt, sinkage or rutting. The wheels do not deform the height field.
 - The body placement of the machines in §6 and of the kinematic loader in the multi-machine demo (§9.4) use other, simpler methods.
 
 ![Height samples under the wheel, least-squares line, raised line and top face of the support box](images/algorithms/wheel_support.png)

@@ -26,6 +26,7 @@ from coaria.backends.genesis_fleet import FleetConfig, FleetSimulator
 from coaria.cli_compat import (
     add_actuators_option,
     add_firm_soil_options,
+    add_ground_grip_option,
     add_relaxation_option,
     add_renamed_option,
     add_render_options,
@@ -111,6 +112,7 @@ add_renamed_option(ap, "--motion", "--dynamics", LEGACY_MOTION, default="dynamic
 add_resistance_option(ap)
 add_relaxation_option(ap)
 add_firm_soil_options(ap)
+add_ground_grip_option(ap)
 add_actuators_option(ap)
 add_config_options(ap)
 args = parse_with_config(ap, "run_fleet.py")
@@ -139,7 +141,7 @@ cfg = FleetConfig(cameras=cams, camera_res=(w, h), excavator_cycles=args.cycles,
                   grain_pool=args.grains, grain_cohesion=args.grain_cohesion,
                   material=args.material, motion=args.motion, policy=args.policy,
                   resistance=args.resistance, relaxation=args.relaxation, pile_soil=args.pile_soil,
-    firm_soil=firm_soil_values(args),
+    firm_soil=firm_soil_values(args), ground_grip=args.ground_grip,
                   actuators=actuators,
                   **({"cell": args.cell} if args.cell else {}),
                   excavator="cad_backhoe", loader="cad_wl", truck="cad_truck", plant="cad")
@@ -283,6 +285,7 @@ report = {
     "cell": cfg.cell,  # T0 heightfield cell (m)
     "resistance": sim.cfg.resistance,  # digging resistance model
     "relaxation": cfg.relaxation, "firm_soil": sim.firm_soil_report(),
+    "ground_grip": sim.grip_report(),
     # response of the machines to their commands
     "actuators": {n: actuators_table(machine_actuators(cfg.actuators.get(n), m))
                   for n, m in FLEET_MACHINES.items()},

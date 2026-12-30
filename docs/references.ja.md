@@ -88,6 +88,10 @@ OPERA は Open Platform for Earthwork with Robotics and Autonomy の略です [3
 
 - 使っている場所: 材料 `soil` の固い土のほぐし率 1.25（algorithms.ja.md §1.12）。表の土の値は、掘る前が 1900〜2020 kg/m³、ゆるい状態が 1510〜1600 kg/m³ です。
 
+**[18]** Table of the coefficient of traction for tires and tracks, in: ENCE 420, lecture notes, chapter 6, PDF. <http://assakkaf.com/Courses/ENCE420/Lectures/Chapter6.pdf>
+
+- 使っている場所: `--ground-grip soil` での車輪と履帯の摩擦（manual.ja.md 6.8節）。COARIA の値は、この講義資料から取りました。表の元の出典は確かめていません。
+
 ### 機械の入出力の例の信号の形式
 
 **[14]** Danfoss, "PVE Series 4 for PVG 32/100/120 and PVHC, Technical Information", BC152886484010en-000910, April 2020.
@@ -113,6 +117,7 @@ OPERA は Open Platform for Earthwork with Robotics and Autonomy の略です [3
 | 受働土圧 | [9] | 式をそのまま用いる。バケットへの当て方は COARIA の近似 |
 | 傾けた荷台の積荷の流れ | [16] | 簡略化。前後方向の流れだけで、幅方向の速さの違いはない。摩擦角は未校正 |
 | 固い土（`--pile-soil firm`）: `soil` のほぐし率 | [17] | 代表的な値。セルごとに高さを 2 つ持つこと、角度、粘着力は COARIA が決めたもので、校正していない |
+| 土による車輪と履帯の摩擦（`--ground-grip soil`） | [18] | 代表的な値。固い地面は表の「dry clay loam」、`crushed_stone` のゆるい土は「wet sand and gravel」の行。`soil` のゆるい土は、「wet clay loam」と「loose dry sand」の間で仮定した。校正していない |
 | 切削抵抗・充填の抵抗 | — | COARIA の暫定の式。FEE（[13]）でも [1][2] の集約剛体でもない |
 | 道具の前の土のくさび（`--resistance wedge`） | [13] | 簡略化。土の値は未校正。運動学的な型では、力は記録するだけ。動力学的な型では `cad_wl`、`cad_backhoe`、`cad_backhoe20`、`cad_dozer` で使え、力を機械に加える |
 | 容量・道具のモード・押し出し・こぼれ・車輪の支持・粒どうしの粘着 | — | COARIA の独自の近似（値は暫定） |

@@ -21,6 +21,13 @@ class HostedScene(MachineScene):
     def _check(self) -> None:
         """The layout and the background are up to the host."""
 
+    def check_grip(self, ground_grip: str) -> None:
+        """ValueError if the configuration of the host asks for another grip than the bodies have."""
+        p = self._physics
+        if p is not None and ground_grip != p.ground_grip:
+            raise ValueError(f"ground_grip: the scene was built for {p.ground_grip!r}; "
+                             f"{ground_grip!r} needs a new simulator")
+
     @property
     def body_scene(self):
         """The Genesis scene that is stepped; None without a simulated machine, grains and

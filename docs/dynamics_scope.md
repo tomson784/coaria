@@ -42,7 +42,7 @@ All machine models are fictional machines made for simulation demos. Dimensions,
 Whichever motion model is chosen, the following do not behave as on a real machine. Details are in §3.
 
 - There are no hydraulic cylinders, pump flow or relief. The exception is the wheel loader's control_mode "machine", which has a first-order-lag drive model (§3.2).
-- There is no tire/track–soil model (sinkage, shear, ruts). Friction is only Genesis's isotropic contact friction (§3.3).
+- There is no tire/track–soil model (sinkage, shear, ruts). Friction is only Genesis's isotropic contact friction (§3.3); its value can follow the soil (`--ground-grip soil`).
 - The soil reaction force is computed with uncalibrated analytical formulas (§3.4).
 - The state the policy receives is the simulation's ideal value. There is no noise and no delay (§3.6).
 - Machine parameters are assumed values of fictional machines. They are not tuned against real machines (§3.1).
@@ -215,9 +215,9 @@ Neither motion model predicts the behavior of a real machine. The differences ar
 ### 3.3 Travel (tires and tracks)
 
 - Tires: rigid cylindrical wheels with only Genesis's isotropic contact friction. No tire model, transmission, differential or slip model. Slip arises only from contact friction. The wheel loader's springs lump together tire and axle compliance. Real wheel loaders have no axle springs.
-- `genesis_wl` does not specify friction on the plane or URDF and uses Genesis's default value. That value is not verified.
-- Tracks: rollers with one isotropic friction (0.8). No sprockets, tracks, track–soil shear or sinkage. The roller contact forces show spikes of 12 to 214 times the static share, but the cause has not been investigated.
-- Friction does not change with the ground material (soil, crushed_stone, coarse_rock). The crawler and dump truck friction are constants in the code (`site_physical.py`). For the wheel loader, it is not verified, as above.
+- By default the friction is 1.0 for wheels, and for tracks 1.0 on the flat ground and 0.8 on the plates over soil (`cad_dozer` has no plates). Genesis takes the larger value of the two bodies in contact: the flat ground, the boxes under the wheels, `cad_wl` and `cad_truck` have 1.0, the crawlers and their plates 0.8.
+- Tracks: rollers with isotropic friction. No sprockets, tracks, track–soil shear or sinkage. The roller contact forces show spikes of 12 to 214 times the static share, but the cause has not been investigated.
+- By default the friction does not change with the ground material. With `--ground-grip soil` it follows the soil under each wheel or roller, for `soil` and `crushed_stone` ([manual.md](manual.md) §6.8). The values are typical ones and not calibrated.
 - Dump trucks: rigid cylindrical wheels, turning by left–right speed difference, no steering linkage or bogies.
 - The dead-reckoning factor 0.94 (loader in the dynamic motion model) is a value specific to this simulator (algorithms.md).
 - Tire and track wear, ground bearing capacity and slope failure are not handled.
@@ -291,7 +291,7 @@ A rough guide. Whichever is chosen, the limitations of §3 remain.
 
 ## 5. What has not been checked
 
-- The rollover and side-slip margins of the wheel loader (dynamic motion model), and Genesis's default tire and plane friction values.
+- The rollover and side-slip margins of the wheel loader (dynamic motion model).
 - The impact when support plates and boxes appear has not been measured with the current settings (plate appearance height 0.15 m).
 - Whether the wheel loader (action mode) joints stall under digging resistance (the measurement in algorithms.md §7.6 is in machine mode).
 - Whether applying the loader payload weight at the mean position of the outline points biases the pitch.

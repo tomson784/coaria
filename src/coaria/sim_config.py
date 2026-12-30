@@ -45,6 +45,7 @@ from coaria.core.naming import (
     PILE_SOILS,
     RENDER_QUALITY_LEGACY,
     RENDERER_QUALITIES,
+    check_ground_grip,
     check_resistance,
 )
 from coaria.machines.package import PackageError, add_machine_file, find, packages
@@ -128,6 +129,7 @@ KEYS: tuple[Key, ...] = (
     Key("method", "relaxation", "string", "--relaxation"),
     Key("method", "pile_soil", "string", "--pile-soil"),
     Key("method", "ground_soil", "string", "--ground-soil", (SITE, SCENE)),
+    Key("method", "ground_grip", "string", "--ground-grip"),
     Key("method", "swell", "number", "--swell", minimum=1),
     Key("method", "firm_cohesion", "number", "--firm-cohesion", minimum=0, zero=True),
     Key("method", "firm_angle", "number", "--firm-angle", minimum=0),
@@ -907,6 +909,15 @@ def _check_firm_soil(args: argparse.Namespace) -> None:
                         ground=None if area is None else args.ground_soil or "firm")
 
 
+def _check_grip(args: argparse.Namespace, fleet: bool) -> None:
+    from coaria.terrain.grip import scene_grip
+    from coaria.terrain.heightfield import MATERIALS as TERRAIN
+    # the dump trucks of the fleet are simulated in both motion models
+    check_ground_grip(args.ground_grip, "--ground-grip", "dynamic" if fleet else args.motion)
+    if args.material in TERRAIN:
+        scene_grip(TERRAIN[args.material], args.ground_grip)
+
+
 def check_dig_area_options(args: argparse.Namespace) -> None:
     """ValueError if --dig-area does not fit, or for --ground-soil without it."""
     from coaria.terrain.dig_area import check_dig_area
@@ -918,8 +929,8 @@ def check_dig_area_options(args: argparse.Namespace) -> None:
 
 def check_method(ap: argparse.ArgumentParser, args: argparse.Namespace,
                  machines: Sequence[str] = ()) -> None:
-    """End a run script with one error line if --resistance does not fit --motion, or the soil
-    does not fit --material and --dig-area. Call it after `check_renamed`. `machines`: the models
+    """End a run script with one error line if --resistance or --ground-grip does not fit
+    --motion, or the soil does not fit --material and --dig-area. Call it after `check_renamed`. `machines`: the models
     with a tool, default that of --machine."""
     try:
         with file_errors(args):
@@ -927,6 +938,7 @@ def check_method(ap: argparse.ArgumentParser, args: argparse.Namespace,
                 check_resistance(args.resistance, args.motion, "--resistance", m)
             check_dig_area_options(args)
             _check_firm_soil(args)
+            _check_grip(args, bool(machines))
     except ValueError as e:
         ap.error(str(e))
 

@@ -334,6 +334,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 | | `relaxation` | 安息角より急な斜面の崩れ方: `isotropic`（どの向きでも同じ角度）、`axis` | `--relaxation` |
 | | `pile_soil` | 掘る前の山の土: `loose`（ゆるい土。既定）、`firm`（固い土。6.6節）。`firm` は `material = "soil"` だけ | `--pile-soil` |
 | | `ground_soil` | `dig_area` の地面の土: `firm`（既定）、`loose`（6.7節） | `--ground-soil` |
+| | `ground_grip` | 車輪と履帯の摩擦: `fixed`（既定）、`soil`（その下の土で決まる。6.8節） | `--ground-grip` |
 | | `swell`、`firm_cohesion`、`firm_angle` | 固い土の値: 掘った後の体積 / 掘る前の体積（1 以上）、粘着力（kPa）、面の最大の角度（度）。書かなければ材料の値。固い山も、`dig_area` の固い地面もなければエラー | `--swell`、`--firm-cohesion`、`--firm-angle` |
 | | `cell` | 地形の格子（m） | `--cell` |
 | | `grains` | 剛体粒の数。0 は高さ場だけ。書かなければ自動（`free` では粒なし） | `--grains` |
@@ -442,6 +443,7 @@ PYTHONPATH=src python scripts/run_dig.py --cameras side,front,chase,closeup --qu
 | `--resistance` | `auto` | 掘削抵抗のモデル: `auto`、`simple`、`wedge`（道具の前の土のくさび。土の値は未校正）。`auto` は、`wedge` の力が機械に加わる設定なら `wedge`、それ以外なら `simple`。`wedge` の力は、運動学的な型では記録するだけ。動力学的な型では `cad_wl`、`cad_backhoe`、`cad_backhoe20`、`cad_dozer` で使え、力を機械に加える。`wedge` では、`log.csv` に力の内訳が加わる（9.6節） |
 | `--relaxation` | `isotropic` | 安息角より急な斜面の崩れ方: `isotropic`、`axis`。`isotropic` では、どの向きでも同じ角度になる。`axis` では、格子に対して斜めの斜面が急なまま残ることがある（[algorithms.ja.md](algorithms.ja.md) §1.8）。荷台の荷にも効く |
 | `--pile-soil`、`--swell`、`--firm-cohesion`、`--firm-angle` | `loose`、材料の値 | `--pile-soil firm`: 山を、まだ掘られていない固い土にする。ほかの 3 つはその値（6.6節） |
+| `--ground-grip` | `fixed` | `soil`: 車輪と履帯の摩擦を、その下の土で決める。ゆるい土では小さい（6.8節） |
 | `--actuators` | なし | 指令への応答: `none`、`むだ時間,時定数`（s）、`.toml` ファイルのどれか（4.6節） |
 | `--cell` | 場面の既定 | T0 の高さ場の格子（m）。既定は 0.1 m。粗いほど掘る・崩す・描く格子が減って速くなり、地形の見た目と掘り跡は粗くなる（GALLERY.md の「T0 の格子の大きさ」）。試したのは 0.1・0.2・0.3 m |
 | `--no-plots` | なし | グラフを作らない |
@@ -476,6 +478,7 @@ PYTHONPATH=src python scripts/run_truck_loading.py --material coarse_rock
 | `--resistance` | `auto` | `run_dig.py` と同じ。このスクリプトは掘削の力を記録しない |
 | `--relaxation` | `isotropic` | 安息角より急な斜面の崩れ方: `isotropic`、`axis`。`isotropic` では、どの向きでも同じ角度になる。`axis` では、格子に対して斜めの斜面が急なまま残ることがある（[algorithms.ja.md](algorithms.ja.md) §1.8）。荷台の荷にも効く |
 | `--pile-soil`、`--swell`、`--firm-cohesion`、`--firm-angle` | `loose`、材料の値 | `--pile-soil firm`: 山を、まだ掘られていない固い土にする。ほかの 3 つはその値（6.6節） |
+| `--ground-grip` | `fixed` | `soil`: 車輪と履帯の摩擦を、その下の土で決める。ゆるい土では小さい（6.8節） |
 | `--actuators` | なし | 指令への応答: `none`、`むだ時間,時定数`（s）、`.toml` ファイルのどれか（4.6節） |
 | `--cell` | 場面の既定 | T0 の高さ場の格子（m）。既定は 0.1 m。粗いほど掘る・崩す・描く格子が減って速くなり、地形の見た目と掘り跡は粗くなる（GALLERY.md の「T0 の格子の大きさ」）。試したのは 0.1・0.2・0.3 m |
 | `--no-truck-walls` | なし | 荷台の 4 枚の壁を衝突形状として置かない（9.2節の `truck_wall_colliders`、[contacts.ja.md](contacts.ja.md)） |
@@ -529,6 +532,7 @@ PYTHONPATH=src python scripts/run_site.py --machine cad_truck --cameras side,fro
 | `--resistance` | `auto` | 掘削抵抗のモデル: `auto`、`simple`、`wedge`（道具の前の土のくさび。土の値は未校正）。`auto` は、`wedge` の力が機械に加わる設定なら `wedge`、それ以外なら `simple`。`wedge` の力は、運動学的な型では記録するだけ。動力学的な型では `cad_wl`、`cad_backhoe`、`cad_backhoe20`、`cad_dozer` で使え、力を機械に加える。`cad_dozer` の動力学的な型の `wedge` は、GPU では遅い。`--device cpu`（既定）を使う。`wedge` では、`log.csv` に力の内訳が加わる（9.6節） |
 | `--relaxation` | `isotropic` | 安息角より急な斜面の崩れ方: `isotropic`、`axis`。`isotropic` では、どの向きでも同じ角度になる。`axis` では、格子に対して斜めの斜面が急なまま残ることがある（[algorithms.ja.md](algorithms.ja.md) §1.8）。荷台の荷にも効く（傾けている間を除く） |
 | `--pile-soil`、`--swell`、`--firm-cohesion`、`--firm-angle` | `loose`、材料の値 | `--pile-soil firm`: 山を、まだ掘られていない固い土にする。ほかの 3 つはその値（6.6節） |
+| `--ground-grip` | `fixed` | `soil`: 車輪と履帯の摩擦を、その下の土で決める。ゆるい土では小さい（6.8節） |
 | `--dig-area`、`--ground-soil` | なし、`firm` | `--dig-area X Y LENGTH WIDTH DEPTH`: 平らな地面のうち、バックホウが掘れる範囲（m）。山の代わりに、そこに溝を掘る。`--ground-soil` は `firm` か `loose`（6.7節） |
 | `--actuators` | なし | 指令への応答: `none`、`むだ時間,時定数`（s）、`.toml` ファイルのどれか（4.6節） |
 | `--grains`, `--grain-cohesion` | 自動、1.0 | 剛体粒プール。自動 = 材料に粒の設定があり `--granular` が `t0` のとき 60、ほかは 0。`--grains 0` で高さ場（T0）だけ |
@@ -570,6 +574,7 @@ PYTHONPATH=src python scripts/run_fleet.py --cameras overview,excavator,loader,f
 | `--resistance` | `auto` | バックホウとホイールローダーの掘削抵抗のモデル: `auto`、`simple`、`wedge`。`auto` は、`wedge` の力が機械に加わる設定なら `wedge`、それ以外なら `simple`。`wedge` の力は、運動学的な型では記録するだけ。動力学的な型では 2 台に加える。粒子の道具 `region` とは組み合わせられない（`auto` は `simple` になる）。`--telemetry` を付けると、`telemetry.csv` に力の内訳（`exc_R_*`、`wl_R_*`）も入る |
 | `--relaxation` | `isotropic` | 安息角より急な斜面の崩れ方: `isotropic`、`axis`。`isotropic` では、どの向きでも同じ角度になる。`axis` では、格子に対して斜めの斜面が急なまま残ることがある（[algorithms.ja.md](algorithms.ja.md) §1.8）。荷台の荷にも効く |
 | `--pile-soil`、`--swell`、`--firm-cohesion`、`--firm-angle` | `loose`、材料の値 | `--pile-soil firm`: 山を、まだ掘られていない固い土にする。ほかの 3 つはその値（6.6節） |
+| `--ground-grip` | `fixed` | `soil`: 車輪と履帯の摩擦を、その下の土で決める。ゆるい土では小さい（6.8節） |
 | `--actuators` | なし | 指令への応答: `none`、`むだ時間,時定数`（s）、`.toml` ファイルのどれか（4.6節） |
 | `--cell` | 場面の既定 | T0 の高さ場の格子（m）。既定は 0.2 m（`FleetConfig.cell`）。粗いほど掘る・崩す・描く格子が減って速くなり、地形の見た目と掘り跡は粗くなる（GALLERY.md の「T0 の格子の大きさ」）。試したのは 0.1・0.2・0.3 m |
 | `--material` | `crushed_stone` | 地形の材料（6章） |
@@ -663,6 +668,7 @@ print(digger.schema.named(obs["digger_1"].machine.values, outputs=True))
 | `--lidar-objects` | `off` | 地形のほかに LiDAR に写すもの: `off`、`scene`（ほかの機械、荷台の荷、粒）、`all`（自分の機械も） |
 | `--resistance`, `--relaxation` | `auto`、`isotropic` | `run_site.py` と同じ（4.3節）。`auto` は、動力学的な型で道具のある機械がすべて `wedge` に対応していれば `wedge`、それ以外なら `simple`。`--resistance wedge` は、道具のあるすべての機械に効く。対応しないモデルがあれば、理由を表示して止まる |
 | `--pile-soil`、`--swell`、`--firm-cohesion`、`--firm-angle` | `loose`、材料の値 | ファイルに `soil` を書いていない山の土と、固い土の値（6.6節） |
+| `--ground-grip` | `fixed` | `soil`: 車輪と履帯の摩擦を、その下の土で決める。ゆるい土では小さい（6.8節） |
 | `--dig-area`、`--ground-soil` | なし、`firm` | 平らな地面のうち、掘れる範囲と、その土（6.7節） |
 | `--actuators` | なし | 指令への応答。すべての機械に効く（4.6節）。機械ごとの値は、ファイルの `actuators` に書く |
 | `--viewer`, `--realtime` | なし | 対話ウィンドウ。実時間より速く進めない |
@@ -1159,6 +1165,29 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/trench_loading.toml
 - 5 サイクルで終わります。ダンプトラックは走り去りません。
 - この動作が使うのは、ファイルに書いた位置と、バックホウが報告する関節の角度です。溝の深さや荷台の土の量は読みません。
 
+### 6.8 車輪と履帯の摩擦（`--ground-grip soil`）
+
+既定では、機械の足元の摩擦は、どの土でも同じです。`--ground-grip soil` を付けると、車輪と履帯の転輪の摩擦が、その下の土で 1 つずつ決まります。機械は、今より小さい力で空転するようになります。ゆるい土の上では、とくにそうなります。
+
+```bash
+PYTHONPATH=src python scripts/run_dig.py --material soil --ground-grip soil
+PYTHONPATH=src python scripts/run_site.py --machine cad_dozer --material soil --ground-grip soil
+```
+
+| 摩擦（最大のけん引力 ÷ 車輪にかかる重さ） | タイヤ・固い地面 | タイヤ・ゆるい土 | 履帯・固い地面 | 履帯・ゆるい土 |
+|---|---|---|---|---|
+| `fixed`（どの材料でも） | 1.0 | 1.0 | 1.0 | 0.8（`cad_dozer` は 1.0） |
+| `soil` | 0.6 | 0.45 | 0.9 | 0.6 |
+| `crushed_stone` | 0.6 | 0.35 | 0.9 | 0.35 |
+
+- 値は、公開されている表の代表的な値です（[references.ja.md](references.ja.md) [18]）。`soil` のゆるい土の値は、その表の 2 つの行の間で仮定しました。どれも校正していません。
+- ゆるい土とは、掘った土、こぼれた土、盛った土で、厚さが 3 cm を超えるものです。平らな地面と、まだ掘っていない土（6.6節、6.7節）は固い地面です。`--ground-soil loose` の地面は、ゆるい土です。車輪の一部だけがゆるい土に乗っているときは、間の値になります。
+- 変わるのは摩擦だけです。剛体粒の摩擦（`soil` は 0.8、`crushed_stone` は 0.9）は、車輪の下でも変わりません。車輪は沈みません。ゆるい土で走りが重くなることも、走った所が固まることもありません。
+- 動力学的な型の機械と、材料 `soil` か `crushed_stone` が必要です。合わないときは、始める前にメッセージを出して止まります。`run_fleet.py` では、ダンプトラックをいつも剛体として計算するので、`--motion kinematic` でも使えます。同じ場面にいる運動学的な型の機械は、変わりません。
+- 付属の動作では、機械はほとんど固い地面の上を走ります。そのため、違いの多くは固い地面の値から来ます。`--material soil` で測った結果です（2026-12-31）。`cad_wl` がすくう量は、ゆるい山で約 6%、固い山（`--pile-soil firm`）で約 14% 減りました（4 回ずつの平均。各回の値は、平均から最大で約 7% ずれる）。`cad_dozer` の作業は、68.8 秒から 75.5 秒に延びました（1 回ずつ）。
+- Python では、どのシミュレータの設定でも `ground_grip="soil"` を使います。レポートと同じ記録は、シミュレータの `grip_report()` で得られます。設定を変えるときは、シミュレータを作り直します。
+- 自分で足した材料には、値を決める必要があります（[extending/materials.ja.md](extending/materials.ja.md) の `grip`）。
+
 ---
 
 ## 7. 機械のモデル
@@ -1275,7 +1304,7 @@ finally:
 |---|---|
 | 機械・材料 | `model="cad_wl"`, `material="soil"`, `actuators=None`（指令への応答: `"none"` か `ActuatorConfig`。`None` は機械パッケージの値、4.6節） |
 | 周期 | `physics_hz=100`, `substeps=2`, `terrain_hz=20`, `camera_hz=20` |
-| 地形 | `terrain_origin=(-4,-10)`, `terrain_size=(24,20)`, `cell=0.1`、山の形 `pile_center`, `pile_radius`, `pile_height`, `pile_top_radius`, `pile_length`、`resistance="auto"`\|`"simple"`\|`"wedge"`（掘削抵抗のモデル。`"auto"` は、`"wedge"` の力が機械に加わる設定なら `"wedge"`、それ以外なら `"simple"`。作ったあとの `cfg.resistance` は、選ばれたモデルの名前になる。`motion="dynamic"` の `"wedge"` は `cad_wl`、`cad_backhoe`、`cad_backhoe20`、`cad_dozer` だけ。それ以外は、作成時と reset のたびに ValueError。動力学的な型の `cad_backhoe20` と `cad_dozer` は、場面を作ったあとに `resistance` を変えて reset しても ValueError。シミュレータを作り直す。動力学的な型の `cad_wl` では、`max_terrain_force` は `"wedge"` の抵抗だけを制限し、積荷の重さは制限しない。粒子の方式 `region` と `"wedge"` の組み合わせは ValueError）、`relaxation="isotropic"`\|`"axis"`（斜面の崩れ方）、`pile_soil="loose"`\|`"firm"` と `firm_soil=None`（固い土とその値、6.6節） |
+| 地形 | `terrain_origin=(-4,-10)`, `terrain_size=(24,20)`, `cell=0.1`、山の形 `pile_center`, `pile_radius`, `pile_height`, `pile_top_radius`, `pile_length`、`resistance="auto"`\|`"simple"`\|`"wedge"`（掘削抵抗のモデル。`"auto"` は、`"wedge"` の力が機械に加わる設定なら `"wedge"`、それ以外なら `"simple"`。作ったあとの `cfg.resistance` は、選ばれたモデルの名前になる。`motion="dynamic"` の `"wedge"` は `cad_wl`、`cad_backhoe`、`cad_backhoe20`、`cad_dozer` だけ。それ以外は、作成時と reset のたびに ValueError。動力学的な型の `cad_backhoe20` と `cad_dozer` は、場面を作ったあとに `resistance` を変えて reset しても ValueError。シミュレータを作り直す。動力学的な型の `cad_wl` では、`max_terrain_force` は `"wedge"` の抵抗だけを制限し、積荷の重さは制限しない。粒子の方式 `region` と `"wedge"` の組み合わせは ValueError）、`relaxation="isotropic"`\|`"axis"`（斜面の崩れ方）、`pile_soil="loose"`\|`"firm"` と `firm_soil=None`（固い土とその値、6.6節）、`ground_grip="fixed"`\|`"soil"`（車輪と履帯の摩擦、6.8節） |
 | 粒 | `grain_pool=None`（自動: 60 / 0）, `grain_cohesion=1.0`, `hide_parked_grains=True`, `grain_spawn_rate=60`, `grain_cut_fraction=0.5`, `grain_settle_time=0.8`, `grain_bucket_max=12` |
 | カメラ | `cameras=()`, `camera_res=(640,360)`, `camera_fixed={}` |
 | 描画 | `render_mode="sync"\|"async"\|"deferred"`, `render_wait=True`（False で async-drop）, `shadow=True`, `scenery=True` |
@@ -1346,6 +1375,7 @@ ta, tb = sim.trucks                            # FleetTruck: phase, load.volume,
 | `resistance` | 使った掘削抵抗のモデル（`simple` か `wedge`） |
 | `relaxation` | 斜面の崩れ方（`isotropic` か `axis`） |
 | `firm_soil` | 固い土（6.6節）。なければ `null`。`swell`、`cohesion_kPa`、`angle_deg`、最初の体積 `start_m3`、掘られたか崩れた量 `loosened_m3`（どちらも掘る前の体積） |
+| `ground_grip` | 車輪と履帯の摩擦（6.8節）。`fixed` なら `null`。材料の値 `tire`、`track` と、機械ごとの記録（車輪か転輪の平均）: ゆるい土の上にいた時間の割合 `on_loose`、地面の上をすべった距離 `slid_m`、進んだ距離 `travelled_m` |
 | `dig_area` | `run_site.py`、`run_scene.py`: 掘れる地面（6.7節）。なければ `null`。`area`、`soil`、壁がまっすぐ立つ高さ `wall_m`、いちばん深いセルの深さ `deepest_m`、地面より下の空間 `pit_m3`、機械が穴の上にいた時間（秒）`over_pit_s` |
 | `trench` | `run_scene.py --policy trench`（6.7節）: バックホウの名前 `excavator`、終わりの段階 `phase` とサイクル数 `cycles`、各段階の始まり `phases`、`phase_timeouts`、ダンプトラックを避けた回数 `clearance` |
 | `actuators` | 使った、指令への応答（4.6節）。`run_fleet.py` では機械の名前ごと、`run_scene.py` では各機械の項目の中 |

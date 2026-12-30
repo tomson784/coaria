@@ -294,6 +294,9 @@ class GenesisWLConfig:
     # no particles). firm_soil: a FirmSoil, or some of its values by name; None: of the material
     pile_soil: str = "loose"
     firm_soil: object = None
+    # friction of the wheels and tracks of the dynamic machines: "fixed" (one value per machine) |
+    # "soil" (from the soil under each of them, `coaria.terrain.grip`; not for every material)
+    ground_grip: str = "fixed"
     out_dir: str = "outputs"
     seed: int = 0
     # EXPERIMENTAL entity versions (docs/granular_entities.md). Opt-in; T0 stays the
@@ -865,6 +868,8 @@ class GenesisWheelLoaderBackend(SensorHandover):
         check_resistance(c.resistance, "kinematic" if self.kinematic else "dynamic",
                          "GenesisWLConfig.resistance", c.model)
         self._refuse_double_resistance()
+        if self._host is not None:
+            self._host.check_grip(c.ground_grip)
         t = self._new_episode()
         self.gt = GroundTruth()
         self._prepared = None  # a prepared tick belongs to the old episode: dropped
@@ -939,6 +944,11 @@ class GenesisWheelLoaderBackend(SensorHandover):
     def firm_soil_report(self) -> dict | None:
         """The firm soil since the reset (`terrain.firm.firm_soil_report`). For evaluation only."""
         return self._host.firm_soil_report()
+
+    def grip_report(self) -> dict | None:
+        """The grip of wheels and tracks since the reset (`terrain.grip.grip_report`). For
+        evaluation only."""
+        return self._host.grip_report()
 
     def _new_episode(self) -> HeightfieldTerrain:
         """Bodies back at their start, a new epoch at tick 0; the terrain of the new episode."""

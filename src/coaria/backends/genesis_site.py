@@ -157,6 +157,7 @@ class SiteSimulator:
                 raise ValueError(f"SiteConfig.resistance: the scene of {c.machine} was built for "
                                  f"{self._built_resistance!r}; {c.resistance!r} needs a new "
                                  "simulator")
+        self._host.check_grip(c.ground_grip)
         self.conveyor_on = False
         self._last_render_tick = -(10 ** 9)
         self._new_episode()
@@ -609,6 +610,11 @@ class SiteSimulator:
     def firm_soil_report(self) -> dict | None:
         """The firm soil since the reset (`terrain.firm.firm_soil_report`). For evaluation only."""
         return self._host.firm_soil_report()
+
+    def grip_report(self) -> dict | None:
+        """The grip of wheels and tracks since the reset (`terrain.grip.grip_report`). For
+        evaluation only."""
+        return self._host.grip_report()
 
     def dig_area_report(self) -> dict | None:
         """The ground that can be dug since the reset (`terrain.dig_area.dig_area_report`). For
