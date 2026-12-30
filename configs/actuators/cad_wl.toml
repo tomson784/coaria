@@ -1,0 +1,15 @@
+# Response of cad_wl to its commands: published or assumed values, none measured on this machine.
+# Use: --actuators configs/actuators/cad_wl.toml   (keys: docs/manual.md, "Response to commands")
+#
+# [1] Eriksson, Ghabcheloo, Geimer, Automation in Construction,
+#     https://publikationen.bibliothek.kit.edu/1000175083/155122931
+#     Wheel loaders of 24 t and 33 t: 0.225 s for the hydraulic system, joint not named.
+# [2] Kawabe et al., Demonstration of Autonomous Driving Control for a Retrofitted Wheel Loader,
+#     J. Robotics and Mechatronics 36(1), 2024. 3 t class with a retrofitted actuator on the
+#     steering wheel: dead time of the steering about 0.2 s. Travel 1.1 s with a retrofitted
+#     pedal actuator, not used here.
+[channels]
+boom   = { deadtime_s = 0.125, tau_s = 0.1 }   # sum: [1]; the split is assumed
+bucket = { deadtime_s = 0.125, tau_s = 0.1 }   # sum: [1]; the split is assumed
+steer  = { deadtime_s = 0.2,   tau_s = 0.1 }   # dead time: [2]; tau assumed
+travel = { deadtime_s = 0.2,   tau_s = 0.3 }   # assumed

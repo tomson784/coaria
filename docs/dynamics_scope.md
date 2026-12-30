@@ -205,7 +205,7 @@ Neither motion model predicts the behavior of a real machine. The differences ar
 
 ### 3.2 Hydraulics and engine
 
-- Every machine, both motion models: a delay between command and motion (dead time, first-order lag, limit on the change) can be set with `actuators` ([manual.md](manual.md) §4.6). It is off by default, there are no measured values, and joints do not influence each other through it (no shared pump).
+- Every machine, both motion models: a delay between command and motion (dead time, first-order lag, limit on the change) can be set with `actuators` ([manual.md](manual.md) §4.6). It is off by default. `configs/actuators/` has files with published or assumed values, none measured on these machines. Joints do not influence each other through it (no shared pump).
 - Kinematic motion model: speed limits only.
 - Dynamic motion model, digging and truck loading (action mode): no hydraulics and no engine. Stiff position PD. Whether joints stall under digging resistance has not been measured in this motion model (not verified). We think they rarely stall because the PD is stiff, but this is an estimate from the code.
 - Dynamic motion model, wheel loader control_mode "machine" (the ROS 2 default): there is a first-order-lag drive model (engine lag and speed drop, one pump, spool dead band and lag, steering priority, pressure estimate, torque-converter-like traction, brakes). No cylinders, linkage dynamics, transmission or differential. All values are provisional. In the measurement with cad_wl (CPU, one run per case; angular velocity commands of `wl_joint_rate_example`, `scripts/measure_dig_stall.py`, [algorithms.md §7.6](algorithms.md)), the joints do not stall under T0 resistance; only the travel speed drops (1.5 → 0.99 m/s on a high pile).

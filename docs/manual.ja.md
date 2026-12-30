@@ -697,23 +697,38 @@ for f in obs["loader_1"].sensors:
 
 ### 4.6 指令への応答（`actuators`）
 
-`actuators` は、指令から動き出すまでに遅れを入れます。作業の関節ごとと走行に、むだ時間、一次遅れ、指令が変わる速さの上限を付けられます。どの機械でも、どちらの運動モデルでも使えます。指定しなければ、指令は届いた tick で効きます（`none`、既定）。同梱の機械には値を入れていません。測った値がないためです。
+`actuators` は、指令から動き出すまでに遅れを入れます。作業の関節ごとと走行に、むだ時間、一次遅れ、指令が変わる速さの上限を付けられます。どの機械でも、どちらの運動モデルでも使えます。指定しなければ、指令は届いた tick で効きます（`none`、既定）。`configs/actuators/` に、同梱の機械ごとに、文献の値か仮の値を書いたファイルがあります。
 
 ```bash
 # すべての関節と走行に、むだ時間 0.1 s と時定数 0.1 s の遅れ
 PYTHONPATH=src .venv/bin/python scripts/run_dig.py --actuators 0.1,0.1
 # 関節ごとの値をファイルから読む
-PYTHONPATH=src .venv/bin/python scripts/run_site.py --machine cad_backhoe --actuators lag.toml
+PYTHONPATH=src .venv/bin/python scripts/run_site.py --machine cad_backhoe \
+    --actuators configs/actuators/cad_backhoe.toml
 ```
 
 ```toml
-# lag.toml（例の値）
+# 自分で書くファイル（例の値）
 model = "per_joint"        # 省ける
 [channels]
 default = { deadtime_s = 0.1, tau_s = 0.1 }
 swing   = { deadtime_s = 0.2, tau_s = 0.1, rate_limit_per_s = 1.0 }
 travel  = { deadtime_s = 0.1, tau_s = 0.3 }
 ```
+
+`configs/actuators/` のファイルの値です（むだ時間 + 時定数、秒。運動モデルによらず同じ）。
+
+| ファイル | 作業の関節 | 走行 |
+|---|---|---|
+| `cad_backhoe.toml` | boom・bucket 0.2 + 0.1、arm 0.35 + 0.1、swing 0.3 + 0.05 | 0.2 + 0.2 |
+| `cad_backhoe20.toml` | boom・bucket 0.2、arm 0.35、swing 0.3（むだ時間だけ） | 0.2 + 0.2 |
+| `cad_dozer.toml` | lift・tilt 0.1 + 0.1 | 0.2 + 0.3 |
+| `cad_truck.toml` | vessel 0.2 + 0.1 | 0.2 + 0.3 |
+| `cad_wl.toml` | boom・bucket 0.125 + 0.1、steer 0.2 + 0.1 | 0.2 + 0.3 |
+
+- どの値にも、文献の値か仮の値かをファイルの中に書いてあります。これらの機械で測った値はありません。
+- 1 つのファイルは 1 台分です。複数台の場面では、`channels` の中身を、設定ファイルのその機械の `actuators` に書きます。
+- 付属のデモの動きは、この値に合わせて調整していません。使うと、バックホウは放土する場所までにこぼす土が増え、ダンプトラックでは荷台の縁からあふれる土が増えます。
 
 設定を書く場所は 3 つあります。上にあるものが優先です。
 

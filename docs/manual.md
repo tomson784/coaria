@@ -697,23 +697,38 @@ for f in obs["loader_1"].sensors:
 
 ### 4.6 Response to commands (`actuators`)
 
-`actuators` puts a delay between a command and the motion: a dead time, a first-order lag and a limit on how fast the command may change, for each work joint and for the travel. It works for every machine and in both motion models. Without it a command acts in the tick in which it arrives (`none`, the default). The shipped machines come without values, because none have been measured.
+`actuators` puts a delay between a command and the motion: a dead time, a first-order lag and a limit on how fast the command may change, for each work joint and for the travel. It works for every machine and in both motion models. Without it a command acts in the tick in which it arrives (`none`, the default). `configs/actuators/` has a file with published or assumed values for each shipped machine.
 
 ```bash
 # every joint and the travel: 0.1 s dead time, then a lag with a time constant of 0.1 s
 PYTHONPATH=src .venv/bin/python scripts/run_dig.py --actuators 0.1,0.1
 # values per joint, from a file
-PYTHONPATH=src .venv/bin/python scripts/run_site.py --machine cad_backhoe --actuators lag.toml
+PYTHONPATH=src .venv/bin/python scripts/run_site.py --machine cad_backhoe \
+    --actuators configs/actuators/cad_backhoe.toml
 ```
 
 ```toml
-# lag.toml (example values)
+# a file of your own (example values)
 model = "per_joint"        # may be omitted
 [channels]
 default = { deadtime_s = 0.1, tau_s = 0.1 }
 swing   = { deadtime_s = 0.2, tau_s = 0.1, rate_limit_per_s = 1.0 }
 travel  = { deadtime_s = 0.1, tau_s = 0.3 }
 ```
+
+The files in `configs/actuators/` (dead time + time constant in s, dynamic and kinematic motion model alike):
+
+| File | Work joints | Travel |
+|---|---|---|
+| `cad_backhoe.toml` | boom, bucket 0.2 + 0.1; arm 0.35 + 0.1; swing 0.3 + 0.05 | 0.2 + 0.2 |
+| `cad_backhoe20.toml` | boom, bucket 0.2; arm 0.35; swing 0.3 (dead time only) | 0.2 + 0.2 |
+| `cad_dozer.toml` | lift, tilt 0.1 + 0.1 | 0.2 + 0.3 |
+| `cad_truck.toml` | vessel 0.2 + 0.1 | 0.2 + 0.3 |
+| `cad_wl.toml` | boom, bucket 0.125 + 0.1; steer 0.2 + 0.1 | 0.2 + 0.3 |
+
+- Each file names the source of every value: a publication or an assumption. None was measured on these machines.
+- A file is for one machine. In a scene with several machines, write its `channels` into `actuators` of that machine in the configuration file.
+- The motions of the shipped demos are not tuned for these values. With them, the backhoes spill more on the way to the dump point and more soil runs over the rim of the truck.
 
 There are three places for the settings. The first one that is given counts:
 
