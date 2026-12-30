@@ -222,6 +222,7 @@ What you can do (one command per machine type; the options are in §4.1 to §4.5
 | Dump truck `cad_truck` (alone, conveyor scene) | `scripts/run_site.py --machine cad_truck` | Loading under a belt conveyor → hauling → dumping (§4.3) | ![](images/demo_motion/cad_truck_conveyor.jpg) |
 | Wheel loader → dump truck | `scripts/run_truck_loading.py` | Scoops crushed stone and loads it into the dump truck bed (2 passes, §4.2) | ![](images/truck_dump_cad_wl.jpg) |
 | Multi-machine (excavator + wheel loader + 2 dump trucks) | `scripts/run_fleet.py` | 2 dump trucks arrive, the excavator and the wheel loader each load one, and the dump trucks leave (§4.4) | ![](images/demo_motion/fleet_cad_overview.jpg) |
+| Excavator → dump truck, a trench in the flat ground | `scripts/simulate.py configs/sim/trench_loading.toml` | Digs a trench and loads the soil into the dump truck beside it (5 cycles, §6.7) | – |
 | Any machines at any place | `scripts/simulate.py configs/sim/free_scene.toml` | Every machine takes commands under its own name; the sample only moves the joints to and fro (§4.5) | – |
 
 All scripts select the material with `--material` (default `soil` for `run_dig.py` and `crushed_stone` for the others; §6.2) and use the rigid grain pool by default (§6.3). The exception is `run_scene.py`: it has no grains unless you set `--grains`.
@@ -288,7 +289,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --no-sce
 PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 ```
 
-- `configs/sim/` has nine files: `wheel_loader.toml`, `backhoe.toml`, `firm_soil.toml` (§6.6), `dig_area.toml` (§6.7), `dozer.toml`, `dump_truck.toml`, `truck_loading.toml`, `fleet.toml` and `free_scene.toml`. Copy one and edit it to make your own.
+- `configs/sim/` has ten files: `wheel_loader.toml`, `backhoe.toml`, `firm_soil.toml` (§6.6), `dig_area.toml` (§6.7), `dozer.toml`, `dump_truck.toml`, `truck_loading.toml`, `fleet.toml`, `free_scene.toml` and `trench_loading.toml` (§6.7). Copy one and edit it to make your own.
 - The file comes first. All arguments after it are arguments of the started script.
 - The order is: default of the script < file < typed argument. A typed argument also wins when it equals the default.
 - An omitted key keeps the default of the started script. The defaults of `material`, `motion` and `cell` differ between the scripts, so the shipped files write these three.
@@ -316,7 +317,7 @@ Keys of the file:
 | | `scenery` | `true`, `false` | `--scenery`, `--no-scenery` |
 | | `plant` | `field`, `cad`. Only with `run_dig.py` and `run_truck_loading.py` | `--plant` |
 | | `material` | `soil`, `crushed_stone`, `coarse_rock` | `--material` |
-| | `dig_area` | Part of the flat ground that can be dug (§6.7): `[x, y, length, width, depth]` (m). Only with `run_site.py` and an excavator | `--dig-area` |
+| | `dig_area` | Part of the flat ground that can be dug (§6.7): `[x, y, length, width, depth]` (m). Only with an excavator, in `run_site.py` and `run_scene.py` | `--dig-area` |
 | `[[machines]]` | `name` | Required. Letters, digits and `_`; each name once | – |
 | | `model` | Required. Built-in model or machine package | `--machine`, `--truck` |
 | | `actuators` | Response of the machine to its commands (§4.6): a model name or `{ model = ..., channels = { ... } }`. Omitted: that of the machine package, else none. Not for the parked truck of `truck_loading` | `--actuators` |
@@ -342,7 +343,7 @@ Keys of the file:
 | | `renderer`, `quality` | §5.4. `free`: only the rasterizer | `--renderer`, `--quality` |
 | `[lidar]` | `hz`, `pattern` | Only in `free`, for all LiDARs of the scene. Scans per second (at most 10); `generic16`, `generic32` | `--lidar-hz`, `--lidar-pattern` |
 | | `fields`, `objects` | `xyzi`, `xyzirt`; `off`, `scene`, `all` (§4.5) | `--lidar-fields`, `--lidar-objects` |
-| `[run]` | `policy`, `seconds` | `demo` or `idle` (`free`: `sample` or `idle`), episode length (s) | `--policy`, `--seconds` |
+| `[run]` | `policy`, `seconds` | `demo` or `idle` (`free`: `sample`, `trench` or `idle`), episode length (s) | `--policy`, `--seconds` |
 | | `device` | `cpu`, `gpu`. Not in `truck_loading` and `free` | `--device` |
 
 - The ROS bridge takes the same files with `--config` ([ros2.md](ros2.md) §12.1). Files with the layout `free` go to the scene bridge ([ros2.md](ros2.md) §20). The layout `fleet` cannot be used.
@@ -613,7 +614,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/free_scene.toml --viewer -
 
 The same model may be used more than once. The name of a machine is its address: commands, feedback, camera names and the report use it.
 
-`--policy sample` (default) moves every joint and drive slowly to and fro. It does no work. For a task, send your own commands, for example from Python:
+`--policy sample` (default) moves every joint and drive slowly to and fro. It does no work. `--policy trench` digs a trench and loads a dump truck (§6.7). For another task, send your own commands, for example from Python:
 
 ```python
 from coaria.backends.genesis_site import Pile
@@ -651,9 +652,9 @@ print(digger.schema.named(obs["digger_1"].machine.values, outputs=True))
 
 | Option | Default | Description |
 |---|---|---|
-| `--policy` | `sample` | `sample`, `idle` (every machine stands still) |
+| `--policy` | `sample` | `sample`, `trench` (digs a trench and loads the dump truck beside it, §6.7), `idle` (every machine stands still) |
 | `--motion` | `dynamic` | Motion model of the machines that set no `motion` in the file: `dynamic`, `kinematic` |
-| `--seconds` | 20 (30 with `--policy idle`) | Length of the run |
+| `--seconds` | 20 (30 with `--policy idle`, 200 with `--policy trench`) | Length of the run. `trench` ends earlier, when its work is done |
 | `--grains` | 0 | Number of rigid grains that all machines share (§6.3) |
 | `--cameras` | None | `overview`, `top` (they stand still), `follow_<name>` (behind a machine), `ego_<name>` (fixed to its body, §5.1) |
 | `--lidar-hz` | 10 | Scans per second of the LiDARs, at most 10 |
@@ -662,6 +663,7 @@ print(digger.schema.named(obs["digger_1"].machine.values, outputs=True))
 | `--lidar-objects` | `off` | What a LiDAR sees besides the terrain: `off`, `scene` (the other machines, loads of truck beds, grains), `all` (also its own machine) |
 | `--resistance`, `--relaxation` | `auto`, `isotropic` | As for `run_site.py` (§4.3). `auto` is `wedge` if every dynamic machine with a tool takes it, else `simple`. `--resistance wedge` holds for every machine with a tool; a model that does not take it stops the run with a message |
 | `--pile-soil`, `--swell`, `--firm-cohesion`, `--firm-angle` | `loose`, values of the material | Soil of the piles that set no `soil` in the file, and the values of firm soil (§6.6) |
+| `--dig-area`, `--ground-soil` | None, `firm` | Part of the flat ground that can be dug, and its soil (§6.7) |
 | `--actuators` | None | Response to the commands, for every machine (§4.6). Per machine: `actuators` in the file |
 | `--viewer`, `--realtime` | None | Interactive window; not faster than the wall clock |
 | `--render` | `deferred` (`sync` with `--viewer`) | `sync`, `deferred` (§5.3) |
@@ -1129,7 +1131,7 @@ PYTHONPATH=src python scripts/run_site.py --machine cad_backhoe --material soil 
 PYTHONPATH=src python scripts/run_site.py --machine cad_backhoe20 --material soil --dig-area 6 0 9 4 3 --cycles 5 --cameras side,front
 ```
 
-`X`, `Y`: centre of the rectangle, `LENGTH` along x, `WIDTH` along y, `DEPTH`: how deep it can be dug (all m). The excavator stands at (0, 0) and looks along +x.
+`X`, `Y`: centre of the rectangle, `LENGTH` along x, `WIDTH` along y, `DEPTH`: how deep it can be dug (all m). In `run_site.py` the excavator stands at (0, 0) and looks along +x.
 
 | `--ground-soil` | Walls of the trench | Volume when it is dug |
 |---|---|---|
@@ -1138,12 +1140,24 @@ PYTHONPATH=src python scripts/run_site.py --machine cad_backhoe20 --material soi
 
 - The 1.5 m is an assumed value and not calibrated.
 - `firm` needs `--material soil`. The other materials work with `--ground-soil loose`.
-- Only for scenes with excavators. Rigid grains and particles cannot be combined with it: automatic grains become 0, and `--grains 60` or `--granular mpm` stops the start with a message.
+- Only for scenes with excavators and dump trucks, with at least one excavator. Rigid grains and particles cannot be combined with it: automatic grains become 0, and `--grains 60` or `--granular mpm` stops the start with a message.
 - Each cycle digs one layer: 0.2 m with `cad_backhoe`, down to 1.0 m; 0.25 m with `cad_backhoe20`, down to 1.5 m. The trench is never deeper than `DEPTH`.
 - If the rectangle does not hold this trench, the start stops with a message. With `--policy idle` any rectangle inside the terrain can be used.
 - Machines do not go down into the trench: wheels and tracks stay at the height of the ground. If one of them comes over a pit deeper than 0.1 m, a warning appears and the time is written to `over_pit_s` of the report. The walls are no collision shapes: the tool only feels the digging force.
-- `run_scene.py`, `run_fleet.py`, the wheel loader and the ROS bridge do not take the setting.
+- `run_site.py`, `run_scene.py` and both ROS bridges ([ros2.md](ros2.md) §12.1 and §20) take the setting. `run_fleet.py` and the scripts of the wheel loader do not.
+- In `run_scene.py` the default `cell` is 0.2 m. 0.1 m shows the walls of a trench better.
 - From Python: `dig_area=(3, 0, 5, 3, 2)` and `ground_soil="firm"` in `SiteConfig`, `MachineSceneConfig` and `build_scenario(...)`.
+
+**Loading a dump truck from the trench.** In `run_scene.py`, `--policy trench` digs the same trench and drops the soil into a dump truck that is parked beside the excavator:
+
+```bash
+PYTHONPATH=src python scripts/simulate.py configs/sim/trench_loading.toml
+```
+
+- The scene needs exactly one `cad_backhoe20` and one `cad_truck`. Other excavators may stand in it; they do not move.
+- The truck stands 5.4 to 6 m to the left or right of the excavator, at most 1 m ahead or behind, and parallel to it. The excavator may stand anywhere and look in any direction, as long as `dig_area` holds the trench in front of it. If something does not fit, the start stops with a message.
+- The run ends after 5 cycles. The truck does not drive away.
+- The motion uses the places in the file and the joint angles that the excavator reports. It does not read the depth of the trench or the load of the truck.
 
 ---
 
@@ -1332,7 +1346,8 @@ ta, tb = sim.trucks                            # FleetTruck: phase, load.volume,
 | `resistance` | Digging resistance model used (`simple` or `wedge`) |
 | `relaxation` | How slopes collapse (`isotropic` or `axis`) |
 | `firm_soil` | Firm soil (§6.6), `null` without: `swell`, `cohesion_kPa`, `angle_deg`, volume at the start `start_m3`, and `loosened_m3`: how much of it was dug or broke off (both as volume in place) |
-| `dig_area` | `run_site.py`: ground that can be dug (§6.7), `null` without: `area`, `soil`, height up to which a wall stands upright `wall_m`, depth of the deepest cell `deepest_m`, space below the ground `pit_m3`, seconds a machine was over a pit `over_pit_s` |
+| `dig_area` | `run_site.py`, `run_scene.py`: ground that can be dug (§6.7), `null` without: `area`, `soil`, height up to which a wall stands upright `wall_m`, depth of the deepest cell `deepest_m`, space below the ground `pit_m3`, seconds a machine was over a pit `over_pit_s` |
+| `trench` | `run_scene.py --policy trench` (§6.7): name of the `excavator`, `phase` and number of `cycles` at the end, start times of the `phases`, `phase_timeouts`, and `clearance`: how often the motion made way for the truck |
 | `actuators` | Response of the machine to its commands that was used (§4.6); `run_fleet.py`: by machine name, `run_scene.py`: in the entry of each machine |
 | `phase_timeouts` | Phases of the work sequence that ended by timeout (time and phase). Empty means none fired |
 | `machine_contacts` | `run_fleet.py`, `run_truck_loading.py`: contact monitor between the machines' work tools and the dump trucks (report only, [contacts.md](contacts.md) §3). Per pair: `contact_ticks`, `max_depth_m` (depth to which points of the work tool collision shape entered the box of a dump truck part), `worst`, `box_overlap_ticks` (conservative box overlap; not contact). The dynamic variant of multi-machine has `physics` (number of ticks with contact forces that the physics engine produced on the excavator work tool collision shape, and the maximum force) |

@@ -201,6 +201,7 @@ With `--dig-area` ([manual.md](manual.md) §6.7), `build_scenario` returns `Exca
 - The path is that of the lowest point of the bucket. The pitch of the bucket is given (`attitudes`), so its back does not cut deeper than its edge.
 - `dig` drags the edge from the radius `reach[0]` to `reach[1]` at one depth. Each cycle digs `layer` deeper, down to `depth`.
 - `curl` curls on the floor of the trench and then lifts straight up, out of the trench, before the swing.
+- With a dump truck beside the trench (`run_scene.py --policy trench`, `TrenchLoading`) the bucket opens above the bed, at another place along the bed in each cycle, and keeps clear of the truck ([contacts.md](contacts.md) §2).
 
 `dump_ready` is the dispatch signal of the multi-machine demo. In `run_site.py` it is always True.
 
