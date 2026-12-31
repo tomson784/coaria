@@ -30,7 +30,7 @@ SHIPPED = sorted((ROOT / "configs" / "sim").glob("*.toml"))
 SCRIPT_OF = {"backhoe": S.SITE, "dozer": S.SITE, "dump_truck": S.SITE, "fleet": S.FLEET,
              "truck_loading": S.TRUCK, "wheel_loader": S.DIG, "free_scene": S.SCENE,
              "firm_soil": S.SITE, "dig_area": S.SITE, "trench_loading": S.SCENE,
-             "pit_entry": S.SCENE}
+             "pit_entry": S.SCENE, "loader_cut": S.SCENE}
 
 
 @pytest.fixture(autouse=True)

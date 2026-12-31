@@ -5,7 +5,9 @@ Scenario geometry (pile sizes, conveyor position, camera poses) is demo data, no
 from __future__ import annotations
 
 import math
+import tempfile
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 
@@ -364,6 +366,59 @@ def pit_routes(cfg) -> dict:
     if not out:
         raise ValueError("--policy pit: no machine starts beside an end of dig_area and looks along x "
                          "across it")
+    return out
+
+
+STRIP_ROOM = 4.0  # m of terrain that `--policy strip` needs beyond the place where the bucket opens
+STRIP_SIDE = 0.1  # m of its area that stay free on each side of the bucket
+
+
+def strip_cuts(cfg) -> dict:
+    """name -> (`LoaderCutPolicy`, direction along x) of the wheel loaders of a `MachineSceneConfig`
+    that `--policy strip` lets cut the ground of `cfg.dig_area`: those that start before an end of it and
+    look along x across it (within 1 deg). ValueError if there is none or the cut does not fit."""
+    from coaria.policies.loader_cut import LoaderCutPolicy, LoaderCutScenario
+    from coaria.robots.kinematics import URDFKinematics
+    from coaria.robots.wheel_loader import MODELS
+    if not cfg.pit_entry:
+        raise ValueError("--policy strip needs machines that go down into the ground that can be dug "
+                         "(--pit-entry)")
+    if cfg.dig_ramp is not None:
+        raise ValueError("--policy strip cuts flat ground: not with --dig-ramp")
+    (x0, x1), (y0, y1) = dig_rectangle(cfg.dig_area)
+    ox, lx = cfg.terrain_origin[0], cfg.terrain_size[0]
+    out = {}
+    for m in cfg.machines:
+        x, y, yaw = m.pose
+        way = math.copysign(1.0, math.cos(yaw))
+        ends = (x0, x1) if way > 0 else (-x1, -x0)
+        if machine_kind(m.model) != WHEEL_LOADER or abs(math.sin(yaw)) > 0.0175 or not y0 < y < y1 \
+                or way * x > ends[0]:
+            continue
+        spec = MODELS[m.model]
+        with tempfile.TemporaryDirectory() as tmp:
+            kin = URDFKinematics(spec.urdf_path(Path(tmp)))
+        policy = LoaderCutPolicy(spec, kin, LoaderCutScenario(ends, cfg.dig_area[4], lane_y=way * y))
+        sc, half = policy.sc, 0.5 * spec.bucket.width + STRIP_SIDE
+        try:
+            policy.check()
+        except ValueError as e:
+            raise ValueError(f"--policy strip: {m.name!r} ({m.model}): {e}") from e
+        need = policy.x0 - ends[0] + 2.0 * policy.deepest / sc.slope + 2.0
+        if ends[1] - ends[0] < need or y - half < y0 - 1e-6 or y + half > y1 + 1e-6:
+            raise ValueError(f"--policy strip: dig_area does not hold the cut of {m.name!r} (at least "
+                             f"{need:.1f} m long, y {y - half:.2f} to {y + half:.2f} m)")
+        if way * x > ends[0] - policy.reach:
+            raise ValueError(f"--policy strip: {m.name!r} must start at least {policy.reach:.1f} m "
+                             "before dig_area (its bucket reaches that far)")
+        room = ox + lx - x1 if way > 0 else x0 - ox
+        if room < sc.clear + STRIP_ROOM:
+            raise ValueError(f"--policy strip: {m.name!r} tips the soil behind dig_area: the terrain "
+                             f"must reach {sc.clear + STRIP_ROOM:g} m past it (it is {room:.1f} m)")
+        out[m.name] = policy, way
+    if not out:
+        raise ValueError("--policy strip: no wheel loader starts before an end of dig_area and looks "
+                         "along x across it (within 1 deg)")
     return out
 
 
