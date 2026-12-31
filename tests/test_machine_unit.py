@@ -242,14 +242,14 @@ def test_dynamic_loader_support_boxes(tmp_path):
     assert sim.boxes == []
     sim.x = 10.0
     u.support(t)
-    assert u.support_active.any() and u.support_on and len(sim.boxes) == 1
+    assert u.support_active.any() and u.support_on and len(sim.boxes) == 4
     u.reset(t)
     assert u.support_on  # the boxes are still where they were
     sim.x = 100.0
     u.support(t)  # back to the parking spots, once
     u.support(t)
-    assert not u.support_on and len(sim.boxes) == 2
-    assert (sim.boxes[1][:, 0] < -100).all()
+    assert not u.support_on and len(sim.boxes) == 8
+    assert all(x < -100 for x, _, _ in sim.boxes[4:])
     u.supports, u.support_active = [], None
     u.support(t)
     assert u.support_active is None

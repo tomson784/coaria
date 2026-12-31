@@ -79,6 +79,15 @@ def write_dofs(write, idx, *values) -> None:
     write(*values, where)
 
 
+def place_fixed_links(solver, links, pos, quat) -> None:
+    """World poses of the few fixed base links `links` (support boxes): `pos` (n, 3), `quat`
+    (n, 4) wxyz. One link at a time: for a single link Genesis writes its buffers in place, for
+    an array of links it launches a kernel, which takes longer for a few links."""
+    for i, p, q in zip(links, pos, quat, strict=True):
+        solver.set_base_links_pos(p, int(i))
+        solver.set_base_links_quat(q, int(i))
+
+
 def _disable_marker_xray() -> None:
     """Display workaround (verified on genesis-world 1.5.0): debug cameras draw debug meshes that
     are hidden behind real geometry as translucent "x-ray" ghosts, which made the terrain appear

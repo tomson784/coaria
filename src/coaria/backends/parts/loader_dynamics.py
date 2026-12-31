@@ -17,7 +17,7 @@ import numpy as np
 
 from coaria.backends.parts.loader_kinematics import acting_action, loader_response
 from coaria.backends.parts.tool_wrench import tool_wrench
-from coaria.backends.parts.util import _np, _quat_to_R, write_dofs
+from coaria.backends.parts.util import _np, _quat_to_R, place_fixed_links, write_dofs
 from coaria.backends.parts.wheel_support import wheel_support_poses
 from coaria.core.contracts import Action, RobotState, Stamp
 from coaria.core.joint_response import CommandResponse
@@ -280,8 +280,7 @@ class LoaderBody(ABC):
         self.support_on = bool(active.any())
         if getattr(terrain, "pit_box", None) is not None and not self._hold_at.moved(center, q):
             return
-        solver.set_base_links_pos(center, self.support_links)
-        solver.set_base_links_quat(q, self.support_links)
+        place_fixed_links(solver, self.support_links, center, q)
 
     def apply_joint(self, values: Sequence[float], dt: float, hold: bool = False) -> np.ndarray:
         """Joint-level inputs (articulation, boom, bucket, wheels; rad/s) -> wheel spin velocity
