@@ -76,7 +76,7 @@ def test_command_fifo_clear_forgets_sequences():
 
 
 def test_command_fifo_bound_to_an_epoch_ignores_stale_sequences():
-    """Review finding: after a reset a late command of the old epoch (high sequence) must not
+    """After a reset a late command of the old epoch (high sequence) must not
     satisfy a wait for sequence 0 of the new epoch."""
     f: CommandFifo[int] = CommandFifo(4)
     f.set_epoch(1)

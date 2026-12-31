@@ -1,5 +1,5 @@
 # Fleet (scripts/run_fleet.py) with psize 0.1 m particles (EXPERIMENTAL; the demo size
-# of "MPM large particles" since 2026-12-09): the wheel loader and the backhoe dig with the hybrid
+# of "MPM large particles"): the wheel loader and the backhoe dig with the hybrid
 # "cut" scheme (the backhoe bucket holds 3 particles across at 0.1 m), the truck beds stay
 # heightfield loads. grid_density 5 = 0.5 / psize; budget 4096 = 4.1 m3 as 32768 x 0.05 m.
 # Not measured before the first demo runs.

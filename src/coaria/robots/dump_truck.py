@@ -72,14 +72,14 @@ class DumpTruckSpec:
                  (self.cab_x[1] - self.cab_x[0], self.cab_width, self.cab_z[1] - self.cab_z[0]))]
 
 
-# dump truck of assets/models (coaria.robots.cad_models "cad_truck"), measured from its meshes
-# (2026-12-06): bed floor 5.3 x 2.34 m inside, floor 1.15 m, sides 0.72 m, front guard 1.52 m,
+# dump truck of assets/models (coaria.robots.cad_models "cad_truck"), measured from its meshes:
+# bed floor 5.3 x 2.34 m inside, floor 1.15 m, sides 0.72 m, front guard 1.52 m,
 # axles at +3.6 / -0.15 / -1.45 m from the bed centre (truck frame = the model's base frame)
 CAD_TRUCK = DumpTruckSpec(
     name="cad_truck", bed_x=(-2.65, 2.65), bed_y=(-1.17, 1.17), floor_z=1.15, side_height=0.72,
     wall=0.075, guard_height=1.52, cab_x=(2.80, 4.98), cab_width=2.96, cab_z=(0.90, 3.45),
     wheel_radius=0.525, axles_x=(3.60, -0.15, -1.45), track=1.86,
-    floor_top_z=1.20)  # the CAD floor plate is 1.15..1.20 m (2026-12-17)
+    floor_top_z=1.20)  # the CAD floor plate is 1.15..1.20 m
 
 class _Trucks(dict):
     """The truck registry: the built-in specs (iteration lists those only), and a dump-truck
@@ -255,7 +255,7 @@ def bed_collision_boxes(spec: DumpTruckSpec) -> list[
 
 def _bed_envelope(spec: DumpTruckSpec) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
     """(centre, size) of the bed envelope (floor to rim, out to the walls): the inertia box of the
-    tipping bed link (the solid bed collider of the earlier version; mass and inertia unchanged)."""
+    tipping bed link."""
     return (((spec.bed_x[0] + spec.bed_x[1]) / 2, 0.0, (spec.floor_z + spec.rim_z) / 2),
             (spec.bed_x[1] - spec.bed_x[0] + 2 * spec.wall, 2 * spec.outer_half_width,
              spec.side_height))
@@ -265,9 +265,8 @@ def truck_collision_boxes(spec: DumpTruckSpec, clearance: float = 0.55) -> list[
         tuple[str, tuple[float, float, float], tuple[float, float, float]]]:
     """(label, centre, size) of the collision boxes of `truck_urdf` in the truck frame: frame
     (ground clearance to the floor level), the hollow bed (`bed_collision_boxes`: floor plate,
-    tailgate, front guard from the floor to its top, side boards) and cab. Until 2026-12-16 the
-    bed was one solid box from the floor to the rim (a bucket lowered into the bed stopped at rim
-    height); the clash monitor uses the same parts (`clearance.truck_part_boxes(floor=True)`)."""
+    tailgate, front guard from the floor to its top, side boards) and cab. The
+    clash monitor uses the same parts (`clearance.truck_part_boxes(floor=True)`)."""
     x0 = min(spec.bed_x[0] - spec.wall, min(spec.axles_x) - spec.wheel_radius)
     x1 = spec.cab_x[1]
     w = 2 * spec.outer_half_width

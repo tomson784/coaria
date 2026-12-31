@@ -13,7 +13,7 @@ scripts/make_fleet_telemetry_video.py. The excavator and the wheel loader are si
 simulated bodies with wheel suspension, driven by wheel speed (coaria.backends.genesis_fleet).
 Trucks are cad_truck (not a product model).
 Rigid grain pool: 60 grains shared by both tools by default for materials with a
-GrainSpec (`--grains 0`: T0 heightfield only, the layer before 2026-12-09).
+GrainSpec (`--grains 0`: T0 heightfield only).
 """
 import argparse
 import json
@@ -345,8 +345,8 @@ if cams and not writers:
     for c, fr in frames.items():
         imageio.mimsave(out / f"fleet_{c}.mp4", fr, fps=fps, macro_block_size=8)
     if len(cams) >= 2:
-        # the grid is composed and written frame by frame: building it in memory doubled the
-        # frame store (2026-12-06: OOM with 4 cameras over ~1900 frames)
+        # the grid is composed and written frame by frame: building it in memory would double the
+        # frame store (out of memory with 4 cameras over ~1900 frames)
         with imageio.get_writer(out / "fleet_grid.mp4", fps=fps, macro_block_size=8) as gw:
             for i in range(len(frames[cams[0]])):
                 g = _grid([frames[c][i] for c in cams])

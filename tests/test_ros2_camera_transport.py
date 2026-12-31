@@ -269,7 +269,7 @@ def _republish_check(transport, in_transport, decoders, mode):
     import signal
     kw = ({"camera_encoder": "libx264" if transport == "h264" else "libx265"}
           if transport in ("h264", "hevc") else {})
-    # video: hevc_cuvid gave no output at 64x48 (review probe, 2026-12-16); 320x240 decodes
+    # video: hevc_cuvid gave no output at 64x48 (measured 2026-12-16); 320x240 decodes
     res = (320, 240) if transport in ("h264", "hevc") else RES
     cfg = BridgeConfig(mode=mode, cameras=("ego",), camera_res=res,
                        status_period_s=0.2, camera_transport=transport, **kw)

@@ -15,7 +15,7 @@ from coaria.robots.site_machines import CAD_SITE_MACHINES
 RENDER_MODES_SITE = CAMERA_MODES
 
 # particle mode: machines, their scene names and defaults.
-# MPM only for the site machines (user decision 2026-12-08: no PBD, never SPH / FEM).
+# MPM only for the site machines (no PBD, SPH or FEM).
 SITE_GRANULAR_KINDS = ("t0", "mpm")
 SITE_GRANULAR_SCENES = {"cad_backhoe": ("small_pile",), "cad_dozer": ("small_windrow",),
                         "cad_truck": ("dump",)}
@@ -83,7 +83,7 @@ class Pile:
 
 @render_fields()  # renderer + render_quality, old presets photo / raytrace
 @renamed_fields(**GRAIN_POOL_FIELDS,  # old rock_* names
-                dynamics=("motion", LEGACY_MOTION))  # old dynamics="physical" (S4)
+                dynamics=("motion", LEGACY_MOTION))  # old dynamics="physical"
 @dataclass
 class SiteConfig:
     machine: str = "cad_backhoe"
@@ -148,10 +148,10 @@ class SiteConfig:
     granular_substeps: int = 5
     granular_vis: str = "particle"  # "particle" (spheres) | "levelset"
     granular_show_proxy: bool = False  # draw the tool proxy plates (debug)
-    # cad_backhoe / cad_dozer: "region" = the small pile / windrow becomes particles at reset
-    # (first version); "cut" = hybrid, the ground stays T0. Backhoe: only what the bucket cuts
+    # cad_backhoe / cad_dozer: "region" = the small pile / windrow becomes particles at reset;
+    # "cut" = hybrid, the ground stays T0. Backhoe: only what the bucket cuts
     # becomes particles (coaria.terrain.granular_lifecycle.CutFeeder; spawn "bucket" | "cut").
-    # Dozer (2026-12-09): the material in the band in front of the blade becomes particles in
+    # Dozer: the material in the band in front of the blade becomes particles in
     # place, those the blade leaves behind go back to T0 (BladeFeeder; spawn not used).
     granular_scheme: str = "region"
     granular_spawn: str = "bucket"

@@ -1,4 +1,4 @@
-"""Behaviour figures for docs/demo_motion.md (C06-C09). CPU only, no Genesis.
+"""Behaviour figures for docs/demo_motion.md. CPU only, no Genesis.
 
     env -u PYTHONPATH PYTHONPATH=src .venv/bin/python scripts/docs_figures/demo_motion.py [names]
 
@@ -21,7 +21,7 @@ from _style import INK, INK2, SCRATCH, C, gantt, phase_colors, phase_legend, plt
 DOC = "demo_motion"
 
 
-# ---------------------------------------------------------------------------- C06
+# ---------------------------------------------------------------------------- dig
 def fig_dig_mock():
     from coaria.backends.mock_machine import MockMachineBackend
     from coaria.control import TargetTracker, observation_from_feedback
@@ -79,7 +79,7 @@ def fig_dig_mock():
     print("  dig phases:", pol.log)
 
 
-# ---------------------------------------------------------------------------- C07
+# ---------------------------------------------------------------------------- dig speeds
 GROUPS = {"prepare": "dig", "approach": "dig", "crowd": "dig", "curl": "dig",
           "reverse_turn": "reverse", "back_off": "reverse", "return_turn": "reverse",
           "to_truck": "to truck", "dump": "dump", "prepare_dig": "back to dig line",

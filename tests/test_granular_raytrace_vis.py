@@ -101,8 +101,8 @@ def test_the_fleet_takes_particles_with_both_renderers():
 
 
 def test_empty_particle_surface_is_parked_under_the_ray_tracer():
-    """An empty reconstructed surface becomes one degenerate triangle far below the ground (the
-    fleet hang of 2026-12-10); a non-empty one is unchanged."""
+    """An empty reconstructed surface becomes one degenerate triangle far below the ground (an
+    empty one can hang the fleet's render); a non-empty one is unchanged."""
     import numpy as np
     pytest.importorskip("genesis")
     import genesis.utils.particle as pu

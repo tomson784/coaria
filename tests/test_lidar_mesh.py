@@ -119,8 +119,8 @@ def test_cube_gives_exact_distances_and_face_normals(kernel):
 @pytest.mark.parametrize("kernel", KERNELS)
 def test_rays_through_a_shared_edge_do_not_slip_through(kernel):
     """Rays aimed exactly at the diagonal shared by the two top triangles of a cube hit the top
-    face (the barycentric tolerance): without it some slipped between them through rounding and
-    returned the bottom face, up to 2.6 m too far (review probe, 2026-12-16)."""
+    face (the barycentric tolerance): without it some slip between them through rounding and
+    return the bottom face, up to 2.6 m too far (measured 2026-12-16)."""
     cube = LM.static_mesh(LM.box_triangles((2.0, 2.0, 2.0)), None, "cube", warm_up=False)
     s = np.linspace(-0.999, 0.999, 401)
     target = np.c_[s, s, np.ones_like(s)]
@@ -515,7 +515,7 @@ def test_mesh_module_does_not_import_genesis_or_torch():
 
 
 def test_no_geometry_option_is_left():
-    """Owner decision 2026-12-22: the LiDAR sees machines and trucks only as their meshes, so
+    """The LiDAR sees machines and trucks only as their meshes, so
     there is no geometry option: not in the configs, the producer, make_backend, the bridge
     config / CLI or the scripts."""
     import dataclasses

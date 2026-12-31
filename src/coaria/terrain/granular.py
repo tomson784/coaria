@@ -430,8 +430,8 @@ def bucket_fill_lattice(geom: Any, psize: float, margin: float | None = None) ->
     else the visible shell, else `profile_xz`), shrunk by `margin` from every edge and from the
     side walls. Default: the plate thickness + psize / 4, so every centre starts in the
     cavity, clear of the plate slabs (`coaria.terrain.tool_plates.PLATE_THICKNESS`; with
-    psize / 2 alone the outer rows of 0.05 m particles started halfway through the plates and
-    some were pushed out through the plates, 2026-12-18), and the 0.36 m cad_backhoe bucket
+    psize / 2 alone the outer rows of 0.05 m particles start halfway through the plates and
+    some are pushed out through them), and the 0.36 m cad_backhoe bucket
     still has 3 slots across for 0.1 m particles. Ordered by distance
     from the mouth line (edge -> lip), farthest first, then by z: filling the slots in order
     fills the bucket from the back wall towards the opening (hybrid "cut" scheme, spawn
@@ -535,8 +535,8 @@ def clamp_into_plates(pb: np.ndarray, geom: Any, psize: float,
     the nearest interior point (x-z) and |y| is clipped. `CutFeeder` (spawn "bucket") puts
     the particles past the lattice there instead of at the cut position: the T0 cut covers
     `profile_xz`, and on the backhoe buckets that hull reaches over the pin bosses, above
-    the top plate, so particles spawned at the cut position started outside the drawn
-    bucket and in front of its opening (cad_backhoe 0.1 m particles, 2026-12-19)."""
+    the top plate, so particles spawned at the cut position would start outside
+    the drawn bucket and in front of its opening."""
     m = PLATE_THICKNESS + psize / 4 if margin is None else margin
     pb = np.array(pb, np.float64).reshape(-1, 3)
     half = max(float(geom.width) / 2 - m, 0.0)
@@ -575,9 +575,9 @@ def plate_hold_volume(geom: Any) -> float:
     i.e. while digging). `CutFeeder` bounds the particles it spawns by it on geometries with a
     `plate_lip_xz` (the backhoe buckets; other tools keep the T0 capacity): with the T0 capacity
     alone (`profile_xz`, the hull over the pin bosses of the backhoe buckets) the held volume
-    never reached the room while digging, the feeder kept spawning into a bucket already full
-    and the overpacked payload burst out of the opening (cad_backhoe 0.1 m particles,
-    2026-12-19)."""
+    never reaches the room while digging, the feeder keeps spawning into a bucket already full
+    and the overpacked payload bursts out of the opening (seen on cad_backhoe with 0.1 m
+    particles)."""
     prof = np.asarray(getattr(geom, "plate_profile_xz", None) or geom.profile_xz, np.float64)
     return abs(polygon_area(prof)) * float(geom.width)
 

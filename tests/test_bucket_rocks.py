@@ -1,4 +1,4 @@
-"""Rocks in and around the bucket (2026-12-07).
+"""Rocks in and around the bucket.
 
 CPU only (no Genesis): the payload polygon and its display rocks when the pile holds the
 payload in, the rigid-rock settle rule, the cut_sink cap on a GrainPool without a scene, and the
@@ -107,14 +107,14 @@ def test_fill_polygon_confined_payload_is_drawn_inside_the_bucket():
         poly = t.fill_polygon(b, pose, vol)
         assert abs(polygon_area(poly)) * b.width == pytest.approx(vol, rel=0.02)
     # more than the bucket holds: the full interior plus a repose heap on the opening (it
-    # faces up here), the apex capped at 1.5 x repose (2026-12-08; was the interior only)
+    # faces up here), the apex capped at 1.5 x repose
     over = abs(polygon_area(t.fill_polygon(b, pose, 2 * cap))) * b.width
     assert cap < over < 2 * cap
 
 
 def test_payload_display_rocks_stay_in_the_bucket():
-    """Display rocks of the payload sit on its top (payload_rock_select, 2026-12-08; replaced
-    payload_rock_mask): none without a payload, all inside the bucket in the confined attitude."""
+    """Display rocks of the payload sit on its top (payload_rock_select):
+    none without a payload, all inside the bucket in the confined attitude."""
     from coaria.backends.wl_visuals import payload_heap, payload_rock_select
     from coaria.terrain.heightfield import MATERIALS, HeightfieldTerrain
     b = MODELS["cad_wl"].bucket
@@ -131,7 +131,7 @@ def test_payload_display_rocks_stay_in_the_bucket():
         idx, pos = payload_rock_select(surf, a, s, r)
         assert 0 < len(idx) <= 300
         # inside, or out through the open front by at most the crown + noise (the heap
-        # bulges into the pile in front, 2026-12-08), never behind or below the bucket
+        # bulges into the pile in front), never behind or below the bucket
         d = _signed_dist(pos, prof)
         assert (d > -0.2).all()
         out = d < -0.03

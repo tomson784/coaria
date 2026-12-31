@@ -25,8 +25,8 @@ Genesis 1.5.0 behaviour this module relies on (checked in its source, docs/genes
   normal of its former particle: placed far away on the "wrong" side of a geom, the particle
   collides with that geom from any distance (g2p, influence 1) and pushes its link at a long
   lever arm. Every activation here zeroes the normals of the slots it fills
-  (`reset_cpic_normals`), as for a never-used slot (the fleet proxy drift with two particle
-  tools, found 2026-12-09).
+  (`reset_cpic_normals`), as for a never-used slot (without it the proxies of a
+  fleet with two particle tools drift).
 - The ray tracer (`genesis/vis/raytracer.py`, `update_scene`) draws only the meshes a
   solver poses (`StaticMeshBatch`) and the dynamic meshes (`DynamicMesh`: skinned or
   reconstructed surfaces). It has no path for the `Points` shape an entity drawn with

@@ -4,7 +4,7 @@ Two tables, rows = machines, columns = methods:
 - the same soil methods seen from the forward-facing robot ego camera (the view a VLA would get);
 - soil methods: T0 heightfield only, rigid grain pool, MPM over a local patch
   (`region`), MPM for what the tool cuts (`cut`, hybrid), MPM with large particles
-  (psize 0.1 m since 2026-12-09; the earlier 0.2 m runs are not counted);
+  (psize 0.1 m; runs with 0.2 m are not counted);
 - rendering: the render settings fast / balanced / camera (rasterizer) and camera with the ray
   tracer (cell names fast / balanced / photo / raytrace), and the forward-facing robot
   ego camera;
@@ -55,7 +55,7 @@ def classify(r: dict) -> tuple[str | None, str, str, bool]:
     if demo_manifest.scene_of_report(r) == "fleet":  # report["scene"], else the "models" key
         m = r.get("models")
         cad = m == "cad" or (isinstance(m, dict) and str(m.get("loader", "")).startswith("cad"))
-        machine = "fleet_cad" if cad else "fleet_legacy"  # legacy: earlier runs only
+        machine = "fleet_cad" if cad else "fleet_legacy"  # legacy: not a CAD set
     else:
         machine = r.get("machine") or r.get("model")
     pm = r.get("particle_mode") if isinstance(r.get("particle_mode"), dict) else None
@@ -64,8 +64,8 @@ def classify(r: dict) -> tuple[str | None, str, str, bool]:
     scheme = r.get("granular_scheme")
     if pm:
         kind = pm.get("kind") or kind or "mpm"
-        # fleet runs ("fleet_cad"; "fleet_legacy": runs of the machine set removed on
-        # 2026-12-17) default to the cut scheme
+        # fleet runs ("fleet_cad"; "fleet_legacy": runs of another
+        # machine set) default to the cut scheme
         scheme = pm.get("scheme") or scheme or (
             "cut" if str(machine).startswith("fleet_") else "region")
         psize = float(pm.get("psize") or (pm.get("patch") or {}).get("psize") or 0.0)
@@ -75,9 +75,9 @@ def classify(r: dict) -> tuple[str | None, str, str, bool]:
         if kind == "pbd":
             method = "pbd"
         elif psize >= 0.2 - 1e-9:
-            method = "mpm_coarse_0.2"  # the earlier large size, not a demo method any more
+            method = "mpm_coarse_0.2"  # not a demo method
         elif psize >= 0.1 - 1e-9:
-            method = "mpm_coarse"  # 0.1 m, the demo size since 2026-12-09
+            method = "mpm_coarse"  # 0.1 m, the demo size
         else:
             method = "mpm_cut" if scheme == "cut" else "mpm_region"
     elif (r.get("dynamic_layer") == "rigid_pool"
@@ -103,7 +103,7 @@ def collect(root: Path) -> dict[tuple[str, str], list[Path]]:
             continue
         machine, method, quality, ego = classify(r)
         if machine not in dict(MACHINES) or method not in dict(SOIL):
-            continue  # not a demo machine / method any more (CAD models only, no PBD)
+            continue  # not a demo machine / method (CAD models only, no PBD)
         mo = demo_manifest.report_motion(r)
         keys: tuple[str, ...] = ("motion_" + mo,)
         if mo == demo_manifest.scene_motion(demo_manifest.scene_of_report(r)):

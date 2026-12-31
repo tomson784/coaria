@@ -112,7 +112,7 @@ CASES = [
     (_set(["profile", "sensor_suite"], "nosuite"), "sensor_suite"),
     (_set(["raw", "inputs", 0, "unit"], "furlong"), "unknown unit"),
     (_set(["actuators", "signal_loss"], {"type": "hold"}), "signal-loss"),
-    # review fixes: the actuator type decides which dynamics apply
+    # the actuator type decides which dynamics apply
     (_set(["actuators", "fnr"], {"type": "deadtime", "deadtime_s": 0.2, "tau_s": 0.1}),
      "deadtime actuators take no"),
     (_set(["actuators", "default"], {"type": "identity", "deadtime_s": 0.5}),
@@ -149,7 +149,7 @@ def jr_doc():
 
 
 def test_joint_rate_needs_exactly_the_default_actuator(jr_doc):
-    """Review fix: per-channel actuators were silently ignored (identity spec)."""
+    """Per-channel actuators are not silently ignored (identity spec)."""
     servo = {"type": "servo_rate", "kp": 5.0, "deadtime_s": 0.5}
     for acts in ({"boom_rate": servo}, {"default": servo, "boom_rate": servo}, {}):
         with pytest.raises(ValueError, match="exactly one actuator, named 'default'"):

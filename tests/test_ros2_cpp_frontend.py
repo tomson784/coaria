@@ -448,7 +448,7 @@ def test_lockstep_backend_failure_fails_the_step_and_reports_error():
             cl.close()
 
 
-# ------------------------------------------------------------------ robustness (review fixes)
+# ------------------------------------------------------------------ robustness
 def test_realtime_rejects_nul_strings_and_huge_sequence(realtime):
     """A NUL inside a string would be cut in the slot (to a valid value): the front-end flags
     it and the host rejects it. rclpy publishers already cut strings at a NUL, so the slot is

@@ -392,7 +392,7 @@ def test_wheel_loader_lidar_on_genesis(motion, tmp_path):
         ext = be.lidar_extrinsics()["roof"]
         assert ext["parent"] == "rear_body"
         # the URDF value before connect (q = 0) and the value at the reset pose: same up to
-        # the wheel suspension's static compression (physical; about 7 cm on the earlier generated loader)
+        # the wheel suspension's static compression (dynamic model)
         assert np.allclose(ext["T"], ext_before, atol=0.1)
         if motion == "dynamic":  # rear_body (machine I/O taps) @ extrinsic = LiDAR pose
             lk = be.sensor_taps().links["rear_body"]

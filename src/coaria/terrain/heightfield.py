@@ -218,21 +218,21 @@ class BucketGeometry:
     # that includes the brackets behind the back wall of cad_wl, or the pin bosses above the
     # top plate of cad_backhoe). The particle side follows it when plate_outline_xz is not
     # set (`plate_profile_xz`: collision plates, spawn lattice, hold test; particles held in
-    # the wedge between the hull and the shell were drawn through the back of the bucket,
-    # 2026-12-18), and so does the payload drawing without an inner outline. The T0 ledger
+    # the wedge between the hull and the shell would be drawn through the back of the bucket),
+    # and so does the payload drawing without an inner outline. The T0 ledger
     # always uses profile_xz.
     shell_profile_xz: tuple[tuple[float, float], ...] | None = None
     # the inner faces of the plates (coaria.robots.bucket_outline), for drawing (and for
     # building plate_outline_xz of cad_wl; never read by the simulation). profile_xz /
     # shell_profile_xz are outer outlines; a payload drawn on them lies on the outer skin of
-    # the bucket and shows through its back and floor (2026-12-09). Preferred for drawing.
+    # the bucket and shows through its back and floor. Preferred for drawing.
     inner_profile_xz: tuple[tuple[float, float], ...] | None = None
-    # outer outline of the particle collision plates when neither the shell nor profile_xz
-    # fits: the shell of cad_wl is the hull of the side plates, and its curved back wall and
-    # heel between them lie 5-9 cm inside it, so plates on the shell held particles drawn
-    # through the back wall at mid-width (2026-12-18); the backhoe buckets likewise
-    # (2026-12-19). Convex, CCW; the cutting edge and the lip (plate_lip_xz when set) on it
-    # (`coaria.robots.bucket_outline.plate_outline_on_inner` / `plate_outline_with_mouth`).
+    # outer outline of the particle collision plates when neither the shell nor profile_xz fits:
+    # the shell of cad_wl is the hull of the side plates, and its curved back wall and heel between
+    # them lie 5-9 cm inside it, so plates on the shell would hold particles drawn through the back
+    # wall at mid-width; the backhoe buckets likewise. Convex, CCW; the cutting edge and the lip
+    # (plate_lip_xz when set) on it (`coaria.robots.bucket_outline.plate_outline_on_inner` /
+    # `plate_outline_with_mouth`).
     plate_outline_xz: tuple[tuple[float, float], ...] | None = None
     # the lip of plate_outline_xz when lip_xz is not on it: lip_xz of the backhoe buckets is
     # on the hull over the pin bosses, above the top plate; the plates' opening ends at the
@@ -240,8 +240,8 @@ class BucketGeometry:
     plate_lip_xz: tuple[float, float] | None = None
     # the drawn base edge between the teeth when the cutting edge is a row of teeth (edge_xz =
     # the tips). The floor plate starts there and one plate per drawn tooth covers the rest
-    # (`tooth_plates_xz`), so no plate lies in the gaps between the teeth (cad_backhoe,
-    # 2026-12-19: the floor plate ran from the tips, 0.12 m past the drawn base edge, and held
+    # (`tooth_plates_xz`), so no plate lies in the gaps between the teeth (from
+    # the tips the floor plate of cad_backhoe would run 0.12 m past the drawn base edge and hold
     # particles drawn between the teeth). The plate outline, its mouth and the hold test keep
     # the tip corner. Ignored without plate_outline_xz.
     tooth_base_xz: tuple[float, float] | None = None
@@ -315,7 +315,7 @@ def _opening_faces(geom: BucketGeometry) -> tuple[bool, ...]:
 
 # fill_polygon: in a bucket narrower than its opening the heap above the overflow level blends
 # into the confined / overfull shape over h_sw .. (1 + HEAP_BLEND) h_sw of its height (display
-# only, 2026-12-19)
+# only)
 HEAP_BLEND = 1.0
 
 
@@ -356,7 +356,7 @@ def rounded_heap_points(a: np.ndarray, b: np.ndarray, up: np.ndarray, area: floa
         prof *= want / got
     # ends at most `steep` x the repose slope in the world (as the width heap,
     # rendering.payload_heap): a tall heap on a short or tilted opening would otherwise fall to
-    # the lip / cutting edge in a wall (2026-12-09). The middle is raised to keep the area;
+    # the lip / cutting edge in a wall. The middle is raised to keep the area;
     # what even the steep ramps cannot hold is not drawn.
     # in world terms: the opening a -> b rises g per unit length along gravity's up (and runs
     # hz horizontally), so the slope of base + heap seen from each end is bounded separately
@@ -367,9 +367,9 @@ def rounded_heap_points(a: np.ndarray, b: np.ndarray, up: np.ndarray, area: floa
     cap = np.minimum(ca * (x + span / 2), cb * (span / 2 - x))
     if want > 1e-12:
         # at most 0.95 x what even the steepest allowed heap holds (the rest would run off the
-        # opening; display only, the ledger is unchanged). Clipped, not switched: until
-        # 2026-12-19 `want` fell from the full cap to 0.95 x cap once it reached it, and the
-        # heap shrank by a fifth of its height in one frame.
+        # opening; display only, the ledger is unchanged). Clipped, not switched:
+        # falling from the full cap to 0.95 x cap once it is reached would shrink the heap by a
+        # fifth of its height in one frame.
         want = min(want, 0.95 * float(np.trapezoid(cap, x)))
     if want > 1e-12:
         kk = 0.05 * float(cap.max())
@@ -1217,7 +1217,7 @@ class StepReport:
     pushed: float = 0.0  # deposited ahead of / beside the edge (bucket full, or `displaced`)
     # part of cut_volume that the outer shell (floor, back, side plates) of a bucket swept, not
     # its opening ("drive" / "attitude"): shoved ahead of the pushing face (`_shove`), included
-    # in `pushed`, never taken in (2026-12-16)
+    # in `pushed`, never taken in
     displaced: float = 0.0
     capacity: float = 0.0  # m^3 the bucket can hold this step (confined or free)
     spilled: float = 0.0  # payload returned to the heightfield
@@ -2069,8 +2069,8 @@ class HeightfieldTerrain:
             return np.insert(prof, k + 1, pts, axis=0)
 
         def confined() -> np.ndarray:
-            # Before 2026-12-08 a level surface over the whole interior: in the dig attitude
-            # it ended in the opening plane, drawn as a flat face up to the open front.
+            # Not a level surface over the whole interior: in the dig attitude that would end in
+            # the opening plane, drawn as a flat face up to the open front.
             if target >= a_prof:
                 return overfull()
             tv = np.array([u[1], -u[0]])
@@ -2085,8 +2085,8 @@ class HeightfieldTerrain:
             return confined()
         n = len(full)
         # the longest free-surface segment (a clip through a vertex can also leave a tiny one).
-        # Edges on the line in a row count as one (since 2026-12-19: a vertex of the outline
-        # cut by the line split it, the span halved for a frame and the heap stood twice as high)
+        # Edges on the line in a row count as one: a vertex of the outline cut by
+        # the line would split it, halve the span for a frame and double the height of the heap
         edge_on = on & np.roll(on, -1)  # edge k -> k + 1 on the line
         if not edge_on.any():
             return confined()
@@ -2115,15 +2115,15 @@ class HeightfieldTerrain:
         a, b = full[k], full[(k + 1) % n]
         h = 2 * (target - a_full) / max(span, 1e-6)
         h_max = span / 2 * tan * 1.5
-        # rounded heap (not a single apex: the drawn crest was a sharp ridge, 2026-12-09)
+        # rounded heap (not a single apex, which is drawn as a sharp ridge)
         heap = np.insert(full, k + 1, rounded_heap_points(a, b, u, target - a_full, tan, h_max),
                          axis=0)
         # The heap gives way to the confined / overfull shape. Above h_max it cannot show the
-        # payload: the larger of the two (as before). A bucket narrower than its opening shows
+        # payload: the larger of the two. A bucket narrower than its opening shows
         # less: across the width a heap stands under shoulder ramps from the side plates
-        # (rendering.payload_heap, 1.5 tan), which hold a mean height of width / 4 x 1.5 tan;
-        # until 2026-12-19 its heap stood as a spike for a few frames, then jumped to the other
-        # shape at h_max. For such a bucket the heap blends into the other shape over
+        # (rendering.payload_heap, 1.5 tan), which hold a mean height of width / 4 x 1.5 tan:
+        # the heap alone would stand as a spike for a few frames, then jump to the other shape at
+        # h_max. So for such a bucket the heap blends into the other shape over
         # h_sw .. min((1 + HEAP_BLEND) h_sw, h_max) (`blend_fill`, smoothstep; both hold the
         # payload there): continuous in the pose and the volume, no hysteresis.
         h_sw = min(h_max, geom.width / 4 * tan * 1.5)
@@ -2362,11 +2362,10 @@ class HeightfieldTerrain:
         frame: a stalled drag is still a drag); before any (first ticks), no split. Rotation of
         the bucket (curl) is not taken into account: only the edge velocity is known.
 
-        Before 2026-12-16 every cut went into the bucket while it had room ("drive" backhoe and
-        "attitude" loader buckets alike): material that the back or the floor pushed (a backhoe
-        bucket moving out to the pile back first, its floor pressing into the pile while
-        penetrating; a loader bucket dragged backwards) was loaded as if it came in over the
-        edge. The "push" blade carries nothing and is not split."""
+        Without the split, material that the back or the floor pushes (a backhoe bucket moving out
+        to the pile back first, its floor pressing into the pile while penetrating; a loader bucket
+        dragged backwards) would be loaded as if it came in over the edge. The "push" blade carries
+        nothing and is not split."""
         R = pose.rotation
         v = R.T @ np.asarray(pose.velocity, float)
         speed = float(np.linalg.norm(v))
@@ -2481,7 +2480,7 @@ class HeightfieldTerrain:
         speed, falling; a blade lifted out at the end of a pass keeps `_push_ahead`) or more
         than 60 deg off its face normal (along its length): its cut goes around it / ahead of
         its end (`_shove`), not into the crescent in front of the edge (`_push_ahead`, which
-        assumes the edge across the motion; 2026-12-16). `velocity` is the low-passed one
+        assumes the edge across the motion). `velocity` is the low-passed one
         (`blade_v`): with the raw edge velocity the physical cad_dozer's contact jitter sent
         116 ticks, half of what it pushed (3.9 m3), sideways."""
         if geom.mode != "push" or velocity is None:
@@ -2586,9 +2585,8 @@ class HeightfieldTerrain:
         max(h, L - tan(repose) * dist), dist = distance from the segment, L solved for the
         exact volume (as `_push_ahead`). Repeated small spills build a ridge / cone.
 
-        Before 2026-12-08 the spill was spread evenly over a square under the edge: a flat
-        slab whose top stayed flat (relaxation only slopes its rim), drawn as a flat
-        rectangle on the ground at the dump."""
+        Spread evenly over a square under the edge, the spill would be a flat slab whose top
+        stays flat (relaxation only slopes its rim), drawn as a flat rectangle on the ground."""
         if volume <= 0:
             return
         a, b = np.asarray(a, float)[:2], np.asarray(b, float)[:2]
@@ -2675,9 +2673,9 @@ class HeightfieldTerrain:
         max_dh = tan * self.cell
         iso = self.relaxation == "isotropic"
         # whole grid: the cells a bucket occupies while its shell shoves (`shove_blocked`, set
-        # by interact) exchange no material either (since 2026-12-16; the berm it shoved out
-        # slumped back under a stalled bucket and was cut again, every relax). A full bucket's
-        # `blocked` is relax_local's only, as before: the pile slumping onto it is what a curl
+        # by interact) exchange no material either (the berm it shoved out would
+        # slump back under a stalled bucket and be cut again, every relax). A full bucket's
+        # `blocked` is relax_local's only: the pile slumping onto it is what a curl
         # heaps in (a wheel loader filled 8-19 % less with it kept here too)
         grid_blocked = None
         if window is None and blocked is None:

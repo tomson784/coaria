@@ -26,7 +26,7 @@ def test_classify_reports_of_each_runner():
     fleet = {"models": {"excavator": "cad_backhoe", "loader": "cad_wl"},
              "dynamic_layer": "rigid_pool", "cameras": ["ego_loader"]}
     assert vc.classify(fleet) == ("fleet_cad", "pool", "fast", True)
-    # a report of an earlier fleet run (its loader, the generated model, was removed)
+    # a fleet run whose loader is not a CAD model
     assert vc.classify({"models": {"loader": "old_loader"}, "particle_mode": {"patch": {"psize": 0.05}}}
                        )[:2] == ("fleet_legacy", "mpm_cut")
 

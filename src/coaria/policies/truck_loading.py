@@ -93,8 +93,7 @@ class LoadingParams:
     dig_heading: float = 0.0
     start_pose: tuple[float, float, float] = (0.0, 0.0, 0.0)  # rear axle x, y, yaw
     # dead-reckoning calibration: measured yaw change / kinematic model (tyre slip, understeer).
-    # 0.94 from a crushed-stone run of an earlier wheel-loader model (2026-12-04, sim ground
-    # truth; the per-turn values are not published)
+    # 0.94: from a crushed-stone run of the simulation
     yaw_rate_scale: float = 0.94
     truck_pose: tuple[float, float, float] = (3.0, -8.5, 0.0)
     truck: DumpTruckSpec = CAD_TRUCK  # frozen: shared default is safe

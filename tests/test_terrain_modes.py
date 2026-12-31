@@ -156,8 +156,8 @@ def _sweep(v, R=None, steps=150, dt=0.01, start=(6.0, 0.0), z_edge=0.7, mode="dr
 
 def test_drive_bucket_backed_into_the_pile_loads_nothing():
     """The outer shell pushing material (the bucket moving against its opening, i.e. with its
-    back / floor first) shoves it aside: nothing enters the bucket (2026-12-16; before, a
-    "drive" bucket loaded whatever it cut while it had room)."""
+    back / floor first) shoves it aside: nothing enters the bucket, also in the
+    "drive" mode with room left."""
     t, tot = _sweep((1.0, 0.0, 0.0))  # opening faces -x, the bucket moves +x
     assert tot["cut"] > 0.1
     assert t.payload_volume == 0.0 and tot["to_payload"] == 0.0
@@ -300,7 +300,7 @@ def test_sweep_direction_follows_motion_without_a_cut():
 def test_blade_pressed_down_puts_its_cut_on_both_sides():
     """A blade lowered straight into the ground: what it cuts goes around it (`_shove`), not
     only into the berm in front of the edge (`_push_ahead` assumes the edge across a horizontal
-    motion; 2026-12-16). Pushing forward still builds the berm ahead."""
+    motion). Pushing forward still builds the berm ahead."""
     t = _layer(depth=0.5, x0=0.0)
     h0 = t.height.copy()
     v0 = t.total_volume()

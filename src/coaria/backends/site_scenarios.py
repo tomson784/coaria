@@ -91,14 +91,10 @@ def build_scenario(machine: str, cycles: int = 3, **common):
         # sits 0.14 rad further in at q = 0 (105 vs 97 deg below the boom line), so the start
         # pose has the arm 0.15 rad further out. Drag speed: 0.5 x 2.2 = 1.1 m/s at the same
         # joint speeds would leave little margin, so 0.9 m/s (provisional demo values).
-        # The dump point is the scaled one (7.0 / 5.1 m). Until the upper structure's mass was
-        # redistributed (scripts/fix_backhoe20_mass.py) the front-heavy export needed it
-        # closer and lower (5.5 / 4.6 m): at 7.0 / 5.1 the physical machine rolled 1.3 deg
-        # during the swing; with the counterweight 0.03 deg. Not scaled, for the
-        # dynamic variant: the cuts are shallower (0.45 m + 0.2 m per pass, not 0.55 + 0.45),
-        # which keeps the dig reaction below what the tracks hold (with the scaled cuts the
-        # machine slid forward / tipped). Re-tried after the mass fix (2026-12-16): on
-        # coarse_rock the scaled cuts rolled it 2-10 deg (one run each; 99 m/s^2 landings,
+        # The dump point is the scaled one (7.0 / 5.1 m): the physical machine rolls 0.03 deg
+        # during the swing. Not scaled, for the dynamic variant: the cuts are shallower (0.45 m +
+        # 0.2 m per pass, not 0.55 + 0.45), which keeps the dig reaction below what the tracks
+        # hold. On coarse_rock the scaled cuts roll it 2-10 deg (one run each; 99 m/s^2 landings,
         # swing / boom at their limits for over 1,000 ticks), 0.5 + 0.3 m 6.7 deg; the carried
         # volume per cycle is the same with all of them (about 0.82 m3, the full bucket).
         k = 2.2

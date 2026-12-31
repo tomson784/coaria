@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Demo videos and comparisons for the assets/models machines (docs/manual.md §7.4).
-#   A: the current demos (outputs/videos/current) again with the new models
-#   B: the new models under the same settings as earlier runs: material, render quality, camera
-#      count (the generated loader / truck they were compared with were removed on 2026-12-19)
+#   A: the current demos (outputs/videos/current) again with the CAD models
+#   B: the CAD models over materials, render qualities and camera counts
 # One run at a time (heavy rendering); a line per run in $OUT/matrix.log.
 #   bash scripts/run_cad_matrix.sh [A|B|all]
 set -u

@@ -275,7 +275,7 @@ def test_surface_proxy_covers_the_footprint(ps, k):
 
 def test_bucket_fill_lattice_margin_default():
     """Default margin: the plate thickness + psize / 4, every slot centre clear of the plate
-    slabs (with psize / 2 the outer rows started inside the plates, 2026-12-18)."""
+    slabs (with psize / 2 the outer rows would start inside the plates)."""
     geom = _bucket()
     assert np.array_equal(bucket_fill_lattice(geom, 0.05), bucket_fill_lattice(geom, 0.05, 0.0625))
     lat = bucket_fill_lattice(geom, 0.2)

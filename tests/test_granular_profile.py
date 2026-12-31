@@ -125,7 +125,7 @@ def test_mpm_substeps_follow_the_grid():
 
 
 def test_raised_substeps_warn_once_with_both_values():
-    # user decision 2-c (2026-12-09): the raise is kept, but never silent
+    # the raise is applied, but never silent
     import warnings
     with pytest.warns(SubstepsRaisedWarning, match="requested 2 to 5") as rec:
         assert resolve_mpm_substeps(0.01, 10.0, 2, "test_once") == 5

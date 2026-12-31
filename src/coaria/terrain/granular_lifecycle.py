@@ -5,7 +5,7 @@ The wheel loader (`genesis_wl`) and the site machines (`genesis_site`, particle 
 - `PatchTrigger` / `PatchLifecycle`: when to turn the patch region into particles and when to
   hand them back to T0. The decision only; the caller performs it (`GenesisParticlePatch`
   `activate` / `release`). The `edge_in_region` rule is the one of the wheel loader
-  (`genesis_wl._granular_tick` before this module): activate when the tool point enters the
+  (`genesis_wl._granular_tick`): activate when the tool point enters the
   region with the gate open (no T0 payload, material in the region), release when it leaves the
   region after having entered it or rises above the ceiling, then wait `cooldown_s`.
 - `classify_none`: classifier for tools that carry nothing (dozer blade): every particle goes to
@@ -313,7 +313,7 @@ class CutFeeder:
         `terrain.last_cut`. The capacity is the T0 one (`terrain.last_capacity`); for a geometry
         whose plates have their own lip (`plate_lip_xz`: the backhoe buckets) it is bounded by
         `plate_hold_volume`, and spawn positions past the lattice are moved inside the plates
-        (`clamp_into_plates`, 2026-12-19). Other tools (cad_wl, ...) are unchanged. Returns the
+        (`clamp_into_plates`); those of other tools (cad_wl, ...) are not. Returns the
         volume taken: spawned * psize^3 (exact), plus with the carry (class doc) the remainder
         put back onto the cut cells."""
         terrain = self._terrain
@@ -389,11 +389,11 @@ def blade_hold_behind(geom: Any, behind: float = 0.05) -> float:
     envelope `profile_xz`, or of the face if that lies further back; cad_dozer 0.32 m, so
     0.37 m). The particles in the hollow of the face lie over the ground behind the edge
     (up to 0.185 m on cad_dozer); when the blade is raised they drop and spread back under
-    it. With the band ending just behind the face (0.235 m, 2026-12-19) the first ones that
-    passed it merged into their T0 cell, which buried (centre below the T0 surface) the held
-    0.05 m particles sharing that 0.1 m cell; the merges ran forward through the whole
-    windrow at the raise (~10.4 s instead of the reverse, ~12.6 s) and the still armed
-    feeder converted the merged material again (converted 2.6 -> 5.0 m^3). Under the blade
+    it. With a band that ends just behind the face (0.235 m) the first ones that pass it
+    merge into their T0 cell, which buries (centre below the T0 surface) the held 0.05 m
+    particles sharing that 0.1 m cell; the merges run forward through the whole windrow at
+    the raise (~10.4 s instead of the reverse, ~12.6 s) and the still armed feeder converts
+    the merged material again (converted 5.0 instead of 2.6 m^3). Under the blade
     nothing is left behind: the particles it passes over leave the band behind its back.
     Without a face (the provisional chord proxy lies in front of the edge): `behind`."""
     face = getattr(geom, "blade_face_xz", None)

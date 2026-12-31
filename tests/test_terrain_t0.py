@@ -202,8 +202,8 @@ def test_confined_capacity_exceeds_free_capacity_inside_pile():
 
 @pytest.mark.parametrize("material", ["soil", "coarse_rock"])
 def test_pushing_into_pile_does_not_grow_columns(material):
-    """Regression: surplus pushed ahead of a full bucket used to pile up as a vertical column
-    (peak +0.7..0.9 m, slopes above repose) because it was dumped in a box and relaxed slowly."""
+    """Surplus pushed ahead of a full bucket does not pile up as a vertical column (dumped in a
+    box and relaxed slowly it would: peak +0.7..0.9 m, slopes above repose)."""
     t = _terrain(material)
     peak0 = t.height.max()
     v0 = t.total_volume()

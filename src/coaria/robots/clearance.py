@@ -28,8 +28,7 @@ floor, the bed floor is its top), tailgate, front guard, two side boards (with r
 with `floor` the bed floor plate of the physical truck (`dump_truck.bed_collision_boxes`; the
 monitor uses it, the planner does not), in the truck frame (origin on the ground under the bed
 centre, x to the cab). The walls are the same boxes as the physical truck's hollow bed
-(`dump_truck.truck_collision_boxes`, since 2026-12-16; before it the physics bed was one solid
-box floor to rim and the monitor added a "bed_solid" part for it).
+(`dump_truck.truck_collision_boxes`).
 
 Penetration depth (`obb_depth`): separating-axis test of two oriented boxes over the 15 axes;
 the depth is the smallest overlap over the axes, i.e. how far one box must move to separate

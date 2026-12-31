@@ -341,7 +341,7 @@ def test_container_hides_private_files():
             if re.search(r"^wheel_loader$|^local($|_)|\.xacro$|local_models\.toml", p.name,
                          re.IGNORECASE)]
     assert hits == []
-    # review fix: the gitignored configs/local (local manifest, local profiles) is a tmpfs
+    # the gitignored configs/local (local manifest, local profiles) is a tmpfs
     assert {p.name for p in (root / "configs" / "local").iterdir()} <= {".gitignore"}
 
 
@@ -368,7 +368,7 @@ def test_container_private_models_mount_is_read_only():
 
 def test_truck_loading_bridge_default_model_matches_the_nodes():
     """--scenario truck_loading without --model simulates cad_wl, the planner/tracker default;
-    the other scenarios too (the bridge default since 2026-12-19); an explicit model is kept."""
+    the other scenarios too (the bridge default); an explicit model is kept."""
     from coaria.adapters.ros2.config import config_from_mapping
     assert config_from_mapping({"scenario": "truck_loading"}).model == "cad_wl"
     assert config_from_mapping({"scenario": "truck_loading", "model": None}).model == "cad_wl"

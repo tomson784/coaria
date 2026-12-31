@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ROS 2 SIM bridge latency mini-benchmark (P0-07 B05/B06/B08/B09 style).
+"""ROS 2 SIM bridge latency mini-benchmark.
 
 Measures command publish -> first feedback that reports the command as accepted
 (`last_sequence == seq`), on the host monotonic clock of the client process. Each case runs the

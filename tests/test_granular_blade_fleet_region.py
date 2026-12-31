@@ -1,4 +1,4 @@
-"""Two particle combinations added 2026-12-09: the dozer blade with the
+"""Two particle combinations: the dozer blade with the
 hybrid "cut" scheme (`BladeFeeder`) and the fleet with the "region" scheme. No Genesis: the
 particle entity is NumPy arrays (tests/test_granular_hybrid.py)."""
 from __future__ import annotations
@@ -130,12 +130,11 @@ def test_blade_feeder_with_the_t0_push_keeps_the_ledger():
 
 
 def test_blade_hold_band_reaches_under_the_blade_with_the_face_proxy():
-    """2026-12-20 (cad_dozer `cut`, 0.05 m particles): with the proxy on the drawn face the
-    hold band behind the edge ended 5 cm behind the face (0.235 m). When the blade was raised,
-    particles dropped from the hollow of the face and spread back under it; those past the
-    band merged into their 0.1 m T0 cell and buried the held particles in the same cell
-    (centre below the raised T0 surface), which merged next, and so on through the windrow.
-    The band now reaches under the whole blade (`blade_hold_behind`: behind + its depth)."""
+    """The hold band reaches under the whole blade (`blade_hold_behind`: behind + its depth).
+    With a band ending 5 cm behind the drawn face (0.235 m; cad_dozer `cut`, 0.05 m particles)
+    particles that drop from the hollow of a raised blade and spread back under it leave the
+    band, merge into their 0.1 m T0 cell and bury the held particles in the same cell (centre
+    below the raised T0 surface), which merge next, and so on through the windrow."""
     from dataclasses import replace
 
     from coaria.terrain.granular_lifecycle import blade_hold_behind

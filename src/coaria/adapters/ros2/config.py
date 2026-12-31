@@ -520,9 +520,9 @@ def config_from_mapping(values: Mapping[str, object]) -> BridgeConfig:
     """Build a config from CLI-like string values (unknown keys rejected). The old key
     `rock_pool` is accepted for `grain_pool`, and `site_motion` and `site_dynamics` (old value
     "physical") for `motion` (deprecated, more than one given = ValueError; a None value counts
-    as not given; as before, the old keys apply to the site machines only: ignored for the
+    as not given; the old keys apply to the site machines only: ignored for the
     wheel loader with a note); `render_mode` "async" is the old name of "auto" (BridgeConfig
-    maps it with a DeprecationWarning, S6)."""
+    maps it with a DeprecationWarning)."""
     values = take_renamed(values, "grain_pool", "rock_pool", "bridge config")
     values = {k: v for k, v in values.items()
               if not (v is None and k in ("motion", "site_motion", "site_dynamics"))}

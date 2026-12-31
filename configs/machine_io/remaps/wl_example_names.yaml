@@ -1,4 +1,4 @@
-# PROVISIONAL EXAMPLE (S8, docs/machine_io.md §7.3). An example layout that
+# PROVISIONAL EXAMPLE (docs/machine_io.md §7.3). An example layout that
 # shows how to map COARIA's bridge topics onto the topic names of a real machine's stack. The
 # target names below are generic, conventional names chosen by COARIA; they are NOT the names
 # of any real machine or integrator. For your own stack, write your own table (new id, or a

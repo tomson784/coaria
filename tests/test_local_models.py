@@ -140,7 +140,7 @@ def test_bad_manifest_raises(tmp_path, body, match):
 
 
 def test_broken_entries_do_not_break_public_models(monkeypatch, tmp_path):
-    """Review fix: a broken entry is dropped with a warning by local_model / available /
+    """A broken entry is dropped with a warning by local_model / available /
     coaria.private_models (strict load still raises); public models never read the manifest."""
     import coaria.private_models as pm
     d = tmp_path / "d"
@@ -266,9 +266,9 @@ def _tracked_text():
 
 
 # (length, SHA-256 of the casefolded name) of every private wheel-loader name prefix, the private
-# description folder and the removed earlier site machines. Only digests are kept, so this file does
-# not spell the names out. Real-world model names are not listed here in any form (short names are
-# easy to recover from a digest); the owner checks those with an untracked local script.
+# description folder and other machine names that may not appear. Only digests are kept, so this
+# file does not spell the names out. Real-world model names are not listed here in any form (short
+# names are easy to recover from a digest); the owner checks those with an untracked local script.
 _FORBIDDEN_DIGESTS = {
     (8, "430c46a7a764aa0488551f145517317ef2b21f43047b4d04bca806b64b2654f0"),
     (14, "58de58c4f9adb6391d332fab01bb2ef4ec5c9b455572b93bd0a20019f0c6acbd"),
@@ -282,8 +282,8 @@ _FORBIDDEN_DIGESTS = {
 
 
 def test_tracked_files_name_no_private_or_removed_model():
-    """OSS hygiene: no tracked file names a private wheel loader, its description folder or a
-    removed earlier site machine, in any casing. Every substring of the needle lengths inside each
+    """OSS hygiene: no tracked file names a private wheel loader, its description folder or another
+    machine of the list above, in any casing. Every substring of the needle lengths inside each
     [a-z0-9_] token is hashed and compared with the digests above. Unrelated identifiers that
     merely start with legacy_ are fine (they hash differently)."""
     lengths = sorted({n for n, _ in _FORBIDDEN_DIGESTS})

@@ -68,9 +68,7 @@ motion_label = { kinematic = "バックホウ・ホイールローダーは運�
 motion_label_en = { kinematic = "excavator and wheel loader kinematic, dump trucks dynamic" }
 cell = 0.2                   # the scene's default T0 grid cell size (m); see [variants.cell01]
 
-# Only the assets/models (CAD) machines are recorded (decision of 2026-12-09). The generated
-# wheel loaders and dump truck were removed from the tree on 2026-12-19, the earlier local site
-# machines (legacy_*) and the fleet "legacy" set on 2026-12-17.
+# Only the assets/models (CAD) machines are recorded.
 [machines]
 # Labels name the machine only: every CAD machine has both motion models, shown in the tables'
 # own motion model column (a label suffix such as "（運動学）" read as "kinematic only").
@@ -82,8 +80,7 @@ cad_dozer = { script = "site", label = "ブルドーザー cad_dozer", granular_
 cad_truck = { script = "site", label = "ダンプ cad_truck", granular_scene = "dump" }
 fleet_cad = { script = "fleet", label = "複数台（cad_backhoe＋cad_wl＋cad_truck 2 台）", models = "cad" }
 
-# PBD (liquid) is not a demo method any more (the user's decision, 2026-12-09); the code path
-# `--granular pbd` stays.
+# PBD (liquid) is not a demo method; `--granular pbd` itself works.
 # Soil methods: extra arguments per scene, as in docs/granular_entities.md §4 / §6 ({machine} and
 # the machine's vars are filled in). A scene that is missing is not offered (see
 # [[unsupported]] for the reason shown in the tables).
@@ -176,7 +173,7 @@ args = ["--telemetry"]
 match = { telemetry = true }
 machines = ["@fleet"]
 
-# T0 heightfield cell (`--cell`, 2026-12-11): the same scene on a 0.1 / 0.2 / 0.3 m grid. The
+# T0 heightfield cell (`--cell`): the same scene on a 0.1 / 0.2 / 0.3 m grid. The
 # scene defaults are 0.1 m (dig, truck loading, site) and 0.2 m (fleet); the cell is always
 # given explicitly so the three columns are comparable. Runs are matched by report["cell"]
 # (runs before the option have no key and match none of them).
@@ -251,8 +248,8 @@ reason = "描画が遅いので、まだ録画していない"
 # (motion model x particles).
 # the dynamic cad_truck, cad_backhoe and cad_dozer (site; cad_backhoe20
 # likewise) and the dynamic fleet (CAD models) exist.
-# The non-default motion model with the MPM methods: no rule at present (the only machines
-# without a dynamic variant, the earlier local site machines, were removed on 2026-12-17).
+# The non-default motion model with the MPM methods: no rule at present (every
+# machine has a dynamic variant).
 
 # Cells. A matrix is the product of its lists, minus the unsupported pairs. `ego = true` adds
 # the forward-facing ego camera (the view a VLA policy would get) to the scene's cameras, so one run

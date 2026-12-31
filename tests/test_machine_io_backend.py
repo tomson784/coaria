@@ -185,7 +185,7 @@ def test_tick_must_be_10ms():
 
 
 def test_raw_outputs_are_not_truth():
-    """Review fix: RAW outputs pass through the output models (latency, noise, quantum)."""
+    """RAW outputs pass through the output models (latency, noise, quantum)."""
     p, _s, b = make("wl_joint_rate_example")
     _pi, _si, ideal = make_idealised("wl_joint_rate_example")
     kw = {"travel_speed": 1.0, "articulation_rate": 0.2, "boom_rate": 0.1}

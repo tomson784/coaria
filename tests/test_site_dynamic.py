@@ -24,7 +24,7 @@ from coaria.backends.site_scenarios import build_scenario
 from coaria.robots.dump_truck import CAD_TRUCK, TippingBed, truck_urdf
 
 
-# ---------------------------------------------------------------- terrain reaction (P6)
+# ---------------------------------------------------------------- terrain reaction
 def test_reaction_never_pushes_a_standing_machine():
     f = dissipative_reaction(np.array([-5e5, 2e5, -3e4]), np.zeros(3), 1e4, 0.01, 1e6)
     assert f[0] == 0.0 and f[1] == 0.0 and f[2] == -3e4

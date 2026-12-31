@@ -110,7 +110,7 @@ def test_cad_backhoe_bucket_plates():
     (a, b), = tp.skipped
     ends = np.array([a, b])
     # the opening of the plates: the tooth tips -> the plate lip below the top plate's front
-    # edge (2026-12-19; lip_xz is on the side plates above it)
+    # edge (lip_xz is on the side plates above it)
     edge, lip = g.plate_mouth_xz
     assert min(np.hypot(*(ends - edge).T)) < 0.01
     assert min(np.hypot(*(ends - lip).T)) < 0.01
@@ -264,7 +264,7 @@ def test_extrapolate_pose_repeats_the_last_twist():
 
 
 def test_blade_face_plates_stay_behind_the_face():
-    """`blade_face_plates` (2026-12-19): a concave moldboard face (bowed back 0.2 m),
+    """`blade_face_plates`: a concave moldboard face (bowed back 0.2 m),
     simplified to within `tol` and covered by overlapping plates. Above the cutting edge no
     moldboard point lies more than `tol` in front of the face polyline, and each is at most
     about the thickness (+ the chord sag) behind it; the lowest plate reaches t/2 below the
@@ -301,8 +301,8 @@ def test_blade_face_plates_stay_behind_the_face():
 
 def test_cad_dozer_blade_proxy_on_the_drawn_face():
     """cad_dozer: `blade_face_xz` follows the drawn moldboard face (mesh sections), so the
-    particle proxy no longer lies up to 0.13 m in front of it at mid height (the 2 chords
-    bowed back by 6 cm), nor 0.3 m further with its end plates; the T0 side is unchanged."""
+    particle proxy lies neither up to 0.13 m in front of it at mid height (as 2 chords bowed
+    back by 6 cm would) nor 0.3 m further with its end plates; the T0 side has its own shape."""
     from coaria.robots.cad_models import CAD_MODELS
     if not CAD_MODELS["cad_dozer"].available():
         pytest.skip("cad_dozer assets not available")
@@ -328,7 +328,7 @@ def test_cad_dozer_blade_proxy_on_the_drawn_face():
         assert (C[up, 0] - np.interp(C[up, 1], face[o, 1], face[o, 0])).max() < 0.035
     for p in tp.by_name("end_"):  # within the drawn end plates (x 0.06 .. 0.32)
         assert np.asarray(p.poly_xz)[:, 0].max() <= 0.32 + 1e-6
-    # the hold band reaches under the whole blade (T0 envelope x 0 .. 0.32), 2026-12-20
+    # the hold band reaches under the whole blade (T0 envelope x 0 .. 0.32)
     assert blade_hold_behind(g) == pytest.approx(0.05 + g.edge_xz[0]
                                                  - min(face[:, 0].min(),
                                                        np.asarray(g.profile_xz)[:, 0].min()))

@@ -163,9 +163,9 @@ def test_reconnect_reset_and_prepare_reproduce_the_first_dig_with_the_grain_pool
     """Rigid grain pool on (the default): a second episode on the same backend, after
     disconnect / connect, and a third after reset with prepare_next_tick between the steps (as
     the lockstep ROS 2 bridge does), give bit-identical machine commands and pool state.
-    Before the fixes (2026-12-09) the pool's spawn-rate remainder (0.2 grain) survived the
-    reset, and the grains spawned by a prepared tick were written to the solver before the
-    command: both moved the curl switch 4.80 -> 4.82 s (the ROS 2 lockstep-vs-direct tests)."""
+    Two things would break this: the pool's spawn-rate remainder (0.2 grain) surviving the
+    reset, and the grains spawned by a prepared tick being written to the solver before the
+    command. Either moves the curl switch 4.80 -> 4.82 s (the ROS 2 lockstep-vs-direct tests)."""
     from coaria.control import TargetTracker, observation_from_feedback
     be = GenesisWheelLoaderBackend(GenesisWLConfig(model="cad_wl", material="soil",
                                                    control_mode="machine"))

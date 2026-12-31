@@ -172,7 +172,7 @@ def cad_site():
 
 
 def test_site_warns_on_raised_substeps(cad_site):
-    # user decision 2-c (2026-12-09): --granular-substeps 2 at grid 10 still runs 5, not silently
+    # --granular-substeps 2 at grid 10 still runs 5, not silently
     from coaria.backends.genesis_site import SiteSimulator
     from coaria.backends.site_scenarios import build_scenario
     from coaria.terrain.granular_profile import SubstepsRaisedWarning

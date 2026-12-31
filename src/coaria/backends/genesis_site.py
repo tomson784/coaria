@@ -478,7 +478,7 @@ class SiteSimulator:
         if c.granular not in SITE_GRANULAR_KINDS:
             if c.granular == "pbd":
                 raise ValueError("granular='pbd' is not offered for the site machines: MPM only "
-                                 "(decision 2026-12-08; PBD.Liquid holds nothing: bucket 0, bed "
+                                 "(PBD.Liquid holds nothing: bucket 0, bed "
                                  "spills 34 %, docs/granular_entities.md). The wheel loader keeps "
                                  "its PBD version (scripts/run_dig.py).")
             raise ValueError(f"granular must be one of {SITE_GRANULAR_KINDS} for the site "

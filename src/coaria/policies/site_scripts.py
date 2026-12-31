@@ -728,6 +728,6 @@ class DumpTruckLoadPolicy(_Phased):
         return SiteDriveCommand()
 
 
-# Contract 0.4.0 renames (S2): the old names still import, with a DeprecationWarning.
+# Contract 0.4.0 renames: the old names still import, with a DeprecationWarning.
 __getattr__ = module_aliases(globals(), {"CarrierScenario": "DumpTruckScenario",
                                          "CarrierLoadPolicy": "DumpTruckLoadPolicy"})

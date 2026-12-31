@@ -1,4 +1,4 @@
-"""Figures for docs/extending/*.md (C20-C22). CPU only, no Genesis.
+"""Figures for docs/extending/*.md. CPU only, no Genesis.
 
     env -u PYTHONPATH PYTHONPATH=src .venv/bin/python scripts/docs_figures/extending.py
 
@@ -19,7 +19,7 @@ from _style import IMAGES, INK2, ROOT, SCRATCH, C, plt, save
 DOC = "extending"
 
 
-# ---------------------------------------------------------------------------- C20
+# ---------------------------------------------------------------------------- materials
 def fig_materials():
     from coaria.policies.wheel_loader_dig import DigParams
     from coaria.robots.kinematics import URDFKinematics

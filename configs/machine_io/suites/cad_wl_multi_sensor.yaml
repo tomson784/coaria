@@ -1,4 +1,4 @@
-# PROVISIONAL EXAMPLE (S8, docs/machine_io.md §7.3). NOT machine data and
+# PROVISIONAL EXAMPLE (docs/machine_io.md §7.3). NOT machine data and
 # not a real sensor installation: a generic multi-sensor example SET as far as COARIA has
 # models (2 GNSS front / rear, 3 IMU front body / rear body / cab, steering (articulation)
 # encoder; a strain sensor declared only, not simulated), on the public CAD wheel loader cad_wl. Camera and

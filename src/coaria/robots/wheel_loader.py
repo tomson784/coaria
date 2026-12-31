@@ -156,8 +156,7 @@ def strip_sensor_collisions(urdf: str) -> str:
 
     Genesis merges fixed links into their parent; a bucket IMU box below the bucket pin can then
     stick out below the bucket shell in the dig pose, land on the ground plane and prop the front
-    tyres off the ground (seen with an earlier wheel-loader model; the measured values are not
-    published). Visuals are kept.
+    tyres off the ground. Visuals are kept.
     """
     for name in re.findall(r'<link name="([^"]+)"', urdf):
         if SENSOR_LINK.search(name):
@@ -219,22 +218,21 @@ def _cad_specs() -> dict[str, WheelLoaderSpec]:
     hull = convex_hull_2d(sel[:, [0, 2]])
     width = float(np.ptp(v[:, 1])) - 0.2
     # shell outline: the shell near the side plates (|y| > 1 m) has no brackets behind the
-    # back wall; the hull above reaches about 0.3 m behind it (x -0.12). The payload drawn
-    # there stuck out behind the bucket (2026-12-08), and so did the particles held by
-    # collision plates built on the hull (2026-12-18): both use the shell now. T0 ledger
-    # unchanged (hull above).
+    # back wall; the hull above reaches about 0.3 m behind it (x -0.12). A payload drawn
+    # there would stick out behind the bucket, and so would the particles held by collision
+    # plates built on the hull: both use the shell. The T0 ledger uses the hull above.
     shell = convex_hull_2d(v[np.abs(v[:, 1]) > 1.0][:, [0, 2]])
     from coaria.robots.bucket_outline import tool_inner_outline
     inner = tool_inner_outline(mesh_dir(m) / "bucket_visual.stl", shell, (1.70, -0.43),
                                (0.59, 0.90), width / 2)
     # collision plates: the curved back wall and the heel between the side plates lie 5-9 cm
-    # inside the shell, and particles held by plates on the shell were drawn through them
-    # (2026-12-18); the plates' inner faces go on the mid-width inner outline instead
+    # inside the shell, and particles held by plates on the shell would be drawn through
+    # them: the plates' inner faces go on the mid-width inner outline
     plates = plate_outline_on_inner(inner, shell, (1.70, -0.43), (0.59, 0.90)) if inner is not None else None
     bucket = BucketGeometry(tuple(map(tuple, hull)), (1.70, -0.43), (0.59, 0.90), width,
                             shell_profile_xz=tuple(map(tuple, shell)), inner_profile_xz=inner,
                             plate_outline_xz=plates)
-    # scripts/calibrate_dig_boom.py cad_wl (2026-12-06; rechecked 2026-12-07 with the suspension)
+    # scripts/calibrate_dig_boom.py cad_wl (with the suspension)
     spec = WheelLoaderSpec(
         "cad_wl", "", wheel_radius=0.8, spawn_height=0.82, bucket=bucket,
         steer_joint=CAD_WL_JOINTS["steer"], boom_joint=CAD_WL_JOINTS["boom"],

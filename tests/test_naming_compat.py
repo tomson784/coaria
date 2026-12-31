@@ -343,7 +343,7 @@ def test_s4_flag_table():
     assert cc.canonical_argv(["--dynamics=kinematic"]) == ["--motion=kinematic"]
     assert cc.canonical_argv(["--dynamics=physical"]) == ["--motion=dynamic"]
     assert cc.canonical_argv(["--motion", "dynamic"]) == ["--motion", "dynamic"]
-    # machines as peers: --site-motion (and its S4 old spelling --site-dynamics) -> --motion
+    # machines as peers: --site-motion (and its older spelling --site-dynamics) -> --motion
     assert cc.canonical_argv(["--site-dynamics", "physical"]) == ["--motion", "dynamic"]
     assert cc.canonical_argv(["--site-motion", "dynamic"]) == ["--motion", "dynamic"]
     assert cc.canonical_argv(["--site-motion=kinematic"]) == ["--motion=kinematic"]
@@ -529,7 +529,7 @@ def test_s4_bench_site_motion_args(capsys):
 
 
 def _glossary(path):
-    """Rows of the glossary section of docs/interface_contract(.ja).md (S7)."""
+    """Rows of the glossary section of docs/interface_contract(.ja).md."""
     from pathlib import Path
     text = (Path(__file__).resolve().parents[1] / "docs" / path).read_text(encoding="utf-8")
     head = "## Glossary" if path.endswith(".md") and not path.endswith(".ja.md") else "## 用語集"
