@@ -107,14 +107,14 @@ def add_quarry_collision(scene, center, seed: int = 0,
 # ---------------------------------------------------------------------------- fleet
 @render_fields()  # renderer + render_quality, old presets photo / raytrace
 @renamed_fields(**GRAIN_POOL_FIELDS,  # old rock_* names
-                dynamics=("motion", LEGACY_MOTION))  # old dynamics="physical" (S4)
+                dynamics=("motion", LEGACY_MOTION))  # old dynamics="physical"
 @dataclass
 class FleetConfig:
     material: str = "crushed_stone"
     terrain_origin: tuple[float, float] = (-12.0, -44.0)
     terrain_size: tuple[float, float] = (36.0, 54.0)
-    # T0 grid (m). 0.2 since 2026-12-11 (was 0.1): RTF of the 4-camera CAD run 0.74 -> 0.85
-    # (fewer terrain cells to dig / relax / draw); the dig and the drawn terrain are coarser.
+    # T0 grid (m). With 0.1 the dig and the drawn terrain are finer, but there are more
+    # cells to dig / relax / draw: RTF of the 4-camera CAD run 0.74 instead of 0.85.
     cell: float = 0.2
     physics_hz: int = 100
     control_hz: int = 20
@@ -209,15 +209,15 @@ TRUCK_B_PARK = (3.0, LOADER_Y - 10.0, 0.0)  # as truck_scenario.TRUCK_POSE
 # excavator group per excavator model: pile, truck A bed centre, dump radius / height and
 # azimuths along the bed, start joints, scenario size (cad_backhoe: mini excavator class)
 EXCAVATOR_GROUPS = {
-    # truck A heads -x (yaw pi, 2026-12-16): with the cab towards +x (yaw 0) its cab (top 3.45 m)
-    # and front guard (2.67 m) stood in the swing sweep next to the pile, at about 3.6 m from the
-    # swing axis, where this machine cannot lift its bucket above them (bucket pin at most about
-    # 3.0 m high at that reach); turned round, the swing passes over the tailgate / side board
-    # (rim 1.87 m) and the cab is on the far side (docs/contacts.md). It backs
+    # truck A heads -x (yaw pi): with the cab towards +x (yaw 0) its cab (top 3.45 m) and front
+    # guard (2.67 m) would stand in the swing sweep next to the pile, at about 3.6 m from the swing
+    # axis, where this machine cannot lift its bucket above them (bucket pin at most about 3.0 m
+    # high at that reach); turned round, the swing passes over the tailgate / side board (rim 1.87
+    # m) and the cab is on the far side (docs/contacts.md). It backs
     # in from -x ("reverse_in", as trucks are loaded on site) and leaves forward to -x: a forward
     # approach from +x would drive through the edge of EXC_PILE (up to 0.9 m of T0 heap under
     # its inner wheels). "clearance": the planner keeps the work links clear of truck A of the
-    # site plan (ExcavatorScenario.truck); groups without it keep the earlier cycle.
+    # site plan (ExcavatorScenario.truck); groups without it do not plan around the truck.
     # "follow_a": the follow_a camera offsets in the truck frame for this heading (the same
     # world view of the parked truck as the default offsets give at yaw 0).
     "cad_backhoe": {"pile": Pile((3.6, 0.0), 2.0, 1.1, 0.5), "park": (0.3, 3.55, math.pi),
@@ -809,7 +809,7 @@ def default_region_patch(cfg: FleetConfig, machine: str, budget: int, psize: flo
         hy = sc.dig_r0 * float(np.sin(max(abs(a) for a in sc.dig_azimuths))) + w / 2 + 0.3
         # the edge trails the bucket pin by up to about 1 m (cad_backhoe, size 0.55) at the end
         # of the drag: the patch reaches 2 m x size behind dig_r1, so it is left only by the
-        # swing (a first run with dig_r1 - 0.4 m released it mid-drag, 2026-12-09)
+        # swing (with dig_r1 - 0.4 m it would be released mid-drag)
         x0, y0, y1, x1 = sc.dig_r1 - 2.0 * sc.size, -hy, hy, sc.dig_r0 + 1.3
     elif machine == "loader":
         toe = LOADER_PILE.center[0] - LOADER_PILE.radius

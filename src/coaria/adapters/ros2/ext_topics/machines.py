@@ -405,8 +405,8 @@ class WheelLoaderAdapter:
         qn = self._native_q()
         self._qd = {k: (qn[k] - q[k]) / dt for k in qn}
         v = self._fb("vehicle_speed")
-        # rear body yaw rate incl. the articulation rate term (without it the heading drifts by
-        # about 0.3 rad on a 90 deg turn of the generated loader, since removed; e2e run 2026-12-07)
+        # rear body yaw rate incl. the articulation rate term (without it the heading drifts
+        # on a turn)
         w = articulated_yaw_rate(v, qn["articulation"], self._qd["articulation"], self.l_front,
                                  self.l_rear)
         self.odom.update(v, w, dt)

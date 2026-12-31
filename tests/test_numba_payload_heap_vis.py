@@ -55,7 +55,7 @@ def test_width_heap_matches(tan):
         b = ph._width_heap_nb(excess, y, 1.3, tan)
         np.testing.assert_allclose(b, a, rtol=1e-9, atol=1e-9)
         # the per-column volume (trapezoid mean) is kept, up to RAMP_FILL x what the shoulder
-        # ramps hold (2026-12-19: clipped, not scaled into a tent)
+        # ramps hold (clipped, not scaled into a tent)
         ramp = 1.5 * tan * (1.3 - np.abs(y))
         want = ph._clip_to_ramps(excess, ramp, w)
         np.testing.assert_allclose(b @ w, want, rtol=1e-9, atol=1e-12)

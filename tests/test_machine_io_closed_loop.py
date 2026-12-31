@@ -112,9 +112,9 @@ def test_stale_intent_expires_into_hold():
 
 @pytest.mark.parametrize("outage_s", [(10.0, 16.0), (10.0, 25.0)])
 def test_gnss_outage_dead_reckoning(outage_s):
-    """Review fix: dead reckoning carried forward step by step, bounded buffers. Measured on
+    """Dead reckoning is carried forward step by step, with bounded buffers. Measured on
     the Mock (2026-12-07, seed 0): max error 0.150 m for a 6 s outage at 10 s, 0.201 m for
-    15 s (before the fix 0.45 m for 6 s, with a jump when the buffer ran out)."""
+    15 s."""
     from coaria.machine_io.files import _read_yaml, bind, find_suite, suite_from_mapping
     p, _ = load_bound("wl_ecu_example")
     d = _read_yaml(find_suite("wl_full_example"))

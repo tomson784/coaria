@@ -68,8 +68,8 @@ def test_grain_volume_and_mass_per_material():
         np.testing.assert_allclose(rigid, vol * mat.density, rtol=1e-12)
 
 
-def test_coarse_rock_pool_draws_are_bit_identical_to_main():
-    """Same radii / shades / bulk volumes as the earlier GrainPool (main of 2026-12-09)."""
+def test_coarse_rock_pool_draws_are_fixed():
+    """Same radii / shades / bulk volumes for a given seed, as fixed values."""
     from coaria.backends.genesis_wl import grain_pool_draws
     mat = MATERIALS["coarse_rock"]
     for seed, n in ((0, 60), (3, 24)):

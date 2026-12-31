@@ -8,11 +8,9 @@ sampled in columns along gravity and the top surface is shaped across the width:
 
 - the part above the bucket profile (the heap over the side plates) is a loaf across the
   width (flat crest, shoulders down to the side plates at most 1.5 x the repose slope, the
-  volume kept), close to the ledger's ridge of constant height (before 2026-12-09 the heap
-  stood about twice as high in the middle and drew a pyramid); a column holding more than
+  volume kept), close to the ledger's ridge of constant height; a column holding more than
   those shoulders is clipped to RAMP_FILL of what they hold, so in such frames the drawn
-  volume is below the ledger (before 2026-12-19 the shoulders were scaled into a tent: a
-  spike in a narrow excavator bucket),
+  volume is below the ledger,
 - the free surface gets a slight crown and a smooth noise (amplitude from the material,
   e.g. the rock size), tapered to zero at the side plates and where the top follows a wall,
 - the bottom follows the polygon (hidden inside the bucket shell).
@@ -20,7 +18,7 @@ sampled in columns along gravity and the top surface is shaped across the width:
 ``coaria.backends.scene_assets.heap_mesh`` turns the result into a mesh, and
 ``surface_points`` places display rocks on the visible top.
 
-Kernel (2026-12-17): numba (`@njit(cache=True)`, serial) for the per-column parts (column
+Kernel: numba (`@njit(cache=True)`, serial) for the per-column parts (column
 extents, wall distance, loaf-height bisection) when numba can be imported (numba==0.68.1, `sim`
 extra; imported lazily, only here), else NumPy. The noise stays NumPy (its vectorised sin was
 about as fast as a scalar numba loop). `COARIA_PAYLOAD_HEAP_KERNEL=numpy` forces NumPy. The two
@@ -102,7 +100,7 @@ def _trap_weights(n: int) -> np.ndarray:
 
 
 # Fraction of what the shoulder ramps hold (their trapezoid mean across the width) a column of
-# the width heap may show; the rest is not drawn (display only, 2026-12-19). Below 1 so that
+# the width heap may show; the rest is not drawn (display only). Below 1 so that
 # the loaf under the ramps can still reach it (the smooth minimum stays below the ramps).
 RAMP_FILL = 0.95
 
@@ -122,15 +120,13 @@ def _width_heap(excess: np.ndarray, y: np.ndarray, half_w: float, tan: float,
     ``excess`` per column.
 
     The ledger counts the heap above the overflow level as a ridge of constant height across
-    the whole width (`HeightfieldTerrain.bucket_capacity`). Until 2026-12-09 the display let
-    the heap rise from the side plates at the angle of repose to a plateau, and above what
-    those ramps hold it scaled the ramps: the same volume stood about twice as high in the
-    middle and read as a pyramid. Now the shape is a loaf (1 - s^4: flat crest) under shoulder
+    the whole width (`HeightfieldTerrain.bucket_capacity`). The
+    drawn shape is a loaf (1 - s^4: flat crest) under shoulder
     ramps of ``steep`` x tan(repose) from the side plates (1.5, the cap the heap along the
     bucket uses in `rounded_heap_points`), joined by a smooth minimum; the loaf's height is
     solved per column. A column holding more than those ramps is clipped to RAMP_FILL x what
-    they hold (`_clip_to_ramps`; 2026-12-19, before: the ramps were scaled into a tent about
-    twice as high as the excess, a spike in a narrow bucket): in those frames the drawn volume
+    they hold (`_clip_to_ramps`; scaled ramps would be a tent about twice as high as the
+    excess, a spike in a narrow bucket): in those frames the drawn volume
     is below the ledger (display only)."""
     excess = np.asarray(excess, float)
     y = np.asarray(y, float)

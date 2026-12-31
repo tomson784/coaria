@@ -181,7 +181,7 @@ MOTIONS = MOTION_MODELS  # ("kinematic", "dynamic")
 
 @render_fields()  # renderer + render_quality, old presets photo / raytrace
 @renamed_fields(**GRAIN_POOL_FIELDS,  # old rock_* names
-                dynamics=("motion", LEGACY_MOTION))  # old dynamics="physical" (S4)
+                dynamics=("motion", LEGACY_MOTION))  # old dynamics="physical"
 @dataclass
 class GenesisWLConfig:
     model: str = "cad_wl"
@@ -218,8 +218,8 @@ class GenesisWLConfig:
     # rigid rocks inside the bucket: a rock that has stayed inside the bucket profile for
     # grain_settle_time [s] merges into the payload (drawn by the display rocks from then on);
     # cut_sink spawns no new rock while grain_bucket_max rigid rocks are inside the bucket.
-    # Without these ~45 rigid rocks stayed in the bucket until the pool ran short
-    # (cad_wl, coarse_rock; 2026-12-07)
+    # Without these ~45 rigid rocks stay in the bucket until the pool runs short
+    # (cad_wl, coarse_rock)
     grain_settle_time: float = 0.8
     grain_bucket_max: int = 12
     # rendering
@@ -1149,8 +1149,8 @@ class GenesisWheelLoaderBackend(SensorHandover):
         torques, from the joint state) and the terrain part (terrain, bucket wrench, from the
         bucket link pose) touch disjoint state. Checked bit for bit on a dig into the pile
         (tests/test_genesis_machine.py, and through the bridge against the direct path in
-        tests/test_ros2_genesis.py). Moving the wheel support ahead of the command was checked
-        and does NOT give the same results (2026-12-09), so it is not prepared.
+        tests/test_ros2_genesis.py). Moving the wheel support ahead of the command does
+        NOT give the same results, so it is not prepared.
         Between this call and the next `step`, `observe()` is unchanged (it reads the joint
         state), but `ground_truth()` and the terrain already show the next tick's terrain
         interaction. `reset()` drops a prepared tick. Idempotent. Returns True when the next
@@ -1158,8 +1158,8 @@ class GenesisWheelLoaderBackend(SensorHandover):
         particle patch (granular, not checked).
         Rigid grain pool: the grains the terrain part spawns are drawn here but
         written to the solver in `step`, after the command (`GrainPool.defer` / `flush`).
-        Writing them before the command did change the dig (curl 4.80 -> 4.82 s, 2026-12-09;
-        the Genesis-internal reason was not identified); deferred, the dig is bit for bit
+        Writing them before the command changes the dig (curl at 4.82 instead of 4.80 s;
+        the Genesis-internal reason is not known); deferred, the dig is bit for bit
         the same (tests/test_genesis_wl.py, reconnect / reset / prepare test).
         """
         self._require()
@@ -1699,7 +1699,7 @@ def _n_contacts(scene) -> int:
                           .n_contacts.to_numpy()).max())
 
 
-# old names (S4), resolved with a DeprecationWarning
+# old names, resolved with a DeprecationWarning
 __getattr__ = module_aliases(globals(), {"RockPool": "GrainPool",
                                          "resolve_rock_pool": "resolve_grain_pool",
                                          "DEFAULT_ROCK_POOL": "DEFAULT_GRAIN_POOL",

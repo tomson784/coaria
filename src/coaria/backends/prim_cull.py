@@ -1,17 +1,16 @@
 """Hide drawn primitives without rebuilding the renderer's primitive table (Genesis rasterizer).
 
-`EntityVisibility` (the parked pool rocks) used to hide a rock by `mesh.is_visible = False`.
-pyrender only reads that flag when it rebuilds its table of drawn primitives
-(`JITRenderer.set_primitive` after `Scene._meshes_updated`). A rock spawned or parked therefore
-rebuilt the whole table: in the fleet demo (CAD, 4 cameras, 640x360, 15 s) that was 138 of the
-158 rebuilds after the debug meshes were rewritten in place (`marker_inplace`, measured
-2026-12-11).
+pyrender only reads `mesh.is_visible` when it rebuilds its table of drawn primitives
+(`JITRenderer.set_primitive` after `Scene._meshes_updated`). Hiding the parked pool rocks
+(`EntityVisibility`) by that flag would rebuild the whole table whenever a rock is spawned or
+parked: 138 of 158 rebuilds in the fleet demo with `marker_inplace` (CAD, 4 cameras, 640x360,
+15 s, measured 2026-12-11).
 
 `set_hidden(jit, primitives)` instead keeps every primitive in the table and sets the draw
 count of the hidden ones to zero (`JITRenderer.n_indices`, the same switch Genesis uses for
 the primitives of other environments, `_env_filtered_culling`). Nothing is drawn for them in the
 colour, depth, segmentation and shadow passes. The scene bounds, which the directional shadow
-map is fitted to, leave them out, as the rebuild did: hidden parked rocks lie far from the work
+map is fitted to, leave them out, as a rebuild does: hidden parked rocks lie far from the work
 area. After a rebuild of the table (other causes), the hidden set is applied again.
 
 Depends on Genesis 1.5.0 internals: `JITRenderer.set_primitive / update`, its arrays

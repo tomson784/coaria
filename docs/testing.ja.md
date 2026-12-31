@@ -91,7 +91,7 @@ ROS 2 のテストはコンテナの中で実行します。引数にテスト�
 | 機械 I/O | RAW 指令のプロファイルとスキーマ、アクチュエーター、エンコーダー、較正、閉ループ、CAN の符号化 | `test_machine_io_profile.py`、`test_machine_io_closed_loop.py`、`test_can_codec.py` |
 | ROS 2 | ドメインの確認、ブリッジ、メッセージの変換、センサーのバッファ、C++ のフロントエンド、機械 I/O のノード、外部トピックブリッジ、簡単な遠隔操作、上位の制御の側に Ground Truth を渡さないこと | `test_ros2_config.py`、`test_ros2_bridge.py`、`test_gt_isolation.py` |
 | デモと開発用のツール | デモの一覧と自動確認、動画集、YouTube のリールとシリーズ、動画の網羅、RTF 計測ツール、岩のベンチマークの集計、動きの記録、実行の記録 | `test_demo_manifest.py`、`test_gallery.py`、`test_youtube_series.py` |
-| リポジトリのルール | 利用者向けの文書が両方の言語で同じ見出しを持つこと、相対リンクの先が追跡されたファイルであること、目次が最新であること、追跡されたファイルにコミット ID が無いこと、文書サイトのページの準備とリンク | `test_docs_pairing.py`、`test_docs_toc.py`、`test_no_commit_ids.py` |
+| リポジトリのルール | 利用者向けの文書が両方の言語で同じ見出しを持つこと、相対リンクの先が追跡されたファイルであること、目次が最新であること、追跡されたファイルにコミット ID が無いこと、文が今の状態だけを書いていること、文書サイトのページの準備とリンク | `test_docs_pairing.py`、`test_docs_toc.py`、`test_no_commit_ids.py`、`test_current_state_text.py` |
 
 ## 5. 確かめ方の種類
 

@@ -100,7 +100,7 @@ def test_other_tables_in_an_old_manifest_are_ignored(monkeypatch, tmp_path):
 
 
 def test_allowed_counts_entries_without_flag(monkeypatch, tmp_path):
-    """Review fix: every manifest entry is private, also for private_models_allowed() without
+    """Every manifest entry is private, also for private_models_allowed() without
     a model, even when the entry leaves out `private = true`."""
     d = tmp_path / "d"
     d.mkdir()

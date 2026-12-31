@@ -22,7 +22,7 @@ round).
   taken at q = 0 unless given (a round wheel looks the same).
 
 Kernel: numba (`@njit(parallel=True)`) when it can be imported (numba==0.68.1 is declared in
-the `sim` extra since 2026-12-17; imported lazily, only here), otherwise a NumPy wavefront walk
+the `sim` extra; imported lazily, only here), otherwise a NumPy wavefront walk
 of the same trees with the same tests (slower; same hits up to float rounding). `COARIA_LIDAR_
 MESH_KERNEL=numpy` forces NumPy. `check_kernel()` (called once when a LiDAR with objects is set
 up) warns once per process when the NumPy kernel is used: it cannot reach 10 Hz.

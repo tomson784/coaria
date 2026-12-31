@@ -1,4 +1,4 @@
-"""Reused particle slots get their MPM CPIC normals reset (fleet proxy drift, 2026-12-09).
+"""Reused particle slots get their MPM CPIC normals reset (else a fleet's tool proxy drifts).
 
 Genesis 1.5.0 keeps per particle and rigid geom the CPIC normal of the side the particle last saw,
 and `set_particles_pos` does not reset it: a reused slot placed far away collided with another

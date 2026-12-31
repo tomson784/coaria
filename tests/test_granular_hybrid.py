@@ -79,7 +79,7 @@ def _bucket():
 
 def _tall_bucket():
     """_bucket 1 m tall: a 0.8 m pile never stands above it. Material above a bucket's top
-    plate is shoved aside, not loaded (HeightfieldTerrain._opening_share, 2026-12-16); these
+    plate is shoved aside, not loaded (HeightfieldTerrain._opening_share); these
     tests are about the cut sink, so all of the cut comes in through the opening."""
     return BucketGeometry(width=1.0, profile_xz=((0.0, 0.0), (0.6, 0.0), (0.6, 1.0),
                                                  (0.0, 1.0)),
@@ -380,9 +380,9 @@ def test_cut_feeder_calm_sets_the_spawn_velocity():
 def test_cut_feeder_room_bounded_by_the_plate_outline():
     """The feeder spawns no more than the plate outline holds (`plate_hold_volume`), even
     when the T0 capacity (profile_xz) is larger: the held volume, counted inside the plate
-    outline, could not reach the room while digging and the bucket was overfilled
-    (cad_backhoe, 2026-12-19). Only for plates with their own lip (`plate_lip_xz`, the backhoe
-    buckets); without it (cad_wl) the T0 capacity alone, as before."""
+    outline, could otherwise not reach the room while digging and the bucket (cad_backhoe)
+    would be overfilled. Only for plates with their own lip (`plate_lip_xz`, the backhoe
+    buckets); without it (cad_wl) the T0 capacity alone."""
     from dataclasses import replace
 
     from coaria.terrain.granular import plate_hold_volume

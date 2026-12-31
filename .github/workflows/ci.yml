@@ -55,6 +55,7 @@ jobs:
           tests/test_cli.py
           tests/test_command_slot.py
           tests/test_contract.py
+          tests/test_current_state_text.py
           tests/test_demo_checks.py
           tests/test_demo_manifest.py
           tests/test_docs_pairing.py

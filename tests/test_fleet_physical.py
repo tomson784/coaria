@@ -44,7 +44,7 @@ def test_physical_accepts_particles(name):
 
 
 def test_cli_rejects_the_removed_legacy_set(tmp_path):
-    """The fleet "legacy" machine set was removed (2026-12-17): only `--models cad`."""
+    """`--models cad` is the only machine set of the fleet: "legacy" is refused."""
     r = subprocess.run([sys.executable, "scripts/run_fleet.py", "--models", "legacy",
                         "--out", str(tmp_path)], check=False, cwd=ROOT,
                        capture_output=True, text=True)
@@ -81,9 +81,9 @@ def test_physical_fleet_episode_loads_both_trucks_and_keeps_the_ledger(tmp_path)
     assert errors == 0
     assert sim.total_volume() == pytest.approx(v0, rel=1e-9)
     ta, tb = sim.trucks
-    # m3 (demo expectation). Truck A: since the truck clearance (2026-12-16, docs/contacts.md)
+    # m3 (demo expectation). Truck A: for the truck clearance (docs/contacts.md)
     # the bucket is lifted above the rim at the pile before it swings, and what it sheds while
-    # lifting falls back on the pile instead of into the bed (one run: 0.32 m3, before 0.44)
+    # lifting falls back on the pile instead of into the bed (one run: 0.32 m3)
     assert ta.load.volume > 0.25 and tb.load.volume > 4.0
     mc = sim.machine_contacts()
     assert mc["contact_ticks"] == 0, mc  # no work link inside a truck part (clash monitor)

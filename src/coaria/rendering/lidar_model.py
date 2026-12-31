@@ -106,9 +106,8 @@ PRESETS: dict[str, LidarPattern] = {
     "generic32": LidarPattern("generic32", _even(-22.5, 22.5, 32), 1024, 0.5, 100.0),
 }
 DEFAULT_PATTERN = "generic16"
-# scan rate cap of the rotating 3D LiDAR presets (owner requirement 2026-12-16: "the 3D LiDAR
-# scans at 10 Hz at most"). Checked by every backend that takes a preset
-# name (Genesis / site via validate_lidar_config, the Mock, the bridge config); a custom
+# scan rate cap of the rotating 3D LiDAR presets (10 Hz). Checked by every backend that takes a
+# preset name (Genesis / site via validate_lidar_config, the Mock, the bridge config); a custom
 # `LidarPattern` is not capped.
 MAX_LIDAR_HZ_3D = 10
 

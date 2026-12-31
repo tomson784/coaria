@@ -74,7 +74,7 @@ def cad_wl_bucket():
 
 
 # The scripted bucket key frames below were written for a bucket whose cutting edge is at
-# (1.29, -0.75) m in the bucket frame (the bucket of an earlier generated loader). They are
+# (1.29, -0.75) m in the bucket frame (not a bucket of any model here). They are
 # shifted by the edge offset of the bucket used, so that its cutting edge follows the same path.
 KEY_EDGE_XZ = (1.29, -0.75)
 

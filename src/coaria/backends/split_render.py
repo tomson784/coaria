@@ -1,4 +1,6 @@
-"""Camera work spread over ticks (site render_mode "split", the bridge's realtime default for the site machines since 2026-12-13, SiteConfig's own default stays "sync").
+"""Camera work spread over ticks (site render_mode "split").
+
+It is the bridge's realtime default for the site machines; SiteConfig's own default is "sync".
 
 In render_mode "deferred" the camera tick k carries three parts on one physics tick: the
 visual update (poses and terrain meshes into the Genesis scene, "vis"), the draw, and the read

@@ -14,7 +14,7 @@ Regions (all little-endian, naturally aligned, x86-64):
   `joint_state_indices()` reports, same values as its `joint_state(obs)`). Fixed for the
   segment's life; the regions below and their offsets are those of VERSION 1. The host writes
   VERSION 2 only for a non-empty map and VERSION 1 otherwise (`header_version`), so the
-  wheel loader still runs with the VERSION 1 front-ends of images built before this change.
+  wheel loader still runs with the VERSION 1 front-ends of older images.
 - feedback: `FEEDBACK` written by the host after every step (seqlock: `seq` odd while writing),
   read by the front-end, which publishes feedback / clock / joint_states.
 - latest (realtime): `LATEST` latest-wins command slot written by the front-end (seqlock;

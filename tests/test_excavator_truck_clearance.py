@@ -63,7 +63,7 @@ def _replay(spec, pol, init, check=None, tmax=200.0):
 
 def _bed_interior(spec):
     """(name, center, size) of the bed interior bed_x x bed_y from floor_z to rim_z. The hollow
-    bed (2026-12-16) has no collider there; the planner contract still keeps the work links
+    bed has no collider there; the planner contract still keeps the work links
     above the rim (and out of the load)."""
     (x0, x1), (y0, y1) = spec.bed_x, spec.bed_y
     return ("plan_bed_interior", ((x0 + x1) / 2, (y0 + y1) / 2, (spec.floor_z + spec.rim_z) / 2),

@@ -39,7 +39,7 @@ class SiteMachineSpec:
     cad: str | None = None  # coaria.robots.cad_models name (assets/models): normalised URDF
 
     def __post_init__(self) -> None:
-        # contract 0.4.0 (S2): kind "carrier" is the old name of "dump_truck"
+        # contract 0.4.0: kind "carrier" is the old name of "dump_truck"
         if self.kind in KIND_LEGACY:
             new = KIND_LEGACY[self.kind]
             warn_renamed(f"kind={self.kind}", f"kind={new}", "SiteMachineSpec")
@@ -151,7 +151,7 @@ def _tooth_row(path, rpy, edge_xz, plates, plate_lip, width):
 
 def _cad_specs() -> dict[str, SiteMachineSpec]:
     """Machines of assets/models (coaria.robots.cad_models), if present. Tool edge / lip
-    points from the meshes in the normalised link frames (2026-12-06)."""
+    points from the meshes in the normalised link frames."""
     from coaria.robots.cad_models import CAD_MODELS, mesh_dir
     out = {}
     m = CAD_MODELS["cad_backhoe"]
@@ -166,18 +166,18 @@ def _cad_specs() -> dict[str, SiteMachineSpec]:
                 mesh_dir(m) / "bucket_link_visual.stl", edge_xz=(-0.27, -0.66),
                 lip_xz=(-0.10, 0.10), width_margin=0.02, mode="drive",
                 # side plates (|y| 0.16..0.2 m): the envelope closes over the pin bosses up to
-                # z 0.29 above the top plate (z ~0); particles held there were drawn outside
-                # the bucket (2026-12-18)
+                # z 0.29 above the top plate (z ~0); particles held there would be drawn
+                # outside the bucket
                 shell_abs_y=0.15,
-                # collision plates on the inner outline (2026-12-19): on the shell, 6 % of the
-                # held particles ended outside the drawn walls (the floor, back and top plates
+                # collision plates on the inner outline: on the shell, 6 % of the held
+                # particles end outside the drawn walls (the floor, back and top plates
                 # lie inside the side plates). The cavity opens below the top plate (z 0; the
                 # strip x -0.1, z 0..0.1 closes the pocket above it), so the plates' opening
                 # runs from the tooth tips to its front edge
                 mouth_lip_xz=(-0.10, 0.0),
                 # the floor plate starts at the base edge between the teeth, one plate per tooth
-                # (2026-12-19: from the tips the floor plate ran 0.12 m past the drawn base
-                # edge in the gaps and held particles drawn between the teeth)
+                # (from the tips the floor plate would run 0.12 m past the drawn base edge in the
+                # gaps and hold particles drawn between the teeth)
                 teeth=True)),
             extra={"body_link": "swing_link"}, note=m.note, cad=m.name)
     m = CAD_MODELS["cad_backhoe20"]
@@ -200,10 +200,10 @@ def _cad_specs() -> dict[str, SiteMachineSpec]:
                 mesh_dir(m) / "bucket_link_visual.stl", edge_xz=(-0.90, -1.40),
                 lip_xz=(-0.13, 0.12), width_margin=0.05, mode="drive",
                 # collision plates on the inner outline below the top plate, opening from the
-                # tooth tips to the top plate's front edge (2026-12-19; on the hull they
-                # reached up to the pin bosses)
+                # tooth tips to the top plate's front edge (on the hull they would
+                # reach up to the pin bosses)
                 mouth_lip_xz=(-0.18, -0.13),
-                teeth=True)),  # floor plate from the base edge, one plate per tooth (2026-12-19)
+                teeth=True)),  # floor plate from the base edge, one plate per tooth
             extra={"body_link": "swing_link"}, note=m.note, cad=m.name)
     m = CAD_MODELS["cad_dozer"]
     if m.available():

@@ -1,5 +1,5 @@
 # Large particles for the demos, psize 0.1 m = one cell of the 0.1 m terrain grid (EXPERIMENTAL;
-# the demo size of "MPM large particles" since 2026-12-09, user decision). Digging tools
+# the demo size of "MPM large particles"). Digging tools
 # use the hybrid "cut" scheme: the ground stays the heightfield (T0), what a bucket cuts becomes
 # MPM particles. The cad_backhoe bucket (0.36 m wide) holds 3 particles across at this size, the
 # minimum a particle tool needs (genesis_granular.MIN_TOOL_PARTICLES). grid_density 5 = 0.5 / psize

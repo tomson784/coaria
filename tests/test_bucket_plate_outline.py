@@ -1,15 +1,13 @@
 """Particle collision plates of the buckets inside the drawn tool (CPU only, no Genesis).
 
-Owner report 2026-12-18: MPM particles held in the cad_wl bucket were drawn below and behind
-its back wall. The plates were built on `BucketGeometry.profile_xz`, a hull that includes the
-brackets about 0.3 m behind the back wall (cad_wl) or the pin bosses above the top plate
-(cad_backhoe); particles rested on those invisible plates outside the drawn bucket. On the
-hull of the cad_wl side plates (the shell) the inner faces were still 0.3-3.9 cm outside the
-curved back wall drawn between them; the cad_wl plates now sit on the mid-width inner outline
-(`plate_outline_xz`), checked against sections of the visual mesh. The backhoe buckets
-(cad_backhoe, cad_backhoe20) followed on 2026-12-19: on the side-plate shell (cad_backhoe) or
-the hull over the pin bosses (cad_backhoe20) the floor, back and top plates drawn between the
-side plates lay inside the plates' inner faces.
+MPM particles held in a bucket must not be drawn below or behind its walls. The plates are
+therefore not built on `BucketGeometry.profile_xz`, a hull that includes the brackets about
+0.3 m behind the back wall (cad_wl) or the pin bosses above the top plate (cad_backhoe):
+particles would rest on those invisible plates outside the drawn bucket. The hull of the side
+plates (the shell) is not close enough either: for cad_wl its inner faces are 0.3-3.9 cm
+outside the curved back wall drawn between them, and for the backhoe buckets the floor, back
+and top plates drawn between the side plates lie inside it. The plates sit on the mid-width
+inner outline (`plate_outline_xz`), checked against sections of the visual mesh.
 """
 from __future__ import annotations
 
@@ -129,8 +127,8 @@ def test_cad_wl_plates_on_the_drawn_wall_not_the_brackets():
 
 
 def test_cad_wl_plate_outline_golden():
-    """The cad_wl plate outline is unchanged by the move of `plate_outline_on_inner` and its
-    helpers to `bucket_outline` (2026-12-19; same 7 vertices as on main before the move)."""
+    """The cad_wl plate outline that `plate_outline_on_inner` gives, as fixed values
+    (7 vertices)."""
     g = _cad_wl_bucket()
     assert g.plate_outline_xz == ((0.16, 0.0539), (0.2306, -0.2433), (0.43, -0.43),
                                   (1.7, -0.43), (0.5936, 0.9033), (0.4405, 0.7984),
@@ -262,7 +260,7 @@ def test_backhoe_plates_on_the_inner_outline(machine):
     p = np.asarray(g.plate_outline_xz)
     assert polygon_area(p) > 0
     # the tooth tips are a corner of the outline (its mouth and the hold test); the floor
-    # plate starts at the drawn base edge between the teeth (`tooth_base_xz`, 2026-12-19) and
+    # plate starts at the drawn base edge between the teeth (`tooth_base_xz`) and
     # the tooth plates cover the tips; the plate lip is on the outline, below lip_xz (on the
     # hull over the bosses / the side plates)
     assert np.min(np.hypot(*(p - np.asarray(g.edge_xz)).T)) < 1e-3
@@ -285,9 +283,9 @@ def test_backhoe_plates_on_the_inner_outline(machine):
 def test_backhoe_heap_on_the_plate_mouth_is_held(machine):
     """The heap band starts on the plates' opening (edge_xz -> plate_lip_xz), not on the
     higher edge_xz -> lip_xz line: a particle 1 cm outside the plate mouth of a curled bucket
-    (mouth facing straight up) is held. Review 2026-12-19: with the band on lip_xz such points
-    lay in a wedge between the plate outline and the heap (about 3.5 L cad_backhoe, 64 L
-    cad_backhoe20) and were not counted as held."""
+    (mouth facing straight up) is held. With the band on lip_xz such points
+    would lie in a wedge between the plate outline and the heap (about 3.5 L cad_backhoe, 64 L
+    cad_backhoe20) and not be counted as held."""
     g = _cad_backhoe_bucket(machine)
     e, lip = (np.asarray(v, np.float64) for v in g.plate_mouth_xz)
     t = (lip - e) / np.hypot(*(lip - e))
@@ -307,8 +305,8 @@ def test_backhoe_heap_on_the_plate_mouth_is_held(machine):
 @pytest.mark.parametrize("machine", ["cad_backhoe", "cad_backhoe20"])
 def test_spawn_past_the_lattice_inside_the_plates(machine, ps):
     """The feeder spawns past the lattice at the cut position moved inside the plates: the T0
-    cut covers profile_xz (over the pin bosses, above the top plate); particles spawned there
-    started outside the drawn bucket (2026-12-19)."""
+    cut covers profile_xz (over the pin bosses, above the top plate), and particles spawned
+    there would start outside the drawn bucket."""
     g = _cad_backhoe_bucket(machine)
     hull = np.asarray(g.profile_xz)
     rng = np.random.default_rng(0)
@@ -386,11 +384,11 @@ def test_backhoe_plate_inner_faces_inside_the_drawn_section(machine, inside):
 
 @pytest.mark.parametrize("machine", ["cad_backhoe", "cad_backhoe20"])
 def test_backhoe_teeth_plates_and_no_plate_in_the_gaps(machine):
-    """Row of teeth (2026-12-19): the floor plate starts at the drawn base edge between the
+    """Row of teeth: the floor plate starts at the drawn base edge between the
     teeth; in front of it only a plate as high as the teeth (its outer face on the floor
     line) and one plate per drawn tooth. Checked against sections of the visual mesh: in the
-    gaps between the teeth nothing past the base edge reaches above the teeth's height (the
-    5 cm floor plate from the tips did, cad_backhoe: its top 3.5 cm above the teeth), the
+    gaps between the teeth nothing past the base edge reaches above the teeth's height (a
+    5 cm floor plate from the tips would, cad_backhoe: its top 3.5 cm above the teeth), the
     tooth tips lie in the tooth plates, and plate points outside the drawn section hull are
     rare (cad_backhoe 0.9 % > 1 cm, mostly the front plate in the gaps; cad_backhoe20, teeth
     0.1 m thick: the front plate is the full 5 cm, 5.7 %)."""

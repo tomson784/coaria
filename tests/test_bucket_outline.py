@@ -1,6 +1,6 @@
 """Inner outline of the buckets (coaria.robots.bucket_outline): the payload is drawn inside
-the plates, not on the outer skin of the bucket (user report 2026-12-09: the simple payload
-model showed through the back of the bucket)."""
+the plates, not on the outer skin of the bucket, where it would show through the back of the
+bucket."""
 from dataclasses import replace
 
 import pytest
@@ -69,6 +69,6 @@ def test_payload_is_drawn_inside_the_plates(name, ang, frac):
     near = np.min([_seg_dist(pts, inner[k], inner[(k + 1) % len(inner)])
                    for k in range(len(inner))], axis=0) < 0.02
     assert (_inside(pts, inner) | beyond | near).all()
-    # and the old outline (on the outer skin) is no longer used for drawing
+    # the ledger outline (on the outer skin) is not the one used for drawing
     old = replace(b, inner_profile_xz=None)
     assert old.inner_profile_xz is None and b.inner_profile_xz != old.profile_xz

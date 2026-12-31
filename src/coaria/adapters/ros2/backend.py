@@ -84,7 +84,7 @@ def is_truck_package(model: str) -> bool:
 
 
 SITE_MOTIONS = ("kinematic", "dynamic")  # motion models of a hosted site machine
-SITE_DYNAMICS = SITE_MOTIONS  # deprecated name (S4); old value "physical" is still accepted
+SITE_DYNAMICS = SITE_MOTIONS  # deprecated name; old value "physical" is still accepted
 # motion model the bridge hosts when none is given: the wheel loader (and wheel-loader
 # packages) dynamic, the site machines kinematic (as the site demos)
 WL_DEFAULT_MOTION = "dynamic"
@@ -103,7 +103,8 @@ FLAT_PILE_CENTER = (100.0, 0.0)  # outside the 24 m x 20 m terrain: flat ground
 # LiDAR pattern presets (coaria.rendering.lidar_model); checked here without
 # importing the model so that the ROS-free config can validate the name
 LIDAR_PATTERNS = ("generic16", "generic32")
-# scan rate cap of these presets (lidar_model.MAX_LIDAR_HZ_3D): checked when the config is parsed, not only when the backend is built
+# scan rate cap of these presets (lidar_model.MAX_LIDAR_HZ_3D): checked when the config is parsed,
+# not only when the backend is built
 MAX_LIDAR_HZ_3D = 10
 # LiDAR point fields (lidar_model.LIDAR_FIELDS): "xyzi" (default,
 # point_step 16) | "xyzirt" (+ ring uint16, time float32: point_step 22; provisional)
@@ -138,10 +139,9 @@ def freeze_gc_after_connect() -> bool:
     """Bridge processes (the `bridge` / `shm_host` command lines, opt-in `freeze_gc=True`), after
     the backend connect: collect once, then move every object alive now (scene, kernels, model
     data) to the permanent generation, so that the collections triggered by the per-step ROS
-    objects no longer scan them. Measured before this change: one full collection of about
-    100 ms inside 3000 lockstep steps of the Genesis wheel loader (an earlier generated wheel
-    loader, since removed; direct: none). Objects created later
-    are collected as usual. Process-wide: library users (tests, in-process bridges) do not
+    objects no longer scan them. Without it: one full collection of about
+    100 ms inside 3000 lockstep steps of the Genesis wheel loader. Objects created later are
+    collected as usual. Process-wide: library users (tests, in-process bridges) do not
     freeze unless they ask, and the bridge that froze undoes it in stop()
     (`unfreeze_gc`). Returns whether it may undo it: only when nothing else in the process
     had frozen objects before (gc.unfreeze() releases every frozen object)."""

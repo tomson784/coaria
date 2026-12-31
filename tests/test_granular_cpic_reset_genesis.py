@@ -1,4 +1,4 @@
-"""Reused MPM slot far from a free rigid body must not push it (stale CPIC normal, 2026-12-09).
+"""Reused MPM slot far from a free rigid body must not push it (stale CPIC normal).
 
 Skipped without Genesis + CUDA. Run one Genesis GPU process at a time
 (do not run other GPU jobs in parallel),

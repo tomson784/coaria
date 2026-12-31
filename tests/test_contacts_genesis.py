@@ -10,12 +10,11 @@ Genesis host CPU backend, skipped without Genesis (run through the GPU lock wrap
   the work links stay out of the truck (their collision samples at most `MAX_DEPTH` inside the
   truck's physics boxes), the physics contact is reported (`work_contact_summary`), nothing goes
   non-finite, the crawler does not tip over and the truck moves less than `MAX_TRUCK_SHIFT`.
-  What gives way is the machine (torque-limited joints): in the first run of 2026-12-16 the
-  bucket pressed against the side board at the swing torque limit and the undercarriage turned
-  (base yaw 33 deg, 1.1 m) while the swing joint reached its target; pressing the bucket down
-  on the bed lifted the crawler (roll 17 deg) with the bucket resting on the bed's top (the bed
-  was then one solid box from the floor to the rim). Since the hollow bed (floor plate and
-  walls, 2026-12-16) the bucket goes down into the bed and rests on its floor.
+  What gives way is the machine (torque-limited joints): the bucket
+  presses against the side board at the swing torque limit and the undercarriage turns (one run
+  of 2026-12-16: base yaw 33 deg, 1.1 m) while the swing joint reaches its target. The bed is
+  hollow (floor plate and walls), so a lowered bucket goes down into it and rests on its
+  floor.
 """
 import math
 
@@ -203,7 +202,7 @@ def test_physical_work_links_stop_at_the_truck(tmp_path, monkeypatch, case):
         assert worst[0][0] <= 0.0
         q_dn = ik.solve(3.4, 0.8, 1.6, q_hi)
         xs = _drive(sim, _pose_rates(ik, q_dn, 1.45), 6.0, check)
-        # the bed is hollow (floor plate and walls, since 2026-12-16): the bucket goes into the
+        # the bed is hollow (floor plate and walls): the bucket goes into the
         # bed (its pin below the rim, 1.87 m) and stops on the floor (its collision samples at
         # most MAX_DEPTH into the floor plate, checked below), inside the walls
         truck.sync()

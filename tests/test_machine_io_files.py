@@ -31,10 +31,9 @@ def test_shipped_files_present():
                       "wl_full_example", "wl_retrofit_example"]
 
 
-# sha256 of the wheel-loader suites before suite.machine and track_speed added): the
-# new optional key and type must not change them. wl_full_example / wl_retrofit_example: new
-# values after the 2026-12-14 rename (suite id and doc text only);
-# cad_wl_basic / wl_retrofit_example / cad_wl_gnss_heading: doc text changes only
+# sha256 of the wheel-loader suites as loaded: optional keys and types they do not use
+# (suite.machine, track_speed) must not change them. A change of a suite's id or doc text does:
+# update the value here with it.
 WL_SUITE_SHA = {"cad_wl_basic": "c633c3d7815e",
                 "cad_wl_gnss_heading": "88899e3e9799", "wl_full_example": "87c80c652acd",
                 "wl_retrofit_example": "4b9b16a2ccfe"}
@@ -139,8 +138,7 @@ def test_gnss_heading_params_checked():
 
 def test_cad_wl_basic_suite_and_canonical_profile():
     """cad_wl_basic: mounts from the cad_wl dimensions; cad_wl_canonical binds it and reads the
-    geometry from the cad_wl model. (It mirrored the suite of an earlier generated wheel
-    loader until that model was removed.)"""
+    geometry from the cad_wl model."""
     b = load_suite(find_suite("cad_wl_basic"))
     assert b.provisional
     mounts = {s.name: s.mount.xyz for s in b.sensors}
@@ -248,7 +246,7 @@ def test_identified_override_and_unset_env(tmp_path):
     assert p0.actuator("steer_valve").deadtime_s == 0.06
     d["identified"] = {"path": "${COARIA_PRIVATE_PARAMS}/ident.yaml"}
     with pytest.raises(ValueError, match="COARIA_PRIVATE_PARAMS.*unset"):
-        profile_from_mapping(d, env={})  # review fix: no silent fallback to placeholders
+        profile_from_mapping(d, env={})  # no silent fallback to placeholders
     (tmp_path / "ident.yaml").write_text(
         "actuators:\n  steer_valve: {type: deadtime_lag, deadtime_s: 0.12, tau_s: 0.2}\n")
     p1 = profile_from_mapping(d, env={"COARIA_PRIVATE_PARAMS": str(tmp_path)})
@@ -272,7 +270,7 @@ def test_identified_override_and_unset_env(tmp_path):
 
 
 def test_identified_path_inside_repository_refused(tmp_path):
-    """Review fix: identified files only outside the repository or under configs/local/."""
+    """Identified files only outside the repository or under configs/local/."""
     from coaria.machine_io.files import REPO_ROOT, check_identified_location
     d = _read_yaml(find_profile("wl_ecu_example"))
     d["identified"] = {"path": str(REPO_ROOT / "configs" / "machine_io" / "ident.yaml")}
@@ -286,7 +284,7 @@ def test_identified_path_inside_repository_refused(tmp_path):
 
 
 def test_bind_rejects_slow_feedback_sensor():
-    """Review fix: a feedback sensor that cannot be fresh within sensor_timeout_s is refused
+    """A feedback sensor that cannot be fresh within sensor_timeout_s is refused
     (the controller would otherwise fall back without an error)."""
     p = load_profile(find_profile("wl_ecu_example"))
     d = _read_yaml(find_suite("wl_full_example"))

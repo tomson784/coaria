@@ -21,7 +21,7 @@ def test_gallery_ids_are_cells_of_the_manifest():
     assert 20 <= len(ids) <= 30
     assert len(set(ids)) == len(ids)
     assert set(ids) <= cells
-    # CAD models only, no PBD (the manifest no longer has it), every scene covered
+    # CAD models only, no PBD (not in the manifest), every scene covered
     assert all(dm.load()["machines"][e.cell.machine] for s in sections for e in s.entries)
     assert {e.cell.scene for s in sections for e in s.entries} == set(dm.load()["scripts"])
     assert not any("pbd" in i or "sph" in i or "fem" in i for i in ids)

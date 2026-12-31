@@ -33,7 +33,7 @@ ap.add_argument("--animate", default="current", choices=["current", "all", "none
 ap.add_argument("--video", action="store_true",
                 help="embed <video> players instead of previews (viewers that play H.264 mp4)")
 ap.add_argument("--all", action="store_true",
-                help="also the runs of models and methods no longer used for demos (only the CAD "
+                help="also the runs of models and methods not used for demos (only the CAD "
                      "models of configs/demos/manifest.toml, without PBD, by default)")
 args = ap.parse_args()
 root = Path(args.root)

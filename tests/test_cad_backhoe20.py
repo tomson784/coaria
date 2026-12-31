@@ -317,8 +317,8 @@ def test_site_cycle_headless_and_tables():
 
 
 def test_drawing_does_not_reset_the_edge_velocity():
-    """Drawing reads the tool pose without touching the velocity state (before 2026-12-15 the
-    tick after each drawn frame of a physical crawler saw velocity 0 and spilled)."""
+    """Drawing reads the tool pose without touching the velocity state (otherwise the
+    tick after each drawn frame of a dynamic crawler would see velocity 0 and spill)."""
     from coaria.backends.genesis_site import SiteSimulator
     from coaria.backends.site_scenarios import build_scenario
     cfg, _ = build_scenario("cad_backhoe20", cycles=1, grain_pool=0, motion="kinematic")

@@ -211,7 +211,7 @@ def test_controller_refuses_on_sha_mismatch(tmp_path):
             time.sleep(0.5)
             assert not enc.ready and enc.commands_sent == 0
             assert pr.fb[-1].commands_received == 0
-            # review fix: frames are not kept while the contract is not confirmed
+            # frames are not kept while the contract is not confirmed
             wait_for(lambda: enc.frames_dropped > 0, 5.0, "sensor frames")
             assert len(enc._frames) == 0
         finally:
@@ -260,7 +260,7 @@ def test_controller_lockstep_equals_direct_path():
 
 
 def test_controller_lockstep_joins_a_bridge_that_has_stepped():
-    """Review fix: the controller compares per-step differences against the latched sync marker,
+    """The controller compares per-step differences against the latched sync marker,
     so it works on a bridge another client has stepped already (before: 10 s timeout)."""
     from coaria_msgs.srv import Step
     with SimBridge(io_config(mode=BridgeMode.LOCKSTEP)):

@@ -255,11 +255,10 @@ EXCAVATOR_JOINTS: dict[str, JointSpec] = {
     "bucket_joint": JointSpec(0.7, -0.62, 1.65),
 }
 
-# COARIA wheel loader (provisional, not in the external topic set): lift + = up, tilt + = curl (rack back).
-# Ranges: boom -20..87 deg, bucket -100..50 deg (set for the generated loader removed 2026-12-19;
-# wider than the cad_wl stops, boom 0..85 / bucket -100..40 deg, which still limit the joints);
-# rates below the nominal valve
-# rates at full flow (boom 0.35 / 0.45, bucket 0.8 / 0.9 rad/s). Provisional.
+# COARIA wheel loader (provisional, not in the external topic set): lift + = up, tilt + = curl
+# (rack back). Ranges: boom -20..87 deg, bucket -100..50 deg (wider than the cad_wl stops, boom
+# 0..85 / bucket -100..40 deg, which still limit the joints); rates below the nominal valve rates
+# at full flow (boom 0.35 / 0.45, bucket 0.8 / 0.9 rad/s). Provisional.
 WHEEL_LOADER_JOINTS: dict[str, JointSpec] = {
     "lift_joint": JointSpec(0.3, math.radians(-20.0), math.radians(87.0)),
     "tilt_joint": JointSpec(0.6, math.radians(-100.0), math.radians(50.0)),

@@ -51,7 +51,7 @@ __all__ = [
     "warn_renamed",
 ]
 
-# Motion model of a machine (S4): kinematic (poses set directly) or dynamic (forces/torques
+# Motion model of a machine: kinematic (poses set directly) or dynamic (forces/torques
 # through the physics engine). "physical" was the old name of "dynamic".
 MOTION_MODELS: tuple[str, ...] = ("kinematic", "dynamic")
 LEGACY_MOTION: dict[str, str] = {"physical": "dynamic"}
@@ -68,17 +68,17 @@ GROUND_GRIPS: tuple[str, ...] = ("fixed", "soil")
 DYNAMIC_RESISTANCE_MACHINES: tuple[str, ...] = ("cad_wl", "cad_backhoe", "cad_backhoe20",
                                                 "cad_dozer")
 
-# Contract values renamed in revision 0.4.0 (used from S1/S2 on).
+# Contract values renamed in revision 0.4.0.
 STATE_SOURCES_LEGACY: dict[str, str] = {"privileged": "ideal"}
 KIND_LEGACY: dict[str, str] = {"carrier": "dump_truck"}
 
-# ROS bridge render mode (S6): "auto" picks per machine (wheel loader: render worker process;
+# ROS bridge render mode: "auto" picks per machine (wheel loader: render worker process;
 # site machines: split in realtime, deferred read-back in lockstep/direct). "async" was its old
 # name. Only the bridge's value: GenesisWLConfig / SiteConfig / run_* --render keep theirs.
 BRIDGE_RENDER_MODES: tuple[str, ...] = ("auto", "sync", "deferred", "split")
 BRIDGE_RENDER_MODE_LEGACY: dict[str, str] = {"async": "auto"}
 
-# Rigid grain pool (S3): config fields renamed rock -> grain, for `renamed_fields(**...)` on
+# Rigid grain pool: config fields renamed rock -> grain, for `renamed_fields(**...)` on
 # GenesisWLConfig / SiteConfig / FleetConfig (BridgeConfig has only `rock_pool`).
 GRAIN_POOL_FIELDS: dict[str, tuple[str, None]] = {
     "rock_pool": ("grain_pool", None),

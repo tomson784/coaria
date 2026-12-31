@@ -15,7 +15,7 @@ Generators:
 - `blade_plates`: moldboard chord(s) from the cutting edge to the top, optionally bowed back
   (sagitta), thickness behind the front face; optional end plates reaching forward.
 - `blade_face_plates`: moldboard plates on the drawn face polyline and end plates within it
-  (cad_dozer since 2026-12-19).
+  (cad_dozer).
 - `bed_plates`: dump-truck bed floor, front, sides and (optional) tailgate, inner faces on the
   inner floor box, thickness outwards.
 - `proxy_twist`, `quat_wxyz`, `rotvec`: the proxy velocity between two consecutive tool poses
@@ -373,7 +373,7 @@ def blade_face_plates(face_xz, width: float, thickness: float = PLATE_THICKNESS,
     face and of the face moved back by the thickness (the drawn end plates of cad_dozer
     cover it; nothing reaches in front of the face's chord). Above the cutting edge the
     moldboard lies at most about `tol` in front of the drawn face (the chords of the concave
-    face). On the GPU (cad_dozer `cut`, 2026-12-19) a plate per 1 cm-accurate segment (8,
+    face). On the GPU (cad_dozer `cut`) a plate per 1 cm-accurate segment (8,
     not lengthened, or mitred prisms) let particles through the joints in the hollow of the
     face and leave a trail behind the blade; 3 lengthened plates did not."""
     raw = np.asarray(face_xz, float)

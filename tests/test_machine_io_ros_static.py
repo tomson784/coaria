@@ -73,7 +73,7 @@ def test_private_models_are_opt_in_in_compose():
     vols = base["x-mio"]["volumes"]
     assert not any("wheel_loader" in v for v in vols)
     assert "/workspace/assets:rw,mode=0755" in base["x-mio"]["tmpfs"]
-    # review fix: the gitignored configs/local (local manifest, local profiles) is hidden too
+    # the gitignored configs/local (local manifest, local profiles) is hidden too
     assert "/workspace/configs/local:rw,mode=0755" in base["x-mio"]["tmpfs"]
     assert "/workspace/configs/local:rw,mode=0755" in \
         _yaml("compose.ros2-ext-topics.yaml")["x-ext-topics"]["tmpfs"]

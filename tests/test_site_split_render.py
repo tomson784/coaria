@@ -369,9 +369,9 @@ def test_split_draw_ignores_scene_changes_after_vis(tmp_path, monkeypatch):
                                                ("cad_truck", 50)])
 def test_split_flush_and_reset_in_the_edge_states(tmp_path, machine, camera_hz):
     """Real draw / read back (deferred_readback's guard against drawing twice): flush while a
-    frame is drawn but not read and another synced (camera period of one tick), then reset
-    while a frame is synced but not drawn, then a lockstep-style flush before the reset. The
-    frames come back in acquisition order, none lost; the reset drops and counts the old one."""
+    frame is drawn but not read and another synced (camera period of one tick), then reset while a
+    frame is synced but not drawn, then a lockstep-style flush before the reset. The frames come
+    back in acquisition order, none lost; the reset drops and counts the one before it."""
     _genesis()
     be = _backend(tmp_path, machine, cameras=("ego",), camera_res=(160, 96), scenery=False,
                   render_mode="split", camera_hz=camera_hz)

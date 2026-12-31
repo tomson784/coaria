@@ -80,22 +80,20 @@ BED_TORQUE_LIMIT = 2.6e5
 # Terrain reaction clamp as a multiple of the machine weight (genesis_wl: 250 kN on the 20.3 t
 # loader, about 1.25 W)
 REACTION_CLAMP_W = 1.25
-# cad_backhoe20 work-joint torque limits (N m, provisional, not machine data),
-# re-tuned after the upper-structure mass fix (scripts/fix_backhoe20_mass.py, 2026-12-16) on
-# single runs of the physical scenes (default dig, grid cells 0.1 / 0.2 / 0.3, 60-grain
-# pool, soil, coarse_rock). Arm 260 / bucket 130: about the largest holding torque (gravity +
-# tool reaction feed-forward, at most 277 / 137 kN m in those scenes), so the arm and bucket
-# are at the limit for 20-42 ticks of the default dig and the pool (the old 160 / 80: 196-289
-# ticks). Higher arm / bucket limits trade that for a deeper third cut in coarse_rock, whose
+# cad_backhoe20 work-joint torque limits (N m, provisional, not machine data), tuned with the mass
+# distribution of scripts/fix_backhoe20_mass.py on single runs of the physical scenes (default dig,
+# grid cells 0.1 / 0.2 / 0.3, 60-grain pool, soil, coarse_rock). Arm 260 / bucket 130: about the
+# largest holding torque (gravity + tool reaction feed-forward, at most 277 / 137 kN m in those
+# scenes), so the arm and bucket are at the limit for 20-42 ticks of the default dig and the pool
+# (with 160 / 80: 196-289 ticks). Higher arm / bucket limits trade that for a deeper third cut in
+# coarse_rock, whose
 # forward pitch grew with them (220 / 110: 0.05 deg, these: 0.53, 300 / 150: 4.6, 410 / 210:
-# 9.7; the old 160 / 80: 7.9). Boom 320 (kept): above its holding torque (about 285 kN m);
-# 280 let the boom sag under the heavy coarse_rock load and the machine rolled 10.7 deg.
-# Swing 200: about 2.1 rad/s^2 on the ~0.94e5 kg m^2 swing inertia of the start pose (fixed
-# mass), above the 1.0 rad/s^2 slew; at its limit about 180 ticks instead of ~1000 with 150.
-# With unlimited actuators the fixed mass no longer tips over in the default dig (the
-# export's front-heavy mass did); cad_backhoe's method (1.5 x those torques: 540 / 500 /
-# 410 / 210 kN m) is the 9.7 deg coarse_rock case above. Before the mass fix: 150 / 320 /
-# 160 / 80.
+# 9.7; 160 / 80: 7.9). Boom 320: above its holding torque (about 285 kN m);
+# 280 lets the boom sag under the heavy coarse_rock load and the machine rolls 10.7 deg.
+# Swing 200: about 2.1 rad/s^2 on the ~0.94e5 kg m^2 swing inertia of the start pose,
+# above the 1.0 rad/s^2 slew; at its limit about 180 ticks instead of ~1000 with 150.
+# cad_backhoe's method (1.5 x the torques with unlimited actuators: 540 / 500 / 410 / 210 kN m)
+# is the 9.7 deg coarse_rock case above.
 BH20_TORQUE = {"swing": 2.0e5, "boom": 3.2e5, "arm": 2.6e5, "bucket": 1.3e5}
 # The same with a digging resistance other than "simple" (provisional, not machine data): arm and
 # bucket 1.5 x. That resistance holds the bucket back while it digs. At the limits above the soil
@@ -107,8 +105,8 @@ BH20_TORQUE_RESISTANCE = {**BH20_TORQUE, "arm": 3.9e5, "bucket": 1.95e5}
 # and on the return swing (front sideways, boom lowering) the boom's +-320 kN m reaction
 # lifted one track about 0.1 m (roll 4.6 deg, vertical acceleration 85 m/s^2 at landing).
 # With these values: roll 0.05 deg, az 22 m/s^2 (the settle at t = 0) in the default dig.
-# Re-checked with the fixed mass (2026-12-16): without them roll 1.5 deg, slide 0.43 m and the
-# swing at its torque limit for 939 ticks; x2 slide 0.54 m (0.87 m on coarse_rock). Kept.
+# Without them roll 1.5 deg, slide 0.43 m and the swing at its torque limit for 939 ticks;
+# with twice the values slide 0.54 m (0.87 m on coarse_rock).
 BH20_RATE_ACCEL = {"swing": 1.0, "boom": 1.0, "arm": 1.5, "bucket": 3.0}
 
 
@@ -214,8 +212,8 @@ class PhysicalSiteTruck:
     def add_entities(self, scene, gs, out_dir, particles: bool = False) -> None:
         """particles: the truck and its support boxes do not couple with the MPM
         particles (`needs_coup=False`): the particles touch the bed / tailgate proxies driven from
-        the simulated bed. The truck's own bed colliders are a floor plate and walls (hollow
-        since 2026-12-16, `bed_collision_boxes`); the bed load is the VesselLoad heightfield,
+        the simulated bed. The truck's own bed colliders are a floor plate and walls (hollow,
+        `bed_collision_boxes`); the bed load is the VesselLoad heightfield,
         not a collider."""
         from coaria.robots.dump_truck import truck_urdf
         tr = self.truck
@@ -455,15 +453,14 @@ def crawler_params(machine: str, resistance: str = "simple") -> CrawlerParams:
         # 20 t class: track width 0.6 m and the chassis box
         # (2.6 x 1.6 x 0.5 m, top 1.0 m) from the export's collision boxes. 7 rollers of radius
         # 0.2 m per side, so that the end rollers stand under the ends of the ground contact
-        # (x +-1.75 of +-1.93; with 5 rollers of 0.3 m: +-1.6, the machine, front-heavy with
-        # the export's mass, lifted its rear). drawbar 2.5: with 1.0 the rigid chassis rested on a few rollers at a time, their
-        # torque limits gave way and the dig dragged the machine 0.9 m toward the pile (the T0
-        # reaction was 50-70 kN, 0.25-0.35 W); with 2.5 it moved at most 0.26 m. Roller mass
-        # 100 kg (1.4 t of the 7 t base). Joint torque limits: BH20_TORQUE,
-        # BH20_TORQUE_RESISTANCE (see there).
-        # Re-checked with the fixed mass (2026-12-16, coarse_rock dig): 5 x 0.3 m pitched
-        # 8-17 deg; drawbar 1.0 pitch 13.7 deg / slide 2.6 m, 1.5 roll 6.2 deg / 1.6 m, 2.0
-        # stable but 0.7-0.8 m, 2.5 pitch 0.5 deg / 0.43 m. Kept.
+        # (x +-1.75 of +-1.93; with 5 rollers of 0.3 m: +-1.6). drawbar 2.5: with 1.0 the rigid
+        # chassis rests on a few rollers at a time, their torque limits give way and the dig drags
+        # the machine toward the pile (the T0 reaction is 50-70 kN, 0.25-0.35 W). Roller mass 100
+        # kg (1.4 t of the 7 t base). Joint torque limits: BH20_TORQUE, BH20_TORQUE_RESISTANCE (see
+        # there).
+        # On a coarse_rock dig: 5 rollers of 0.3 m pitch 8-17 deg; drawbar 1.0 pitch 13.7 deg /
+        # slide 2.6 m, 1.5 roll 6.2 deg / 1.6 m, 2.0 stable but 0.7-0.8 m, 2.5 pitch 0.5 deg /
+        # 0.43 m.
         torque = BH20_TORQUE if resistance == "simple" else BH20_TORQUE_RESISTANCE
         return CrawlerParams(0.20, 100.0, 0.60, (2.6, 1.6, 0.5), dict(torque), n_rollers=7,
                              drawbar=2.5, rate_accel=dict(BH20_RATE_ACCEL))

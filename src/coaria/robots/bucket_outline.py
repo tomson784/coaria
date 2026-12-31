@@ -2,8 +2,8 @@
 
 `BucketGeometry.profile_xz` is the outer envelope (the convex hull of the tool mesh, or the
 outer faces of the generic bucket's plates): it gives the ledger its capacity. A payload drawn
-on it lies on the outer skin of the bucket and shows through the back and the floor plates
-(user report, 2026-12-09). `inner_outline` casts rays from inside the envelope against the
+on it lies on the outer skin of the bucket and shows through the back and the floor plates.
+`inner_outline` casts rays from inside the envelope against the
 plates' side-view segments and keeps the first hit, a small margin inside; where a ray meets
 no plate (the opening) the envelope is kept. Display only: the ledger keeps `profile_xz`.
 
@@ -340,7 +340,7 @@ def plate_outline_with_mouth(inner_xz, outer_xz, edge_xz, mouth_lip_xz, envelope
     # within 1.5 * margin of the envelope (steel drawn thinner than 0.5 cm on the hull) is
     # dropped too, and the plate hull then cuts into the cavity there instead of following
     # that wall. Conservative (the plates move inwards, never out through the drawn steel);
-    # cad_backhoe / cad_backhoe20 (2026-12-19): the dropped points lie 0.3-1.0 cm inside the
+    # cad_backhoe / cad_backhoe20: the dropped points lie 0.3-1.0 cm inside the
     # envelope, the kept ones >= 3.2 cm, so no wall is dropped there.
     wall = (_depth_in(inner, env) > 1.5 * margin) & ((inner - e) @ n_in > -1e-6)
     if wall.sum() < 3:

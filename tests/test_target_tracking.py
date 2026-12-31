@@ -80,8 +80,7 @@ def test_speed_tracking_forward_reverse_and_stop():
 
 def test_speed_step_with_boom_flow_does_not_overshoot_far():
     """Engine raised for boom flow while driving slowly: the brake takes away the extra
-    traction (before the fix: 0.8 m/s -> 1.15 m/s here, 1.19 m/s on Genesis with the generated
-    loader, since removed)."""
+    traction (without it: 0.8 m/s -> 1.15 m/s here)."""
     for boom in (0.0, 0.35):
         lp = Loop()
         lp.run(0.5, (0.0, 0.0, 0.0, 0.0))

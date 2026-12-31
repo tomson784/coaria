@@ -260,12 +260,12 @@ class KinematicLoader:
 
 # tool pose jumps: the kinematic loader's pitch follows the nearest-cell height under its front
 # axle, so it steps by about 0.026 rad when it climbs the pile and the bucket moves 0.13 m in
-# one tick (13 m/s; normal motion p99 1.9 m/s, 2026-12-09). A proxy driven at that speed threw
+# one tick (13 m/s; normal motion p99 1.9 m/s). A proxy driven at that speed throws
 # the grains in its bucket out at 15-18 m/s. Above this speed [m/s] the proxy is re-posed and
 # its grains are carried along instead (`carry_grains`). The edge velocity the
 # terrain hands to the pool's spawn hooks has the same spike (10 m/s): grains spawned on such a
-# tick start at the tool velocity 0 instead (`_calm_pose`; before, a loader grain started at
-# -12 m/s, bounced off the proxy at 5 m/s and went through the floor, 2026-12-09).
+# tick start at the tool velocity 0 instead (`_calm_pose`; at -12 m/s a grain bounces
+# off the proxy at 5 m/s and goes through the floor).
 POOL_JUMP_SPEED = 4.0
 
 

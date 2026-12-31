@@ -295,7 +295,7 @@ def _ready(cl):
 
 
 def test_lockstep_async_frames_are_not_lost_at_reset_or_stop():
-    """Review finding: with async rendering a frame comes back one render late, so the frame
+    """With async rendering a frame comes back one render late, so the frame
     of the last camera tick of an episode was never published (reset / stop) and not counted.
     The Mock's camera_async emulates the Genesis render worker."""
     be = MockMachineBackend(cameras=("ego",), camera_hz=20, camera_res=RES, camera_async=True)
@@ -330,7 +330,7 @@ def test_lockstep_async_frames_are_not_lost_at_reset_or_stop():
 
 
 def test_lockstep_old_epoch_command_after_reset_does_not_satisfy_wait(lockstep):
-    """Review finding: a command of the old epoch taken after the reset (high sequence) must
+    """A command of the old epoch taken after the reset (high sequence) must
     not satisfy a wait for sequence 0 of the new epoch."""
     br, cl = lockstep
     fb = cl.step(1).feedback
@@ -357,7 +357,7 @@ TF_STATIC_QOS = (QoSProfile(depth=1, history=HistoryPolicy.KEEP_LAST,
 
 @pytest.mark.parametrize("profile", ["", "cad_wl_canonical"])
 def test_camera_mount_on_tf_static_in_one_message(profile):
-    """Review finding: frame_id camera_ego_optical must be resolvable: its static mount goes on
+    """The frame_id camera_ego_optical must be resolvable: its static mount goes on
     /tf_static, in ONE message with the suite's mounts (transient local, depth 1)."""
     cfg = cam_config(BridgeMode.LOCKSTEP, publish_tf_static=True,
                      **({"machine_io_profile": profile} if profile else {}))

@@ -91,7 +91,7 @@ The ROS 2 tests run in the containers. Without a test file among the arguments (
 | Machine I/O | RAW command profiles and schemas, actuators, encoders, calibration, closed loop, CAN encoding | `test_machine_io_profile.py`, `test_machine_io_closed_loop.py`, `test_can_codec.py` |
 | ROS 2 | Domain check, bridge, message conversion, sensor buffers, C++ front end, machine I/O nodes, external topic bridge, simple teleop, no ground truth on the policy side | `test_ros2_config.py`, `test_ros2_bridge.py`, `test_gt_isolation.py` |
 | Demos and developer tools | Demo manifest and automatic checks, gallery, YouTube reel and series, video coverage, RTF sweep tool, rock benchmark summary, behaviour capture, provenance | `test_demo_manifest.py`, `test_gallery.py`, `test_youtube_series.py` |
-| Repository rules | Every user document exists in both languages with the same headings, relative links point to tracked files, tables of contents are up to date, no commit ids in tracked files, page staging and links of the documentation site | `test_docs_pairing.py`, `test_docs_toc.py`, `test_no_commit_ids.py` |
+| Repository rules | Every user document exists in both languages with the same headings, relative links point to tracked files, tables of contents are up to date, no commit ids in tracked files, texts that describe the current state only, page staging and links of the documentation site | `test_docs_pairing.py`, `test_docs_toc.py`, `test_no_commit_ids.py`, `test_current_state_text.py` |
 
 ## 5. Kinds of checks
 

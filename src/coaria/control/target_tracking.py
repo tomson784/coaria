@@ -9,9 +9,9 @@ machine reports; no ground truth) and produces pedal / lever inputs:
   that force at steady engine speed; the service brake takes away whatever the engine is
   expected to deliver beyond it. The expected force comes from an internal first-order model
   of the engine speed driven by the tracker's own accelerator commands (the engine lags the
-  pedal, and the accelerator may be raised for hydraulic flow): without this the engine kept
-  pushing after the speed was reached and the speed overshot (0.8 m/s -> 1.19 m/s on Genesis
-  with an earlier generated wheel loader, since removed, with the boom raising, 2026-12-07). The
+  pedal, and the accelerator may be raised for hydraulic flow): without this the engine keeps
+  pushing after the speed is reached and the speed overshoots (1.15 m/s for a target of 0.8 m/s
+  with the boom raising, in the loop of tests/test_target_tracking.py). The
   direction lever follows the sign of the target speed; reversing while still moving the other way goes through neutral with the brake
   applied first. A target speed of ~0 selects neutral and holds the machine with the brake.
 - articulation: the steering valve commands an articulation RATE, so the angle target is
@@ -92,9 +92,8 @@ def observation_from_feedback(fb: MachineFeedback,
 
 @dataclass(frozen=True)
 class TrackerParams:
-    """Controller gains (PROVISIONAL; tuned on the mock, checked on Genesis with an
-    earlier generated wheel loader, since removed; on cad_wl only by the host test
-    tests/test_target_tracking.py::test_tracker_on_genesis_cad_wl, which passes)."""
+    """Controller gains (PROVISIONAL; tuned on the mock; checked on Genesis with cad_wl by
+    tests/test_target_tracking.py::test_tracker_on_genesis_cad_wl)."""
     command_valid_ns: int = 100_000_000  # expiry of the produced commands (100 ms)
     # travel
     v_eps: float = 0.05  # m/s; |target| below this selects neutral + brake

@@ -14,7 +14,7 @@ from matplotlib.patches import FancyArrowPatch, FancyBboxPatch
 DOC = "architecture"
 
 
-# ---------------------------------------------------------------------------- C01 layers
+# ---------------------------------------------------------------------------- layers
 def fig_layers():
     fig, ax = plt.subplots(figsize=(9.0, 6.4))
     ax.set_xlim(0, 100)
@@ -55,7 +55,7 @@ def fig_layers():
     save(fig, DOC, "layers.png")
 
 
-# ---------------------------------------------------------------------------- C02 rates
+# ---------------------------------------------------------------------------- rates
 def fig_rates():
     from coaria.core.config import RunConfig
     rc = RunConfig()
@@ -88,7 +88,7 @@ def fig_rates():
     save(fig, DOC, "rates.png")
 
 
-# ---------------------------------------------------------------------------- C03 async timeline
+# ---------------------------------------------------------------------------- async timeline
 # Illustrative lengths in wall ms (not measured): a control step without rendering, the extra
 # time of an in-step render, and one frame in the render worker (longer than the physics step,
 # so that waiting and skipping both show).

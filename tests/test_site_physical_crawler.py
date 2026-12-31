@@ -203,7 +203,7 @@ def test_track_plates_stay_parked_on_flat_ground_and_rise_at_a_limited_rate():
 def test_yaw_rate_feedback_adds_the_error_and_is_clamped():
     fb = YawRateFeedback(3.0, 6.0, 0.5, 1.6)
     assert fb(0.2, 0.2, 0.01) == pytest.approx(0.2)
-    out = fb(0.3, 0.075, 0.01)  # turning at a quarter of the command (P2)
+    out = fb(0.3, 0.075, 0.01)  # turning at a quarter of the command
     assert out > 0.3 + 3.0 * 0.2
     for _ in range(10000):
         out = fb(0.4, 0.0, 0.01)
@@ -356,11 +356,9 @@ def test_physical_backhoe_episode_digs_and_keeps_the_ledger(tmp_path, resistance
 @pytest.mark.parametrize("resistance", ["simple", "wedge"])
 def test_physical_backhoe20_episode_stays_level_and_carries_its_loads(tmp_path, resistance):
     """The 20 t backhoe with its provisional torque limits and rate slew. Bounds
-    with margin from the runs of 2026-12-15 (export mass, old limits: roll / pitch 0.05 /
-    0.08 deg, az_max about 22 m/s^2 at the settle of t = 0, 0.98-1.08 m3 carried with 60
-    grains), still met after the mass fix and the torque review of 2026-12-16 (default dig:
-    roll / pitch 0.06 / 0.02 deg, az 22 m/s^2, 1.06 m3); before the rate slew the return swing
-    lifted a track (roll 4.6 deg, az 85 m/s^2). The wedge resistance has higher arm and bucket
+    with margin from a run of 2026-12-16 (default dig: roll / pitch 0.06 / 0.02 deg, az_max 22
+    m/s^2 at the settle of t = 0, 1.06 m3 carried with 60 grains); without the rate slew the return
+    swing lifts a track (roll 4.6 deg, az 85 m/s^2). The wedge resistance has higher arm and bucket
     limits and meets the same bounds."""
     sim, policy, xs = _episode("cad_backhoe20", tmp_path, 20, 90, resistance=resistance)
     assert sim.terrain.resistance.name == resistance

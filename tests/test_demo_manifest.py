@@ -203,7 +203,7 @@ def test_motion_cells_only_where_offered_and_only_fast_ego():
         "fleet_cad_pool_physical_fast_ego", "fleet_cad_t0_physical_fast_ego",
         "truck_loading_cad_wl_pool_kinematic_fast_ego",
         "truck_loading_cad_wl_t0_kinematic_fast_ego"])
-    # + the T0 cell variants x both motion models (2026-12-11) + cad_backhoe20 (2026-12-15, 23 cells)
+    # + the T0 cell variants x both motion models (36) + cad_backhoe20 (23)
     assert len(dm.cells()) == 179 + 36 + 23
     site = ("cad_truck", "cad_backhoe", "cad_backhoe20", "cad_dozer", "fleet_cad")
     for c in other:
@@ -217,7 +217,7 @@ def test_motion_cells_only_where_offered_and_only_fast_ego():
         assert c.argv[c.argv.index("--motion") + 1] == (c.motion or dm.scene_motion(c.scene))
     assert dm.scene_motion("dig") == dm.scene_motion("truck_loading") == "dynamic"
     assert dm.scene_motion("site") == dm.scene_motion("fleet") == "kinematic"
-    # every machine has both variants (the kinematic-only local site machines were removed)
+    # every machine has both variants
     assert dm.load().get("unsupported_motion", []) == []
     for mk in site:
         assert dm.motion_unsupported(mk, "dynamic") is None

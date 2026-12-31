@@ -12,7 +12,7 @@ everywhere; particles are a local, opt-in layer:
               placed in the tool (`spawn` "bucket") or where it was cut (`spawn` "cut");
               particles that reach the T0 surface go back into it one by one; the tool's
               particles become the T0 payload when it leaves the particle domain.
-              Dozer blade (carries nothing, 2026-12-09): the material in front of the blade
+              Dozer blade (carries nothing): the material in front of the blade
               (above its cutting edge, in the band it pushes) becomes particles in place, the
               particles it pushes stay particles, and those it leaves behind go back to T0
               (`coaria.terrain.granular_lifecycle.BladeFeeder`; `spawn` is not used).
@@ -251,7 +251,7 @@ _RAISED_WARNED: set[tuple] = set()
 
 def resolve_mpm_substeps(dt: float, grid_density: float, requested: int,
                          where: str = "") -> int:
-    """`mpm_substeps`, but not silently (user decision 2-c, 2026-12-09): when the requested
+    """`mpm_substeps`, but not silently: when the requested
     value is below the stability bound of the grid, the raise is kept and a
     `SubstepsRaisedWarning` names both values, once per process for each distinct
     (where, requested, used, grid density, dt). Callers record both values in their report

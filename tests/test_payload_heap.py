@@ -1,9 +1,9 @@
-"""Display of the payload in the bucket and of the spill at the dump (2026-12-08).
+"""Display of the payload in the bucket and of the spill at the dump.
 
-CPU only (no Genesis). The payload was drawn as the fill polygon extruded over the bucket
-width (a prism with flat faces up to the open front), and the spill landed as a uniform
-square slab under the cutting edge. Now: a heap-shaped mesh (a loaf across the width since
-2026-12-09, rough top, display rocks on the free top only) and a repose heap on the ground.
+CPU only (no Genesis). The payload is a heap-shaped mesh (a loaf across the width, rough top,
+display rocks on the free top only), not the fill polygon extruded over the bucket width (a
+prism with flat faces up to the open front); the spill lands as a repose heap on the ground,
+not as a uniform square slab under the cutting edge.
 """
 from dataclasses import replace
 
@@ -103,9 +103,9 @@ def test_heap_mesh_is_closed_and_keeps_the_payload_volume(model, ang, frac, mate
 @pytest.mark.parametrize("model,ang,frac", CASES)
 def test_heap_stays_in_the_bucket_and_falls_off_to_the_side_plates(model, ang, frac):
     """The end walls of the mesh (in the side-plate planes) lie inside the bucket profile:
-    no flat face beyond the side plates (the old prism stood there with its whole heap). The
-    heap above the profile is a loaf across the width: zero at the side plates, shoulders at
-    most 1.5 x the angle of repose (2026-12-09; the old repose ramps met in a ridge)."""
+    no flat face beyond the side plates (an extruded prism would stand there with its whole heap).
+    The heap above the profile is a loaf across the width: zero at the side plates, shoulders at
+    most 1.5 x the angle of repose (ramps at the repose itself would meet in a ridge)."""
     b = MODELS[model].bucket
     mat = MATERIALS["coarse_rock"]
     t = HeightfieldTerrain(4.0, 4.0, 0.1, material=mat)
@@ -225,8 +225,8 @@ def test_payload_rocks_on_the_visible_top_only():
 def test_cad_wl_payload_is_drawn_in_the_visible_shell(ang, frac):
     """cad_wl: the ledger profile is the hull of the bucket mesh including the brackets
     behind the back wall (about 0.3 m behind it). The payload is drawn in the shell outline
-    (shell_profile_xz) and never behind the back wall (the drawn block stuck out behind the
-    bucket at 3-4 s of the dig, 2026-12-08). The ledger profile is unchanged."""
+    (shell_profile_xz) and never behind the back wall (the hull would stick out behind
+    the bucket at 3-4 s of the dig). The ledger profile stays the hull."""
     b = MODELS["cad_wl"].bucket
     assert b.shell_profile_xz is not None
     shell = np.asarray(b.shell_profile_xz)
@@ -279,7 +279,7 @@ def test_spill_heap_outside_the_grid_is_ledgered():
     assert t.total_volume() == pytest.approx(1.0)
 
 
-# ------------------------------------------------- rounded heap (2026-12-09: no pointed top)
+# ------------------------------------------------- rounded heap (no pointed top)
 def test_rounded_heap_points_keep_the_area_and_stay_below_the_old_apex():
     from coaria.terrain.heightfield import rounded_heap_points
     tan = np.tan(np.radians(40.0))
@@ -309,7 +309,7 @@ def test_rounded_heap_points_keep_the_area_and_stay_below_the_old_apex():
 @pytest.mark.parametrize("tilt", [0.3, 0.6, 0.9])
 def test_rounded_heap_on_a_tilted_opening_is_not_a_wall(tilt):
     """The heap on a tilted opening (the rolled-back bucket): seen along gravity, it falls to
-    the lower end at most at 1.5 x the angle of repose, not as a wall (2026-12-09)."""
+    the lower end at most at 1.5 x the angle of repose, not as a wall."""
     from coaria.terrain.heightfield import rounded_heap_points
     tan = np.tan(np.radians(40.0))
     span = 1.6
@@ -343,7 +343,7 @@ def test_width_heap_is_a_loaf_under_the_shoulder_ramps():
         assert np.abs(np.diff(row) / np.diff(y)).max() <= 1.5 * tan * 1.02
         assert row.max() <= 1.6 * e
     # beyond what the ramps hold the column is clipped to RAMP_FILL x their mean (no tent
-    # twice as high as the excess, 2026-12-19; display only: drawn below the ledger there)
+    # twice as high as the excess; display only: drawn below the ledger there)
     from coaria.rendering.payload_heap import RAMP_FILL
     cap = 1.5 * tan * hw / 2
     assert np.trapezoid(h[-1], y) / (2 * hw) == pytest.approx(RAMP_FILL * cap, rel=1e-3)
@@ -383,9 +383,9 @@ def test_carry_heap_polygon_holds_the_payload(ang, frac):
 @pytest.mark.parametrize("frac", [0.8, 1.2])
 def test_narrow_bucket_heap_changes_smoothly_with_the_attitude(width, frac):
     """A bucket narrower than its opening (an excavator's): the drawn heap neither stands as
-    a spike nor jumps while the bucket turns (2026-12-19). Before, the heap across the width
-    became a tent about twice as high as the excess, and the fill polygon switched from the
-    heap to the confined shape at h_max in one step (crest -0.6 .. -0.9 m in 0.01 rad)."""
+    a spike nor jumps while the bucket turns. The two ways it could: the heap across the
+    width as a tent about twice as high as the excess, and a fill polygon that switches from
+    the heap to the confined shape at h_max in one step (crest -0.6 .. -0.9 m in 0.01 rad)."""
     b = replace(MODELS["cad_wl"].bucket, width=width)
     mat = MATERIALS["crushed_stone"]
     t = HeightfieldTerrain(4.0, 4.0, 0.1, material=mat)
@@ -426,8 +426,8 @@ def test_blend_fill_is_linear_in_area_and_exact_at_the_ends():
 
 
 def test_rounded_heap_grows_steadily_up_to_its_cap():
-    """The heap along the bucket is clipped at 0.95 x what its steepest shape holds; until
-    2026-12-19 it fell back to that from the full cap in one step (a fifth of its height)."""
+    """The heap along the bucket is clipped at 0.95 x what its steepest shape holds: it
+    does not fall back to that from the full cap in one step (a fifth of its height)."""
     from coaria.terrain.heightfield import rounded_heap_points
     tan, span = 0.84, 0.55
     h_max = span / 2 * tan * 1.5

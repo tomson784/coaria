@@ -292,7 +292,7 @@ def test_lockstep_sensor_counts_per_step():
 
 
 def test_lockstep_step_size_limited_with_profile():
-    """Review fix: a step longer than MAX_IO_STEP_TICKS is refused (its sensor messages
+    """A step longer than MAX_IO_STEP_TICKS is refused (its sensor messages
     would not fit the queue / topic depth); a step of exactly the limit is complete."""
     with SimBridge(io_config(mode=BridgeMode.LOCKSTEP)) as br:
         cl = Client(lockstep=True)

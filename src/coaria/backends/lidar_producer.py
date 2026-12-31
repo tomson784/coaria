@@ -37,7 +37,7 @@ Geometry: the backend snapshots the machine links / the parked
 truck as their visual triangle meshes (`coaria.rendering.lidar_mesh`). With objects other than
 "off" the ray-mesh kernel is checked once at construction (`lidar_mesh.check_kernel`: numba,
 or NumPy with one warning per process) and `stats()["mesh_kernel"]` names it.
-Rate: `lidar_hz` <= `MAX_LIDAR_HZ_3D` (10) with the preset patterns (owner requirement).
+Rate: `lidar_hz` <= `MAX_LIDAR_HZ_3D` (10) with the preset patterns.
 
 By default only the terrain is seen. `objects` "scene" / "all" (opt-in):
 the backend passes `capture(..., objects=<snapshot callable>)`, called on
