@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from coaria.backends.parts.util import _np, _quat_to_R, _R_to_quat
+from coaria.backends.parts.util import _np, _quat_to_R, _R_to_quat, write_dofs
 from coaria.robots.dump_truck import (
     DEFAULT_SUSPENSION,
     DumpTruckSpec,
@@ -98,7 +98,7 @@ class DumpTruck:
         """Wheel speeds [rad/s] in the order of `wheel_dofs`; the simulation holds the last ones,
         so only a change is sent."""
         if self._omega is None or not np.array_equal(omega, self._omega):
-            self.entity.control_dofs_velocity(omega, self.wheel_dofs)
+            write_dofs(self.entity.control_dofs_velocity, self.wheel_dofs, omega)
             self._omega = omega.copy()
 
 

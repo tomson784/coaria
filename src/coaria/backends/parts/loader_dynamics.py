@@ -17,7 +17,7 @@ import numpy as np
 
 from coaria.backends.parts.loader_kinematics import acting_action, loader_response
 from coaria.backends.parts.tool_wrench import tool_wrench
-from coaria.backends.parts.util import _np, _quat_to_R
+from coaria.backends.parts.util import _np, _quat_to_R, write_dofs
 from coaria.backends.parts.wheel_support import wheel_support_poses
 from coaria.core.contracts import Action, RobotState, Stamp
 from coaria.core.joint_response import CommandResponse
@@ -126,12 +126,12 @@ def apply_action_targets(r, a: Action | None, dt: float, lim, d: LoaderDofs,
     # anti wind-up: target never runs more than 0.1 rad ahead of the joint
     actual = q[d.arm_dofs]
     tg[1:] = np.clip(tg[1:], actual[1:] - 0.1, actual[1:] + 0.1)
-    r.control_dofs_position(tg.copy(), d.arm_dofs)
+    write_dofs(r.control_dofs_position, d.arm_dofs, tg.copy())
     # longitudinal: first-order ramp of wheel speed target (no slip / driveline model)
     acc = 1.5 * dt
     wheel_target += float(np.clip(v_cmd - wheel_target, -acc, acc))
-    r.control_dofs_velocity(np.full(len(d.wheel_dofs), wheel_target / wheel_radius),
-                            d.wheel_dofs)
+    write_dofs(r.control_dofs_velocity, d.wheel_dofs,
+               np.full(len(d.wheel_dofs), wheel_target / wheel_radius))
     return wheel_target, np.array([wheel_target, tg[0], tg[1], tg[2]])
 
 
@@ -300,7 +300,7 @@ class LoaderBody(ABC):
                                    self._arm_q(q), dict(speed), dt, hold)
             v = np.array([u[n] for n in names])
         rates, omega = v[:3], v[3:]
-        r.control_dofs_velocity(omega.copy(), d.wheel_dofs)
+        write_dofs(r.control_dofs_velocity, d.wheel_dofs, omega.copy())
         tg = self._track_arm_rates(rates, q, dt)
         return np.array([float(np.mean(omega)) * self.spec.wheel_radius, tg[0], tg[1], tg[2]])
 
@@ -363,7 +363,7 @@ class LoaderBody(ABC):
         # anti wind-up: the target leads the joint by at most the error that saturates the force
         lead = self._effort_limit() / np.array(ACTION_ARM_KP) + 0.01
         tg[:] = np.clip(tg, actual - lead, actual + lead)
-        r.control_dofs_position_velocity(tg.copy(), rates, d.arm_dofs)
+        write_dofs(r.control_dofs_position_velocity, d.arm_dofs, tg.copy(), rates)
         return tg
 
 
@@ -595,7 +595,7 @@ class DynamicLoader(LoaderBody):
         self.wheel_omega = omega.copy()
         idx = np.asarray(dofs)
         if hold.any():
-            r.control_dofs_velocity(np.zeros(int(hold.sum())), idx[hold])
+            write_dofs(r.control_dofs_velocity, idx[hold], np.zeros(int(hold.sum())))
         if (~hold).any():
             torque = t_drive - t_res * np.sign(omega[~hold])
-            r.control_dofs_force(torque, idx[~hold])
+            write_dofs(r.control_dofs_force, idx[~hold], torque)

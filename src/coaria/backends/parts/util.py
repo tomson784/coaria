@@ -6,6 +6,7 @@ Genesis is imported only inside `_disable_marker_xray`.
 from __future__ import annotations
 
 import os
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -53,6 +54,29 @@ def _rot_x(a: float) -> np.ndarray:
 
 def _np(t) -> np.ndarray:
     return t.detach().cpu().numpy() if hasattr(t, "detach") else np.asarray(t)
+
+
+@lru_cache(maxsize=1024)
+def _dof_range(idx: tuple[int, ...]) -> tuple[slice | list[int], list[int] | None]:
+    """The dofs `idx` as a slice (evenly spaced dofs, in any order), and the order that sorts the
+    values to it (None: as they are). Other dofs stay a list."""
+    order = sorted(range(len(idx)), key=idx.__getitem__)
+    s = [idx[k] for k in order]
+    step = s[1] - s[0] if len(s) > 1 else 1
+    if not s or step < 1 or s != list(range(s[0], s[0] + step * len(s), step)):
+        return list(idx), None
+    return slice(s[0], s[-1] + 1, step), None if order == list(range(len(s))) else order
+
+
+def write_dofs(write, idx, *values) -> None:
+    """`write(*values, idx)` for a dof setter of a Genesis entity (`control_dofs_velocity`, ...),
+    `values`: one array per argument in the order of `idx`. The dofs are handed over as a slice
+    where they are evenly spaced: Genesis writes a slice several times faster than a list, and
+    the values are the same."""
+    where, order = _dof_range(tuple(int(i) for i in idx))
+    if order is not None:
+        values = [np.asarray(v)[order] for v in values]
+    write(*values, where)
 
 
 def _disable_marker_xray() -> None:
