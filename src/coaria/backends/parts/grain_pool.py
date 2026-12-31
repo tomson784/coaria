@@ -11,7 +11,8 @@ from pathlib import Path
 
 import numpy as np
 
-from coaria.backends.parts.util import _np, _write_atomic
+from coaria.backends.parts.scene_reads import links_ang, links_pos, links_vel
+from coaria.backends.parts.util import _write_atomic
 from coaria.terrain.grain_cohesion import cohesion_wrench, equivalent_radius
 from coaria.terrain.heightfield import BucketGeometry, BucketPose
 
@@ -23,7 +24,7 @@ def pool_spheres(pool):
     idx = np.flatnonzero(pool.active)
     if len(idx) == 0:
         return LidarObjects()
-    pos = _np(pool.be.scene.sim.rigid_solver.get_links_pos(pool.links[idx]))
+    pos = links_pos(pool.be.scene.sim.rigid_solver, pool.links[idx])
     return spheres(pos.reshape(-1, 3), np.asarray(pool.r_eq)[idx], names=("rock",) * len(idx))
 
 
@@ -416,9 +417,9 @@ class GrainPool:
         t0 = time.perf_counter()
         solver = self.be.scene.sim.rigid_solver
         links = self.links[idx]
-        pos = _np(solver.get_links_pos(links))
-        vel = _np(solver.get_links_vel(links))
-        omega = _np(solver.get_links_ang(links)) if self.viscous_damping > 0 else None
+        pos = links_pos(solver, links)
+        vel = links_vel(solver, links)
+        omega = links_ang(solver, links) if self.viscous_damping > 0 else None
         f, tau = cohesion_wrench(pos, vel, self.r_eq[idx], self.rigid_mass[idx], self.cohesion,
                                  self.grain.cohesion_range, self.viscous_damping, dt, omega)
         bonded = np.flatnonzero(np.abs(f).sum(1) + np.abs(tau).sum(1) > 0)
@@ -572,8 +573,8 @@ class GrainPool:
         if len(idx) == 0:
             return
         solver = self.be.scene.sim.rigid_solver
-        pos = _np(solver.get_links_pos(self.links[idx]))
-        vel = _np(solver.get_links_vel(self.links[idx]))
+        pos = links_pos(solver, self.links[idx])
+        vel = links_vel(solver, self.links[idx])
         t = self.be.terrain
         now = self.be._tick / self.be.cfg.physics_hz
         r = self.radius[idx]

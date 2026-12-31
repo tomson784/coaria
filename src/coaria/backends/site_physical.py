@@ -43,6 +43,17 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
+from coaria.backends.parts.scene_reads import (
+    body_ang,
+    body_pos,
+    body_quat,
+    body_vel,
+    dofs_control_force,
+    dofs_position,
+    dofs_velocity,
+    links_pos,
+    links_quat,
+)
 from coaria.backends.parts.tool_wrench import tool_wrench
 from coaria.backends.parts.truck_body import CAD_TRUCK_WHEELS, DumpTruck
 from coaria.backends.parts.util import _np, _write_atomic, place_fixed_links, write_dofs
@@ -239,8 +250,8 @@ class PhysicalSiteTruck:
         self._support_on, self._hold_at = False, SupportHold(0.3)
         self.mass = float(np.sum(_np(e.get_mass())))
         # wheel-support kernel (numba): compile / load now, not in the first tick
-        warm_up_wheel_support(_np(self.sim.scene.sim.rigid_solver.get_links_quat(
-            self.wheel_links)).dtype)
+        warm_up_wheel_support(links_quat(self.sim.scene.sim.rigid_solver,
+                                         self.wheel_links).dtype)
         # the (empty) bed load onto the payload link now, at build time: the first
         # set_links_mass / COM / inertia call loads and compiles their kernels (measured about
         # 0.65-0.77 s on the CPU in coaria:ros2-mio with a warm kernel cache), which otherwise
@@ -283,10 +294,10 @@ class PhysicalSiteTruck:
         self._bed_target(bed_rate, dt)
 
     def wheel_velocity(self) -> np.ndarray:
-        return _np(self.truck.entity.get_dofs_velocity(self.truck.wheel_dofs))
+        return dofs_velocity(self.truck.entity, self.truck.wheel_dofs)
 
     def bed_velocity(self) -> float:
-        return float(_np(self.entity.get_dofs_velocity(self.bed_dof))[0])
+        return float(dofs_velocity(self.entity, self.bed_dof)[0])
 
     def update_payload(self, vessel, density: float, min_change: float = 50.0,
                        min_shift: float = 0.05) -> None:
@@ -320,8 +331,8 @@ class PhysicalSiteTruck:
 
     def update_support(self, terrain) -> None:
         solver = self.sim.scene.sim.rigid_solver
-        pos = _np(solver.get_links_pos(self.wheel_links))
-        quat = _np(solver.get_links_quat(self.wheel_links))
+        pos = links_pos(solver, self.wheel_links)
+        quat = links_quat(solver, self.wheel_links)
         r = self.truck.spec.wheel_radius
         active, _, center, q = wheel_support_poses(
             terrain, pos, quat, s_=np.linspace(-r, r, 7), lat=(-0.2, 0.0, 0.2),
@@ -336,20 +347,20 @@ class PhysicalSiteTruck:
         place_fixed_links(solver, self.support_links, center, q)
 
     def bed_q(self) -> float:
-        return float(_np(self.entity.get_dofs_position(self.bed_dof))[0])
+        return float(dofs_position(self.entity, self.bed_dof)[0])
 
     def read(self) -> dict:
         """State after a step: chassis pose T, forward speed, yaw rate, bed angle, bed torque."""
         e = self.entity
-        p = _np(e.get_pos())
-        R = _quat_wxyz_to_R(_np(e.get_quat()))
+        p = body_pos(e)
+        R = _quat_wxyz_to_R(body_quat(e))
         T = np.eye(4)
         T[:3, :3], T[:3, 3] = R, p
-        vel = _np(e.get_vel())
-        ang = _np(e.get_ang())
-        tau = e.get_dofs_control_force(self.bed_dof)
+        vel = body_vel(e)
+        ang = body_ang(e)
+        tau = dofs_control_force(e, self.bed_dof)
         if tau is not None:
-            self.tau_last = float(_np(tau)[0])
+            self.tau_last = float(tau[0])
             self.tau_max = max(self.tau_max, abs(self.tau_last))
             if abs(self.tau_last) >= 0.999 * self.p.bed_torque:
                 self.saturated_ticks += 1
@@ -1330,13 +1341,13 @@ class PhysicalSiteCrawler:
 
     def track_velocity(self) -> tuple[float, float]:
         """Mean roller speed (rad/s) of the left and right track."""
-        dq = _np(self.entity.get_dofs_velocity(self.rdof))
+        dq = dofs_velocity(self.entity, self.rdof)
         n = len(self.left)
         return float(np.mean(dq[:n])), float(np.mean(dq[n:]))
 
     def joint_velocity(self) -> np.ndarray:
         """Work-joint velocities (rad/s) in `roles` order."""
-        return _np(self.entity.get_dofs_velocity(self.jdof))
+        return dofs_velocity(self.entity, self.jdof)
 
     def _joint_targets(self, rates: np.ndarray, dt: float) -> None:
         p, sim = self.p, self.sim
@@ -1383,24 +1394,24 @@ class PhysicalSiteCrawler:
         """State after a step: base pose T, forward speed, yaw rate, joint values and torques,
         and the per-tick statistics (vertical acceleration, roller saturation, contacts)."""
         e, dt = self.entity, self.sim.dt
-        pos = _np(e.get_pos()).astype(float)
-        qw = _np(e.get_quat()).astype(float)
+        pos = body_pos(e).astype(float)
+        qw = body_quat(e).astype(float)
         # unit quaternion: the float32 one of Genesis gives a slightly scaled R, which a
         # rotation-vector of the tool proxy motion (tool_plates.rotvec) cannot take
         R = _quat_wxyz_to_R(qw / np.linalg.norm(qw))
         T = np.eye(4)
         T[:3, :3], T[:3, 3] = R, pos
-        vel = _np(e.get_vel())
-        ang = _np(e.get_ang())
-        q = _np(e.get_dofs_position(self.jdof))
-        tau = e.get_dofs_control_force(self.jdof)
+        vel = body_vel(e)
+        ang = body_ang(e)
+        q = dofs_position(e, self.jdof)
+        tau = dofs_control_force(e, self.jdof)
         if tau is not None:
             self.ticks += 1
-            self.tau_last = _np(tau).astype(float)
+            self.tau_last = tau.astype(float)
             self.tau_max = np.maximum(self.tau_max, np.abs(self.tau_last))
             self.sat_ticks += np.abs(self.tau_last) >= 0.999 * self.tau_lim
-            tr = e.get_dofs_control_force(self.rdof)
-            if tr is not None and np.any(np.abs(_np(tr)) >= 0.999 * self.roller_tau):
+            tr = dofs_control_force(e, self.rdof)
+            if tr is not None and np.any(np.abs(tr) >= 0.999 * self.roller_tau):
                 self.roller_sat_ticks += 1
             if self._vz_prev is not None:
                 az = (float(vel[2]) - self._vz_prev) / dt

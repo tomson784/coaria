@@ -17,9 +17,10 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from coaria.backends.parts.scene_reads import body_ang, body_vel
 from coaria.backends.parts.tool import lift_tool, tool_pose, tool_step
 from coaria.backends.parts.truck_body import cad_truck_wheel_q
-from coaria.backends.parts.util import _np, _rot_x, _rot_y, _rot_z, _write_atomic
+from coaria.backends.parts.util import _rot_x, _rot_y, _rot_z, _write_atomic
 from coaria.core.joint_response import (
     NO_RESPONSE,
     TRAVEL,
@@ -161,8 +162,8 @@ class SiteUnit(ABC):
         if self.phys is None:
             return None
         e = self.phys.entity
-        return (_np(e.get_vel()).astype(float).reshape(3),
-                _np(e.get_ang()).astype(float).reshape(3))
+        return (body_vel(e).astype(float).reshape(3),
+                body_ang(e).astype(float).reshape(3))
 
     def drive_velocity(self, layout: DriveLayout) -> list[float]:
         """Wheel / track speeds [rad/s] of the travel speed and yaw rate (no slip), in the

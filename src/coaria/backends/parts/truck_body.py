@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from coaria.backends.parts.util import _np, _quat_to_R, _R_to_quat, write_dofs
+from coaria.backends.parts.scene_reads import body_pos, body_quat, dofs_position
+from coaria.backends.parts.util import _quat_to_R, _R_to_quat, write_dofs
 from coaria.robots.dump_truck import (
     DEFAULT_SUSPENSION,
     DumpTruckSpec,
@@ -77,9 +78,9 @@ class DumpTruck:
 
     def sync(self) -> None:
         """Read the rigid-body pose (after a physics step)."""
-        p = _np(self.entity.get_pos())
+        p = body_pos(self.entity)
         self._T = np.eye(4)
-        self._T[:3, :3] = _quat_to_R(_np(self.entity.get_quat()))
+        self._T[:3, :3] = _quat_to_R(body_quat(self.entity))
         self._T[:3, 3] = p
 
     @property
@@ -107,11 +108,11 @@ def cad_truck_wheel_q(tr: DumpTruck, spin_idx: list, susp_idx: list) -> tuple[li
     angles and the suspension travel (display q = simulated q - design compression; the CAD
     geometry is the design ride height)."""
     e = tr.entity
-    q = list(_np(e.get_dofs_position(tr.wheel_dofs)))
+    q = list(dofs_position(e, tr.wheel_dofs))
     idx = list(spin_idx)
     if tr.susp_dofs:
         sp = suspension_params(tr.spec, tr.suspension)
         off = np.array([sp[k]["offset"] for k in range(len(sp)) for _ in range(2)])
-        q += list(_np(e.get_dofs_position(tr.susp_dofs)) - off)
+        q += list(dofs_position(e, tr.susp_dofs) - off)
         idx += list(susp_idx)
     return q, idx
