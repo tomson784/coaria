@@ -141,6 +141,7 @@ cfg = MachineSceneConfig(
     relaxation=args.relaxation, pile_soil=args.pile_soil,
     firm_soil=firm_soil_values(args), ground_grip=args.ground_grip, dig_area=args.dig_area,
     ground_soil=args.ground_soil or "firm", pit_entry=args.pit_entry, dig_ramp=args.dig_ramp,
+    track_support=args.track_support,
     grain_pool=args.grains, **area, out_dir=str(out),
     cameras=cams, camera_res=res, camera_hz=args.camera_hz,
     render_mode=args.render, renderer=args.renderer, render_quality=args.quality,

@@ -1,5 +1,6 @@
-"""The part of the flat ground that can be dug (`dig_area`, `ground_soil`, `pit_entry` and `dig_ramp`
-of the simulator configurations): its values, its ground in the terrain and what a run records."""
+"""The part of the flat ground that can be dug (`dig_area`, `ground_soil`, `pit_entry`, `dig_ramp`
+and `track_support` of the simulator configurations): its values, its ground in the terrain and what
+a run records."""
 from __future__ import annotations
 
 import math
@@ -13,6 +14,7 @@ from coaria.core.naming import check_pile_soil
 from coaria.terrain.heightfield import HeightfieldTerrain
 
 PIT_DEPTH = 0.1  # m below the ground from which a machine counts as standing over a pit
+TRACK_SUPPORTS = ("surface", "firm")
 RAMP_MIN = 3.0  # smallest `dig_ramp`: 1 m down in 3 m (18 deg)
 
 
@@ -31,10 +33,18 @@ def check_dig_area(area: Sequence[float] | None, soil: str = "firm") -> tuple[fl
     return tuple(map(float, v))
 
 
-def check_pit_entry(area: Sequence[float] | None, pit_entry: bool, dig_ramp: float | None) -> None:
-    """ValueError if `pit_entry` or `dig_ramp` do not fit the (checked) `dig_area`."""
+def check_pit_entry(area: Sequence[float] | None, pit_entry: bool, dig_ramp: float | None,
+                    track_support: str = "surface", soil: str = "firm") -> None:
+    """ValueError if `pit_entry`, `dig_ramp` or `track_support` do not fit the (checked) `dig_area`."""
     if pit_entry and area is None:
         raise ValueError("pit_entry needs ground that can be dug (dig_area)")
+    if track_support not in TRACK_SUPPORTS:
+        raise ValueError(f"track_support: unknown value {track_support!r} (one of "
+                         f"{', '.join(TRACK_SUPPORTS)})")
+    if track_support == "firm" and not pit_entry:
+        raise ValueError("track_support 'firm' needs pit_entry")
+    if track_support == "firm" and soil != "firm":
+        raise ValueError("track_support 'firm' needs firm ground (ground_soil 'firm')")
     if dig_ramp is None:
         return
     if not pit_entry:
@@ -55,10 +65,11 @@ def dig_rectangle(area: Sequence[float]) -> tuple[tuple[float, float], tuple[flo
 
 
 def open_dig_area(terrain: HeightfieldTerrain, area: Sequence[float], soil: str,
-                  pit_entry: bool = False, dig_ramp: float | None = None) -> None:
+                  pit_entry: bool = False, dig_ramp: float | None = None,
+                  track_support: str = "surface") -> None:
     """Make the ground of the area diggable, before the piles (`HeightfieldTerrain.open_ground`).
     pit_entry: machines go down into it. dig_ramp: it is a pit already, with a ramp of 1 m in
-    `dig_ramp` m at each end along x."""
+    `dig_ramp` m at each end along x. track_support: "firm": tracks press through loose soil."""
     x, y = dig_rectangle(area)
     t, c = terrain, terrain.cell
     end = (t.x0 + t.nx * c, t.y0 + t.ny * c)
@@ -76,7 +87,7 @@ def open_dig_area(terrain: HeightfieldTerrain, area: Sequence[float], soil: str,
             t.firm = np.minimum(t.firm, t.height)
         t.revision += 1
     if pit_entry:
-        t.enter_pits()
+        t.enter_pits(tracks_press=track_support == "firm")
 
 
 class PitWatch:
@@ -114,5 +125,13 @@ def dig_area_report(terrain: HeightfieldTerrain, area: Sequence[float] | None, s
             over: {n: round(s, 2) for n, s in watch.seconds.items()} if watch else {}}
 
 
-__all__ = ["PIT_DEPTH", "PitWatch", "check_dig_area", "check_pit_entry", "dig_area_report",
-           "dig_rectangle", "open_dig_area"]
+__all__ = [
+    "PIT_DEPTH",
+    "TRACK_SUPPORTS",
+    "PitWatch",
+    "check_dig_area",
+    "check_pit_entry",
+    "dig_area_report",
+    "dig_rectangle",
+    "open_dig_area",
+]

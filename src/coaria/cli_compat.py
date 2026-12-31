@@ -273,21 +273,25 @@ def add_dig_area_options(parser_or_group) -> None:
         metavar=("X", "Y", "LENGTH", "WIDTH", "DEPTH"),
         help="part of the flat ground that can be dug, in m: its centre x, y, its length along x, "
              "its width along y and how deep it can be dug (default: no ground can be dug, only "
-             "the piles on it). For scenes with an excavator, not with grains or particles")
+             "the piles on it). For scenes with an excavator or --pit-entry, not with grains or particles")
     add("--ground-soil", default=None, choices=list(PILE_SOILS),
         help="soil of the --dig-area: firm (default; walls stand upright up to about 1.5 m; only "
              "for --material soil) or loose (walls slump to the repose angle)")
 
 
 def add_pit_entry_options(parser_or_group) -> None:
-    """`--pit-entry` and `--dig-ramp` (`coaria.terrain.dig_area`)."""
+    """`--pit-entry`, `--dig-ramp` and `--track-support` (`coaria.terrain.dig_area`)."""
     add = parser_or_group.add_argument
     add("--pit-entry", action="store_true",
         help="the machines go down into the --dig-area and drive on what is dug (default: they stay "
-             "at the height of the ground). run_scene.py then takes it with every machine")
+             "at the height of the ground). run_scene.py then takes it with every machine, "
+             "run_site.py also with a bulldozer")
     add("--dig-ramp", type=float, default=None, metavar="RATIO",
         help="with --pit-entry: the --dig-area starts as a pit of its full depth with a ramp at each "
              "end along x, RATIO m long per m of depth (3 or more; default: not dug yet)")
+    add("--track-support", default="surface", choices=["surface", "firm"],
+        help="with --pit-entry on firm ground: loose soil carries tracks at its surface (surface, "
+             "default), or tracks press through up to 0.3 m of it and stand on the firm soil (firm)")
 
 
 def keep_short_options(parser: argparse.ArgumentParser) -> None:
@@ -295,7 +299,7 @@ def keep_short_options(parser: argparse.ArgumentParser) -> None:
     `add_dig_area_options`, `add_pit_entry_options` and `add_ground_grip_option` stays one (for example `--s` of
     `--seconds` beside `--swell`). Call it when all options are there."""
     options = parser._option_string_actions
-    pit = ("--pit-entry", "--dig-ramp")
+    pit = ("--pit-entry", "--dig-ramp", "--track-support")
     soil = ("--pile-soil", "--swell", "--firm-cohesion", "--firm-angle", "--dig-area", "--ground-soil",
             "--ground-grip")
     for names in ((*soil, *pit), pit):  # then what is unique without the options of the pit alone

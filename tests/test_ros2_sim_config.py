@@ -166,7 +166,7 @@ MAPPED = {
     "run.device": ('"gpu"', "device", "gpu"),
 }
 SKIPPED = {"run.policy": '"idle"', "run.seconds": "5.0"}
-REFUSED = {"method.particles", "method.pit_entry", "world.dig_ramp"}
+REFUSED = {"method.particles", "method.pit_entry", "method.track_support", "world.dig_ramp"}
 EXCAVATOR = {"world.dig_area", "method.ground_soil"}  # mapped; test_trench_loading.py
 
 

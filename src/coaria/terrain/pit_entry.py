@@ -7,6 +7,10 @@
 - In any direction it is nowhere steeper than `SIDE_SLOPE` (`carrying_surface`): a machine that comes
   too near to a wall beside it is tilted, not lifted at once.
 
+Loose soil carries wheels and tracks at its surface. With `track_support` "firm" tracks press through it,
+at most `PRESS_MAX`, down to the firm soil under it: a bulldozer then does not climb onto the soil that
+it spills. The soil itself is not moved.
+
 An approximation of COARIA, the values are assumed. NumPy, and numba where it can be imported (the
 same heights to rounding)."""
 from __future__ import annotations
@@ -17,6 +21,7 @@ import numpy as np
 
 SUPPORT_SLOPE = 0.45  # rise over run (24 deg)
 SIDE_SLOPE = 2.0  # rise over run
+PRESS_MAX = 0.3  # m of loose soil that tracks press through
 _NB: dict[str, Any] = {}
 
 
@@ -98,9 +103,10 @@ def _np_way(height: np.ndarray, x0: float, y0: float, cell: float, level: float,
 
 def _py_lines(height: np.ndarray, x0: float, y0: float, cell: float, level: float, limit: float,
               x: np.ndarray, y: np.ndarray, fx: np.ndarray, fy: np.ndarray, s: np.ndarray,
-              lat: np.ndarray, slope: np.ndarray, middle: np.ndarray,
+              lat: np.ndarray, given: float, slope: np.ndarray, middle: np.ndarray,
               highest: np.ndarray) -> None:
-    """`support_lines` for the grid `height`; writes the last three arguments."""
+    """`support_lines` for the grid `height`; writes the last three arguments. given: the slope of all
+    lines, NaN: each has its own."""
     nx, ny = height.shape
     sm = s - s.mean()
     hs = np.empty(len(s))
@@ -123,7 +129,7 @@ def _py_lines(height: np.ndarray, x0: float, y0: float, cell: float, level: floa
                 best = max(best, h)
             hs[k] = best
         mean = hs.mean()
-        rise = (hs * sm).sum() / (sm * sm).sum()
+        rise = (hs * sm).sum() / (sm * sm).sum() if np.isnan(given) else given
         slope[w], middle[w], highest[w] = rise, mean + (hs - mean - rise * sm).max(), hs.max()
 
 
@@ -156,23 +162,26 @@ def carrying_surface(height: np.ndarray, level: float, cell: float,
 
 
 def along_the_way(terrain: Any, x: np.ndarray, y: np.ndarray, heights: np.ndarray,
-                  way: tuple[Any, Any]) -> np.ndarray:
-    """`heights` of `terrain.carrying_height` at the points x, y, raised to `SUPPORT_SLOPE` along
+                  way: tuple[Any, Any], tracks: bool = False) -> np.ndarray:
+    """`heights` of `terrain.carrying(tracks)` at the points x, y, raised to `SUPPORT_SLOPE` along
     `way`: the x and y part of the unit heading, numbers or arrays that broadcast to x."""
     t, shape = terrain, np.shape(x)
     x, y, fx, fy = (np.ascontiguousarray(np.broadcast_to(a, shape), dtype=float).ravel()
                     for a in (x, y, *way))
     out = np.array(heights, dtype=float).ravel()
-    _kernel("way")(t.carrying_height, t.x0, t.y0, t.cell, t.ground_level, SUPPORT_SLOPE,
+    _kernel("way")(t.carrying(tracks), t.x0, t.y0, t.cell, t.ground_level, SUPPORT_SLOPE,
                    x, y, fx, fy, out)
     return out.reshape(shape)
 
 
 def support_lines(terrain: Any, x: np.ndarray, y: np.ndarray, fx: np.ndarray, fy: np.ndarray,
-                  s: np.ndarray, lat: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+                  s: np.ndarray, lat: np.ndarray, tracks: bool = False,
+                  one_slope: bool = False) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """The line under each of n wheels or tracks at x, y with the unit heading (fx, fy): the
     least-squares line through the heights that carry it (`along_the_way`; samples `s` along the
-    heading, the highest of `lat` across it), raised to its highest sample. Returns (slope, height in
+    heading, the highest of `lat` across it), raised to its highest sample. tracks: as in
+    `HeightfieldTerrain.carrying`. one_slope: all lines have the mean of the slopes: the two tracks of
+    a stiff machine then carry along their whole length, not at three points. Returns (slope, height in
     the middle, highest sample), each (n,)."""
     t = terrain
     # copies: a read-only array is another type for numba, compiled again
@@ -180,14 +189,18 @@ def support_lines(terrain: Any, x: np.ndarray, y: np.ndarray, fx: np.ndarray, fy
     kernel = _kernel("lines")
     if kernel is not None:
         out = np.empty((3, len(x)))
-        kernel(t.carrying_height, t.x0, t.y0, t.cell, t.ground_level, SUPPORT_SLOPE, x, y, fx, fy,
-               s, lat, out[0], out[1], out[2])
+        for given in (np.nan, None)[:1 + one_slope]:
+            kernel(t.carrying(tracks), t.x0, t.y0, t.cell, t.ground_level, SUPPORT_SLOPE, x, y, fx,
+                   fy, s, lat, float(out[0].mean()) if given is None else given, out[0], out[1],
+                   out[2])
         return out[0], out[1], out[2]
     a, b, sa, la = fx[:, None, None], fy[:, None, None], s[None, :, None], lat[None, None, :]
     hs = t.support_heights_at(x[:, None, None] + sa * a - la * b, y[:, None, None] + sa * b + la * a,
-                              way=(a, b)).max(axis=2)
+                              way=(a, b), tracks=tracks).max(axis=2)
     sm, mean = s - s.mean(), hs.mean(1, keepdims=True)
     slope = (hs - mean) @ sm / (sm @ sm)
+    if one_slope:
+        slope = np.full_like(slope, slope.mean())
     return slope, mean[:, 0] + (hs - mean - slope[:, None] * sm).max(1), hs.max(1)
 
 
@@ -198,13 +211,16 @@ def warm_up() -> None:
     _kernel("way")(np.zeros((3, 3)), 0.0, 0.0, 1.0, 0.0, 1.0, p, p, p, p, np.zeros(1))
     if (lines := _kernel("lines")) is not None:
         two = np.array([0.0, 1.0])
-        lines(np.zeros((3, 3)), 0.0, 0.0, 1.0, 0.0, 1.0, p, p, p, p, two, p, *np.zeros((3, 1)))
+        lines(np.zeros((3, 3)), 0.0, 0.0, 1.0, 0.0, 1.0, p, p, p, p, two, p, np.nan, *np.zeros((3, 1)))
 
 
-def pit_way(terrain: Any, fx: Any, fy: Any) -> dict[str, tuple[Any, Any]]:
-    """The keyword `way` for `support_heights_at` of a machine with the heading (fx, fy), empty where
-    machines do not go down into pits (a terrain of another kind does not know it)."""
-    return {} if getattr(terrain, "pit_box", None) is None else {"way": (fx, fy)}
+def pit_way(terrain: Any, fx: Any, fy: Any, tracks: bool = False) -> dict[str, Any]:
+    """The keywords `way` and `tracks` for `support_heights_at` of a machine with the heading (fx, fy),
+    empty where machines do not go down into pits (a terrain of another kind does not know them)."""
+    if getattr(terrain, "pit_box", None) is None:
+        return {}
+    press = tracks and getattr(terrain, "tracks_press", False)
+    return {"way": (fx, fy), **({"tracks": True} if press else {})}
 
 
 def floor_open(terrain: Any, x: np.ndarray, y: np.ndarray, margin: float = 0.0) -> np.ndarray:
@@ -253,5 +269,5 @@ class SupportHold:
         return True
 
 
-__all__ = ["SIDE_SLOPE", "SUPPORT_SLOPE", "SupportHold", "along_the_way", "carrying_surface",
+__all__ = ["PRESS_MAX", "SIDE_SLOPE", "SUPPORT_SLOPE", "SupportHold", "along_the_way", "carrying_surface",
            "floor_open", "pit_way", "support_lines", "warm_up"]

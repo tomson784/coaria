@@ -74,6 +74,14 @@ FLEET_MACHINES = {"excavator": "cad_backhoe", "loader": "cad_wl", "truck_a": "ca
                   "truck_b": "cad_truck"}
 # kind of the machine that a `demo` key belongs to
 _DEMO_KINDS = {"cycles": registry.EXCAVATOR, "passes": registry.WHEEL_LOADER}
+
+
+def _demo_used(name: str, kind: str, pit_cut: bool) -> bool:
+    """Whether a machine of this kind uses the `demo` key. pit_cut: `dig_area` and `pit_entry` are
+    set; a bulldozer then cuts one layer per cycle."""
+    return kind == _DEMO_KINDS[name] or name == "cycles" and pit_cut and kind == registry.DOZER
+
+
 # machine names in a written file when no input file gives them
 _MACHINE_NAMES = {registry.WHEEL_LOADER: "wheel_loader", registry.EXCAVATOR: "backhoe",
                   registry.DOZER: "dozer", registry.DUMP_TRUCK: "truck"}
@@ -132,6 +140,7 @@ KEYS: tuple[Key, ...] = (
     Key("method", "ground_soil", "string", "--ground-soil", (SITE, SCENE)),
     Key("method", "ground_grip", "string", "--ground-grip"),
     Key("method", "pit_entry", "boolean", "--pit-entry", (SITE, SCENE), bridge=REFUSED),
+    Key("method", "track_support", "string", "--track-support", (SITE, SCENE), bridge=REFUSED),
     Key("method", "swell", "number", "--swell", minimum=1),
     Key("method", "firm_cohesion", "number", "--firm-cohesion", minimum=0, zero=True),
     Key("method", "firm_angle", "number", "--firm-angle", minimum=0),
@@ -534,9 +543,11 @@ def _resolve(sim: SimFile, machine: str | None, truck: str | None,
     for key in sim.values:
         if script not in key.scripts:
             raise _Invalid(f"{key.label} is not used {where}{remedy}")
+    set_ = {k.name for k, v in sim.values.items() if v}
+    pit_cut = script == SITE and {"dig_area", "pit_entry"} <= set_
     for i, (m, kind) in enumerate(zip(sim.machines, kinds, strict=True)):
         for key in m["demo"] if check_demo else ():
-            if script not in key.scripts or _DEMO_KINDS[key.name] != kind:
+            if script not in key.scripts or not _demo_used(key.name, kind, pit_cut):
                 shown = model if sim.layout == "single_machine" else m["model"]
                 raise _Invalid(f"machines[{i}].demo.{key.name} is not used for {shown} in "
                                f"layout {sim.layout}{remedy}")
@@ -925,7 +936,9 @@ def check_dig_area_options(args: argparse.Namespace) -> None:
     without an area."""
     from coaria.terrain.dig_area import check_dig_area, check_pit_entry
     area = check_dig_area(getattr(args, "dig_area", None))
-    check_pit_entry(area, getattr(args, "pit_entry", False), getattr(args, "dig_ramp", None))
+    check_pit_entry(area, getattr(args, "pit_entry", False), getattr(args, "dig_ramp", None),
+                    getattr(args, "track_support", "surface"),
+                    getattr(args, "ground_soil", None) or "firm")
     if area is not None:
         return
     if getattr(args, "ground_soil", None) is not None:
@@ -1113,7 +1126,8 @@ def _settings(ap: argparse.ArgumentParser, args: argparse.Namespace) -> dict[str
             data[key.section][key.name] = v
             continue
         for m in machines:  # a machine of another kind does not use the option
-            if _kind(m["model"]) == _DEMO_KINDS[key.name]:
+            if _demo_used(key.name, _kind(m["model"]), script == SITE and bool(
+                    given.get("dig_area") and given.get("pit_entry"))):
                 m["demo"] = {key.name: v}
     own = {k.dest for k in KEYS} | {"machine", "truck", "out", "tag", "config", "machines",
                                     "piles", "actuators", *_TERRAIN}

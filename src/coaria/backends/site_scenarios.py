@@ -22,6 +22,8 @@ from coaria.backends.site_config import (  # noqa: F401 - re-exported
 )
 from coaria.core.naming import motion_arg
 from coaria.policies.site_scripts import (
+    DozerCutPolicy,
+    DozerCutScenario,
     DozerPushPolicy,
     DozerScenario,
     DumpTruckLoadPolicy,
@@ -31,7 +33,7 @@ from coaria.policies.site_scripts import (
     ExcavatorTrenchPolicy,
     TrenchScenario,
 )
-from coaria.robots.registry import EXCAVATOR, WHEEL_LOADER, default_motion, machine_kind
+from coaria.robots.registry import DOZER, EXCAVATOR, WHEEL_LOADER, default_motion, machine_kind
 from coaria.robots.site_machines import CAD_SITE_MACHINES as SITE_MACHINE_NAMES
 from coaria.robots.site_machines import site_machine
 from coaria.terrain.dig_area import check_dig_area, dig_rectangle
@@ -62,8 +64,11 @@ def build_scenario(machine: str, cycles: int = 3, **common):
     from coaria.machines.package import find
     pkg = find(machine) if machine not in SITE_MACHINE_NAMES else None
     if common.get("dig_area") is not None:
+        if spec.kind == DOZER and common.get("pit_entry"):
+            return _cut_scenario(machine, spec, common, cycles, {} if pkg is None else pkg.demo)
         if spec.kind != EXCAVATOR:
-            raise ValueError(f"dig_area is only for excavators, not {machine!r}")
+            raise ValueError(f"dig_area is only for excavators, and with pit_entry for bulldozers, not "
+                             f"{machine!r}")
         cfg, policy = build_scenario(cycles=cycles, **{**common, "dig_area": None})
         demo = {} if pkg is None else pkg.demo
         return _trench_scenario(replace(cfg, dig_area=common["dig_area"]), policy,
@@ -248,6 +253,28 @@ def _trench_scenario(cfg: SiteConfig, dig: ExcavatorDigPolicy, k: float, over: d
     return cfg, ExcavatorTrenchPolicy(dig.spec, sc, cycles=dig.cycles)
 
 
+def _cut_scenario(machine: str, spec, common: dict, cycles: int, demo: dict):
+    """Flat ground of the `dig_area` that a bulldozer cuts in thin layers, one per cycle.
+    demo: [demo] of a machine package."""
+    area = check_dig_area(common["dig_area"], common.get("ground_soil", "firm"))
+    k = float(demo.get("scale", 1.0))
+    own = {"layer": 0.1 * k, "clear": 2.0 * k, "lane_y": 0.0, "return_speed": -1.4}
+    own.update({n: v for n, v in demo.get("scenario", {}).items() if n in own})
+    policy = DozerCutPolicy(spec, DozerCutScenario(area, passes=max(1, min(cycles, CUT_PASSES)), **own))
+    (x0, x1), (y0, y1) = dig_rectangle(area)
+    m = 7.0 * k  # room for the machine and the soil it pushes out
+    low = min(math.floor(-6.0 * k), math.floor(x0 - m)), math.floor(y0 - 4.0)
+    size = math.ceil(x1 + m) - low[0], math.ceil(y1 + 4.0) - low[1]
+    mid = 0.5 * (x0 + x1)
+    cfg = SiteConfig(**common, terrain_origin=low, terrain_size=size, piles=(),
+                     start=(-1.0 * k, 0.0, 0.0), init_joints={"lift": policy._up},
+                     camera_fixed={"side": ((mid, y0 - 9.0, 4.5), (mid, 0.0, 0.0)),
+                                   "front": ((x1 + 9.0, 6.0, 4.5), (mid + 1.0, 0.0, 0.0)),
+                                   "overview": ((x0 - 8.0, y0 - 12.0, 13.0), (mid, 0.0, 0.0))})
+    return cfg, policy
+
+
+CUT_PASSES = 2
 TRENCH_CYCLES = 5
 # of the built-in trench beside a truck: excavator, truck, the distance of the bucket pin beyond the
 # middle of the bed where the bucket opens, and its height (m)

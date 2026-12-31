@@ -552,6 +552,112 @@ class DozerPushPolicy(_Phased):
         return SiteDriveCommand(joint_rates={"lift": 2.0 * (sc.blade_up - lift)})
 
 
+@dataclass
+class DozerCutScenario:
+    """Thin cuts into flat ground along x; the ground starts at height 0."""
+    area: tuple[float, float, float, float, float]  # `dig_area`
+    layer: float = 0.1  # m, how much deeper each pass cuts
+    passes: int = 2
+    lane_y: float = 0.0
+    slope: float = 0.25  # of the ends of the cut
+    speed: float = 0.8  # m/s
+    return_speed: float = -1.4
+    clear: float = 2.0  # m beyond the area where the soil is left
+    gain: float = 3.0  # rad/s of the lift joint per m of the edge
+    # forward speed below which the blade counts as stuck, for how long, and how far it goes up then
+    stall_speed: float = 0.15  # m/s
+    stall_time: float = 1.0  # s
+    stall_raise: float = 0.02  # m
+
+
+class DozerCutPolicy(_Phased):
+    """Cuts the flat ground of a `dig_area` in thin layers, pushes the soil out of it and backs up.
+    The height of the edge follows a line: down into the ground at one end of the area, up again at
+    the other. It comes from the pose of the machine (with its pitch) and the lift joint, not from
+    the soil. When the machine gets stuck, the line of this pass goes up a little."""
+
+    def __init__(self, spec: SiteMachineSpec, sc: DozerCutScenario) -> None:
+        self.spec, self.sc = spec, sc
+        self._kin = spec.kinematics()
+        self._lift = spec.joints["lift"]
+        self._up = self._kin.limits(self._lift)[0] + 0.01  # lifting is the negative direction
+        x, _, length, _, depth = sc.area
+        self.x0, self.x1 = x - length / 2, x + length / 2
+        self.deepest = min(sc.layer * sc.passes, depth)
+        self.phase_timeout = max(60.0, 2.0 * (self.x1 + sc.clear) / sc.speed)  # s, a long area
+        super().__init__()
+
+    def reset(self) -> None:
+        super().reset()
+        self.k = 0
+        self.raised = 0.0  # m, of the line of this pass
+        self.stall_retries: list[tuple[float, float]] = []  # (time, `raised` after it)
+        self._slow_t = 0.0
+
+    def check(self) -> None:
+        """ValueError if the cut does not fit into the ground that can be dug."""
+        _, y, length, width, _ = self.sc.area
+        w = 0.5 * self.spec.tool.geometry.width
+        need = 2.0 * self.deepest / self.sc.slope + 2.0
+        if length < need - 1e-6 or self.sc.lane_y - w < y - width / 2 - 1e-6 \
+                or self.sc.lane_y + w > y + width / 2 + 1e-6 or self.x0 < self.edge(0.0, 0.0, 0.0, 0.0)[0]:
+            raise ValueError(
+                f"dig_area does not hold the cut of the built-in motion of {self.spec.name} (at least "
+                f"{need:.1f} m long, y {self.sc.lane_y - w:.2f} to {self.sc.lane_y + w:.2f} m, in front "
+                "of the blade): change the area or use --policy idle")
+
+    def edge(self, x: float, z: float, pitch: float, lift: float) -> tuple[float, float]:
+        """x and z of the cutting edge (heading along x)."""
+        T = self._kin.link_transform(self.spec.tool.link, {self._lift: lift})
+        ex, ez = self.spec.tool.geometry.edge_xz
+        px, _, pz = T[:3, :3] @ np.array([ex, 0.0, ez]) + T[:3, 3]
+        c, s = np.cos(pitch), np.sin(pitch)
+        return float(x + c * px - s * pz), float(z + s * px + c * pz)
+
+    def line(self, x: float) -> float:
+        """Height of the edge of this pass at x."""
+        depth = min(self.sc.layer * (self.k + 1), self.deepest)
+        inside = min(x - self.x0, self.x1 - x) * self.sc.slope
+        return self.raised - min(max(inside, 0.0), depth)
+
+    def act(self, s: SiteState) -> SiteDriveCommand:
+        dt = self._tick(s)
+        sc, lift = self.sc, s.joints["lift"]
+        if self.phase == "start":
+            self.check()
+            self._goto("cut", s.t)
+        ex, ez = self.edge(s.x, s.z, s.pitch, lift)
+        if self.phase == "cut":
+            self._slow_t = self._slow_t + dt if s.v < sc.stall_speed and self.phase_t > 3.0 else 0.0
+            if self._slow_t > sc.stall_time:
+                self._slow_t = 0.0
+                self.raised += sc.stall_raise
+                self.stall_retries.append((round(s.t, 2), round(self.raised, 3)))
+            if ex > self.x1 + sc.clear or self._late(s.t):
+                self._goto("raise", s.t)
+            before = 0.1 if ex < self.x0 - 0.3 else 0.0  # above the ground on the way there
+            rate = float(np.clip(sc.gain * (ez - self.line(ex) - before), -0.25, 0.25))
+            return SiteDriveCommand(v=sc.speed, yaw_rate=self._heading(s, 1.0),
+                                    joint_rates={"lift": rate})
+        up = 2.0 * (self._up - lift)
+        if self.phase == "raise":
+            if abs(self._up - lift) < 0.02 or self._late(s.t):
+                self._goto("reverse", s.t)
+        elif self.phase == "reverse":
+            if ex <= self.x0 - 1.0 or self._late(s.t):
+                self.k += 1
+                self.raised = self._slow_t = 0.0
+                self._goto("cut" if self.k < sc.passes else "done", s.t)
+            return SiteDriveCommand(v=sc.return_speed, yaw_rate=self._heading(s, -1.0),
+                                    joint_rates={"lift": up})
+        return SiteDriveCommand(joint_rates={"lift": up})
+
+    def _heading(self, s: SiteState, direction: float) -> float:
+        # nothing for a small error: a bulldozer that pushes hard does not follow small turns
+        w = -2.0 * _wrap(s.yaw) - 0.4 * (s.y - self.sc.lane_y) * direction
+        return float(np.clip(w, -0.3, 0.3)) if abs(w) > 0.06 else 0.0
+
+
 # ---------------------------------------------------------------------------- dump truck
 @dataclass
 class DumpTruckScenario:

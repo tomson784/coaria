@@ -47,6 +47,7 @@ from coaria.backends.parts.tool_wrench import tool_wrench
 from coaria.backends.parts.truck_body import CAD_TRUCK_WHEELS, DumpTruck
 from coaria.backends.parts.util import _np, _write_atomic
 from coaria.backends.parts.wheel_support import warm_up_wheel_support, wheel_support_poses
+from coaria.robots.site_machines import on_tracks
 from coaria.terrain.pit_entry import SupportHold, floor_open, support_lines
 
 # machines with a dynamic variant in the site scene (others: ValueError)
@@ -872,7 +873,7 @@ PIT_RISE = 0.01  # m per call: a plate follows a slope of 24 deg at up to 2 m/s
 def track_plate_poses(t, T_base: np.ndarray, gauge: float, width: float,
                       plate_length: float, thick: float, threshold: float,
                       prev_top: np.ndarray, rise: float, park,
-                      sample_length: float | None = None):
+                      sample_length: float | None = None, tracks: bool = True):
     """One support plate per track (probe P3, as genesis_wl._update_support with the track
     instead of a wheel): the least-squares line of the heightfield under the track (13 points
     along `sample_length` (default `plate_length`; the crawler uses the roller span, so heaps just
@@ -899,7 +900,8 @@ def track_plate_poses(t, T_base: np.ndarray, gauge: float, width: float,
     lines = None
     if getattr(t, "pit_box", None) is not None:
         c = T_base[:2, 3] + np.array([[0.5], [-0.5]]) * gauge * lat
-        lines = support_lines(t, c[:, 0], c[:, 1], np.full(2, fwd[0]), np.full(2, fwd[1]), s_, l_)
+        lines = support_lines(t, c[:, 0], c[:, 1], np.full(2, fwd[0]), np.full(2, fwd[1]), s_, l_,
+                              tracks=tracks, one_slope=tracks and getattr(t, "tracks_press", False))
         near = floor_open(t, c[:, 0], c[:, 1], OPEN_MARGIN + math.hypot(ls, width) / 2)
     for k, side in enumerate((1.0, -1.0)):
         c = T_base[:2, 3] + side * gauge / 2 * lat
@@ -1366,7 +1368,7 @@ class PhysicalSiteCrawler:
         active, top, centre, quat, target = track_plate_poses(
             terrain, T_base, spec.track_gauge, p.track_width,
             self.plate_length, p.plate_thick, p.plate_threshold, prev, p.plate_rise, self._park,
-            sample_length=spec.track_length + 2 * p.roller_radius)
+            sample_length=spec.track_length + 2 * p.roller_radius, tracks=on_tracks(spec))
         if active.any():
             self.plate_ticks += 1
         if np.any(active & (top < target - 1e-9)):

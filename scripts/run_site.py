@@ -9,7 +9,8 @@
 `--policy idle`: the machine stands in the field and does nothing (travel 0, joints held,
 coaria.policies.idle; default 30 s); `--policy demo` (default) runs the built-in demo motion.
 `--dig-area X Y LENGTH WIDTH DEPTH --material soil`: an excavator digs a trench into the flat
-ground instead of a pile (coaria.terrain.dig_area).
+ground instead of a pile (coaria.terrain.dig_area). With `--pit-entry` a bulldozer cuts it in thin
+layers.
 
 Kinematic machines by default (no dynamics, docs/dynamics_scope.md);
 `--motion dynamic` makes cad_truck a Genesis rigid body (wheels, suspension, bed on a hinge
@@ -106,7 +107,7 @@ ap.add_argument("--randomize-camera", action="store_true",
                      "only, not the camera pose or field of view)")
 ap.add_argument("--quality-set", default="",
                 help="override preset fields, e.g. supersample=1,sky_haze=0,camera_model=none")
-ap.add_argument("--cycles", type=int, default=3, help="excavator dig cycles")
+ap.add_argument("--cycles", type=int, default=3, help="excavator dig cycles; layers of a bulldozer that cuts the --dig-area")
 ap.add_argument("--out", default="outputs/site")
 ap.add_argument("--camera-hz", type=int, default=20, help="rendering rate (frames held between)")
 ap.add_argument("--tag", default="")
@@ -198,6 +199,7 @@ gkw = {"material": args.material, "grain_pool": args.grains,
        "ground_grip": args.ground_grip,
        "dig_area": args.dig_area, "ground_soil": args.ground_soil or "firm",
        "pit_entry": args.pit_entry, "dig_ramp": args.dig_ramp,
+       "track_support": args.track_support,
        "actuators": args.actuators,
        **({"cell": args.cell} if args.cell else {})}
 _pkg_kind = None if builtin_kind(args.machine) else spec.kind  # machine package
