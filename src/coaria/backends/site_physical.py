@@ -45,7 +45,7 @@ import numpy as np
 
 from coaria.backends.parts.tool_wrench import tool_wrench
 from coaria.backends.parts.truck_body import CAD_TRUCK_WHEELS, DumpTruck
-from coaria.backends.parts.util import _np, _write_atomic, write_dofs
+from coaria.backends.parts.util import _np, _write_atomic, place_fixed_links, write_dofs
 from coaria.backends.parts.wheel_support import warm_up_wheel_support, wheel_support_poses
 from coaria.robots.site_machines import on_tracks
 from coaria.terrain.pit_entry import SupportHold, floor_open, support_lines
@@ -333,8 +333,7 @@ class PhysicalSiteTruck:
         self._support_on = bool(active.any())
         if getattr(terrain, "pit_box", None) is not None and not self._hold_at.moved(center, q):
             return
-        solver.set_base_links_pos(center, self.support_links)
-        solver.set_base_links_quat(q, self.support_links)
+        place_fixed_links(solver, self.support_links, center, q)
 
     def bed_q(self) -> float:
         return float(_np(self.entity.get_dofs_position(self.bed_dof))[0])
@@ -1378,9 +1377,7 @@ class PhysicalSiteCrawler:
         self.plate_on, self.plate_top = active, top
         if getattr(terrain, "pit_box", None) is not None and not self._hold_at.moved(centre, quat):
             return
-        solver = self.sim.scene.sim.rigid_solver
-        solver.set_base_links_pos(centre, self.plate_links)
-        solver.set_base_links_quat(quat, self.plate_links)
+        place_fixed_links(self.sim.scene.sim.rigid_solver, self.plate_links, centre, quat)
 
     def read(self, t: float) -> dict:
         """State after a step: base pose T, forward speed, yaw rate, joint values and torques,
