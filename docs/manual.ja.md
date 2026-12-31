@@ -223,6 +223,7 @@ $C run --rm coaria-nyx python scripts/run_fleet.py --renderer nyx --cameras over
 | ホイールローダー → ダンプトラック | `scripts/run_truck_loading.py` | 砕石をすくってダンプトラックの荷台へ積込み（2杯、4.2節） | ![](images/truck_dump_cad_wl.jpg) |
 | 複数台の連携（バックホウ＋ホイールローダー＋ダンプ2台） | `scripts/run_fleet.py` | ダンプ2台が到着し、バックホウとホイールローダーがそれぞれ積み込み、ダンプが出ていく（4.4節） | ![](images/demo_motion/fleet_cad_overview.jpg) |
 | バックホウ → ダンプトラック（平らな地面の溝） | `scripts/simulate.py configs/sim/trench_loading.toml` | 溝を掘り、横に停まったダンプトラックに土を積む（5サイクル、6.7節） | – |
+| ホイールローダー（平らな地面を削る） | `scripts/simulate.py configs/sim/loader_cut.toml` | 地面を 0.1 m ずつ 2 層削り、範囲の向こう側に土を落とす（6.7節） | – |
 | ブルドーザーとホイールローダー（斜路のある穴） | `scripts/simulate.py configs/sim/pit_entry.toml` | どちらも斜路で穴に下り、底で少し待って、反対側へ上がる（6.7節） | – |
 | 好きな機械を好きな場所に | `scripts/simulate.py configs/sim/free_scene.toml` | どの機械も、自分の名前あての指令を受ける。付属のサンプルは関節を往復させるだけ（4.5節） | – |
 
@@ -290,7 +291,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --no-sce
 PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 ```
 
-- `configs/sim/` に 11 個のファイルがあります: `wheel_loader.toml`、`backhoe.toml`、`firm_soil.toml`（6.6節）、`dig_area.toml`（6.7節）、`dozer.toml`、`dump_truck.toml`、`truck_loading.toml`、`fleet.toml`、`free_scene.toml`、`trench_loading.toml`（6.7節）、`pit_entry.toml`（6.7節）。自分用のファイルは、どれかをコピーして書き換えて作ります。
+- `configs/sim/` に 12 個のファイルがあります: `wheel_loader.toml`、`backhoe.toml`、`firm_soil.toml`（6.6節）、`dig_area.toml`（6.7節）、`dozer.toml`、`dump_truck.toml`、`truck_loading.toml`、`fleet.toml`、`free_scene.toml`、`trench_loading.toml`（6.7節）、`pit_entry.toml`（6.7節）、`loader_cut.toml`（6.7節）。自分用のファイルは、どれかをコピーして書き換えて作ります。
 - ファイルを最初に書きます。その後ろの引数は、すべて起動するスクリプトの引数です。
 - 優先の順は、スクリプトの既定値 < ファイル < 打った引数です。打った引数は、既定値と同じ値でも優先されます。
 - 書かなかったキーは、起動するスクリプトの既定値になります。`material`・`motion`・`cell` の既定値はスクリプトごとに違うので、同梱のファイルはこの 3 つを書いています。
@@ -348,7 +349,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 | | `renderer`、`quality` | 5.4節。`free` ではラスタライザだけ | `--renderer`、`--quality` |
 | `[lidar]` | `hz`、`pattern` | `free` だけ。場面のすべての LiDAR に効く。1 秒あたりのスキャン数（10 まで）。`generic16`、`generic32` | `--lidar-hz`、`--lidar-pattern` |
 | | `fields`、`objects` | `xyzi`、`xyzirt`。`off`、`scene`、`all`（4.5節） | `--lidar-fields`、`--lidar-objects` |
-| `[run]` | `policy`、`seconds` | `demo` か `idle`（`free` では `sample`、`trench`、`idle` のどれか）、長さ（s） | `--policy`、`--seconds` |
+| `[run]` | `policy`、`seconds` | `demo` か `idle`（`free` では `sample`、`trench`、`pit`、`strip`、`idle` のどれか）、長さ（s） | `--policy`、`--seconds` |
 | | `device` | `cpu`、`gpu`。`truck_loading` と `free` では使えない | `--device` |
 
 - ROS のブリッジも `--config` で同じファイルを読みます（[ros2.ja.md](ros2.ja.md) §12.1）。`layout` が `free` のファイルは、場面のブリッジ（[ros2.ja.md](ros2.ja.md) §20）で使います。`fleet` は使えません。
@@ -625,7 +626,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/free_scene.toml --viewer -
 
 同じモデルを何台でも置けます。機械の名前が宛先になります。指令、フィードバック、カメラ名、レポートは、この名前を使います。
 
-`--policy sample`（既定）は、すべての関節と走行をゆっくり往復させるだけで、作業はしません。`--policy trench` は、溝を掘ってダンプトラックに積みます。`--policy pit` は、穴の中を通り抜けます（どちらも 6.7節）。ほかの作業をさせるには、自分のプログラムから指令を送ります。Python の例:
+`--policy sample`（既定）は、すべての関節と走行をゆっくり往復させるだけで、作業はしません。`--policy trench` は、溝を掘ってダンプトラックに積みます。`--policy pit` は、穴の中を通り抜けます。`--policy strip` は、ホイールローダーで平らな地面を薄く削ります（どれも 6.7節）。ほかの作業をさせるには、自分のプログラムから指令を送ります。Python の例:
 
 ```python
 from coaria.backends.genesis_site import Pile
@@ -663,9 +664,9 @@ print(digger.schema.named(obs["digger_1"].machine.values, outputs=True))
 
 | オプション | 既定 | 説明 |
 |---|---|---|
-| `--policy` | `sample` | `sample`、`trench`（溝を掘って、横のダンプトラックに積む。6.7節）、`pit`（穴の中を通り抜ける。6.7節）、`idle`（どの機械も動かない） |
+| `--policy` | `sample` | `sample`、`trench`（溝を掘って、横のダンプトラックに積む。6.7節）、`pit`（穴の中を通り抜ける。6.7節）、`strip`（ホイールローダーで平らな地面を薄く削る。6.7節）、`idle`（どの機械も動かない） |
 | `--motion` | `dynamic` | ファイルに `motion` を書いていない機械の運動モデル: `dynamic`、`kinematic` |
-| `--seconds` | 20（`--policy idle` では 30、`--policy trench` と `pit` では 200） | 実行の長さ。`trench` と `pit` は、済めばそこで終わる |
+| `--seconds` | 20（`--policy idle` では 30、`--policy trench`、`pit`、`strip` では 200） | 実行の長さ。`trench`、`pit`、`strip` は、済めばそこで終わる |
 | `--grains` | 0 | すべての機械が共有する剛体粒の数（6.3節） |
 | `--cameras` | なし | `overview`・`top`（固定）、`follow_<名前>`（機械の後ろから）、`ego_<名前>`（機械に固定、5.1節） |
 | `--lidar-hz` | 10 | LiDAR の 1 秒あたりのスキャン数。10 まで |
@@ -1204,8 +1205,22 @@ PYTHONPATH=src python scripts/run_site.py --machine cad_dozer --material soil --
 - ブルドーザーが進めなくなると、この動作はブレードを 0.02 m ずつ上げます。
 - この動作は、車体の姿勢とリフトの関節の角度から、刃先の高さを制御します。土の状態は読みません。
 - 範囲は、2 層なら長さ 3.6 m 以上、幅は y = 0 を中心にブレードの幅以上で、ブレードより前から始まる必要があります。合わないときは、始める前にメッセージを出して止まります。
-- ローダーのバケットで地面を削る付属の動作はありません。
 - Python では、`SiteConfig` と `MachineSceneConfig` で `track_support="firm"` を使います。
+
+**ホイールローダーで地面を削る**: `run_scene.py` の `--policy strip` は、平らな地面を 0.1 m ずつ 2 層削ります。1 層ごとに、土をバケットに入れて運び、範囲の向こう側に落としてから、後ろへ戻ります。
+
+```bash
+PYTHONPATH=src python scripts/simulate.py configs/sim/loader_cut.toml
+```
+
+- `--pit-entry` が必要で、`--dig-ramp` とは一緒に使えません。どちらの運動モデルでも使えます。
+- 削るのは、範囲の端の外にいて、x 方向に範囲の側を向いている（ずれは 1° まで）ホイールローダーです。何台でも、反対側からでも始められます。機械どうしの間隔は調整しないので、通り道が重ならないように置いてください。ほかの機械は動きません。
+- 1 回に削る長さは、7 m までです。バケットに入りきらない土は、削った所の横と先に残ります。
+- 刃先を下げるのは、バケットの底がすべて範囲に入ってからです。そのため、範囲の手前の約 1.4 m は削りません。
+- ホイールローダーが進めなくなると、この動作は刃先を 0.02 m ずつ上げます。
+- この動作は、車体の姿勢（理想の値）と、アームの関節の角度から、刃先の高さを制御します。土の状態は読みません。
+- `cad_wl` では、2 層なら範囲の長さは 5.4 m 以上、幅は機械の通り道を中心に 2.95 m 以上です。機械は範囲の 6.4 m 以上手前に置き、範囲の向こう側には 6.5 m 以上の地形を用意します。合わないときは、始める前にメッセージを出して止まります。
+- `cad_wl` は、1 層ごとに範囲の約 8.6 m 手前まで下がります（車体の基準点の位置）。機械の後ろを空けておいてください。ここは確かめません。
 
 ### 6.8 車輪と履帯の摩擦（`--ground-grip soil`）
 
@@ -1419,6 +1434,7 @@ ta, tb = sim.trucks                            # FleetTruck: phase, load.volume,
 | `firm_soil` | 固い土（6.6節）。なければ `null`。`swell`、`cohesion_kPa`、`angle_deg`、最初の体積 `start_m3`、掘られたか崩れた量 `loosened_m3`（どちらも掘る前の体積） |
 | `ground_grip` | 車輪と履帯の摩擦（6.8節）。`fixed` なら `null`。材料の値 `tire`、`track` と、機械ごとの記録（車輪か転輪の平均）: ゆるい土の上にいた時間の割合 `on_loose`、地面の上をすべった距離 `slid_m`、進んだ距離 `travelled_m` |
 | `dig_area` | `run_site.py`、`run_scene.py`: 掘れる地面（6.7節）。なければ `null`。`area`、`soil`、壁がまっすぐ立つ高さ `wall_m`、いちばん深いセルの深さ `deepest_m`、地面より下の空間 `pit_m3`、機械が穴の上にいた時間（秒）`over_pit_s`。`--pit-entry` では、代わりに壁の上にいた時間 `over_wall_s` |
+| `strip` | `run_scene.py --policy strip`（6.7節）: 機械の名前ごとに、終わりの段階 `phase` と層の数 `passes`、各段階の始まり `phases`、`phase_timeouts`、刃先を上げた時刻と高さ `stall_retries` |
 | `trench` | `run_scene.py --policy trench`（6.7節）: バックホウの名前 `excavator`、終わりの段階 `phase` とサイクル数 `cycles`、各段階の始まり `phases`、`phase_timeouts`、ダンプトラックを避けた回数 `clearance` |
 | `actuators` | 使った、指令への応答（4.6節）。`run_fleet.py` では機械の名前ごと、`run_scene.py` では各機械の項目の中 |
 | `phase_timeouts` | 作業手順の段階のうち、タイムアウトで終わったもの（時刻と段階）。空なら発火していない |

@@ -438,7 +438,8 @@ def test_start_failure_prints_a_traceback_without_a_file_only(bridge, monkeypatc
 @needs_genesis
 @pytest.mark.parametrize("name", sorted(p.stem for p in SIM.glob("*.toml")
                                         if p.stem not in ("fleet", "free_scene",
-                                                          "trench_loading", "pit_entry")))
+                                                          "trench_loading", "pit_entry",
+                                                          "loader_cut")))
 def test_shipped_file_reaches_the_simulator(bridge, monkeypatch, capsys, name):
     path = str(SIM / f"{name}.toml")
     sim = S.read(path)

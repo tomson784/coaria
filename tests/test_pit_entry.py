@@ -230,10 +230,11 @@ def test_the_report_names_the_time_on_walls():
 # ----------------------------------------------------------------------------------- scenes
 def config(tmp_path, *machines, **kw):
     from coaria.backends.machine_scene import MachineEntry, MachineSceneConfig
-    kw = {"dig_area": AREA, "pit_entry": True, "dig_ramp": 4.0, **kw}
+    kw = {"dig_area": AREA, "pit_entry": True, "dig_ramp": 4.0,
+          "terrain_origin": (-12.0, -8.0), "terrain_size": (36.0, 16.0), **kw}
     return MachineSceneConfig(machines=tuple(MachineEntry(*m, motion="kinematic")
-                                             for m in machines), material="soil", terrain_origin=(-12.0, -8.0),
-                              terrain_size=(36.0, 16.0), cell=0.1, out_dir=str(tmp_path), **kw)
+                                             for m in machines), material="soil", cell=0.1,
+                              out_dir=str(tmp_path), **kw)
 
 
 @pytest.mark.parametrize("model", ["cad_wl", "cad_dozer", "cad_truck", "cad_backhoe20"])
@@ -485,3 +486,100 @@ def test_the_bridge_of_one_machine_takes_it(monkeypatch):
         B.make_backend("genesis", B.GENESIS_TICK_NS, model="cad_dozer", **{**kw, "dig_area": None})
     with pytest.raises(ValueError, match="with pit_entry for bulldozers, not 'cad_truck'"):
         B.make_backend("genesis", B.GENESIS_TICK_NS, model="cad_truck", **kw)
+
+
+# ------------------------------------------------------------------ thin cuts of a wheel loader
+STRIP = {"dig_area": (8.0, 0.0, 14.0, 10.0, 1.0), "terrain_origin": (-10.0, -9.0),
+         "terrain_size": (36.0, 18.0), "dig_ramp": None}
+
+
+def test_wheel_loaders_cut_the_ground_in_layers(tmp_path):
+    """Two of them from both ends; the height of the edge stays at the line."""
+    _needs("cad_wl")
+    from coaria.backends.machine_scene import MachineScene
+    from coaria.backends.site_scenarios import strip_cuts
+    from coaria.policies.loader_cut import StripCut
+    scene = MachineScene(config(tmp_path, ("a", "cad_wl", (-7.0, 2.5, 0.017)),
+                                ("b", "cad_wl", (23.0, -2.5, math.pi)), **STRIP))
+    scene.connect()
+    cuts = strip_cuts(scene.cfg)
+    assert [way for _, way in cuts.values()] == [1.0, -1.0]
+    policy = StripCut({n: m.schema for n, m in scene.machines.items()}, cuts)
+    volume, load, off, beside = scene.total_volume(), dict.fromkeys(cuts, 0.0), [], []
+    for _ in range(20 * 110):
+        states = {n: scene.machines[n].state() for n in cuts}
+        for name, cmd in policy.act(scene.observe(), states).items():
+            scene.machines[name].send_command(cmd)
+        scene.step(5)
+        for n, (p, way) in cuts.items():
+            m = scene.machines[n]
+            load[n] = max(load[n], m.payload_volume)
+            x = way * m.unit.edge[0]
+            if p.phase == "cut" and x > p.x0:
+                off.append(m.unit.edge[2] - p.line(x))
+                beside.append(way * m.unit.edge[1] - p.sc.lane_y)
+        if policy.done:
+            break
+    assert policy.done and not any(p.timeouts or p.stall_retries for p, _ in cuts.values())
+    assert min(load.values()) > 1.0 and np.abs(off).max() < 0.1
+    assert np.abs(beside).max() < 0.1
+    X, Y = np.meshgrid(scene.terrain.xs, scene.terrain.ys, indexing="ij")
+    for x, y in ((6.5, 2.5), (9.5, -2.5)):
+        level = scene.terrain.height[(abs(X - x) < 1.5) & (abs(Y - y) < 0.8)]
+        assert np.median(level) == pytest.approx(-0.2, abs=0.04)
+    assert scene.total_volume() == pytest.approx(volume, rel=1e-9)
+
+
+def test_the_arm_puts_the_edge_at_a_height(tmp_path):
+    _needs("cad_wl")
+    from coaria.backends.site_scenarios import strip_cuts
+    policy, _ = strip_cuts(config(tmp_path, ("a", "cad_wl", (-7.0, 2.5, 0.0)), **STRIP))["a"]
+    z = policy.spec.wheel_radius
+    for pitch in (-0.05, 0.0, 0.05):
+        for height in (-0.2, -0.1, 0.0, 0.1):
+            boom, bucket = policy.arm(z, pitch, height)
+            assert policy.edge(0.0, z, pitch, boom, bucket)[1] == pytest.approx(height, abs=1e-3)
+            assert boom >= 0.0
+    # down only when the floor of the bucket is over the area, and never deeper than the area
+    assert policy.x0 > 1.0 + 1.2 and policy.line(policy.x0) == 0.0
+    policy.k = 5
+    assert policy.line(0.5 * (policy.x0 + policy.x1)) == pytest.approx(-0.2)
+
+
+def test_cuts_that_do_not_fit(tmp_path):
+    _needs("cad_wl")
+    from coaria.backends.site_scenarios import strip_cuts
+    at = ("a", "cad_wl", (-7.0, 2.5, 0.0))
+    for machine, over, message in (
+            (at, {"pit_entry": False}, "needs machines that go down"),
+            (at, {"dig_ramp": 4.0}, "not with --dig-ramp"),
+            (at, {"dig_area": (4.0, 0.0, 4.0, 10.0, 1.0)}, "does not hold the cut of 'a'"),
+            (at, {"dig_area": (8.0, 2.5, 14.0, 2.8, 1.0)}, "does not hold the cut of 'a'"),
+            (at, {"terrain_size": (28.0, 18.0)}, "must reach 6.5 m past it"),
+            (("a", "cad_wl", (-4.0, 2.5, 0.0)), {}, "must start at least 6.4 m before"),
+            (("a", "cad_wl", (-7.0, 2.5, math.pi)), {}, "no wheel loader starts"),
+            (("a", "cad_wl", (-7.0, 2.5, 0.05)), {}, "no wheel loader starts"),
+            (("a", "cad_dozer", (-7.0, 2.5, 0.0)), {}, "no wheel loader starts")):
+        with pytest.raises(ValueError, match=message):
+            strip_cuts(config(tmp_path, machine, **{**STRIP, **over}))
+
+
+def test_a_stuck_wheel_loader_raises_the_line(tmp_path):
+    _needs("cad_wl")
+    from coaria.backends.site_scenarios import strip_cuts
+    from coaria.robots.site_commands import SiteState
+    policy, _ = strip_cuts(config(tmp_path, ("a", "cad_wl", (-60.0, 2.5, 0.0)), **STRIP))["a"]
+    still = {"steer": 0.0, "boom": 0.0, "bucket": 0.0}
+
+    def state(t, x):
+        return SiteState(t, x, 2.5, 0.0, 0.0, still, z=policy.spec.wheel_radius)
+    middle = 0.5 * (policy.x0 + policy.x1)
+    policy.act(state(0.0, -60.0))
+    for i in range(1, 20 * 100):  # a start far away gets the time that it needs
+        policy.act(state(0.05 * i, middle - policy.reach))
+    assert policy.phase == "cut" and not policy.timeouts and len(policy.stall_retries) > 10
+    assert policy.raised == pytest.approx(0.02 * len(policy.stall_retries))
+    assert policy.line(middle) == pytest.approx(policy.raised - 0.1)
+    policy._bucket = (-1.0, 0.7)
+    with pytest.raises(ValueError, match="bucket joint from -1.6 to 0.45"):
+        policy.check()

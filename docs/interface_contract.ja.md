@@ -144,7 +144,7 @@ Genesis の joint モード（`<model>_joints`）の出力は、関節の角度�
 | `RobotState.vehicle_velocity` | `sim.v`（動力学的: 車体の剛体の速度。運動学: 積分した速度） | 測れる（近似）: 履帯・車輪の回転 × 半径（滑りの分ずれる）、または GNSS の速度 |
 | `RobotState.articulation_angle`、`boom_angle`、`bucket_angle` | 使わない（いつも既定の 0）。これらの建機の関節の角度は上の `<joint>_position` にある | – |
 
-**`SiteState`（`SiteSimulator.state()`、現場のスクリプト用）**
+**`SiteState`（`SiteSimulator.state()` と `SceneMachine.state()`、付属の動作用）**
 
 | 値 | シミュレータでの値 | 実機で |
 |---|---|---|

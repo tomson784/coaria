@@ -86,7 +86,7 @@ from coaria.robots.registry import (
     list_machines,
     machine_kind,
 )
-from coaria.robots.site_commands import SiteJointCommand
+from coaria.robots.site_commands import SiteJointCommand, SiteState
 from coaria.robots.site_machines import site_machine
 from coaria.terrain.dig_area import (
     PitWatch,
@@ -368,6 +368,18 @@ class SceneMachine(MachineLink):
         self.unit.sync()
         if self.kind != WHEEL_LOADER:
             self.unit.t += self.unit.dt
+
+    def state(self) -> SiteState:
+        """Ideal pose of the base, travel speed and joint angles by role, as the built-in motions take
+        them (simulator only: no sensor gives them)."""
+        u = self.unit
+        if self.kind != WHEEL_LOADER:
+            return u.state()
+        s, T = u.spec, u.base_T()
+        roles = {"steer": s.steer_joint, "boom": s.boom_joint, "bucket": s.bucket_joint}
+        return SiteState(self.clock.stamp().ns / 1e9, float(u.x), float(u.y), float(u.yaw),
+                         float(u.v), {r: float(u.q[j]) for r, j in roles.items()},
+                         z=float(T[2, 3]), pitch=math.asin(min(max(float(T[2, 0]), -1.0), 1.0)))
 
     @property
     def payload_volume(self) -> float:

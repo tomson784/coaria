@@ -1,0 +1,28 @@
+# A wheel loader cuts flat ground in two thin layers and tips the soil behind the area.
+# Start: python scripts/simulate.py configs/sim/loader_cut.toml   (keys: docs/manual.md)
+format = "coaria.sim/0.1"
+
+[world]
+layout         = "free"             # any machines at any place
+field          = "pit"              # pit | river
+material       = "soil"             # the only material with firm soil
+dig_area       = [8.0, 0.0, 14.0, 6.0, 1.0]  # m: centre x, y, length along x, width along y, depth
+terrain_origin = [-10.0, -7.0]      # m; corner of the terrain with the smallest x and y
+terrain_size   = [34.0, 14.0]       # m
+
+[[machines]]
+name  = "loader"
+model = "cad_wl"
+pose  = { x = -7.0, y = 0.0, yaw_deg = 0.0 }    # m, degrees; yaw 0 looks along +x
+
+[method]
+motion      = "dynamic"             # dynamic | kinematic
+cell        = 0.1                   # m
+ground_soil = "firm"                # firm | loose
+pit_entry   = true                  # the machine drives on the ground that it has cut
+
+[render]
+cameras = ["overview"]              # overview | top | follow_<name> | ego_<name>
+
+[run]
+policy = "strip"                    # strip (cut the ground) | sample (joints move to and fro) | idle

@@ -31,7 +31,7 @@ from coaria.backends.machine_scene import (
     machine_entries,
     pile_entries,
 )
-from coaria.backends.site_scenarios import pit_routes, trench_loading
+from coaria.backends.site_scenarios import pit_routes, strip_cuts, trench_loading
 from coaria.cli_compat import (
     add_actuators_option,
     add_dig_area_options,
@@ -48,6 +48,7 @@ from coaria.cli_compat import (
 )
 from coaria.core.actuator_table import actuators_table
 from coaria.machines.package import add_machine_file_option, machine_actuators
+from coaria.policies.loader_cut import StripCut
 from coaria.policies.pit_drive import PitDrive
 from coaria.policies.scene_sample import SceneSample
 from coaria.policies.trench_loading import TrenchLoading
@@ -65,15 +66,17 @@ CONTROL_HZ = 20
 
 ap = argparse.ArgumentParser()
 add_machine_file_option(ap)
-ap.add_argument("--policy", default="sample", choices=["sample", "idle", "trench", "pit"],
+ap.add_argument("--policy", default="sample", choices=["sample", "idle", "trench", "pit", "strip"],
                 help="sample: every joint and drive moves slowly to and fro (default); idle: every "
                      "machine stands still; trench: a cad_backhoe20 digs a trench into the "
                      "--dig-area and fills the cad_truck beside it, then the run ends; pit: every "
                      "machine that faces the --dig-area along x drives through it (--pit-entry), then "
-                     "the run ends")
+                     "the run ends; strip: every wheel loader that faces the --dig-area along x cuts "
+                     "its ground in thin layers and tips the soil behind it (--pit-entry), then the "
+                     "run ends")
 ap.add_argument("--seconds", type=float, default=None,
-                help="length of the run (default 20 s; 30 s with --policy idle; with --policy trench or "
-                     "pit at most 200 s)")
+                help="length of the run (default 20 s; 30 s with --policy idle; with --policy trench, "
+                     "pit or strip at most 200 s)")
 ap.add_argument("--cameras", default="", help="comma list: overview,top (they stand still), "
                 "follow_<machine>, ego_<machine> (fixed to its body)")
 ap.add_argument("--res", default="640x360")
@@ -128,7 +131,8 @@ motions = sorted({m.get("motion", args.motion) for m in args.machines})
 if args.render is None:
     args.render = "sync" if args.viewer else "deferred"
 if args.seconds is None:
-    args.seconds = {"idle": 30.0, "trench": 200.0, "pit": 200.0}.get(args.policy, 20.0)
+    args.seconds = {"idle": 30.0, "trench": 200.0, "pit": 200.0,
+                    "strip": 200.0}.get(args.policy, 20.0)
 
 cams = tuple(c for c in args.cameras.split(",") if c)
 out = Path(args.out) / args.tag if args.tag else Path(args.out)
@@ -155,6 +159,7 @@ with file_errors(args):
         raise ValueError(f"camera_hz must divide {CONTROL_HZ} (the control rate)")
     trench = trench_loading(cfg) if args.policy == "trench" else None
     routes = pit_routes(cfg) if args.policy == "pit" else None
+    cuts = strip_cuts(cfg) if args.policy == "strip" else None
     scene = MachineScene(cfg)
 out.mkdir(parents=True, exist_ok=True)
 run_config = save_config(ap, args, out)  # after the checks of the settings
@@ -165,6 +170,7 @@ t_build = time.perf_counter() - t_build
 names = list(scene.machines)
 schemas = {n: m.schema for n, m in scene.machines.items()}
 policy = (TrenchLoading(schemas, *trench) if trench else PitDrive(schemas, routes) if routes else
+          StripCut(schemas, cuts) if cuts else
           SceneSample(schemas, **({"fraction": 0.0} if args.policy == "idle" else {})))
 writers = {}
 if cams:
@@ -182,7 +188,8 @@ obs = scene.observe()
 start = time.perf_counter()
 for k in range(max(1, round(args.seconds * CONTROL_HZ))):
     t0 = time.perf_counter()
-    for name, cmd in policy.act(obs).items():
+    states = ({n: scene.machines[n].state() for n in cuts},) if cuts else ()  # ideal poses
+    for name, cmd in policy.act(obs, *states).items():
         scene.machines[name].send_command(cmd)
     obs = scene.step(cfg.physics_hz // CONTROL_HZ)
     wall_steps.append(time.perf_counter() - t0)
@@ -204,7 +211,7 @@ for k in range(max(1, round(args.seconds * CONTROL_HZ))):
             written[c] = scene.frame_stamps[c]
     if args.realtime:
         time.sleep(max(0.0, t - (time.perf_counter() - start)))
-    if (trench or routes) and policy.done:
+    if (trench or routes or cuts) and policy.done:
         break
 wall = time.perf_counter() - start
 scene.flush_render()
@@ -250,6 +257,10 @@ if trench:
                         "cycles": policy.trench.cycle, "phases": policy.trench.log,
                         "phase_timeouts": policy.trench.timeouts,
                         "clearance": policy.trench.clear_stats}
+if cuts:
+    report["strip"] = {n: {"phase": p.phase, "passes": p.k, "phases": p.log,
+                           "phase_timeouts": p.timeouts, "stall_retries": p.stall_retries}
+                       for n, (p, _) in cuts.items()}
 report["provenance"] = run_provenance()  # commit and time
 report["config"] = run_config  # input file and settings (coaria.sim_config.save_config)
 (out / "report.json").write_text(json.dumps(report, indent=1, default=float))
