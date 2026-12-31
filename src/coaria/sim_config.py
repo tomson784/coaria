@@ -130,7 +130,7 @@ KEYS: tuple[Key, ...] = (
     Key("world", "plant", "string", "--plant", (DIG, TRUCK)),
     Key("world", "material", "string", "--material"),
     Key("world", "dig_area", "area", "--dig-area", (SITE, SCENE)),
-    Key("world", "dig_ramp", "number", "--dig-ramp", (SITE, SCENE), minimum=0, bridge=REFUSED),
+    Key("world", "dig_ramp", "number", "--dig-ramp", (SITE, SCENE), minimum=0),
     Key("demo", "cycles", "integer", "--cycles", (SITE, FLEET), minimum=0, bridge=SKIPPED),
     Key("demo", "passes", "integer", "--passes", (TRUCK, FLEET), minimum=0, bridge=SKIPPED),
     Key("method", "motion", "string", "--motion"),
@@ -139,8 +139,8 @@ KEYS: tuple[Key, ...] = (
     Key("method", "pile_soil", "string", "--pile-soil"),
     Key("method", "ground_soil", "string", "--ground-soil", (SITE, SCENE)),
     Key("method", "ground_grip", "string", "--ground-grip"),
-    Key("method", "pit_entry", "boolean", "--pit-entry", (SITE, SCENE), bridge=REFUSED),
-    Key("method", "track_support", "string", "--track-support", (SITE, SCENE), bridge=REFUSED),
+    Key("method", "pit_entry", "boolean", "--pit-entry", (SITE, SCENE)),
+    Key("method", "track_support", "string", "--track-support", (SITE, SCENE)),
     Key("method", "swell", "number", "--swell", minimum=1),
     Key("method", "firm_cohesion", "number", "--firm-cohesion", minimum=0, zero=True),
     Key("method", "firm_angle", "number", "--firm-angle", minimum=0),
@@ -806,7 +806,8 @@ def _on_machines(cameras: str) -> tuple[str, str]:
 def _in_scene_bridge(key: Key, draws: bool) -> bool:
     """Whether the scene bridge uses the key: it runs no built-in demo and draws (`draws`) only
     for cameras on the machines and for the viewer."""
-    return (key.section in ("", "method", "lidar") or key.name in ("material", "dig_area")
+    return (key.section in ("", "method", "lidar")
+            or key.name in ("material", "dig_area", "dig_ramp")
             or (draws and key.section in ("world", "render")))
 
 

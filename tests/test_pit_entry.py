@@ -379,7 +379,7 @@ def test_options(monkeypatch, tmp_path, capsys):
     cfg, settings = _script(monkeypatch, tmp_path, S.SITE)
     assert (cfg.pit_entry, cfg.dig_ramp) == (False, None)
     assert "pit_entry" not in settings["method"] or settings["method"]["pit_entry"] is False
-    cfg, _ = _script(monkeypatch, tmp_path, S.SITE, "--material", "soil", "--dig-area", "3", "0", "8",
+    cfg, _ = _script(monkeypatch, tmp_path, S.SITE, "--material", "soil", "--dig-area", "9", "0", "8",
                      "3", "1", "--pit-entry", "--dig-ramp", "3", "--policy", "idle")
     assert (cfg.pit_entry, cfg.dig_ramp) == (True, 3.0) and cfg.track_support == "surface"
     cfg, _ = _script(monkeypatch, tmp_path, S.SITE, "--machine", "cad_dozer", *TYPED[:2], "--dig-area",
@@ -434,3 +434,54 @@ def test_values_of_a_file(tmp_path, old, new, reason):
     path.write_text(text.replace(old, new))
     with pytest.raises(S.ConfigError, match=reason):
         S.read(str(path))
+
+
+# ------------------------------------------------------------------------------ ROS bridges
+def test_the_scene_bridge_takes_it(capsys):
+    _needs("cad_dozer", "cad_wl")
+    from coaria.adapters.ros2.scene_config import describe, parse_args, scene_from_args
+    argv = ["--config", str(FILE), "--motion", "kinematic"]
+    a = parse_args(argv)
+    assert not {"world.dig_ramp", "method.pit_entry", "method.track_support"} & set(a.skipped)
+    scene = scene_from_args(a)
+    assert (scene.cfg.pit_entry, scene.cfg.dig_ramp, scene.cfg.track_support) == (True, 4.0, "surface")
+    assert scene.terrain.pit_box is not None and not scene.terrain.tracks_press
+    assert "pit_entry=on dig_ramp=4 track_support=surface" in "".join(describe(a, scene))
+    assert scene_from_args(parse_args([*argv, "--track-support", "firm"])).terrain.tracks_press
+    with pytest.raises(SystemExit):
+        parse_args(["--config", str(FILE.with_name("free_scene.toml")), "--pit-entry"])
+    assert "pit_entry needs ground that can be dug" in capsys.readouterr().err
+
+
+def test_the_bridge_of_one_machine_takes_it(monkeypatch):
+    _needs("cad_backhoe", "cad_dozer")
+    from types import SimpleNamespace
+
+    from coaria.adapters.ros2 import backend as B
+    from coaria.adapters.ros2.config import BridgeConfig, config_from_mapping, dig_area_text
+    kw = {"dig_area": (9.0, 0.0, 12.0, 5.0, 1.0), "pit_entry": True, "dig_ramp": 4.0,
+          "track_support": "firm"}
+    c = config_from_mapping({**kw, "pit_entry": "true", "dig_ramp": "4"})
+    assert {k: getattr(c, k) for k in kw} == kw
+    assert dig_area_text(c).endswith("pit_entry=on dig_ramp=4 track_support=firm")
+    plain = config_from_mapping({})
+    assert (plain.pit_entry, plain.dig_ramp, plain.track_support) == (False, None, "surface")
+    for change, reason in (({"dig_area": None}, "pit_entry needs ground"),
+                           ({"pit_entry": False}, "'firm' needs pit_entry"),
+                           ({"dig_ramp": 2.0}, "must be 3 or more"),
+                           ({"ground_soil": "loose"}, "needs firm ground")):
+        with pytest.raises(ValueError, match=reason):
+            BridgeConfig(**{**kw, **change})
+    monkeypatch.setattr(B, "importlib", SimpleNamespace(
+        util=SimpleNamespace(find_spec=lambda name: object())))
+    kw.update(control_mode="joint", motion="kinematic", material="soil")
+    for model in ("cad_backhoe", "cad_dozer"):
+        t = B.make_backend("genesis", B.GENESIS_TICK_NS, model=model, **kw).sim.terrain
+        assert t.pit_box is not None and t.tracks_press and t.height.min() == pytest.approx(-1.0)
+    with pytest.raises(ValueError, match="starts in the pit of dig_area"):
+        B.make_backend("genesis", B.GENESIS_TICK_NS, model="cad_dozer",
+                       **{**kw, "dig_area": (0.0, 0.0, 12.0, 5.0, 1.0)})
+    with pytest.raises(ValueError, match="pit_entry needs ground"):
+        B.make_backend("genesis", B.GENESIS_TICK_NS, model="cad_dozer", **{**kw, "dig_area": None})
+    with pytest.raises(ValueError, match="with pit_entry for bulldozers, not 'cad_truck'"):
+        B.make_backend("genesis", B.GENESIS_TICK_NS, model="cad_truck", **kw)

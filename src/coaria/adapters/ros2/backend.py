@@ -42,6 +42,7 @@ from coaria.core.naming import (
 )
 from coaria.private_models import check_private_model, is_private, private_models_allowed
 from coaria.robots.registry import (
+    DOZER,
     DUMP_TRUCK,
     EXCAVATOR,
     SITE_KINDS,
@@ -322,7 +323,9 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
                  relaxation: str = "isotropic", pile_soil: str = "loose",
                  firm_soil: object = None, ground_grip: str = "fixed",
                  dig_area: tuple[float, ...] | None = None,
-                 ground_soil: str = "firm", actuators: object = None,
+                 ground_soil: str = "firm", pit_entry: bool = False,
+                 dig_ramp: float | None = None, track_support: str = "surface",
+                 actuators: object = None,
                  lidars: tuple[str, ...] = (), lidar_hz: int = 10,
                  lidar_pattern: str = "generic16",
                  lidar_wait: bool = True, truck: str = "",
@@ -358,8 +361,9 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
     `pile_soil` (Genesis): soil of the piles before they are dug, "loose" (default) or "firm"
     (material "soil"); `firm_soil`: its values by name, None = those of the material.
     `ground_grip` (Genesis, dynamic): friction of wheels and tracks, "fixed" (default) or "soil".
-    `dig_area` (Genesis, excavators): x, y, length, width, depth (m) of the ground that can be dug,
-    `ground_soil`: "firm" (default) or "loose".
+    `dig_area` (Genesis, excavators; with `pit_entry` also bulldozers): x, y, length, width, depth
+    (m) of the ground that can be dug, `ground_soil`: "firm" (default) or "loose". `pit_entry`: the
+    machine goes down into it, with `dig_ramp` and `track_support` (coaria.terrain.dig_area).
     `actuators` (Genesis, `control_mode` "joint"): response of the machine to its commands
     (`coaria.core.joint_response`), None = that of the machine package, else "none".
     A site machine (`SITE_JOINT_MODELS`) is hosted as a
@@ -438,8 +442,14 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
         check_genesis_options(tick_ns, model, material, scenario, device, truck)
         motion = resolve_motion(model, motion, "make_backend: motion")
         check_resistance(resistance, motion, "make_backend: resistance", model)
-        if dig_area is not None and machine_kind(model) != EXCAVATOR:
-            raise ValueError(f"dig_area is only for excavators, not {model!r}")
+        if dig_area is not None and machine_kind(model) != EXCAVATOR and not (
+                pit_entry and machine_kind(model) == DOZER):
+            raise ValueError("dig_area is only for excavators, and with pit_entry for bulldozers, "
+                             f"not {model!r}")
+        if dig_area is not None or pit_entry or dig_ramp is not None or track_support != "surface":
+            from coaria.terrain.dig_area import check_dig_area, check_pit_entry
+            check_pit_entry(check_dig_area(dig_area, ground_soil), pit_entry, dig_ramp,
+                            track_support, ground_soil)
         check_ground_grip(ground_grip, "make_backend: ground_grip", motion)
         if ground_grip != "fixed":
             from coaria.terrain.grip import scene_grip
@@ -464,7 +474,8 @@ def make_backend(name: str, tick_ns: int, *, model: str = "cad_wl", material: st
         if ground_grip != "fixed":
             scene["ground_grip"] = ground_grip
         if dig_area is not None:
-            scene |= {"dig_area": dig_area, "ground_soil": ground_soil}
+            scene |= {"dig_area": dig_area, "ground_soil": ground_soil, "pit_entry": pit_entry,
+                      "dig_ramp": dig_ramp, "track_support": track_support}
         if actuators is not None:
             scene["actuators"] = actuators
         scene |= {k: v for k, v in (("scenery_field", scenery_field), ("plant", plant),
@@ -541,7 +552,7 @@ def _site_backend(model: str, control_mode: str, motion: str, device: str, seed:
     render_quality, renderer, render_mode, lidars, lidar_hz, lidar_pattern, lidar_wait, lidar_fields,
     lidar_objects; show_viewer, viewer_realtime_factor) and scene fields (material, cell,
     scenery, scenery_field, resistance, relaxation, pile_soil, firm_soil, ground_grip,
-    dig_area, ground_soil, actuators),
+    dig_area, ground_soil, pit_entry, dig_ramp, track_support, actuators),
     only those
     asked for."""
     if control_mode != "joint":

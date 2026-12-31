@@ -299,3 +299,47 @@ def test_a_trench_is_dug_through_the_bridge(tmp_path):
             assert hosted.dig_area_report()["deepest_m"] == 0.0
         finally:
             cl.close()
+
+
+def test_machines_drive_through_a_pit_through_the_bridge():
+    """The commands of the sample motion, sent through ROS and directly, move the machines the
+    same way: down to the bottom and out again."""
+    from pathlib import Path
+
+    from coaria.adapters.ros2.mapping import command_to_msg
+    from coaria.adapters.ros2.scene_config import parse_args, scene_from_args
+    from coaria.backends.site_scenarios import pit_routes
+    from coaria.policies.pit_drive import PitDrive
+    from coaria.robots.cad_models import CAD_MODELS
+    if not all(CAD_MODELS[m].available() for m in ("cad_dozer", "cad_wl")):
+        pytest.skip("assets/models not present")
+    a = parse_args(["--config", str(Path(__file__).parents[1] / "configs/sim/pit_entry.toml"),
+                    "--motion", "kinematic", "--mode", "ros2_lockstep"])
+    direct, hosted = scene_from_args(a), scene_from_args(a)
+    direct.connect()
+    obs = direct.reset()
+    policy = PitDrive({n: m.schema for n, m in direct.machines.items()}, pit_routes(direct.cfg))
+    with SceneBridge(hosted, lockstep()) as br:
+        cl = Receiver(br, {})
+        try:
+            z = [[m.unit.base_T()[2, 3] for m in hosted.machines.values()]]
+            for _ in range(20 * 80):
+                cmds = policy.act(obs)
+                for n, c in cmds.items():
+                    direct.machines[n].send_command(c)
+                msgs = {n: command_to_msg(c) for n, c in cmds.items()}
+                for n, m in msgs.items():
+                    m.epoch = cl.fb[n][-1].epoch
+                r = cl.step(5, msgs)
+                assert r.success, r.message
+                obs = direct.step(5)
+                for n, m in direct.machines.items():
+                    np.testing.assert_array_equal(hosted.machines[n].unit.base_T(), m.unit.base_T())
+                z.append([m.unit.base_T()[2, 3] for m in hosted.machines.values()])
+                if policy.done:
+                    break
+            z = np.array(z) - z[0]
+            assert policy.done and z.min(0) == pytest.approx([-1.0, -1.0], abs=0.05)
+            assert z[-1] == pytest.approx([0.0, 0.0], abs=0.02)
+        finally:
+            cl.close()

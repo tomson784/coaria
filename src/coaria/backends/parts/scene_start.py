@@ -49,6 +49,14 @@ def body_boxes(member):
     return boxes.for_links([lk for lk in boxes.links if not on_work(lk)]).world(u.link_T)
 
 
+def check_not_in_pit(member, terrain) -> None:
+    """ValueError if the machine would start in the pit of `dig_area` (`pit_entry`)."""
+    p = support_points(member)
+    if (terrain.support_heights_at(p[:, 0], p[:, 1]) - terrain.ground_level).min() < -ON_PILE:
+        raise ValueError(f"machine {member.name!r}: starts in the pit of dig_area; let it start on "
+                         "the flat ground")
+
+
 def check_start(members, terrain, piles=()) -> None:
     """ValueError with the names of the machines that cannot start where they stand, or for a
     pile that is not on the terrain."""
@@ -66,9 +74,7 @@ def check_start(members, terrain, piles=()) -> None:
             raise ValueError(f"machine {m.name!r}: starts outside {area}")
         if (t.heights_at(p[:, 0], p[:, 1]) - t.ground_level).max() > ON_PILE:
             raise ValueError(f"machine {m.name!r}: starts with a wheel or track on a pile")
-        if (t.support_heights_at(p[:, 0], p[:, 1]) - t.ground_level).min() < -ON_PILE:
-            raise ValueError(f"machine {m.name!r}: starts in the pit of dig_area; let it start on "
-                             "the flat ground")
+        check_not_in_pit(m, t)
     boxes = [body_boxes(m) for m in members] if len(members) > 1 else []
     for i, a in enumerate(boxes):
         for k in range(i + 1, len(boxes)):

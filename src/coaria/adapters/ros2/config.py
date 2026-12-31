@@ -188,9 +188,15 @@ class BridgeConfig:
     firm_soil: object = None
     # friction of wheels and tracks (Genesis, dynamic): "fixed" | "soil" (coaria.terrain.grip)
     ground_grip: str = "fixed"
-    # ground that can be dug (Genesis, excavators): x, y, length, width, depth (m); its soil
+    # ground that can be dug (Genesis, excavators; with pit_entry also bulldozers): x, y, length,
+    # width, depth (m); its soil
     dig_area: tuple[float, ...] | None = None
     ground_soil: str = "firm"
+    # the machine goes down into it; dig_ramp: it starts as a pit with ramps, m of length per m of
+    # depth; track_support: "surface" | "firm" (tracks press through loose soil)
+    pit_entry: bool = False
+    dig_ramp: float | None = None
+    track_support: str = "surface"
     # response of the machine to its joint commands (Genesis; coaria.core.joint_response): None
     # (that of the machine package, else "none"), a model name or an ActuatorConfig. Not with the
     # lever commands of the wheel loader: their drive model has its own response
@@ -304,9 +310,12 @@ class BridgeConfig:
         check_ground_grip(self.ground_grip, motion="dynamic" if self.backend != "genesis" else
                           self.motion or resolve_motion(self.model, None))
         check_pile_soil(self.ground_soil, "ground_soil")
-        if self.dig_area is not None:
-            from coaria.terrain.dig_area import check_dig_area
+        pit = self.pit_entry or self.dig_ramp is not None or self.track_support != "surface"
+        if self.dig_area is not None or pit:
+            from coaria.terrain.dig_area import check_dig_area, check_pit_entry
             object.__setattr__(self, "dig_area", check_dig_area(self.dig_area))
+            check_pit_entry(self.dig_area, self.pit_entry, self.dig_ramp, self.track_support,
+                            self.ground_soil)
         if is_site_joint_model(self.model) and self.backend == "genesis" \
                 and not self.joint_converter:
             raise ValueError(f"model {self.model!r} (site machine) needs joint_converter "
@@ -547,11 +556,13 @@ def config_from_mapping(values: Mapping[str, object]) -> BridgeConfig:
         elif k in ("tick_ns", "lockstep_queue", "seed", "camera_hz", "lidar_hz",
                    "camera_bitrate_kbps"):
             kw[k] = int(v)  # type: ignore[arg-type]
+        elif k == "dig_ramp":
+            kw[k] = None if v is None or v == "" else float(v)  # type: ignore[arg-type]
         elif k in ("real_time_factor", "status_period_s", "camera_gop_s", "cell"):
             kw[k] = float(v)  # type: ignore[arg-type]
         elif k in ("publish_clock", "publish_joint_states", "publish_tf_static",
                    "publish_eval_gt", "lockstep_prepare", "tick_profile", "viewer",
-                   "scenery", "apply_material"):
+                   "scenery", "apply_material", "pit_entry"):
             kw[k] = v if isinstance(v, bool) else str(v).lower() in ("1", "true", "yes")
         elif k in ("machine", "backend", "model", "material", "scenario", "device",
                    "machine_io_profile", "sensor_suite", "render_mode", "render_quality", "renderer",
@@ -559,7 +570,7 @@ def config_from_mapping(values: Mapping[str, object]) -> BridgeConfig:
                    "lidar_objects", "truck", "topic_map", "camera_transport",
                    "camera_encoder", "camera_preset", "camera_timing_log",
                    "scenery_field", "plant", "resistance", "relaxation", "pile_soil",
-                   "ground_soil", "ground_grip"):
+                   "ground_soil", "ground_grip", "track_support"):
             kw[k] = str(v)
         elif k == "dig_area":
             kw[k] = None if v is None or v == "" else tuple(
@@ -578,7 +589,11 @@ def dig_area_text(cfg: Any) -> str:
     """The ground that can be dug, of the configuration of a scene."""
     if getattr(cfg, "dig_area", None) is None:
         return ""
-    return f" dig_area={','.join(f'{v:g}' for v in cfg.dig_area)} ground_soil={cfg.ground_soil}"
+    out = f" dig_area={','.join(f'{v:g}' for v in cfg.dig_area)} ground_soil={cfg.ground_soil}"
+    if cfg.pit_entry:
+        ramp = "none" if cfg.dig_ramp is None else f"{cfg.dig_ramp:g}"
+        out += f" pit_entry=on dig_ramp={ramp} track_support={cfg.track_support}"
+    return out
 
 
 def config_file_lines(sim: SimFile, given: Mapping[str, object], cfg: BridgeConfig,

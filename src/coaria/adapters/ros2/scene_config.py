@@ -19,6 +19,7 @@ from coaria.cli_compat import (
     add_firm_soil_options,
     add_ground_grip_option,
     add_lidar_options,
+    add_pit_entry_options,
     add_relaxation_option,
     add_render_options,
     add_resistance_option,
@@ -143,6 +144,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     add_firm_soil_options(p)
     add_ground_grip_option(p)
     add_dig_area_options(p)
+    add_pit_entry_options(p)
     add_actuators_option(p)
     p.add_argument("--device", default="cpu", choices=["cpu", "gpu"],
                    help="what Genesis calculates on (default cpu)")
@@ -237,7 +239,9 @@ def scene_from_args(a: argparse.Namespace) -> SceneBackend:
                       cell=a.cell, resistance=a.resistance, relaxation=a.relaxation,
                       pile_soil=a.pile_soil, firm_soil=firm_soil_values(a), ground_grip=a.ground_grip,
                       dig_area=a.dig_area,
-                      ground_soil=a.ground_soil or "firm", grain_pool=a.grains, contacts=False,
+                      ground_soil=a.ground_soil or "firm", pit_entry=a.pit_entry,
+                      dig_ramp=a.dig_ramp, track_support=a.track_support,
+                      grain_pool=a.grains, contacts=False,
                       out_dir="outputs/scene_bridge", **area,
                       lidar_hz=a.lidar_hz, lidar_pattern=a.lidar_pattern,
                       lidar_fields=a.lidar_fields, lidar_objects=a.lidar_objects,
