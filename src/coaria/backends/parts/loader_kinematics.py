@@ -11,8 +11,9 @@ from pathlib import Path
 import numpy as np
 
 from coaria.backends.parts.grain_pool import _inside_profile
+from coaria.backends.parts.scene_reads import links_pos
 from coaria.backends.parts.tool import _ToolSlot, tool_pose, tool_step
-from coaria.backends.parts.util import _np, _rot_y, _rot_z
+from coaria.backends.parts.util import _rot_y, _rot_z
 from coaria.core.contracts import Action, Observation, RobotState, Stamp
 from coaria.core.joint_response import (
     NO_RESPONSE,
@@ -275,7 +276,7 @@ def carry_grains(solver, pool, geom: BucketGeometry, T_a: np.ndarray, T_b: np.nd
     idx = np.flatnonzero(pool.active)
     if not len(idx):
         return 0
-    pos = _np(solver.get_links_pos(pool.links[idx]))
+    pos = links_pos(solver, pool.links[idx])
     pb = (pos - T_a[:3, 3]) @ T_a[:3, :3]
     m = _inside_profile(pb, geom, margin=-0.05)
     if m.any():

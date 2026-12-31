@@ -111,6 +111,7 @@ from coaria.backends.parts.pool_scene import (
     drive_proxy,
     place_warmup_grains,
 )
+from coaria.backends.parts.scene_reads import dofs_position, links_pos, links_quat
 from coaria.backends.parts.tool import tool_pose, tool_step
 from coaria.backends.parts.truck_bed import Bed, grain_into_bed, settle_bed, spill_into_beds
 from coaria.backends.parts.util import (  # noqa: F401 - re-exported
@@ -818,7 +819,7 @@ class GenesisWheelLoaderBackend(SensorHandover):
         if self.patch is not None:  # particle kernels (and their coupling) compile here
             self.patch.warmup_begin()
         if self.patches:  # wheel-support kernel: compile / load now
-            warm_up_wheel_support(_np(solver.get_links_quat(self.wheel_links)).dtype)
+            warm_up_wheel_support(links_quat(solver, self.wheel_links).dtype)
         for _ in range(40):
             self.scene.step()
         self.scene.reset()
@@ -1032,7 +1033,7 @@ class GenesisWheelLoaderBackend(SensorHandover):
             state = RobotState(k.v, k.q[sp.steer_joint], k.q[sp.boom_joint], k.q[sp.bucket_joint])
             q = None
         else:
-            q = _np(self.robot.get_dofs_position())
+            q = dofs_position(self.robot)
             state = self.unit.state(q)
         sensors = tuple(
             SensorFrame(f"camera_{name}", st, f"camera_{name}_optical", "rgb8", rgb.shape,
@@ -1497,8 +1498,8 @@ class GenesisWheelLoaderBackend(SensorHandover):
         rocks = None
         if self.grains is not None:
             solver = self.scene.sim.rigid_solver
-            rocks = (_np(solver.get_links_pos(self.grains.links)),
-                     _np(solver.get_links_quat(self.grains.links)), self.grains.active.copy())
+            rocks = (links_pos(solver, self.grains.links),
+                     links_quat(solver, self.grains.links), self.grains.active.copy())
         truck = None
         vl = self.truck_load
         if vl is not None and (force or vl.hf.revision != self._sent_truck_rev):
@@ -1579,8 +1580,7 @@ class GenesisWheelLoaderBackend(SensorHandover):
                 names, idx = self._lidar_dofs
                 q = {}
                 if idx:
-                    q = dict(zip(names, (float(v) for v in
-                                         _np(self.robot.get_dofs_position(idx))), strict=True))
+                    q = dict(zip(names, dofs_position(self.robot, idx).tolist(), strict=True))
                 parts.append(LidarObjects(meshes=(lb.world(q, T),)))
         if self.grains is not None:
             parts.append(pool_spheres(self.grains))

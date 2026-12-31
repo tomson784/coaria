@@ -31,6 +31,7 @@ from pathlib import Path
 
 import numpy as np
 
+from coaria.backends.parts.scene_reads import body_vel, dofs_control_force, dofs_position
 from coaria.terrain.resistance import PART_COLUMNS, part_values
 
 FORCE_NOTE = ("computed by the COARIA T0 terrain model (provisional, uncalibrated coefficients); "
@@ -289,7 +290,7 @@ class FleetTelemetry:
         e = getattr(tr, "entity", None)
         if not self.truck_genesis or e is None:
             return
-        v = _np(e.get_vel())
+        v = _np(body_vel(e))
         if v is not None:
             r[f"{k}_v_mps"] = float(v.reshape(-1)[:3] @ R[:, 0])
         wl = getattr(tr, "wheel_links", None)
@@ -299,11 +300,11 @@ class FleetTelemetry:
             for a in range(min(3, len(fz) // 2)):
                 r[f"{k}_tyre_Fz_axle{a}_kN"] = float(fz[2 * a] + fz[2 * a + 1])
             r[f"{k}_tyre_Fz_sum_kN"] = float(fz.sum())
-        u = _np(e.get_dofs_control_force(tr.wheel_dofs))
+        u = _np(dofs_control_force(e, tr.wheel_dofs))
         if u is not None:
             r[f"{k}_drive_torque_kNm"] = float(u.sum()) / 1e3
         if getattr(tr, "susp_dofs", None):
-            q = _np(e.get_dofs_position(tr.susp_dofs))
+            q = _np(dofs_position(e, tr.susp_dofs))
             r[f"{k}_susp_comp_mm"] = float(q.mean()) * 1e3
 
     # ------------------------------------------------------------------ output

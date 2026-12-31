@@ -9,6 +9,7 @@ from typing import Any
 
 import numpy as np
 
+from coaria.backends.parts.scene_reads import links_ang, links_pos, links_vel
 from coaria.backends.parts.util import _np
 from coaria.robots.site_machines import on_tracks
 from coaria.terrain.grip import loose_share
@@ -88,14 +89,14 @@ class SoilGrip:
         if (self.ticks - 1) % self.every:
             return
         s = self.solver
-        pos = _np(s.get_links_pos(self.links))
+        pos = links_pos(s, self.links)
         share = loose_share(terrain, pos[:, 0], pos[:, 1])
         mu = self.firm + share * (self.loose - self.firm)
         if not np.all(np.abs(mu - self.mu) <= STEP):  # also nan: the first look
             self.mu = mu
             s.set_geoms_friction_ratio(
                 (mu[self._of_link] / self._built).astype(np.float32), self.geoms)
-        v, w = _np(s.get_links_vel(self.links)), _np(s.get_links_ang(self.links))
+        v, w = links_vel(s, self.links), links_ang(s, self.links)
         # speed of the lowest point of the wheel over the ground
         slide = np.hypot(v[:, 0] - w[:, 1] * self.radius, v[:, 1] + w[:, 0] * self.radius)
         speed = np.hypot(v[:, 0], v[:, 1])

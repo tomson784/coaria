@@ -29,9 +29,9 @@ from coaria.backends.parts.pool_scene import (
     proxy_plates,
     warm_up_pool,
 )
+from coaria.backends.parts.scene_reads import links_pos, links_quat
 from coaria.backends.parts.tool import tool_pose
 from coaria.backends.parts.truck_bed import grain_into_bed
-from coaria.backends.parts.util import _np
 from coaria.robots.registry import DOZER, EXCAVATOR, WHEEL_LOADER
 
 BUCKETS = (EXCAVATOR, WHEEL_LOADER)
@@ -179,7 +179,7 @@ class SceneGrains:
     def poses(self) -> tuple[np.ndarray, np.ndarray]:
         """Positions and quaternions of the grains, for drawing."""
         solver, links = self.scene.sim.rigid_solver, self.pool.links
-        return _np(solver.get_links_pos(links)), _np(solver.get_links_quat(links))
+        return links_pos(solver, links), links_quat(solver, links)
 
     def summary(self) -> dict:
         """Counts since the reset, for a report."""

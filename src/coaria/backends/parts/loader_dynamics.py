@@ -16,6 +16,16 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from coaria.backends.parts.loader_kinematics import acting_action, loader_response
+from coaria.backends.parts.scene_reads import (
+    body_pos,
+    body_quat,
+    body_vel,
+    dofs_control_force,
+    dofs_position,
+    dofs_velocity,
+    links_pos,
+    links_quat,
+)
 from coaria.backends.parts.tool_wrench import tool_wrench
 from coaria.backends.parts.util import _np, _quat_to_R, place_fixed_links, write_dofs
 from coaria.backends.parts.wheel_support import wheel_support_poses
@@ -106,7 +116,7 @@ def apply_action_targets(r, a: Action | None, dt: float, lim, d: LoaderDofs,
     hold the implement (Mock timeout behaviour). `respond`: dof
     positions -> the values of the Action that act now (`loader_kinematics.acting_action`), None:
     those of `a`. Returns the new wheel target and the logged targets."""
-    q = _np(r.get_dofs_position())
+    q = dofs_position(r)
     if respond is not None:
         v_cmd, steer_cmd, boom_rate, bucket_rate = respond(q)
     else:
@@ -138,8 +148,8 @@ def apply_action_targets(r, a: Action | None, dt: float, lim, d: LoaderDofs,
 def _pose_of(x) -> np.ndarray:
     """4x4 world pose of a Genesis entity or link."""
     T = np.eye(4)
-    T[:3, :3] = _quat_to_R(_np(x.get_quat()).reshape(-1)[:4])
-    T[:3, 3] = _np(x.get_pos()).reshape(-1)[:3]
+    T[:3, :3] = _quat_to_R(body_quat(x).reshape(-1)[:4])
+    T[:3, 3] = body_pos(x).reshape(-1)[:3]
     return T
 
 
@@ -245,7 +255,7 @@ class LoaderBody(ABC):
         respond = None
         if self.response is not None:
             def respond(q: np.ndarray) -> Sequence[float | None]:
-                omega = _np(self.entity.get_dofs_velocity())[self.d.wheel_dofs]
+                omega = dofs_velocity(self.entity)[self.d.wheel_dofs]
                 return acting_action(self.response, self.spec, a, self._arm_q(q),
                                      float(np.mean(omega)) * self.spec.wheel_radius, dt)
         self.wheel_target, log = apply_action_targets(
@@ -271,8 +281,8 @@ class LoaderBody(ABC):
         if not self.supports:
             return
         solver = self.scene.sim.rigid_solver
-        pos = _np(solver.get_links_pos(self.d.wheel_links))
-        quat = _np(solver.get_links_quat(self.d.wheel_links))
+        pos = links_pos(solver, self.d.wheel_links)
+        quat = links_quat(solver, self.d.wheel_links)
         active, self.support_h, center, q = wheel_support_poses(terrain, pos, quat)
         self.support_active = active
         if not active.any() and not self.support_on:
@@ -287,8 +297,8 @@ class LoaderBody(ABC):
         targets and work-joint rate tracking. hold: `values` are the fallback of an expired
         command."""
         r, d = self.entity, self.d
-        q = _np(r.get_dofs_position())
-        dq = _np(r.get_dofs_velocity())
+        q = dofs_position(r)
+        dq = dofs_velocity(r)
         v = np.asarray(values, float)
         self._measure_wheels(dq)
         if self.response is not None:
@@ -431,26 +441,26 @@ class DynamicLoader(LoaderBody):
 
     def hold_here(self) -> None:
         """Action-mode targets: the joints where they are now, the wheels stopped."""
-        q = _np(self.entity.get_dofs_position())
+        q = dofs_position(self.entity)
         self.targets = q[self.d.arm_dofs].astype(float).copy()
         self.wheel_target = 0.0
 
     # -- reads of the simulation, live at every call; positions and velocities as Genesis
-    # returns them (float32, maybe the simulator's memory: not to be kept across a scene step)
+    # returns them (float32, read-only)
     def base_pose(self) -> tuple[np.ndarray, np.ndarray]:
         """World position and rotation matrix of the base link."""
-        return _np(self.entity.get_pos()), _quat_to_R(_np(self.entity.get_quat()))
+        return body_pos(self.entity), _quat_to_R(body_quat(self.entity))
 
     def tool_pose(self) -> tuple[np.ndarray, np.ndarray]:
         """World position and rotation matrix of the bucket link."""
         lk = self.entity.get_link(self.spec.bucket_link)
-        return _np(lk.get_pos()), _quat_to_R(_np(lk.get_quat()))
+        return body_pos(lk), _quat_to_R(body_quat(lk))
 
     def state(self, q: np.ndarray) -> RobotState:
         """Forward speed of the rear body and the work joints. `q`: dof positions now."""
         r, d = self.entity, self.d
-        R = _quat_to_R(_np(r.get_quat()))
-        v = float(_np(r.get_vel()) @ R[:, 0])
+        R = _quat_to_R(body_quat(r))
+        v = float(body_vel(r) @ R[:, 0])
         return RobotState(v, float(q[d.steer_dof]), float(q[d.boom_dof]), float(q[d.bucket_dof]))
 
     def machine_values(self, schema: MachineSchema, q: np.ndarray) -> tuple[float, ...]:
@@ -471,7 +481,7 @@ class DynamicLoader(LoaderBody):
     def joint_values(self, schema: MachineSchema, q: np.ndarray) -> tuple[float, ...]:
         """Feedback values of the joint mode (`schema` outputs): joint and wheel encoders.
         `q`: dof positions now."""
-        dq = _np(self.entity.get_dofs_velocity())
+        dq = dofs_velocity(self.entity)
         sp, d = self.spec, self.d
         values = [0.0] * len(schema.outputs)
         for name, i in ((sp.steer_joint, d.steer_dof), (sp.boom_joint, d.boom_dof),
@@ -536,8 +546,8 @@ class DynamicLoader(LoaderBody):
             qw, qx, qy, qz = (float(c) for c in quat[k])
             links[name] = LinkState(tuple(float(c) for c in p), (qx, qy, qz, qw),
                                     tuple(float(c) for c in v), tuple(float(c) for c in w))
-        q = _np(r.get_dofs_position())
-        dq = _np(r.get_dofs_velocity())
+        q = dofs_position(r)
+        dq = dofs_velocity(r)
         dofs = {"articulation": d.steer_dof, "boom": d.boom_dof, "bucket": d.bucket_dof}
         return SensorTaps(stamp, links, {j: float(q[i]) for j, i in dofs.items()},
                           {j: float(dq[i]) for j, i in dofs.items()}, float(self.wheel_speed))
@@ -547,21 +557,21 @@ class DynamicLoader(LoaderBody):
     def apply_action(self, a: Action | None, dt: float) -> np.ndarray:
         """Action mode (`LoaderBody.apply_action`); also measures `wheel_speed`, as the other
         modes do."""
-        self._measure_wheels(_np(self.entity.get_dofs_velocity()))
+        self._measure_wheels(dofs_velocity(self.entity))
         return super().apply_action(a, dt)
 
     def apply_machine(self, values: Sequence[float], dt: float) -> np.ndarray:
         """Machine-level inputs (WHEEL_LOADER_SCHEMA) -> drive model -> wheel torques and
         implement rate targets with effort limits."""
         r, d = self.entity, self.d
-        q = _np(r.get_dofs_position())
-        dq = _np(r.get_dofs_velocity())
+        q = dofs_position(r)
+        dq = dofs_velocity(r)
         self._measure_wheels(dq)
         # joint loads for the pump pressure estimate: |control effort| / effort limit (last step)
         loads = {}
-        f = r.get_dofs_control_force(d.arm_dofs)
+        f = dofs_control_force(r, d.arm_dofs)
         if f is not None:
-            f = np.abs(_np(f))
+            f = np.abs(f)
             e = self.drive.p.effort_limit
             loads = {c: float(f[i]) / e[c] for i, c in enumerate(("steering", "boom", "bucket"))}
         out = self.drive.update(values, dt, self.wheel_speed, loads)

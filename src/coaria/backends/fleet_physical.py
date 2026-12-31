@@ -37,6 +37,14 @@ from coaria.backends.parts.loader_dynamics import (
     configure_action_actuators,
 )
 from coaria.backends.parts.loader_kinematics import KinematicLoaderConfig
+from coaria.backends.parts.scene_reads import (
+    body_ang,
+    body_vel,
+    dofs_control_force,
+    dofs_position,
+    dofs_velocity,
+    links_quat,
+)
 from coaria.backends.parts.tool import _ToolSlot, tool_pose, tool_step
 from coaria.backends.parts.util import _np
 from coaria.backends.parts.wheel_support import warm_up_wheel_support
@@ -124,7 +132,7 @@ class PhysicalLoader(LoaderBody):
         self.mass = float(np.sum(_np(e.get_mass())))
         self._qpos0 = _np(e.get_qpos()).copy()
         # wheel-support kernel (numba): compile / load now, not in the first tick
-        warm_up_wheel_support(_np(self.scene.sim.rigid_solver.get_links_quat(d.wheel_links)).dtype)
+        warm_up_wheel_support(links_quat(self.scene.sim.rigid_solver, d.wheel_links).dtype)
         self.reset()
 
     # -- state
@@ -185,7 +193,7 @@ class PhysicalLoader(LoaderBody):
         """Velocities [rad/s] of the simulated work joints now; empty without a body."""
         if self.d is None:
             return {}
-        s, d, dq = self.spec, self.d, _np(self.entity.get_dofs_velocity())
+        s, d, dq = self.spec, self.d, dofs_velocity(self.entity)
         return {j: float(dq[i]) for j, i in ((s.steer_joint, d.steer_dof),
                                              (s.boom_joint, d.boom_dof),
                                              (s.bucket_joint, d.bucket_dof))}
@@ -195,21 +203,21 @@ class PhysicalLoader(LoaderBody):
         now; None without a body."""
         if self.d is None:
             return None
-        return (_np(self.entity.get_vel()).astype(float).reshape(3),
-                _np(self.entity.get_ang()).astype(float).reshape(3))
+        return (body_vel(self.entity).astype(float).reshape(3),
+                body_ang(self.entity).astype(float).reshape(3))
 
     def drive_velocity(self) -> list[float]:
         """Spin [rad/s] of the simulated wheels now, in the order of the spec."""
         if self.d is None:
             return [0.0] * len(self.spec.wheel_joints)
-        dq = _np(self.entity.get_dofs_velocity())
+        dq = dofs_velocity(self.entity)
         return [float(dq[i]) for i in self.d.wheel_dofs]
 
     def display_q(self) -> dict[str, float]:
         """Values of every simulated joint (wheels, suspension and linkage too), read now."""
         if self.d is None:
             return dict(self.q)
-        q = _np(self.entity.get_dofs_position())
+        q = dofs_position(self.entity)
         return {j.name: float(q[j.dofs_idx_local[0]]) for j in self.entity.joints
                 if j.n_dofs == 1}
 
@@ -294,19 +302,19 @@ class PhysicalLoader(LoaderBody):
         self._T = _pose_of(e)
         R = self._T[:3, :3]
         self._T_bucket = _pose_of(e.get_link(s.bucket_link))
-        self.v = float(_np(e.get_vel()) @ R[:, 0])  # rear-body forward speed (genesis_wl)
-        qa = _np(e.get_dofs_position())
+        self.v = float(body_vel(e) @ R[:, 0])  # rear-body forward speed (genesis_wl)
+        qa = dofs_position(e)
         self.q[s.steer_joint] = float(qa[d.steer_dof])
         self.q[s.boom_joint] = float(qa[d.boom_dof])
         self.q[s.bucket_joint] = float(qa[d.bucket_dof])
-        tau = e.get_dofs_control_force(d.arm_dofs)
+        tau = dofs_control_force(e, d.arm_dofs)
         if tau is not None:
             self.ticks += 1
-            t_ = np.abs(_np(tau).astype(float))
+            t_ = np.abs(tau.astype(float))
             self.tau_max = np.maximum(self.tau_max, t_)
             self.sat_ticks += t_ >= 0.999 * self.tau_lim
-            tw = e.get_dofs_control_force(d.wheel_dofs)
-            if tw is not None and np.any(np.abs(_np(tw)) >= 0.999 * self.wheel_tau):
+            tw = dofs_control_force(e, d.wheel_dofs)
+            if tw is not None and np.any(np.abs(tw) >= 0.999 * self.wheel_tau):
                 self.wheel_sat_ticks += 1
         pitch = math.asin(float(np.clip(R[2, 0], -1.0, 1.0)))
         roll = math.atan2(R[2, 1], R[2, 2])
