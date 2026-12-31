@@ -121,6 +121,8 @@ def direct(be):
                "phase": pol.phase, "sensors": sensors, "gt": _harness_gt(be, pol),
                "at_phase": at_phase,
                "sim_s": len(cmds) * PERIOD_NS / 1e9, "wall_s": time.monotonic() - t0}
+        assert be.prepare_next_tick()
+        res["gt_next"] = _harness_gt(be, pol)  # with the terrain part of the next tick
     finally:
         be.disconnect()
     print(f"\n[direct] {_summary(res)}")
@@ -196,16 +198,17 @@ def test_lockstep_truck_loading_matches_direct_path(direct, ros):
     assert ros["timeouts"] == direct["timeouts"]
     assert direct["phase"] == "done", _summary(direct)  # else the end-state check is vacuous
     assert ros["phase"] == "done" and len(ros["cmds"]) == n
-    # final harness ground truth: the lockstep bridge may already have run the terrain part
-    # of the next tick (`prepare_next_tick`: ground_truth() then shows it; measured
-    # prepares 617 or 618 for 618 steps, depending on when the tracker stopped), so the
-    # terrain-side values are compared with a tolerance and the bucket edge not at all
+    # final harness ground truth: the lockstep bridge may already have run the terrain part of the
+    # next tick (`prepare_next_tick`: ground_truth() then shows it), depending on when the tracker
+    # stopped. So the terrain-side values are those of the direct run at its end or after that part,
+    # and the bucket edge is not compared
     g, d = ros["gt"], direct["gt"]
     for k in ("base_pos", "base_yaw", "odometry_pose", "truck_side_spill",
               "initial_volume"):
         assert g[k] == d[k], k
-    for k in ("truck_volume", "total_volume", "truck_rim_overflow"):
-        assert g[k] == pytest.approx(d[k], rel=1e-9), k
+    ends = [{k: e[k] for k in ("truck_volume", "total_volume", "truck_rim_overflow")}
+            for e in (d, direct["gt_next"])]
+    assert {k: g[k] for k in ends[0]} in ends
 
 
 def test_one_pass_reaches_done_and_conserves_volume(direct, ros):
