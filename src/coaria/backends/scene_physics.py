@@ -12,10 +12,13 @@ motion model has no body here."""
 from __future__ import annotations
 
 from coaria.backends.parts.genesis_start import start_genesis
+from coaria.terrain.dig_area import dig_rectangle
 from coaria.terrain.grip import scene_grip
 from coaria.terrain.heightfield import MATERIALS
 
 SUBSTEPS = 2
+# floor around a pit (`pit_entry`), m: slabs out to FLOOR_REACH, the plane FLOOR_GAP below the bottom
+FLOOR_REACH, FLOOR_GAP = 200.0, 0.05
 # rigid collision pairs: the default of Genesis for one or two machines
 PAIRS_MIN, PAIRS_PER_MACHINE, PAIRS_PER_GRAIN = 300, 150, 12
 
@@ -82,7 +85,19 @@ class ScenePhysics:
                                  values, cfg.physics_hz)
 
     def _add_ground(self, gs, cfg) -> None:
-        """What the bodies stand on, before the scene is built."""
+        """What the bodies stand on, before the scene is built. With `pit_entry` the plane lies at the
+        bottom of the `dig_area` and four slabs around the area are the floor: in the area the machines
+        stand on their wheel boxes and track plates."""
+        if cfg.pit_entry:
+            (x0, x1), (y0, y1) = dig_rectangle(cfg.dig_area)
+            depth, far = cfg.dig_area[4] + FLOOR_GAP, FLOOR_REACH
+            self.scene.add_entity(gs.morphs.Plane(pos=(0.0, 0.0, -depth), visualization=False))
+            for a, b, c, d in ((x0 - far, x0, y0 - far, y1 + far), (x1, x1 + far, y0 - far, y1 + far),
+                               (x0, x1, y0 - far, y0), (x0, x1, y1, y1 + far)):
+                self.scene.add_entity(gs.morphs.Box(
+                    pos=((a + b) / 2, (c + d) / 2, -depth / 2), size=(b - a, d - c, depth),
+                    fixed=True, visualization=False))
+            return
         self.scene.add_entity(gs.morphs.Plane(visualization=False), **(
             {} if self.particles is None
             else {"material": self.particles.ground_material(gs)}))

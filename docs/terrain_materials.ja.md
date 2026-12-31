@@ -117,7 +117,7 @@
 
 山は `add_pile` で作ります（円錐台、または y 方向に伸びた尾根、`height = max(height, base + h)`）。高さの読み出し `heights_at` は最近傍のセルで、格子の外では平らな地面の高さ（`ground_level`。`base` の平均。`open_ground` で一部を下げたときは、下げる前の高さ）を返します。`base` は書き込み禁止の配列で、変えるときは新しい配列を代入します（その場の書き換えは `ValueError`）。
 
-`open_ground` は、平らな地面の長方形の範囲を掘れるようにします。そこの `base` を下げ、`height` は変えません（[manual.ja.md](manual.ja.md) 6.7節）。Genesis の地面の平面は z = 0 のままで、機械は穴の上でもその上に立ちます。
+`open_ground` は、平らな地面の長方形の範囲を掘れるようにします。そこの `base` を下げ、`height` は変えません（[manual.ja.md](manual.ja.md) 6.7節）。Genesis の地面の平面は z = 0 のままで、機械は穴の上でもその上に立ちます。`enter_pits`（`--pit-entry`）の後は、穴の中へ下ります（[algorithms.ja.md](algorithms.ja.md) §1.13）。
 
 ![高さ場のセルとバケットの外形](images/terrain_materials/heightfield_grid.jpg)
 

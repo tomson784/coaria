@@ -29,7 +29,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SHIPPED = sorted((ROOT / "configs" / "sim").glob("*.toml"))
 SCRIPT_OF = {"backhoe": S.SITE, "dozer": S.SITE, "dump_truck": S.SITE, "fleet": S.FLEET,
              "truck_loading": S.TRUCK, "wheel_loader": S.DIG, "free_scene": S.SCENE,
-             "firm_soil": S.SITE, "dig_area": S.SITE, "trench_loading": S.SCENE}
+             "firm_soil": S.SITE, "dig_area": S.SITE, "trench_loading": S.SCENE,
+             "pit_entry": S.SCENE}
 
 
 @pytest.fixture(autouse=True)
@@ -152,7 +153,7 @@ def test_import_needs_the_standard_library_only():
 
 # ------------------------------------------------------------------------------------ messages
 
-WORLD_KEYS = "(valid: dig_area, field, layout, material, plant, scenery)"
+WORLD_KEYS = "(valid: dig_area, dig_ramp, field, layout, material, plant, scenery)"
 
 
 @pytest.mark.parametrize("content, message", [
@@ -277,7 +278,7 @@ PILE = '[[piles]]\nname = "p"\nx = 5\ny = 0\nradius = 2\nheight = 1'
     (free(world="terrain_size = [40.0, 0]"),
      "world.terrain_size must be [length x, length y] in m (got [40.0, 0])"),
     (free(world="terrain_origin = 3"), "world.terrain_origin must be [x, y] in m (got 3)"),
-    (free(world="terain_size = 3"), ("unknown key 'terain_size' in [world] (valid: dig_area, field, layout, "
+    (free(world="terain_size = 3"), ("unknown key 'terain_size' in [world] (valid: dig_area, dig_ramp, field, layout, "
                                     "material, plant, scenery, terrain_origin, terrain_size)")),
     (free(rest="[piles]\nx = 1"), "piles must be written as [[piles]] tables"),
     (free(rest="[[piles]]\nx = 1"), "piles[0].name is required"),

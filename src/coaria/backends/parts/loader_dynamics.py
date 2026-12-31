@@ -33,6 +33,7 @@ from coaria.robots.wheel_loader import WheelLoaderSpec
 from coaria.robots.wheel_suspension import SUFFIX as SUSP_SUFFIX
 from coaria.robots.wheel_suspension import spring as susp_spring
 from coaria.terrain.heightfield import BucketPose, HeightfieldTerrain
+from coaria.terrain.pit_entry import SupportHold
 from coaria.terrain.resistance import ResistanceParts
 
 if TYPE_CHECKING:
@@ -163,6 +164,7 @@ class LoaderBody(ABC):
         self.supports: list = []
         self.support_links = np.zeros(0, int)
         self.d: LoaderDofs | None = None
+        self._hold_at = SupportHold(0.3)
         self.support_on = False  # a box carries a wheel; not cleared by a reset
         self.support_active: np.ndarray | None = None
         self.support_h: np.ndarray | None = None
@@ -260,6 +262,7 @@ class LoaderBody(ABC):
     def supports_parked(self) -> None:
         """The host has put the support boxes back to where they were built (a scene reset)."""
         self.support_on = False
+        self._hold_at.forget()
 
     def support(self, terrain: HeightfieldTerrain) -> None:
         """Move each wheel's support box so its top face is the heightfield under the wheel.
@@ -275,6 +278,8 @@ class LoaderBody(ABC):
         if not active.any() and not self.support_on:
             return
         self.support_on = bool(active.any())
+        if getattr(terrain, "pit_box", None) is not None and not self._hold_at.moved(center, q):
+            return
         solver.set_base_links_pos(center, self.support_links)
         solver.set_base_links_quat(q, self.support_links)
 

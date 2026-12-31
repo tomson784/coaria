@@ -19,7 +19,7 @@ Nothing turns loose soil into firm soil. Code that lowers `height` must lower `f
 Tools dig down to `base`. Flat ground is `base` itself, so only the soil on it can be dug, unless
 `open_ground` makes a part of it diggable: there `base` is the bottom of that soil, and
 `ground_level` stays the height of the ground around it. Machines stand on `ground_level` or
-higher (`support_heights_at`), so they do not go down into a pit.
+higher (`support_heights_at`), so they do not go down into a pit, unless `enter_pits` lets them.
 Hooks `cut_sink` / `spill_sink` let a particle layer take part of the cut / spilled volume; the
 part they do not take is handled by the heightfield as before (no double counting).
 This is an operability model (scoop / carry / dump), not a soil-mechanics model. The force on the
@@ -1596,6 +1596,9 @@ class HeightfieldTerrain:
         # around them, None: `base_mean`; how high (m) firm ground stands upright
         self.diggable: np.ndarray | None = None
         self._ground_level: float | None = None
+        # `enter_pits`: x0, x1, y0, y1 (m) of the ground that can be dug; None: machines stay above it
+        self.pit_box: tuple[float, float, float, float] | None = None
+        self._carrying: tuple[int, np.ndarray] | None = None  # (revision, `carrying_height`)
         self._firm_ground = False
         self.ground_wall = 0.0
         self.base = np.full((self.nx, self.ny), float(base_height))
@@ -1672,6 +1675,7 @@ class HeightfieldTerrain:
     def __getstate__(self) -> dict:  # copy / pickle: the work buffers are not part of the state
         state = self.__dict__.copy()
         state["_buffers"] = {}
+        state["_carrying"] = None
         return state
 
     def __setstate__(self, state: dict) -> None:  # copy / pickle: keep `base` read-only
@@ -1682,6 +1686,8 @@ class HeightfieldTerrain:
         state.setdefault("firm_soil", None)
         state.setdefault("diggable", None)
         state.setdefault("_ground_level", None)
+        state.setdefault("pit_box", None)
+        state.setdefault("_carrying", None)
         state.setdefault("_firm_ground", False)
         state.setdefault("ground_wall", 0.0)
         legacy = state.pop("base", None)  # state pickled before `base` became a property
@@ -1705,8 +1711,34 @@ class HeightfieldTerrain:
     @property
     def support_floor(self) -> float:
         """Machines stand at this height or higher: `ground_level` with diggable ground, else
-        -inf (on the surface as it is)."""
-        return -np.inf if self.diggable is None else self.ground_level
+        -inf (on the surface as it is, also after `enter_pits`)."""
+        return -np.inf if self.diggable is None or self.pit_box is not None \
+            else self.ground_level
+
+    def enter_pits(self) -> None:
+        """Machines go down into the ground that can be dug (`open_ground`, before this): they stand
+        on `carrying_height`."""
+        if self.diggable is None:
+            raise ValueError("enter_pits: no ground can be dug")
+        from coaria.terrain.pit_entry import warm_up
+        warm_up()
+        i, j = np.flatnonzero(self.diggable.any(1)), np.flatnonzero(self.diggable.any(0))
+        self._pit_cells = (int(i[0]), int(i[-1]) + 1, int(j[0]), int(j[-1]) + 1)
+        i0, i1, j0, j1 = self._pit_cells
+        c = self.cell
+        self.pit_box = (self.x0 + i0 * c, self.x0 + i1 * c, self.y0 + j0 * c, self.y0 + j1 * c)
+
+    @property
+    def carrying_height(self) -> np.ndarray:
+        """The heights that machines stand on: `height`, after `enter_pits` with walls that are not
+        upright (`terrain.pit_entry`). Follows `revision`."""
+        if self.pit_box is None:
+            return self.height
+        if self._carrying is None or self._carrying[0] != self.revision:
+            from coaria.terrain.pit_entry import carrying_surface
+            self._carrying = (self.revision, carrying_surface(
+                self.height, self.ground_level, self.cell, self._pit_cells))
+        return self._carrying[1]
 
     def open_ground(self, x: tuple[float, float], y: tuple[float, float], depth: float,
                     firm: bool = True, wall: float = 1.5) -> None:
@@ -1812,15 +1844,27 @@ class HeightfieldTerrain:
 
     def heights_at(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
         """Vectorised nearest-cell height; `ground_level` outside the grid."""
+        return self._lookup(self.height, x, y)
+
+    def _lookup(self, height: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
         i = np.floor((np.asarray(x) - self.x0) / self.cell).astype(int)
         j = np.floor((np.asarray(y) - self.y0) / self.cell).astype(int)
         ok = (i >= 0) & (i < self.nx) & (j >= 0) & (j < self.ny)
         out = np.full(np.shape(i), self.ground_level)
-        out[ok] = self.height[i[ok], j[ok]]
+        out[ok] = height[i[ok], j[ok]]
         return out
 
-    def support_heights_at(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
-        """`heights_at` for what stands on the ground: at least `support_floor`."""
+    def support_heights_at(self, x: np.ndarray, y: np.ndarray,
+                           way: tuple | None = None) -> np.ndarray:
+        """`heights_at` for what stands on the ground: at least `support_floor`, after
+        `enter_pits` of `carrying_height`. way: the x and y part of the unit heading of the wheels or
+        tracks, along which a wall of a pit then carries like a slope (`terrain.pit_entry`)."""
+        if self.pit_box is not None:
+            h = self._lookup(self.carrying_height, x, y)
+            if way is None:
+                return h
+            from coaria.terrain.pit_entry import along_the_way
+            return along_the_way(self, x, y, h, way)
         h = self.heights_at(x, y)
         return h if self.diggable is None else np.maximum(h, self.support_floor)
 

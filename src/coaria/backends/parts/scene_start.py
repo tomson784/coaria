@@ -66,6 +66,9 @@ def check_start(members, terrain, piles=()) -> None:
             raise ValueError(f"machine {m.name!r}: starts outside {area}")
         if (t.heights_at(p[:, 0], p[:, 1]) - t.ground_level).max() > ON_PILE:
             raise ValueError(f"machine {m.name!r}: starts with a wheel or track on a pile")
+        if (t.support_heights_at(p[:, 0], p[:, 1]) - t.ground_level).min() < -ON_PILE:
+            raise ValueError(f"machine {m.name!r}: starts in the pit of dig_area; let it start on "
+                             "the flat ground")
     boxes = [body_boxes(m) for m in members] if len(members) > 1 else []
     for i, a in enumerate(boxes):
         for k in range(i + 1, len(boxes)):

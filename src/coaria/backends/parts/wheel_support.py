@@ -10,8 +10,10 @@ import os
 import numpy as np
 
 from coaria.terrain.heightfield import HeightfieldTerrain
+from coaria.terrain.pit_entry import floor_open, support_lines
 
 _WS_NB: dict = {}
+OPEN_MARGIN = 1.2  # m around ground without a floor (`floor_open`) in which the boxes are out
 _WS_S_DEFAULT = np.linspace(-0.9, 0.9, 9)
 _WS_S_DEFAULT.flags.writeable = False
 
@@ -135,15 +137,20 @@ def wheel_support_poses(t: HeightfieldTerrain, pos: np.ndarray, quat: np.ndarray
     wheel axle = link z axis), the heightfield line under each wheel (samples `s_` along the
     travel direction, `lat` across), raised to its highest column. Returns (active, top height,
     box centre, box quaternion) of boxes 1 m thick whose top face is that line; inactive wheels
-    (surface within 3 cm of the ground) get their parking spot `park(k)`.
+    (surface within 3 cm of the ground) get their parking spot `park(k)`. Where machines go down
+    into pits (`HeightfieldTerrain.enter_pits`) no wheel is inactive: there is no other floor.
 
     `kernel`: "numba" / "numpy" / None (`wheel_support_kernel_name()`). The numba kernel is used
-    only for a `HeightfieldTerrain` that overrides neither `heights_at` nor `support_heights_at`;
+    only for a `HeightfieldTerrain` that overrides neither `heights_at` nor `support_heights_at`
+    and without `enter_pits`;
     same `active` and sampled heights, the floats agree to rounding (tests/test_numba_wheel_support.py)."""
     n = len(pos)
     if s_ is None:
         s_ = _WS_S_DEFAULT
     kern = wheel_support_kernel_name() if kernel is None else kernel
+    pits = getattr(t, "pit_box", None) is not None
+    if pits:
+        kern = "numpy"
     if kern == "numba" and type(t).heights_at is HeightfieldTerrain.heights_at \
             and type(t).support_heights_at is HeightfieldTerrain.support_heights_at:
         nb = _wheel_support_nb()
@@ -167,17 +174,21 @@ def wheel_support_poses(t: HeightfieldTerrain, pos: np.ndarray, quat: np.ndarray
     axle = np.stack([2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)], 1)
     fwd = np.stack([axle[:, 1], -axle[:, 0], np.zeros(n)], 1)
     fwd /= np.maximum(np.linalg.norm(fwd, axis=1, keepdims=True), 1e-9)
-    lat_ = np.stack([-fwd[:, 1], fwd[:, 0]], 1)
-    X = pos[:, None, None, 0] + s_[None, :, None] * fwd[:, None, None, 0] \
-        + np.array(lat)[None, None, :] * lat_[:, None, None, 0]
-    Y = pos[:, None, None, 1] + s_[None, :, None] * fwd[:, None, None, 1] \
-        + np.array(lat)[None, None, :] * lat_[:, None, None, 1]
-    hs = t.support_heights_at(X, Y).max(axis=2)  # (n, len(s_))
-    # least-squares line along s, raised to cover the highest column
-    sm = s_ - s_.mean()
-    slope = (hs - hs.mean(1, keepdims=True)) @ sm / (sm @ sm)
-    a = hs.mean(1) + np.max(hs - (hs.mean(1, keepdims=True) + slope[:, None] * sm), axis=1)
-    active = hs.max(1) > t.ground_level + 0.03
+    if pits:
+        slope, a, high = support_lines(t, pos[:, 0], pos[:, 1], fwd[:, 0], fwd[:, 1], s_, lat)
+        active = (high > t.ground_level + 0.03) | floor_open(t, pos[:, 0], pos[:, 1], OPEN_MARGIN)
+    else:
+        lat_ = np.stack([-fwd[:, 1], fwd[:, 0]], 1)
+        X = pos[:, None, None, 0] + s_[None, :, None] * fwd[:, None, None, 0] \
+            + np.array(lat)[None, None, :] * lat_[:, None, None, 0]
+        Y = pos[:, None, None, 1] + s_[None, :, None] * fwd[:, None, None, 1] \
+            + np.array(lat)[None, None, :] * lat_[:, None, None, 1]
+        hs = t.support_heights_at(X, Y).max(axis=2)  # (n, len(s_))
+        # least-squares line along s, raised to cover the highest column
+        sm = s_ - s_.mean()
+        slope = (hs - hs.mean(1, keepdims=True)) @ sm / (sm @ sm)
+        a = hs.mean(1) + np.max(hs - (hs.mean(1, keepdims=True) + slope[:, None] * sm), axis=1)
+        active = hs.max(1) > t.ground_level + 0.03
     th = np.arctan(np.clip(slope, -0.9, 0.9))
     yaw = np.arctan2(fwd[:, 1], fwd[:, 0])
     cy, sy, ct, st = np.cos(yaw), np.sin(yaw), np.cos(th), np.sin(th)

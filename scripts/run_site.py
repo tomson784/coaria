@@ -42,6 +42,7 @@ from coaria.cli_compat import (
     add_dig_area_options,
     add_firm_soil_options,
     add_ground_grip_option,
+    add_pit_entry_options,
     add_relaxation_option,
     add_renamed_option,
     add_render_options,
@@ -165,6 +166,7 @@ add_relaxation_option(ap)
 add_firm_soil_options(ap)
 add_ground_grip_option(ap)
 add_dig_area_options(ap)
+add_pit_entry_options(ap)
 add_actuators_option(ap)
 add_config_options(ap)
 args = parse_with_config(ap, "run_site.py")
@@ -195,6 +197,7 @@ gkw = {"material": args.material, "grain_pool": args.grains,
        "pile_soil": args.pile_soil, "firm_soil": firm_soil_values(args),
        "ground_grip": args.ground_grip,
        "dig_area": args.dig_area, "ground_soil": args.ground_soil or "firm",
+       "pit_entry": args.pit_entry, "dig_ramp": args.dig_ramp,
        "actuators": args.actuators,
        **({"cell": args.cell} if args.cell else {})}
 _pkg_kind = None if builtin_kind(args.machine) else spec.kind  # machine package
@@ -227,6 +230,9 @@ try:
                                      granular_show_proxy=args.granular_show_proxy,
                                      device=args.device,
                                      **gkw)
+        if args.dig_ramp is not None and args.policy == "demo":
+            raise ValueError("--dig-ramp: the pit is dug already, the built-in motion has no trench "
+                             "to dig there (use --policy idle, or run_scene.py --policy pit)")
         if args.dig_area is not None and args.policy == "demo":
             policy.check()  # the area holds the trench
         sim = SiteSimulator(cfg)

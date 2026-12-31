@@ -195,6 +195,11 @@ class SiteConfig:
     # with grains (None = 0 then) or particles. ground_soil: "firm" (material "soil") | "loose"
     dig_area: tuple[float, float, float, float, float] | None = None
     ground_soil: str = "firm"
+    # pit_entry: the machines go down into the `dig_area` (`coaria.terrain.pit_entry`), which may then
+    # have any machine; False: they stay at the height of the ground. dig_ramp: it starts as a pit of
+    # its full depth, with a ramp of 1 m in dig_ramp m at each end along x; None: not dug yet
+    pit_entry: bool = False
+    dig_ramp: float | None = None
     # LiDAR: mount names of coaria.robots.lidar_mounts (e.g. ("roof",)),
     # scan rate (divides physics_hz), pattern preset (coaria.rendering.lidar_model.PRESETS) and
     # lidar_wait (True = lockstep: scanned inline on the physics thread, none lost; False =

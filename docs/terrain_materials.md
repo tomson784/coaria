@@ -117,7 +117,7 @@ The three default materials (`heightfield.py:MATERIALS`; the comment says "illus
 
 Piles are made with `add_pile` (a truncated cone, or a ridge stretched in y; `height = max(height, base + h)`). Height lookup `heights_at` uses the nearest cell, and outside the grid it returns the height of the flat ground (`ground_level`: the mean of `base`, unless `open_ground` lowered a part of it). `base` is a read-only array; to change it, assign a new array (in-place modification raises `ValueError`).
 
-`open_ground` makes a rectangle of the flat ground diggable: it lowers `base` there and leaves `height` as it is ([manual.md](manual.md) §6.7). The ground plane of Genesis stays at z = 0 and machines stand on it, also over a pit.
+`open_ground` makes a rectangle of the flat ground diggable: it lowers `base` there and leaves `height` as it is ([manual.md](manual.md) §6.7). The ground plane of Genesis stays at z = 0 and machines stand on it, also over a pit. After `enter_pits` (`--pit-entry`) they go down into it ([algorithms.md](algorithms.md) §1.13).
 
 ![Height-field cells and the bucket outline](images/terrain_materials/heightfield_grid.jpg)
 

@@ -31,13 +31,14 @@ from coaria.backends.machine_scene import (
     machine_entries,
     pile_entries,
 )
-from coaria.backends.site_scenarios import trench_loading
+from coaria.backends.site_scenarios import pit_routes, trench_loading
 from coaria.cli_compat import (
     add_actuators_option,
     add_dig_area_options,
     add_firm_soil_options,
     add_ground_grip_option,
     add_lidar_options,
+    add_pit_entry_options,
     add_relaxation_option,
     add_render_options,
     add_resistance_option,
@@ -47,6 +48,7 @@ from coaria.cli_compat import (
 )
 from coaria.core.actuator_table import actuators_table
 from coaria.machines.package import add_machine_file_option, machine_actuators
+from coaria.policies.pit_drive import PitDrive
 from coaria.policies.scene_sample import SceneSample
 from coaria.policies.trench_loading import TrenchLoading
 from coaria.provenance import run_provenance
@@ -63,13 +65,15 @@ CONTROL_HZ = 20
 
 ap = argparse.ArgumentParser()
 add_machine_file_option(ap)
-ap.add_argument("--policy", default="sample", choices=["sample", "idle", "trench"],
+ap.add_argument("--policy", default="sample", choices=["sample", "idle", "trench", "pit"],
                 help="sample: every joint and drive moves slowly to and fro (default); idle: every "
                      "machine stands still; trench: a cad_backhoe20 digs a trench into the "
-                     "--dig-area and fills the cad_truck beside it, then the run ends")
+                     "--dig-area and fills the cad_truck beside it, then the run ends; pit: every "
+                     "machine that faces the --dig-area along x drives through it (--pit-entry), then "
+                     "the run ends")
 ap.add_argument("--seconds", type=float, default=None,
-                help="length of the run (default 20 s; 30 s with --policy idle; with --policy trench "
-                     "at most 200 s)")
+                help="length of the run (default 20 s; 30 s with --policy idle; with --policy trench or "
+                     "pit at most 200 s)")
 ap.add_argument("--cameras", default="", help="comma list: overview,top (they stand still), "
                 "follow_<machine>, ego_<machine> (fixed to its body)")
 ap.add_argument("--res", default="640x360")
@@ -104,6 +108,7 @@ add_relaxation_option(ap)
 add_firm_soil_options(ap)
 add_ground_grip_option(ap)
 add_dig_area_options(ap)
+add_pit_entry_options(ap)
 add_actuators_option(ap)
 add_lidar_options(ap)
 ap.add_argument("--out", default="outputs/scene")
@@ -123,7 +128,7 @@ motions = sorted({m.get("motion", args.motion) for m in args.machines})
 if args.render is None:
     args.render = "sync" if args.viewer else "deferred"
 if args.seconds is None:
-    args.seconds = {"idle": 30.0, "trench": 200.0}.get(args.policy, 20.0)
+    args.seconds = {"idle": 30.0, "trench": 200.0, "pit": 200.0}.get(args.policy, 20.0)
 
 cams = tuple(c for c in args.cameras.split(",") if c)
 out = Path(args.out) / args.tag if args.tag else Path(args.out)
@@ -135,7 +140,8 @@ cfg = MachineSceneConfig(
     material=args.material, cell=args.cell, resistance=args.resistance,
     relaxation=args.relaxation, pile_soil=args.pile_soil,
     firm_soil=firm_soil_values(args), ground_grip=args.ground_grip, dig_area=args.dig_area,
-    ground_soil=args.ground_soil or "firm", grain_pool=args.grains, **area, out_dir=str(out),
+    ground_soil=args.ground_soil or "firm", pit_entry=args.pit_entry, dig_ramp=args.dig_ramp,
+    grain_pool=args.grains, **area, out_dir=str(out),
     cameras=cams, camera_res=res, camera_hz=args.camera_hz,
     render_mode=args.render, renderer=args.renderer, render_quality=args.quality,
     render_overrides=args.quality_set, render_randomize=args.randomize_camera,
@@ -147,6 +153,7 @@ with file_errors(args):
     if cams and CONTROL_HZ % args.camera_hz:  # one image per control step at most is recorded
         raise ValueError(f"camera_hz must divide {CONTROL_HZ} (the control rate)")
     trench = trench_loading(cfg) if args.policy == "trench" else None
+    routes = pit_routes(cfg) if args.policy == "pit" else None
     scene = MachineScene(cfg)
 out.mkdir(parents=True, exist_ok=True)
 run_config = save_config(ap, args, out)  # after the checks of the settings
@@ -156,7 +163,7 @@ t_build = time.perf_counter() - t_build
 
 names = list(scene.machines)
 schemas = {n: m.schema for n, m in scene.machines.items()}
-policy = (TrenchLoading(schemas, *trench) if trench else
+policy = (TrenchLoading(schemas, *trench) if trench else PitDrive(schemas, routes) if routes else
           SceneSample(schemas, **({"fraction": 0.0} if args.policy == "idle" else {})))
 writers = {}
 if cams:
@@ -196,7 +203,7 @@ for k in range(max(1, round(args.seconds * CONTROL_HZ))):
             written[c] = scene.frame_stamps[c]
     if args.realtime:
         time.sleep(max(0.0, t - (time.perf_counter() - start)))
-    if trench and policy.done:
+    if (trench or routes) and policy.done:
         break
 wall = time.perf_counter() - start
 scene.flush_render()

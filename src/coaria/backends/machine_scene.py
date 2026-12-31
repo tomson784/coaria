@@ -91,6 +91,7 @@ from coaria.robots.site_machines import site_machine
 from coaria.terrain.dig_area import (
     PitWatch,
     check_dig_area,
+    check_pit_entry,
     dig_area_report,
     open_dig_area,
 )
@@ -150,6 +151,11 @@ class MachineSceneConfig:
     # excavators and dump trucks, no grains (None = 0 then) or particles. ground_soil: "firm" (material "soil") | "loose"
     dig_area: tuple[float, float, float, float, float] | None = None
     ground_soil: str = "firm"
+    # pit_entry: the machines go down into the `dig_area` (`coaria.terrain.pit_entry`), which may then
+    # have any machine; False: they stay at the height of the ground. dig_ramp: it starts as a pit of
+    # its full depth, with a ramp of 1 m in dig_ramp m at each end along x; None: not dug yet
+    pit_entry: bool = False
+    dig_ramp: float | None = None
     # friction of the wheels and tracks of the dynamic machines: "fixed" (one value per machine) |
     # "soil" (from the soil under each of them, `coaria.terrain.grip`; not for every material)
     ground_grip: str = "fixed"
@@ -253,7 +259,7 @@ class SceneMachine(MachineLink):
             sc = SiteConfig(machine=entry.model, material=cfg.material, start=tuple(entry.pose),
                             init_joints=joints, physics_hz=cfg.physics_hz, out_dir=str(out),
                             motion=self.motion, resistance=cfg.resistance,
-                            actuators=entry.actuators)
+                            actuators=entry.actuators, pit_entry=cfg.pit_entry)
             self.unit = make_site_unit(sc, spec, kin, material, timing)
             if spec.kind == DUMP_TRUCK:
                 self.bed = HingedBed(self.unit, material, cfg.relaxation)
@@ -489,19 +495,24 @@ class MachineScene:
     def _check_dig_area(self) -> None:
         """ValueError for a `dig_area` that does not fit its values or the scene."""
         c = self.cfg
-        if check_dig_area(c.dig_area, c.ground_soil) is None:
+        area = check_dig_area(c.dig_area, c.ground_soil)
+        check_pit_entry(area, c.pit_entry, c.dig_ramp)
+        if area is None:
             return
         if c.particles is not None or c.grain_pool:
             raise ValueError(f"dig_area cannot be combined with "
                              f"{'grains' if c.particles is None else 'particles'} "
                              "(set them to 0 or off)")
+        if c.pit_entry:
+            return
         kinds = [machine_kind(e.model) for e in c.machines]
         for e, kind in zip(c.machines, kinds, strict=True):
             if kind not in (EXCAVATOR, DUMP_TRUCK, None):  # None: `SceneMachine` says so
                 raise ValueError(f"machine {e.name!r}: dig_area is only for scenes with "
-                                 f"excavators and dump trucks, not {e.model!r}")
+                                 f"excavators and dump trucks, not {e.model!r} "
+                                 "(others need pit_entry)")
         if EXCAVATOR not in kinds and None not in kinds:
-            raise ValueError("dig_area needs an excavator in the scene")
+            raise ValueError("dig_area needs an excavator in the scene (or pit_entry)")
 
     def dig_area_report(self) -> dict | None:
         """The ground that can be dug since the reset (`terrain.dig_area.dig_area_report`). For
@@ -724,7 +735,7 @@ class MachineScene:
                                relaxation=c.relaxation, firm_soil=self._firm_soil())
         self._pits = None
         if c.dig_area is not None:
-            open_dig_area(t, c.dig_area, c.ground_soil)
+            open_dig_area(t, c.dig_area, c.ground_soil, c.pit_entry, c.dig_ramp)
             self._pits = PitWatch()
         for p in c.piles:
             t.add_pile(p.center, p.radius, p.height, p.top_radius, p.length,
