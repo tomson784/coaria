@@ -318,8 +318,8 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 | | `scenery` | `true`、`false` | `--scenery`、`--no-scenery` |
 | | `plant` | `field`、`cad`。`run_dig.py` と `run_truck_loading.py` だけ | `--plant` |
 | | `material` | `soil`、`crushed_stone`、`coarse_rock` | `--material` |
-| | `dig_area` | 平らな地面のうち、掘れる範囲（6.7節）: `[x, y, 長さ, 幅, 深さ]`（m）。`run_site.py` と `run_scene.py` の、バックホウがいる場面か、`pit_entry` を付けた場面だけ | `--dig-area` |
-| | `dig_ramp` | `pit_entry` と一緒に使う。`dig_area` を、始めから底まで掘った穴にする。x 方向の両端は斜路で、値は深さ 1 m あたりの長さ（3 以上。6.7節）。書かなければ、まだ掘っていない地面。`run_site.py` と `run_scene.py` だけで、ROS ブリッジでは使えない | `--dig-ramp` |
+| | `dig_area` | 平らな地面のうち、掘れる範囲（6.7節）: `[x, y, 長さ, 幅, 深さ]`（m）。`run_site.py`、`run_scene.py`、ROS ブリッジの、バックホウがいる場面か、`pit_entry` を付けた場面だけ | `--dig-area` |
+| | `dig_ramp` | `pit_entry` と一緒に使う。`dig_area` を、始めから底まで掘った穴にする。x 方向の両端は斜路で、値は深さ 1 m あたりの長さ（3 以上。6.7節）。書かなければ、まだ掘っていない地面。`run_site.py`、`run_scene.py`、ROS ブリッジだけで使える | `--dig-ramp` |
 | `[[machines]]` | `name` | 必須。英字・数字・`_`。同じ名前は使えない | – |
 | | `model` | 必須。組み込みのモデルか機械パッケージ | `--machine`、`--truck` |
 | | `actuators` | 指令への応答（4.6節）: モデルの名前か `{ model = ..., channels = { ... } }`。書かなければ機械パッケージの値、それもなければ遅れなし。`truck_loading` の停まったままのトラックには書けない | `--actuators` |
@@ -336,8 +336,8 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 | | `relaxation` | 安息角より急な斜面の崩れ方: `isotropic`（どの向きでも同じ角度）、`axis` | `--relaxation` |
 | | `pile_soil` | 掘る前の山の土: `loose`（ゆるい土。既定）、`firm`（固い土。6.6節）。`firm` は `material = "soil"` だけ | `--pile-soil` |
 | | `ground_soil` | `dig_area` の地面の土: `firm`（既定）、`loose`（6.7節） | `--ground-soil` |
-| | `pit_entry` | `true`: 機械が `dig_area` の中へ下りる（6.7節）。既定は `false`。`run_site.py` と `run_scene.py` だけで、ROS ブリッジでは使えない | `--pit-entry` |
-| | `track_support` | `pit_entry` と一緒に使う。履帯を支えるもの: `surface`（既定）、`firm`（ゆるい土を踏み込む。6.7節）。`run_site.py` と `run_scene.py` だけで、ROS ブリッジでは使えない | `--track-support` |
+| | `pit_entry` | `true`: 機械が `dig_area` の中へ下りる（6.7節）。既定は `false`。`run_site.py`、`run_scene.py`、ROS ブリッジだけで使える | `--pit-entry` |
+| | `track_support` | `pit_entry` と一緒に使う。履帯を支えるもの: `surface`（既定）、`firm`（ゆるい土を踏み込む。6.7節）。`run_site.py`、`run_scene.py`、ROS ブリッジだけで使える | `--track-support` |
 | | `ground_grip` | 車輪と履帯の摩擦: `fixed`（既定）、`soil`（その下の土で決まる。6.8節） | `--ground-grip` |
 | | `swell`、`firm_cohesion`、`firm_angle` | 固い土の値: 掘った後の体積 / 掘る前の体積（1 以上）、粘着力（kPa）、面の最大の角度（度）。書かなければ材料の値。固い山も、`dig_area` の固い地面もなければエラー | `--swell`、`--firm-cohesion`、`--firm-angle` |
 | | `cell` | 地形の格子（m） | `--cell` |
@@ -1179,7 +1179,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/trench_loading.toml
 PYTHONPATH=src python scripts/simulate.py configs/sim/pit_entry.toml
 ```
 
-- どちらの運動モデルでも使えます。`run_scene.py` ではどの機械でも、`run_site.py` ではバックホウとブルドーザーで使えます。ROS ブリッジでは、起動を拒否します。
+- どちらの運動モデルでも使えます。`run_scene.py` ではどの機械でも、`run_site.py` ではバックホウとブルドーザーで使えます。ROS ブリッジでも使えます。複数台用ではどの機械でも、1 台用ではバックホウとブルドーザーで使えます（[ros2.ja.md](ros2.ja.md) §16.6 と §20.1）。
 - `--dig-ramp` は 3 以上で、斜路 2 本が範囲の長さに入る必要があります。穴は始めからあり、レポートの `pit_m3` にも入ります。
 - 壁は障害物になりません。壁に向かって走るか、縁を越えると、機械は 24° の斜面と同じように壁を通ります（24° は仮定した値）。このとき警告を出し、その時間を、レポートの `over_pit_s` の代わりに `over_wall_s` に書きます。横にある壁は、機械がごく近くまで寄ったときに、機械を傾けるだけです。
 - 斜路の手前で、ブレードやバケットを上げてください。ホイールローダーは、バケットが低いままだと、前の斜路や壁の土に食い込んで止まります。

@@ -414,6 +414,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_wl --scenar
 | `--pile-soil`, `--swell`, `--firm-cohesion`, `--firm-angle` | `loose`, values of the material | `--pile-soil firm`: the piles are firm soil, which has not been dug yet ([manual.md](manual.md) §6.6; material `soil`). The other three set its values. The same options exist in `shm_host` |
 | `--ground-grip` | `fixed` | `soil`: friction of wheels and tracks from the soil under them ([manual.md](manual.md) §6.8; dynamic motion model, material `soil` or `crushed_stone`). The same option exists in `shm_host` |
 | `--dig-area`, `--ground-soil` | None, `firm` | Part of the flat ground that an excavator can dig, and its soil (§16.6) |
+| `--pit-entry`, `--dig-ramp`, `--track-support` | Off, none, `surface` | An excavator or a bulldozer goes down into the `--dig-area` (§16.6) |
 | `--actuators` | None | Response of the machine to its joint commands: `none`, `DEADTIME,TAU` (s) or a `.toml` file ([manual.md](manual.md) §4.6). For `cad_wl` it needs `--joint-converter`: the lever commands have a drive model with its own response, so a start with both is refused. The same option exists in `shm_host` |
 | `--field`, `--no-scenery` | `pit`, scenery drawn | Background field (`pit`, `river`); do not draw the scenery |
 | `--plant` | `field` | Wheel loaders only: `field` (the plant of the field) or `cad` (the conveyor of `assets/models`) |
@@ -445,8 +446,9 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --config configs/sim/ba
 | `layout = "truck_loading"` | `--scenario truck_loading`. The wheel loader receives the commands; the dump truck is `--truck` |
 | `resolution`, `quality` | `--camera-res`, `--render-quality` |
 | `policy`, `seconds`, `demo`, `args` | Not used. One line lists them |
-| `dig_area`, `ground_soil` | `--dig-area`, `--ground-soil`. Only for excavators; any other model is refused |
-| `layout = "fleet"`, `particles`, `pit_entry`, `track_support`, `dig_ramp` | Refused (exit code 2) |
+| `dig_area`, `ground_soil` | `--dig-area`, `--ground-soil`. Only for excavators, and for bulldozers with `pit_entry`; any other model is refused |
+| `pit_entry`, `track_support`, `dig_ramp` | `--pit-entry`, `--track-support`, `--dig-ramp`. `pit_entry` needs `dig_area`, the other two need `pit_entry` |
+| `layout = "fleet"`, `particles` | Refused (exit code 2) |
 
 - A typed `--model` changes the model, not the namespace.
 - `material` of the file, or a typed `--material` together with a file, also applies to the machines other than a wheel loader. Without a file their material is `crushed_stone`, except with firm soil (`--pile-soil firm`, or `--dig-area` with firm ground) or `--ground-grip soil`, where `--material` (default `soil`) applies.
@@ -1189,6 +1191,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_truck --mac
   - Cameras, LiDAR and `joint_states` are in §17.
   - The site scenario stays as it is (`--scenario` has no effect, `--material` only together with `--config` or firm soil, §12.1). Grains are 0 by default.
 - `--dig-area X Y LENGTH WIDTH DEPTH` lets an excavator dig the flat ground ([manual.md](manual.md) §6.7). No topic gives the depth of the soil. `--frontend cpp` refuses the option; the mock ignores it.
+- With `--pit-entry` the machine goes down into that ground. This also works with a bulldozer. `--dig-ramp RATIO` starts with a pit that has a ramp at each end, `--track-support firm` lets tracks press through loose soil. The bridge has no motion of its own that drives into the pit or cuts the ground. The start is fixed: excavators at (0, 0), bulldozers at (-1, 0), looking along +x. Choose an area in front of it, a machine cannot start in the pit. `--frontend cpp` refuses these options too, the mock ignores them.
 - When writing a conversion, copy `src/coaria/joint_io/samples/skid_steer_drive.py`. `MachineInfo.wheel_sides` and `track` give the left/right sides and the spacing.
 
 **Not verified / not implemented**:
@@ -1750,10 +1753,11 @@ python3 -m coaria.adapters.ros2.scene_bridge --config configs/sim/free_scene.tom
 python3 -m coaria.adapters.ros2.scene_bridge --config configs/sim/free_scene.toml --mode ros2_lockstep
 ```
 
-- `--motion`, `--resistance`, `--relaxation`, `--pile-soil`, `--swell`, `--firm-cohesion`, `--firm-angle`, `--dig-area`, `--ground-soil`, `--ground-grip`, `--actuators`, `--material`, `--grains`, `--cell` and `--machine-file` override the file. The dynamic motion model is the default.
+- `--motion`, `--resistance`, `--relaxation`, `--pile-soil`, `--swell`, `--firm-cohesion`, `--firm-angle`, `--dig-area`, `--ground-soil`, `--pit-entry`, `--dig-ramp`, `--track-support`, `--ground-grip`, `--actuators`, `--material`, `--grains`, `--cell` and `--machine-file` override the file. The dynamic motion model is the default.
 - `--backend mock` keeps the names of the machines but has no physics: two joints and two drives each.
 - `[run]` and `args` of the file are skipped with one line, without cameras and viewer also `world.field`, `world.scenery` and `[render]`.
 - `configs/sim/trench_loading.toml` starts the excavator and the dump truck at the ground that can be dug. The bridge does not dig by itself: the motion of `--policy trench` belongs to `run_scene.py`. No topic gives the depth of the trench or the load of the truck.
+- `configs/sim/pit_entry.toml` starts a bulldozer and a wheel loader in front of a pit with ramps. Any machine can go down into it. The motion of `--policy pit` belongs to `run_scene.py`.
 - `--rtf`, `--no-clock`, `--no-joint-states` and `--status-period` are as in the bridge of one machine.
 - A machine cannot be called `sim`, and its name cannot contain `__` or end with `_`.
 
