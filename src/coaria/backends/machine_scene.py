@@ -156,6 +156,9 @@ class MachineSceneConfig:
     # its full depth, with a ramp of 1 m in dig_ramp m at each end along x; None: not dug yet
     pit_entry: bool = False
     dig_ramp: float | None = None
+    # with `pit_entry` and firm ground: "surface": loose soil carries tracks | "firm": tracks press through
+    # it, at most 0.3 m, and stand on the firm soil
+    track_support: str = "surface"
     # friction of the wheels and tracks of the dynamic machines: "fixed" (one value per machine) |
     # "soil" (from the soil under each of them, `coaria.terrain.grip`; not for every material)
     ground_grip: str = "fixed"
@@ -496,7 +499,7 @@ class MachineScene:
         """ValueError for a `dig_area` that does not fit its values or the scene."""
         c = self.cfg
         area = check_dig_area(c.dig_area, c.ground_soil)
-        check_pit_entry(area, c.pit_entry, c.dig_ramp)
+        check_pit_entry(area, c.pit_entry, c.dig_ramp, c.track_support, c.ground_soil)
         if area is None:
             return
         if c.particles is not None or c.grain_pool:
@@ -735,7 +738,8 @@ class MachineScene:
                                relaxation=c.relaxation, firm_soil=self._firm_soil())
         self._pits = None
         if c.dig_area is not None:
-            open_dig_area(t, c.dig_area, c.ground_soil, c.pit_entry, c.dig_ramp)
+            open_dig_area(t, c.dig_area, c.ground_soil, c.pit_entry, c.dig_ramp,
+                          c.track_support)
             self._pits = PitWatch()
         for p in c.piles:
             t.add_pile(p.center, p.radius, p.height, p.top_radius, p.length,

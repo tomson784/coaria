@@ -235,6 +235,13 @@ def _cad_specs() -> dict[str, SiteMachineSpec]:
 _CACHE: dict[str, SiteMachineSpec] = {}
 
 
+def on_tracks(spec) -> bool:
+    """Whether a site machine stands on tracks, not on wheels (which rollers stand in for in a machine
+    package)."""
+    return spec.kind != "dump_truck" and \
+        spec.extra.get("locomotion", {}).get("type") not in ("wheels", "articulated")
+
+
 def site_machine(name: str) -> SiteMachineSpec:
     """Spec of a built-in site machine (`CAD_SITE_MACHINES`) or of a machine package
     (excavator / dozer / dump truck, `coaria.machines.package`)."""

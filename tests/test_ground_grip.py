@@ -246,6 +246,6 @@ def test_rollers_that_stand_in_for_wheels(locomotion, track):
     extra = {} if locomotion is None else {"locomotion": {"type": locomotion}}
     body = SimpleNamespace(entity=SimpleNamespace(link_start=5), roller_links=[1, 2], plates=[],
                            p=SimpleNamespace(roller_radius=0.3),
-                           sim=SimpleNamespace(spec=SimpleNamespace(extra=extra)))
+                           sim=SimpleNamespace(spec=SimpleNamespace(kind="custom", extra=extra)))
     gear = _running_gear(SimpleNamespace(phys=body))
     assert gear[1] == [6, 7] and gear[4] is track

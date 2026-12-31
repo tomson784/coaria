@@ -97,9 +97,13 @@ def test_it_follows_the_digging_and_copies():
         assert other.pit_box == t.pit_box and np.array_equal(other.carrying_height, t.carrying_height)
 
 
-def test_numba_and_numpy_give_the_same(monkeypatch):
+@pytest.mark.parametrize("tracks", [False, True])
+def test_numba_and_numpy_give_the_same(monkeypatch, tracks):
     pytest.importorskip("numba")
     t = pit()
+    if tracks:
+        t.enter_pits(tracks_press=True)
+        t.height[(t.xs > 3.0) & (t.xs < 6.0)] += 0.2
     dig(t, (5.0, 6.0), (-3.0, 0.5), 0.45)
     t.height[(t.xs > 12.5) & (t.xs < 14.0)] = 0.5
     t.revision += 1
@@ -109,13 +113,42 @@ def test_numba_and_numpy_give_the_same(monkeypatch):
     s, lat = np.linspace(-0.9, 0.9, 9), np.array([-0.2, 0.0, 0.2])
 
     def results():
-        t._carrying = None
-        return (t.carrying_height, t.support_heights_at(x, y, (np.cos(a), np.sin(a))),
-                *P.support_lines(t, x, y, np.cos(a), np.sin(a), s, lat))
+        t._carrying = {}
+        way = np.cos(a), np.sin(a)
+        return (t.carrying(tracks), t.support_heights_at(x, y, way, tracks),
+                *P.support_lines(t, x, y, *way, s, lat, tracks, one_slope=tracks))
     fast = results()
     monkeypatch.setattr(P, "_NB", {"cones": P._np_cones, "way": P._np_way, "lines": None})
     for one, two in zip(fast, results(), strict=True):
         assert np.allclose(one, two, atol=1e-12, rtol=0)
+
+
+def test_tracks_press_through_loose_soil():
+    t = ground(ramp=4.0)
+    t.enter_pits(tracks_press=True)
+    X, Y = np.meshgrid(t.xs, t.ys, indexing="ij")
+    for x, spilled in ((5.0, 0.2), (7.0, 0.5)):
+        t.height[(abs(X - x) < 0.5) & (abs(Y) < 1.0)] += spilled
+    t.revision += 1
+    x, y = np.array([5.0, 7.0, 6.0]), np.zeros(3)
+    assert t.support_heights_at(x, y) == pytest.approx([-0.8, -0.5, -1.0])  # wheels: on the surface
+    assert t.support_heights_at(x, y, tracks=True) == pytest.approx([-1.0, -0.8, -1.0])  # 0.3 m at most
+    assert copy.deepcopy(t).tracks_press
+    t.enter_pits()
+    assert t.support_heights_at(x, y, tracks=True) == pytest.approx([-0.8, -0.5, -1.0])
+    with pytest.raises(ValueError, match="no firm soil"):
+        ground(soil="loose").enter_pits(tracks_press=True)
+
+
+def test_one_slope_for_both_tracks():
+    t = ground(ramp=4.0)
+    s, lat = np.linspace(-0.9, 0.9, 9), np.zeros(1)
+    # one track on the ramp, the other on the bottom
+    at = np.array([2.0, 6.0]), np.zeros(2), np.ones(2), np.zeros(2), s, lat
+    each, both = P.support_lines(t, *at), P.support_lines(t, *at, one_slope=True)
+    assert each[0] == pytest.approx([-0.25, 0.0], abs=0.02)
+    assert both[0] == pytest.approx([each[0].mean()] * 2)
+    assert np.all(both[1] >= each[1] - 1e-9) and both[2] == pytest.approx(each[2])
 
 
 def test_wheel_boxes_and_track_plates():
@@ -174,6 +207,15 @@ def test_values_that_do_not_fit(area, entry, ramp, reason):
     check_pit_entry(AREA, True, 6.0)
 
 
+@pytest.mark.parametrize("entry, support, soil, reason", [
+    (True, "deep", "firm", "unknown value 'deep'"), (False, "firm", "firm", "needs pit_entry"),
+    (True, "firm", "loose", "needs firm ground")])
+def test_track_support_that_does_not_fit(entry, support, soil, reason):
+    with pytest.raises(ValueError, match=reason):
+        check_pit_entry(AREA, entry, None, support, soil)
+    check_pit_entry(AREA, True, None, "firm")
+
+
 def test_the_report_names_the_time_on_walls():
     t, watch = pit(), PitWatch()
     with warnings.catch_warnings():
@@ -220,6 +262,34 @@ def test_a_machine_drives_through_the_pit(tmp_path, model):
     assert scene.total_volume() == pytest.approx(volume, rel=1e-9)
 
 
+def test_wheels_stay_on_loose_soil_that_tracks_press_through(tmp_path):
+    _needs("cad_truck", "cad_backhoe20")
+    from coaria.backends.machine_scene import MachineScene
+    scene = MachineScene(config(tmp_path, ("t", "cad_truck", (-6.0, 4.0, 0.0)),
+                                ("e", "cad_backhoe20", (-6.0, -4.0, 0.0)), track_support="firm"))
+    scene.connect()
+    for _ in range(2):  # also after a reset
+        scene.reset()
+        t = scene.terrain
+        assert t.tracks_press
+        t.height += 0.2
+        t.revision += 1
+        for name, z in (("t", 0.2), ("e", 0.0)):
+            u = scene.machines[name].unit
+            u.place_base(t)
+            assert u.gt.base_z == pytest.approx(z, abs=0.01)
+
+
+def test_machine_packages_on_wheels_are_not_on_tracks():
+    from types import SimpleNamespace as N
+
+    from coaria.robots.site_machines import on_tracks
+    for kind, extra, tracks in (("dump_truck", {}, False), ("dozer", {}, True),
+                                ("custom", {"locomotion": {"type": "wheels"}}, False),
+                                ("custom", {"locomotion": {"type": "tracks"}}, True)):
+        assert on_tracks(N(kind=kind, extra=extra)) is tracks
+
+
 def test_scenes_that_do_not_fit(tmp_path):
     _needs("cad_wl")
     from coaria.backends.machine_scene import MachineScene
@@ -242,6 +312,67 @@ def test_scenes_that_do_not_fit(tmp_path):
     assert list(back) == ["a"] and (back["a"].middle, back["a"].end) == pytest.approx((12.0, 23.0))
 
 
+# --------------------------------------------------------------------- thin cuts of a bulldozer
+CUT = {"material": "soil", "motion": "kinematic", "dig_area": (9.0, 0.0, 12.0, 5.0, 1.0),
+       "pit_entry": True, "track_support": "firm"}
+
+
+def test_a_bulldozer_cuts_the_ground_in_layers(tmp_path):
+    _needs("cad_dozer")
+    from coaria.backends.genesis_site import SiteSimulator
+    from coaria.backends.site_scenarios import build_scenario
+    cfg, policy = build_scenario("cad_dozer", cycles=9, out_dir=str(tmp_path), **CUT)
+    assert policy.sc.passes == 2 and not cfg.piles
+    policy.check()
+    sim = SiteSimulator(cfg)
+    assert sim.terrain.tracks_press
+    X, Y = np.meshgrid(sim.terrain.xs, sim.terrain.ys, indexing="ij")
+    volume, depth = sim.terrain.total_volume(), []
+    for _ in range(20 * 90):
+        k = policy.k
+        sim.send(policy.act(sim.state()))
+        sim.step(5)
+        if policy.k > k:
+            level = -sim.terrain.height[(abs(X - 9.0) < 4.0) & (abs(Y) < 1.0)]
+            depth.append(np.median(level))
+            assert level.max() < 0.1 * policy.k + 0.1
+        if policy.phase == "done":
+            break
+    assert policy.phase == "done" and not policy.stall_retries
+    assert depth == pytest.approx([0.1, 0.2], abs=0.04)
+    assert sim.terrain.total_volume() == pytest.approx(volume, rel=1e-9)
+
+
+def test_the_line_of_the_edge():
+    _needs("cad_dozer")
+    from coaria.backends.site_scenarios import build_scenario
+    from coaria.robots.site_commands import SiteState
+    _, policy = build_scenario("cad_dozer", **CUT)
+    assert [policy.line(x) for x in (2.0, 3.2, 9.0, 14.8, 16.0)] == pytest.approx(
+        [0.0, -0.05, -0.1, -0.05, 0.0])
+    policy.k = 1
+    assert policy.line(9.0) == pytest.approx(-0.2)
+    x, z = policy.edge(1.0, 0.0, 0.0, 0.0)
+    up = policy.edge(1.0, 0.5, 0.1, 0.0)
+    assert x > 2.0 and up[1] == pytest.approx(0.5 + math.sin(0.1) * (x - 1.0) + math.cos(0.1) * z)
+    # stuck: the line of this pass goes up, also above the ground
+    policy.reset()
+    for i in range(20 * 30):
+        policy.act(SiteState(0.05 * i, 3.0, 0.0, 0.0, 0.0, {"lift": 0.0}))
+    assert policy.raised > 0.1 and policy.line(9.0) == pytest.approx(policy.raised - 0.1)
+    assert policy.stall_retries[-1][1] == pytest.approx(policy.raised)
+
+
+@pytest.mark.parametrize("area", [(9.0, 0.0, 3.0, 5.0, 1.0), (9.0, 0.0, 12.0, 2.0, 1.0),
+                                  (4.0, 0.0, 12.0, 5.0, 1.0)])
+def test_areas_that_do_not_hold_the_cut(area):
+    _needs("cad_dozer")
+    from coaria.backends.site_scenarios import build_scenario
+    _, policy = build_scenario("cad_dozer", **{**CUT, "dig_area": area})
+    with pytest.raises(ValueError, match="does not hold the cut of the built-in motion of cad_dozer"):
+        policy.check()
+
+
 # ------------------------------------------------------------------- run scripts and files
 def test_options(monkeypatch, tmp_path, capsys):
     _needs("cad_backhoe", "cad_wl", "cad_dozer")
@@ -250,10 +381,23 @@ def test_options(monkeypatch, tmp_path, capsys):
     assert "pit_entry" not in settings["method"] or settings["method"]["pit_entry"] is False
     cfg, _ = _script(monkeypatch, tmp_path, S.SITE, "--material", "soil", "--dig-area", "3", "0", "8",
                      "3", "1", "--pit-entry", "--dig-ramp", "3", "--policy", "idle")
-    assert (cfg.pit_entry, cfg.dig_ramp) == (True, 3.0)
+    assert (cfg.pit_entry, cfg.dig_ramp) == (True, 3.0) and cfg.track_support == "surface"
+    cfg, _ = _script(monkeypatch, tmp_path, S.SITE, "--machine", "cad_dozer", *TYPED[:2], "--dig-area",
+                     "9", "0", "12", "5", "1", "--pit-entry", "--track-support", "firm")
+    assert cfg.track_support == "firm" and not cfg.piles
+    _, settings = _script(monkeypatch, tmp_path, S.SITE, "--machine", "cad_dozer", *TYPED[:2],
+                          "--dig-area", "9", "0", "12", "5", "1", "--pit-entry", "--cycles", "1")
+    assert settings["machines"][0]["demo"] == {"cycles": 1}
+    path = tmp_path / "cut.toml"
+    path.write_text(S._toml(settings))
+    assert _script(monkeypatch, tmp_path, S.SITE, "--config", str(path))[1] == settings
+    _, settings = _script(monkeypatch, tmp_path, S.SITE, "--machine", "cad_dozer", "--cycles", "1")
+    assert "demo" not in settings["machines"][0]
     for argv, reason in (
             (("--pit-entry",), "pit_entry needs ground that can be dug"),
             ((*TYPED, "--dig-ramp", "4"), "dig_ramp needs pit_entry"),
+            ((*TYPED, "--track-support", "firm"), "track_support 'firm' needs pit_entry"),
+            ((*TYPED, "--machine", "cad_dozer", "--pit-entry"), "does not hold the cut"),
             ((*TYPED, "--pit-entry", "--dig-ramp", "2"), "dig_ramp must be 3 or more"),
             ((*TYPED, "--pit-entry", "--dig-ramp", "4"), "the built-in motion has no trench")):
         err = _refused(monkeypatch, tmp_path, capsys, S.SITE, *argv).splitlines()[-1]

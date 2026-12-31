@@ -32,6 +32,7 @@ from coaria.core.joint_response import (
 from coaria.core.naming import normalize_motion
 from coaria.machines.package import machine_actuators
 from coaria.robots.site_commands import SiteDriveCommand, SiteJointCommand, SiteState
+from coaria.robots.site_machines import on_tracks
 from coaria.terrain.heightfield import BucketPose, StepReport
 from coaria.terrain.pit_entry import pit_way
 
@@ -128,7 +129,8 @@ class SiteUnit(ABC):
 
     def state(self, conveyor_on: bool = False) -> SiteState:
         roles = {r: self.q[j] for r, j in self.spec.joints.items()}
-        return SiteState(self.t, self.x, self.y, self.yaw, self.v, roles, conveyor_on)
+        return SiteState(self.t, self.x, self.y, self.yaw, self.v, roles, conveyor_on,
+                         self.gt.base_z, self.gt.pitch)
 
     def ground_truth(self) -> SiteGroundTruth:
         return self.gt
@@ -203,7 +205,8 @@ class SiteUnit(ABC):
         S, L = np.meshgrid(sa, la, indexing="ij")
         X = self.x + S * fwd[0] + L * left[0]
         Y = self.y + S * fwd[1] + L * left[1]
-        h = terrain.support_heights_at(X, Y, **pit_way(terrain, fwd[0], fwd[1]))
+        h = terrain.support_heights_at(X, Y, **pit_way(terrain, fwd[0], fwd[1],
+                                                      on_tracks(s)))
         A = np.column_stack([np.ones(S.size), S.ravel(), L.ravel()])
         coef, *_ = np.linalg.lstsq(A, h.ravel(), rcond=None)
         resid = h.ravel() - A @ coef

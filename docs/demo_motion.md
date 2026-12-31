@@ -37,7 +37,7 @@ Every motion is a rule-based procedure that steps through phases in order. None 
 | Wheel loader digging | [scripts/run_dig.py](../scripts/run_dig.py) | `GenesisWLConfig` (pile position). Part of `DigParams` is set by the script | [`WheelLoaderDigPolicy`](../src/coaria/policies/wheel_loader_dig.py) (`DigParams`) | [`GenesisWheelLoaderBackend`](../src/coaria/backends/genesis_wl.py) (`_apply_action`) | Dynamic motion model (default): Genesis rigid body. Travels by friction between the wheels and the ground. Kinematic motion model with `--motion kinematic` |
 | Truck loading | [scripts/run_truck_loading.py](../scripts/run_truck_loading.py) | [`truck_scenario.py`](../src/coaria/backends/truck_scenario.py) (`truck_loading_config`, `make_policy`) | [`TruckLoadingPolicy`](../src/coaria/policies/truck_loading.py) (`LoadingParams`, `LoaderGeometry`) | `GenesisWheelLoaderBackend` (`_apply_action`) | The loader is the same as above. The truck is a box that does not move |
 | Excavator (backhoe; `cad_backhoe`, 20 t class `cad_backhoe20`) | [scripts/run_site.py](../scripts/run_site.py) `--machine` | [`site_scenarios.py`](../src/coaria/backends/site_scenarios.py) (`build_scenario`) | [`ExcavatorDigPolicy`](../src/coaria/policies/site_scripts.py) (`ExcavatorScenario`) | [`SiteSimulator`](../src/coaria/backends/genesis_site.py) (`step`) | Dynamic motion model (default, CAD machine types only): a Genesis rigid-body crawler ([`site_physical.py`](../src/coaria/backends/site_physical.py)). Kinematic motion model with `--motion kinematic` |
-| Bulldozer (`cad_dozer`) | Same as above | Same as above | `DozerPushPolicy` (`DozerScenario`) | Same as above | Dynamic motion model (default, `cad_dozer` only): a rigid-body crawler. Kinematic motion model with `--motion kinematic` |
+| Bulldozer (`cad_dozer`) | Same as above | Same as above | `DozerPushPolicy` (`DozerScenario`). Cutting the ground: `DozerCutPolicy` (§5.2) | Same as above | Dynamic motion model (default, `cad_dozer` only): a rigid-body crawler. Kinematic motion model with `--motion kinematic` |
 | Dump truck + conveyor (`cad_truck`) | Same as above | Same as above | `DumpTruckLoadPolicy` (`DumpTruckScenario`) | Same as above | Dynamic motion model (default, `cad_truck` only): a rigid-body dump truck. Kinematic motion model with `--motion kinematic` |
 | Multi-machine demo (excavator + wheel loader + two dump trucks) | [scripts/run_fleet.py](../scripts/run_fleet.py) | [`genesis_fleet.py`](../src/coaria/backends/genesis_fleet.py) (`FleetConfig`, `EXCAVATOR_GROUPS`, `FleetSimulator`) | `ExcavatorDigPolicy`, `TruckLoadingPolicy`, `RouteDriver` for the dump trucks ([`truck_route.py`](../src/coaria/policies/truck_route.py)). Dispatch signals in `FleetDirector` ([`fleet_demo.py`](../src/coaria/policies/fleet_demo.py)) | `CrawlerUnit` / `KinematicSiteUnit` and `TruckUnit` (`site_unit.py`), `PhysicalLoader` (`fleet_physical.py`) / `KinematicLoader` (`parts/loader_kinematics.py`) | Dynamic motion model (default): all four machines are Genesis rigid bodies (excavator and dump trucks: [`site_physical.py`](../src/coaria/backends/site_physical.py), wheel loader: [`fleet_physical.py`](../src/coaria/backends/fleet_physical.py)). With `--motion kinematic` only the dump trucks are rigid bodies |
 | ROS 2 digging and `raise_lower` | `python3 -m coaria.adapters.ros2.planner` / `tracker` / `bridge` ([ros2.md](ros2.md) §7) | The bridge's `--backend`, `--scenario` | `WheelLoaderDigPolicy`, [`RaiseLowerPolicy`](../src/coaria/control/rule_sequence.py). Tracking of the setpoints is [`TargetTracker`](../src/coaria/control/target_tracking.py) | The bridge's backend (`mock` = `MockMachineBackend`, `genesis` = `_apply_machine` of `GenesisWheelLoaderBackend`) | Rigid body with Genesis. The wheels are turned by the drive model's torque |
@@ -71,7 +71,7 @@ flowchart LR
 - Multi-machine (`run_fleet.py`): the loop only calls `sim.step()`. The policies are called inside `FleetSimulator.step`, through `FleetDirector` (§6).
 - Policy inputs are only values that are also available on a real machine.
   - Wheel loader: `Observation.state` (vehicle speed, articulation angle, boom angle, bucket angle) and time.
-  - `run_site.py`: `SiteState` (time, body position and heading (GNSS equivalent), vehicle speed, joint angles).
+  - `run_site.py`: `SiteState` (time, body position, height, heading and pitch (GNSS and IMU equivalent), vehicle speed, joint angles).
   - To these, scenario values known before the work are added (positions of the pile, truck and conveyor, machine dimensions).
   - Ground truth of terrain and load (`ground_truth()`) is used only for logging and evaluation.
 
@@ -241,6 +241,14 @@ Position, blade angle, and the terrain change after the run when `cad_dozer` pus
 ![chase camera and closeup camera images while cad_dozer is pushing](images/demo_motion/cad_dozer_berm.jpg)
 
 *In Genesis, cad_dozer while pushing (t ≈ 8 s), taken at the same time with the chase camera (top) and the closeup camera (bottom). Note the crescent-shaped berm in front of the blade and the soil rows left on both sides. One run. How it was made: `scripts/docs_figures/genesis_shots.py dozer_berm`.*
+
+**Cutting the ground (`DozerCutPolicy`).** With `--dig-area` and `--pit-entry` ([manual.md](manual.md) §6.7) this motion replaces the one above. Each pass goes through `cut` → `raise` → `reverse`.
+
+- `line(x)` gives the height of the cutting edge: down into the ground at a slope of 0.25, level at the depth of the pass (0.1 m more each time), and up again before the end of the area.
+- `edge(...)` computes the height of the edge from `SiteState` (height and pitch of the body, lift angle). The lift rate is proportional to the difference (gain 3.0, up to ±0.25 rad/s).
+- Stall retry: from 3 s after the start of `cut`, when the speed stays below 0.15 m/s for 1 s, the line of this pass goes up by 0.02 m.
+- Course keeping turns only from 0.06 rad/s on. A bulldozer that pushes hard does not follow smaller turns, and the yaw control would then turn its tracks against each other.
+- It is a starting point to copy. The values are in `DozerCutScenario`.
 
 ### 5.3 Dump truck and conveyor (`DumpTruckLoadPolicy`)
 

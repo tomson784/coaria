@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 
 from coaria.backends.parts.util import _np
+from coaria.robots.site_machines import on_tracks
 from coaria.terrain.grip import loose_share
 from coaria.terrain.heightfield import GripValues, HeightfieldTerrain
 
@@ -28,10 +29,8 @@ def _running_gear(unit: Any) -> tuple[Any, list[int], list[Any], float, bool]:
             unit.spec.wheel_radius, False
     if hasattr(body, "roller_links"):
         start = body.entity.link_start
-        # rollers also stand in for the wheels of a machine package
-        wheels = body.sim.spec.extra.get("locomotion", {}).get("type") in ("wheels", "articulated")
         return body.entity, [start + k for k in body.roller_links], list(body.plates), \
-            body.p.roller_radius, not wheels
+            body.p.roller_radius, on_tracks(body.sim.spec)
     return body.entity, list(body.wheel_links), list(body.supports), \
         body.truck.spec.wheel_radius, False
 

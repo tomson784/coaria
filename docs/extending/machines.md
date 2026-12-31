@@ -123,7 +123,7 @@ A machine package does steps 1 to 4 from its manifest (excavator, bulldozer, dum
    | `cad` | Name in `cad_models` (chapter 4) |
 
 2. Create the tool cross-section (§3.2).
-3. Write a policy (`policies/site_scripts.py`). Use only `SiteState` (time, body position, velocity, joint angles) as input.
+3. Write a policy (`policies/site_scripts.py`). Use only `SiteState` (time, body position and pitch, velocity, joint angles) as input.
 4. Add a scenario (`build_scenario` in `backends/site_scenarios.py`). It decides the pile, cameras, and initial pose.
 5. Add tests (chapter 7). `scripts/run_site.py --machine` checks the name with `is_site_machine` (`CAD_SITE_MACHINES` and machine packages), so the script needs no change.
 

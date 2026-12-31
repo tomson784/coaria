@@ -126,7 +126,7 @@ def test_scenes_with_it(tmp_path):
     # without the setting nothing changes
     plain = SiteSimulator(build_scenario("cad_backhoe", **{**kw, "dig_area": None})[0])
     assert plain.cfg.piles and plain.terrain.diggable is None and plain.dig_area_report() is None
-    with pytest.raises(ValueError, match="only for excavators, not 'cad_dozer'"):
+    with pytest.raises(ValueError, match="only for excavators, and with pit_entry for bulldozers, not 'cad_dozer'"):
         build_scenario("cad_dozer", **kw)
     for bad in ({"grain_pool": 60}, {"granular": "mpm", "device": "gpu"}):
         with pytest.raises(ValueError, match="cannot be combined"):
@@ -244,7 +244,7 @@ def test_options(monkeypatch, tmp_path, capsys):
             (TYPED[2:], "'crushed_stone' has no firm soil for the ground of dig_area"),
             ((*TYPED, "--pile-soil", "firm"), "the scene has no pile of it"),
             ((*TYPED, "--grains", "20"), "cannot be combined with grains"),
-            ((*TYPED, "--machine", "cad_dozer"), "only for excavators, not 'cad_dozer'"),
+            ((*TYPED, "--machine", "cad_dozer"), "only for excavators, and with pit_entry for bulldozers, not 'cad_dozer'"),
             ((*TYPED[:-1], "0"), "must be greater than 0"),
             ((*TYPED, "--ground-soil", "loose", "--swell", "1.4"), "the ground is loose")):
         err = _refused(monkeypatch, tmp_path, capsys, S.SITE, *argv).splitlines()[-1]

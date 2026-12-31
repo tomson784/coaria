@@ -446,7 +446,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --config configs/sim/ba
 | `resolution`、`quality` | `--camera-res`、`--render-quality` |
 | `policy`、`seconds`、`demo`、`args` | 使わない。使わなかったものを 1 行で表示する |
 | `dig_area`、`ground_soil` | `--dig-area`、`--ground-soil`。バックホウだけ。ほかのモデルでは拒否する |
-| `layout = "fleet"`、`particles`、`pit_entry`、`dig_ramp` | 拒否する（終了コード 2） |
+| `layout = "fleet"`、`particles`、`pit_entry`、`track_support`、`dig_ramp` | 拒否する（終了コード 2） |
 
 - 打った `--model` で変わるのはモデルだけです。名前空間は変わりません。
 - ファイルの `material` と、ファイルと一緒に打った `--material` は、ホイールローダー以外の機械にも効きます。ファイルがなければ、これらの機械の材料は `crushed_stone` です。ただし、固い土（`--pile-soil firm` か、`--dig-area` の固い地面）か `--ground-grip soil` のときは `--material`（既定は `soil`）が効きます。

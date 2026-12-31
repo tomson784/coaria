@@ -103,7 +103,7 @@ result = run_episode(MockBackend(), CreepForward(50_000_000), RunConfig(steps=40
   - 自分の過去の入力から計算した量（推測航法など）。
 - **使ってはいけないもの:** バックエンドの `ground_truth()`（正確な積荷の量、真の位置、地形の高さ場、岩の位置など）、`backend.terrain` などの内部の状態。実機では得られないからです。
 - 評価や記録のために Ground Truth を読むのは、上位の制御の外（スクリプトの側）で行います。`scripts/run_dig.py` がその例です。
-- `run_site.py` の上位の制御（`policies/site_scripts.py`）は、`SiteState`（時刻、車体の位置と向き、速度、関節角）だけを受けます。車体の位置は GNSS で得られる想定です。
+- `run_site.py` の上位の制御（`policies/site_scripts.py`）は、`SiteState`（時刻、車体の位置・高さ・向き・前後の傾き、速度、関節角）だけを受けます。車体の位置と傾きは GNSS と IMU で得られる想定です。
 
 ### 2.3 出力の決まり
 

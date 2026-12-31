@@ -48,7 +48,7 @@ class SiteJointCommand:
 
 @dataclass
 class SiteState:
-    """Machine-level state for the site scripts: time, base pose, travel speed, joint angles.
+    """Machine-level state for the site scripts: time, base pose (without roll), travel speed, joint angles.
     All IDEAL simulator values (privileged, sim-only): the pose is the exact base
     pose, not a GNSS fix (no noise, latency or antenna offset), and the speed and joint angles
     are exact. No terrain / payload ground truth."""
@@ -59,3 +59,5 @@ class SiteState:
     v: float
     joints: dict
     conveyor_on: bool = False
+    z: float = 0.0  # m, of the base
+    pitch: float = 0.0  # rad, nose up

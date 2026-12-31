@@ -477,7 +477,7 @@ def test_kinematic_machines_stay_at_the_ground():
     from coaria.backends.site_unit import SiteUnit
     t = ground()
     slot(t, 1.0)
-    spec = SimpleNamespace(track_length=2.0, track_gauge=1.6)
+    spec = SimpleNamespace(kind="excavator", extra={}, track_length=2.0, track_gauge=1.6)
     u = SimpleNamespace(spec=spec, x=0.0, y=0.4, yaw=1.0, gt=SimpleNamespace())
     SiteUnit.place_base(u, t)
     assert u.gt.base_z == u.gt.pitch == u.gt.roll == 0.0

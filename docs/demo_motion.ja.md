@@ -37,7 +37,7 @@
 | ホイールローダーの掘削 | [scripts/run_dig.py](../scripts/run_dig.py) | `GenesisWLConfig`（土山の位置）。`DigParams` の一部はスクリプトで決める | [`WheelLoaderDigPolicy`](../src/coaria/policies/wheel_loader_dig.py)（`DigParams`） | [`GenesisWheelLoaderBackend`](../src/coaria/backends/genesis_wl.py)（`_apply_action`） | 動力学的な型（既定）: Genesis の剛体。車輪と地面の摩擦で走る。`--motion kinematic` では運動学的な型 |
 | ダンプトラックへの積込み | [scripts/run_truck_loading.py](../scripts/run_truck_loading.py) | [`truck_scenario.py`](../src/coaria/backends/truck_scenario.py)（`truck_loading_config`、`make_policy`） | [`TruckLoadingPolicy`](../src/coaria/policies/truck_loading.py)（`LoadingParams`、`LoaderGeometry`） | `GenesisWheelLoaderBackend`（`_apply_action`） | ローダーは上と同じ。トラックは動かない箱 |
 | バックホウ（油圧ショベル。`cad_backhoe`、20 t 級の `cad_backhoe20`） | [scripts/run_site.py](../scripts/run_site.py) `--machine` | [`site_scenarios.py`](../src/coaria/backends/site_scenarios.py)（`build_scenario`） | [`ExcavatorDigPolicy`](../src/coaria/policies/site_scripts.py)（`ExcavatorScenario`） | [`SiteSimulator`](../src/coaria/backends/genesis_site.py)（`step`） | 動力学的な型（既定、CAD の機種だけ）: Genesis の剛体のクローラー（[`site_physical.py`](../src/coaria/backends/site_physical.py)）。`--motion kinematic` では運動学的な型 |
-| ブルドーザー（`cad_dozer`） | 同上 | 同上 | `DozerPushPolicy`（`DozerScenario`） | 同上 | 動力学的な型（既定、`cad_dozer` だけ）: 剛体のクローラー。`--motion kinematic` では運動学的な型 |
+| ブルドーザー（`cad_dozer`） | 同上 | 同上 | `DozerPushPolicy`（`DozerScenario`）。地面を削る動作は `DozerCutPolicy`（5.2節） | 同上 | 動力学的な型（既定、`cad_dozer` だけ）: 剛体のクローラー。`--motion kinematic` では運動学的な型 |
 | ダンプ＋コンベヤ（`cad_truck`） | 同上 | 同上 | `DumpTruckLoadPolicy`（`DumpTruckScenario`） | 同上 | 動力学的な型（既定、`cad_truck` だけ）: 剛体のダンプ。`--motion kinematic` では運動学的な型 |
 | 複数台の連携（バックホウ＋ホイールローダー＋ダンプ2台） | [scripts/run_fleet.py](../scripts/run_fleet.py) | [`genesis_fleet.py`](../src/coaria/backends/genesis_fleet.py)（`FleetConfig`、`EXCAVATOR_GROUPS`、`FleetSimulator`） | `ExcavatorDigPolicy`、`TruckLoadingPolicy`、ダンプは `RouteDriver`（[`truck_route.py`](../src/coaria/policies/truck_route.py)）。配車の合図は `FleetDirector`（[`fleet_demo.py`](../src/coaria/policies/fleet_demo.py)） | `CrawlerUnit` / `KinematicSiteUnit` と `TruckUnit`（`site_unit.py`）、`PhysicalLoader`（`fleet_physical.py`）/ `KinematicLoader`（`parts/loader_kinematics.py`） | 動力学的な型（既定）: 4 台とも Genesis の剛体（バックホウとダンプは [`site_physical.py`](../src/coaria/backends/site_physical.py)、ホイールローダーは [`fleet_physical.py`](../src/coaria/backends/fleet_physical.py)）。`--motion kinematic` ではダンプだけ剛体で、ほかは運動学的な型 |
 | ROS 2 の掘削・`raise_lower` | `python3 -m coaria.adapters.ros2.planner` / `tracker` / `bridge`（[ros2.ja.md](ros2.ja.md) §7） | ブリッジの `--backend`、`--scenario` | `WheelLoaderDigPolicy`、[`RaiseLowerPolicy`](../src/coaria/control/rule_sequence.py)。目標への追従は [`TargetTracker`](../src/coaria/control/target_tracking.py) | ブリッジの Backend（`mock` = `MockMachineBackend`、`genesis` = `GenesisWheelLoaderBackend` の `_apply_machine`） | Genesis なら剛体。駆動モデルのトルクで車輪を回す |
@@ -71,7 +71,7 @@ flowchart LR
 - 複数台（`run_fleet.py`）: ループは `sim.step()` を呼ぶだけです。上位の制御は、`FleetSimulator.step` の中で `FleetDirector` が呼びます（§6）。
 - 上位の制御の入力は、実機でも得られる値だけです。
   - ホイールローダー: `Observation.state`（車速、屈曲角、ブーム角、バケット角）と時刻。
-  - `run_site.py`: `SiteState`（時刻、車体の位置と向き（GNSS 相当）、車速、関節角）。
+  - `run_site.py`: `SiteState`（時刻、車体の位置・高さ・向き・前後の傾き（GNSS と IMU 相当）、車速、関節角）。
   - これに、作業の前に分かるシナリオの値（土山・トラック・コンベヤの位置、機械の寸法）を加えます。
   - 地形や積載の真値（`ground_truth()`）は、ログと評価にだけ使います。
 
@@ -241,6 +241,14 @@ Genesis で描画した1サイクルです。
 ![cad_dozer が押している最中の chase カメラと closeup カメラの画像](images/demo_motion/cad_dozer_berm.jpg)
 
 *Genesis で、cad_dozer が押している最中（t ≈ 8 s）を chase カメラ（上）と closeup カメラ（下）で同じ時刻に撮りました。ブレードの前の三日月形の押土と、両脇に残る土の列を見てください。1回の実行です。作り方: `scripts/docs_figures/genesis_shots.py dozer_berm`。*
+
+**地面を削る動作（`DozerCutPolicy`）**: `--dig-area` と `--pit-entry` を付けると（[manual.ja.md](manual.ja.md) 6.7節）、上の動作の代わりにこの動作になります。1 回ごとに `cut` → `raise` → `reverse` と進みます。
+
+- `line(x)` は、刃先の高さの目標です。傾き 0.25 で地面に入り、その回の深さ（1 回ごとに 0.1 m 深くなる）で水平に進み、範囲の終わりの手前で上がります。
+- `edge(...)` は、`SiteState`（車体の高さと前後の傾き、リフトの角度）から刃先の高さを計算します。リフトの角速度は、目標との差に比例します（ゲイン 3.0、±0.25 rad/s まで）。
+- 止まりかけたときの対処: `cut` が始まって 3 s たった後、速度が 0.15 m/s 未満の状態が 1 s 続くと、その回の目標を 0.02 m 上げます。
+- 進路の保持では、0.06 rad/s 以上の旋回だけを指令します。強く押しているブルドーザーは、それより小さい旋回についていけず、旋回の制御が左右の履帯を逆に回してしまうためです。
+- 写して使うための出発点です。値は `DozerCutScenario` にあります。
 
 ### 5.3 ダンプとコンベヤ（`DumpTruckLoadPolicy`）
 

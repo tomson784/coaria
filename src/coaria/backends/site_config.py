@@ -200,6 +200,9 @@ class SiteConfig:
     # its full depth, with a ramp of 1 m in dig_ramp m at each end along x; None: not dug yet
     pit_entry: bool = False
     dig_ramp: float | None = None
+    # with `pit_entry` and firm ground: "surface": loose soil carries tracks | "firm": tracks press through
+    # it, at most 0.3 m, and stand on the firm soil
+    track_support: str = "surface"
     # LiDAR: mount names of coaria.robots.lidar_mounts (e.g. ("roof",)),
     # scan rate (divides physics_hz), pattern preset (coaria.rendering.lidar_model.PRESETS) and
     # lidar_wait (True = lockstep: scanned inline on the physics thread, none lost; False =
