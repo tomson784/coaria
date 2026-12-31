@@ -240,7 +240,8 @@ def _trench_scenario(cfg: SiteConfig, dig: ExcavatorDigPolicy, k: float, over: d
     sc = TrenchScenario(**{**vars(sc), **own}, area=area)
     sc = replace(sc, pile_height=0.0, dig_azimuths=(0.0,), dump_azimuths=(1.4, 1.55, 1.7, 1.85))
     (x0, x1), (y0, y1) = dig_rectangle(area)
-    (ox, oy), (lx, ly), m = cfg.terrain_origin, cfg.terrain_size, 1.0
+    (ox, oy), (lx, ly) = cfg.terrain_origin, cfg.terrain_size
+    m = 7.0 * k if cfg.pit_entry else 1.0  # room to drive out of the pit
     low = min(ox, math.floor(x0 - m)), min(oy, math.floor(y0 - m))
     high = max(ox + lx, math.ceil(x1 + m)), max(oy + ly, math.ceil(y1 + m))
     # from the front and above: into the trench

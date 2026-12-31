@@ -182,6 +182,7 @@ from coaria.cli_compat import (
     add_dig_area_options,
     add_firm_soil_options,
     add_ground_grip_option,
+    add_pit_entry_options,
     add_relaxation_option,
     add_renamed_option,
     add_render_options,
@@ -299,6 +300,7 @@ class SimBridge(BridgeHost):
             pile_soil=cfg.pile_soil, firm_soil=cfg.firm_soil,
             ground_grip=cfg.ground_grip,
             dig_area=cfg.dig_area, ground_soil=cfg.ground_soil,
+            pit_entry=cfg.pit_entry, dig_ramp=cfg.dig_ramp, track_support=cfg.track_support,
             actuators=cfg.actuators,
             lidars=cfg.lidars, lidar_hz=cfg.lidar_hz,
             lidar_pattern=cfg.lidar_pattern, lidar_wait=lockstep, truck=cfg.truck,
@@ -1062,6 +1064,8 @@ def _cli_config(a) -> BridgeConfig:
                                 "firm_soil": firm_soil_values(a),
                                 "ground_grip": a.ground_grip, "dig_area": a.dig_area,
                                 "ground_soil": a.ground_soil or "firm",
+                                "pit_entry": a.pit_entry, "dig_ramp": a.dig_ramp,
+                                "track_support": a.track_support,
                                 "actuators": a.actuators,
                                 "sensor_suite": a.sensor_suite,
                                 "publish_tf_static": a.publish_tf_static,
@@ -1165,6 +1169,7 @@ def main(argv: list[str] | None = None) -> int:
     add_firm_soil_options(g)
     add_ground_grip_option(g)
     add_dig_area_options(g)
+    add_pit_entry_options(g)
     add_actuators_option(g)
     g.add_argument("--field", default=None, choices=list(SCENERY_FIELDS),
                    help="background field (default pit)")

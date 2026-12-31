@@ -3,6 +3,7 @@ wheel-loader backend (`genesis_wl`) commands, resets and draws at its own times.
 from __future__ import annotations
 
 from coaria.backends.machine_scene import RELAX_HZ, MachineScene
+from coaria.backends.parts.scene_start import check_not_in_pit
 
 
 class HostedScene(MachineScene):
@@ -19,7 +20,10 @@ class HostedScene(MachineScene):
             raise ValueError(f"physics_hz must be a multiple of {RELAX_HZ}")
 
     def _check(self) -> None:
-        """The layout and the background are up to the host."""
+        """The layout and the background are up to the host, except that no machine starts in a pit."""
+        if self.terrain.pit_box is not None:
+            for m in self._members:
+                check_not_in_pit(m, self.terrain)
 
     def check_grip(self, ground_grip: str) -> None:
         """ValueError if the configuration of the host asks for another grip than the bodies have."""

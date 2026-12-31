@@ -263,7 +263,7 @@ def test_the_bridge_of_one_machine_takes_it(monkeypatch):
                            **kw)
     assert loose.sim.terrain.firm is None and loose.sim.terrain.diggable.any()
     for model, control in (("cad_dozer", "joint"), ("cad_wl", "machine")):
-        with pytest.raises(ValueError, match=f"only for excavators, not '{model}'"):
+        with pytest.raises(ValueError, match=f"with pit_entry for bulldozers, not '{model}'"):
             B.make_backend("genesis", B.GENESIS_TICK_NS, model=model,
                            **{**kw, "control_mode": control,
                               "motion": "kinematic" if control == "joint" else "dynamic"})

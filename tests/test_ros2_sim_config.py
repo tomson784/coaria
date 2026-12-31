@@ -166,8 +166,10 @@ MAPPED = {
     "run.device": ('"gpu"', "device", "gpu"),
 }
 SKIPPED = {"run.policy": '"idle"', "run.seconds": "5.0"}
-REFUSED = {"method.particles", "method.pit_entry", "method.track_support", "world.dig_ramp"}
-EXCAVATOR = {"world.dig_area", "method.ground_soil"}  # mapped; test_trench_loading.py
+REFUSED = {"method.particles"}
+# mapped; test_trench_loading.py, test_pit_entry.py
+DIG = {"world.dig_area", "method.ground_soil", "world.dig_ramp", "method.pit_entry",
+       "method.track_support"}
 
 
 def one_key(label: str, value: str, **kw) -> str:
@@ -184,7 +186,7 @@ def test_every_key_is_mapped_skipped_or_refused():
         assert k.bridge == want if want else k.bridge.startswith("--") or not k.bridge, k.label
     # [lidar] is only for layout free, which has a bridge of its own (test_ros2_scene_config.py)
     assert {k.label for k in S.KEYS if k.section != "lidar"} == {
-        *MAPPED, *skipped, *REFUSED, *EXCAVATOR, "machine_files"}
+        *MAPPED, *skipped, *REFUSED, *DIG, "machine_files"}
 
 
 @pytest.mark.parametrize("label", MAPPED)
@@ -375,7 +377,7 @@ def test_refusals_are_one_line(bridge, capsys, tmp_path):
             bridge, capsys, *genesis, str(SIM / f"{name}.toml"))
     area = "dig_area = [3, 0, 5, 3, 2]"
     assert "world.dig_area is not used" in refused(text(world=area))
-    assert "dig_area is only for excavators, not 'cad_dozer'" in refused(
+    assert "dig_area is only for excavators, and with pit_entry for bulldozers, not 'cad_dozer'" in refused(
         text(models=("cad_dozer",), world=area), "--joint-converter", "sample_skid_drive")
     assert "--ground-soil: there is no --dig-area" in refused(
         text(models=("cad_backhoe",), rest='[method]\nground_soil = "loose"'),
@@ -464,6 +466,21 @@ def test_shipped_file_reaches_the_simulator(bridge, monkeypatch, capsys, name):
     teleop = (ROOT / "scripts" / "ros2_simple_teleop.sh").read_text()
     assert re.search(rf"^\s*{model}(\|\w+)?\) echo {host_machine['name']} ;;", teleop,
                      re.MULTILINE)
+
+
+@needs_genesis
+def test_pit_settings_reach_the_simulator(bridge, monkeypatch, capsys, tmp_path):
+    f = write(tmp_path, text(
+        models=("cad_dozer",), world="material = \"soil\"\ndig_area = [9, 0, 12, 5, 1]\ndig_ramp = 4.0",
+        rest='[method]\nmotion = "kinematic"\npit_entry = true\ntrack_support = "firm"'))
+    argv = ("--config", f, *CONVERTER["cad_dozer"])
+    for typed, want in (((), (True, 4.0, "firm")),
+                        (("--dig-ramp", "5", "--track-support", "surface"), (True, 5.0, "surface"))):
+        cfg = config(bridge, monkeypatch, "--backend", "genesis", *argv, *typed)
+        assert (cfg.pit_entry, cfg.dig_ramp, cfg.track_support) == want
+        cfg, out = host(bridge, monkeypatch, capsys, *argv, *typed)
+        assert (cfg.pit_entry, cfg.dig_ramp, cfg.track_support) == want
+        assert f"pit_entry=on dig_ramp={want[1]:g} track_support={want[2]}" in out
 
 
 @needs_genesis

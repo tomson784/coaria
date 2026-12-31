@@ -284,8 +284,8 @@ def add_pit_entry_options(parser_or_group) -> None:
     add = parser_or_group.add_argument
     add("--pit-entry", action="store_true",
         help="the machines go down into the --dig-area and drive on what is dug (default: they stay "
-             "at the height of the ground). run_scene.py then takes it with every machine, "
-             "run_site.py also with a bulldozer")
+             "at the height of the ground). Scenes of several machines then take it with "
+             "every machine, scenes of one machine also with a bulldozer")
     add("--dig-ramp", type=float, default=None, metavar="RATIO",
         help="with --pit-entry: the --dig-area starts as a pit of its full depth with a ramp at each "
              "end along x, RATIO m long per m of depth (3 or more; default: not dug yet)")
