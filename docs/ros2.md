@@ -446,7 +446,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --config configs/sim/ba
 | `resolution`, `quality` | `--camera-res`, `--render-quality` |
 | `policy`, `seconds`, `demo`, `args` | Not used. One line lists them |
 | `dig_area`, `ground_soil` | `--dig-area`, `--ground-soil`. Only for excavators; any other model is refused |
-| `layout = "fleet"`, `particles`, `pit_entry`, `dig_ramp` | Refused (exit code 2) |
+| `layout = "fleet"`, `particles`, `pit_entry`, `track_support`, `dig_ramp` | Refused (exit code 2) |
 
 - A typed `--model` changes the model, not the namespace.
 - `material` of the file, or a typed `--material` together with a file, also applies to the machines other than a wheel loader. Without a file their material is `crushed_stone`, except with firm soil (`--pile-soil firm`, or `--dig-area` with firm ground) or `--ground-grip soil`, where `--material` (default `soil`) applies.

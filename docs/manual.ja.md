@@ -328,7 +328,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 | | `lidars` | `free` だけ。モデルにある LiDAR の取付位置のリスト。例: `["roof"]`（4.5節） | – |
 | | `sensor_suite` | `free` だけ。センサーセット。`cad_wl_basic/0.1` のような ID か、`.yaml` ファイルのパス（[machine_io.ja.md](machine_io.ja.md) §5） | – |
 | | `joint_converter` | `free` だけ。ROS ブリッジ用（[ros2.ja.md](ros2.ja.md) §20.4）で、`run_scene.py` は 1 行表示して読み飛ばす。指令の変換器: `identity`、`sample_wl_drive`、`sample_skid_drive`、`package`、`package.module:Factory`、`file.py:Factory` | – |
-| | `demo` | バックホウは `{ cycles = 3 }`、トラックに積むホイールローダーは `{ passes = 2 }`。`free` では使えない | `--cycles`、`--passes` |
+| | `demo` | バックホウと、`dig_area` と `pit_entry` を付けたブルドーザーは `{ cycles = 3 }`、トラックに積むホイールローダーは `{ passes = 2 }`。`free` では使えない | `--cycles`、`--passes` |
 | `[[piles]]` | `name`、`x`、`y`、`radius`、`height`、`top_radius`、`length` | `free` だけ。山（m）: 地面での半径が `radius` の円錐。`top_radius` で上を平らにし、`length` で y の向きに伸ばす。この 2 つは省ける（0） | – |
 | | `soil` | `free` だけ。この山の土: `loose`、`firm`。書かなければ `method.pile_soil` | – |
 | `[method]` | `motion` | `dynamic`（動力学的な型）、`kinematic`（運動学的な型） | `--motion` |
@@ -337,6 +337,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 | | `pile_soil` | 掘る前の山の土: `loose`（ゆるい土。既定）、`firm`（固い土。6.6節）。`firm` は `material = "soil"` だけ | `--pile-soil` |
 | | `ground_soil` | `dig_area` の地面の土: `firm`（既定）、`loose`（6.7節） | `--ground-soil` |
 | | `pit_entry` | `true`: 機械が `dig_area` の中へ下りる（6.7節）。既定は `false`。`run_site.py` と `run_scene.py` だけで、ROS ブリッジでは使えない | `--pit-entry` |
+| | `track_support` | `pit_entry` と一緒に使う。履帯を支えるもの: `surface`（既定）、`firm`（ゆるい土を踏み込む。6.7節）。`run_site.py` と `run_scene.py` だけで、ROS ブリッジでは使えない | `--track-support` |
 | | `ground_grip` | 車輪と履帯の摩擦: `fixed`（既定）、`soil`（その下の土で決まる。6.8節） | `--ground-grip` |
 | | `swell`、`firm_cohesion`、`firm_angle` | 固い土の値: 掘った後の体積 / 掘る前の体積（1 以上）、粘着力（kPa）、面の最大の角度（度）。書かなければ材料の値。固い山も、`dig_area` の固い地面もなければエラー | `--swell`、`--firm-cohesion`、`--firm-angle` |
 | | `cell` | 地形の格子（m） | `--cell` |
@@ -527,7 +528,7 @@ PYTHONPATH=src python scripts/run_site.py --machine cad_truck --cameras side,fro
 |---|---|---|
 | `--machine` | `cad_backhoe` | `cad_backhoe`（バックホウ）、`cad_backhoe20`（20 t 級のバックホウ）、`cad_dozer`（ブルドーザー）、`cad_truck`（ダンプ）。assets/models の CAD モデル。`COARIA_MACHINE_PATH` / `--machine-file` の機械パッケージの名前も |
 | `--material` | `crushed_stone` | `soil`、`crushed_stone`、`coarse_rock`（6章）。`coarse_rock` は `--granular mpm` と組み合わせられない |
-| `--cycles` | 3 | バックホウの掘削回数 |
+| `--cycles` | 3 | バックホウの掘削回数。ブルドーザーで地面を削るときは層の数（6.7節。2 まで） |
 | `--policy` | `demo` | `demo`（作業のデモ）、`idle`（何もしない、4章の「何もしないモード」） |
 | `--seconds` | 180（`--motion kinematic` では 90、`--policy idle` では 30） | |
 | `--cameras` | なし | `side,front,chase,closeup,overview,cab,orbit,ego` |
@@ -538,6 +539,7 @@ PYTHONPATH=src python scripts/run_site.py --machine cad_truck --cameras side,fro
 | `--ground-grip` | `fixed` | `soil`: 車輪と履帯の摩擦を、その下の土で決める。ゆるい土では小さい（6.8節） |
 | `--dig-area`、`--ground-soil` | なし、`firm` | `--dig-area X Y LENGTH WIDTH DEPTH`: 平らな地面のうち、バックホウが掘れる範囲（m）。山の代わりに、そこに溝を掘る。`--ground-soil` は `firm` か `loose`（6.7節） |
 | `--pit-entry`、`--dig-ramp` | なし | 機械が `--dig-area` の中へ下りる。`--dig-ramp RATIO` を付けると、始めから斜路のある穴になる（6.7節） |
+| `--track-support` | `surface` | `--pit-entry` と一緒に使う。`firm` にすると、履帯がゆるい土を固い土まで踏み込む（6.7節） |
 | `--actuators` | なし | 指令への応答: `none`、`むだ時間,時定数`（s）、`.toml` ファイルのどれか（4.6節） |
 | `--grains`, `--grain-cohesion` | 自動、1.0 | 剛体粒プール。自動 = 材料に粒の設定があり `--granular` が `t0` のとき 60、ほかは 0。`--grains 0` で高さ場（T0）だけ |
 | `--cell` | 場面の既定 | T0 の高さ場の格子（m）。既定は 0.1 m。粗いほど掘る・崩す・描く格子が減って速くなり、地形の見た目と掘り跡は粗くなる（GALLERY.md の「T0 の格子の大きさ」）。試したのは 0.1・0.2・0.3 m |
@@ -675,6 +677,7 @@ print(digger.schema.named(obs["digger_1"].machine.values, outputs=True))
 | `--ground-grip` | `fixed` | `soil`: 車輪と履帯の摩擦を、その下の土で決める。ゆるい土では小さい（6.8節） |
 | `--dig-area`、`--ground-soil` | なし、`firm` | 平らな地面のうち、掘れる範囲と、その土（6.7節） |
 | `--pit-entry`、`--dig-ramp` | なし | 機械が `--dig-area` の中へ下りる。`--dig-ramp RATIO` を付けると、始めから斜路のある穴になる（6.7節） |
+| `--track-support` | `surface` | `--pit-entry` と一緒に使う。`firm` にすると、履帯がゆるい土を固い土まで踏み込む（6.7節） |
 | `--actuators` | なし | 指令への応答。すべての機械に効く（4.6節）。機械ごとの値は、ファイルの `actuators` に書く |
 | `--viewer`, `--realtime` | なし | 対話ウィンドウ。実時間より速く進めない |
 | `--render` | `deferred`（`--viewer` では `sync`） | `sync`・`deferred`（5.3節） |
@@ -1151,7 +1154,7 @@ PYTHONPATH=src python scripts/run_site.py --machine cad_backhoe20 --material soi
 
 - 1.5 m は仮定した値で、校正していません。
 - `firm` には `--material soil` が必要です。ほかの材料は `--ground-soil loose` で使えます。
-- 使えるのは、バックホウとダンプトラックだけの場面です。バックホウは 1 台以上必要です。`run_scene.py` に `--pit-entry`（後述）を付けると、どの機械でも使えます。剛体粒や粒子とは一緒に使えません。粒の数は、自動なら 0 になります。`--grains 60` や `--granular mpm` を付けると、始める前にメッセージを出して止まります。
+- 使えるのは、バックホウとダンプトラックだけの場面です。バックホウは 1 台以上必要です。`--pit-entry`（後述）を付けると、`run_scene.py` ではどの機械でも、`run_site.py` ではブルドーザーでも使えます。剛体粒や粒子とは一緒に使えません。粒の数は、自動なら 0 になります。`--grains 60` や `--granular mpm` を付けると、始める前にメッセージを出して止まります。
 - 1 サイクルで 1 層ずつ掘ります。`cad_backhoe` は 0.2 m ずつ 1.0 m まで、`cad_backhoe20` は 0.25 m ずつ 1.5 m までです。`DEPTH` より深くは掘りません。
 - 長方形にこの溝が入らないときは、始める前にメッセージを出して止まります。`--policy idle` なら、地形の中のどの長方形でも使えます。
 - 既定では、機械は溝の中に下りません。車輪と履帯は、地面の高さのままです。0.1 m より深い穴の上に来ると、警告を出し、その時間をレポートの `over_pit_s` に書きます。壁に衝突の形状はありません。道具に加わるのは、掘削の力だけです。
@@ -1176,15 +1179,33 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/trench_loading.toml
 PYTHONPATH=src python scripts/simulate.py configs/sim/pit_entry.toml
 ```
 
-- どちらの運動モデルでも使えます。`run_scene.py` ではどの機械でも、`run_site.py` ではバックホウで使えます。ROS ブリッジでは、起動を拒否します。
+- どちらの運動モデルでも使えます。`run_scene.py` ではどの機械でも、`run_site.py` ではバックホウとブルドーザーで使えます。ROS ブリッジでは、起動を拒否します。
 - `--dig-ramp` は 3 以上で、斜路 2 本が範囲の長さに入る必要があります。穴は始めからあり、レポートの `pit_m3` にも入ります。
 - 壁は障害物になりません。壁に向かって走るか、縁を越えると、機械は 24° の斜面と同じように壁を通ります（24° は仮定した値）。このとき警告を出し、その時間を、レポートの `over_pit_s` の代わりに `over_wall_s` に書きます。横にある壁は、機械がごく近くまで寄ったときに、機械を傾けるだけです。
 - 斜路の手前で、ブレードやバケットを上げてください。ホイールローダーは、バケットが低いままだと、前の斜路や壁の土に食い込んで止まります。
 - 穴の中からは始められません。始める前にメッセージを出して止まります。
-- 動力学的な型のブルドーザーは、穴の中では、自分の履帯の下にこぼした土に乗り上げます。付属の動作に、ブレードやローダーのバケットで地面を削るものはありません。
 - `run_scene.py` の `--policy pit` はサンプルです。範囲の端の外にいて、x 方向に範囲の側を向いている機械が、穴を通り抜けます。かじ取りはしません。ほかの機械は動きません。
 - 穴の近くでは、実行が約 8〜13 % 遅くなります（動力学的な型、機械 1 台、カメラ 1 台、RTX 4060 Ti、2026-12-31）。
 - Python では、`SiteConfig` と `MachineSceneConfig` で `pit_entry=True` と `dig_ramp=4.0` を使います。
+
+**ブルドーザーで地面を削る**: `--pit-entry` を付け、`--dig-ramp` を付けないと、ブルドーザーの付属の動作は、範囲の平らな地面を 0.1 m ずつ削り、土を向こうの端の外へ押し出します。
+
+```bash
+PYTHONPATH=src python scripts/run_site.py --machine cad_dozer --material soil --dig-area 9 0 12 5 1 --pit-entry --track-support firm --cycles 2 --cameras side,front
+```
+
+| `--track-support` | 履帯を支えるもの |
+|---|---|
+| `surface`（既定） | 土の表面。固い土でもゆるい土でも同じ。動力学的な型のブルドーザーは、自分の履帯の下にこぼした土に乗り上げ、動けなくなることがある |
+| `firm` | 固い土。履帯は、その上のゆるい土を 0.3 m の深さまで踏み込む |
+
+- `firm` は近似です。履帯はゆるい土に沈んで見え、その土は動かず、締め固まりもしません。0.3 m は仮定した値で、校正していません。`--pit-entry` と固い地面が必要で、履帯のある機械すべてに、範囲の外のゆるい土でも効きます。車輪は、いつも表面に立ちます。`--ground-grip soil`（6.8節）の摩擦は、このゆるい土も数えます。
+- 1 サイクルで 1 層ずつ、2 層まで削ります。ブレードの横や後ろにこぼれた土は、削った所に残ります。そのため、2 層目は 1 層目ほど平らになりません。
+- ブルドーザーが進めなくなると、この動作はブレードを 0.02 m ずつ上げます。
+- この動作は、車体の姿勢とリフトの関節の角度から、刃先の高さを制御します。土の状態は読みません。
+- 範囲は、2 層なら長さ 3.6 m 以上、幅は y = 0 を中心にブレードの幅以上で、ブレードより前から始まる必要があります。合わないときは、始める前にメッセージを出して止まります。
+- ローダーのバケットで地面を削る付属の動作はありません。
+- Python では、`SiteConfig` と `MachineSceneConfig` で `track_support="firm"` を使います。
 
 ### 6.8 車輪と履帯の摩擦（`--ground-grip soil`）
 

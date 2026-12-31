@@ -103,7 +103,7 @@ The models to follow are `policies/wheel_loader_dig.py` (dig sequence) and `poli
   - Quantities computed from your own past inputs (dead reckoning and the like).
 - **What you must not use:** the backend's `ground_truth()` (exact payload amount, true position, terrain height field, rock positions, and so on), and internal state such as `backend.terrain`. They are not available on a real machine.
 - Reading ground truth for evaluation or recording is done outside the policy (on the script side). `scripts/run_dig.py` is an example.
-- The policies of `run_site.py` (`policies/site_scripts.py`) receive only `SiteState` (time, body position and heading, velocity, joint angles). The body position is assumed to come from GNSS.
+- The policies of `run_site.py` (`policies/site_scripts.py`) receive only `SiteState` (time, body position, height, heading and pitch, velocity, joint angles). They are assumed to come from GNSS and an IMU.
 
 ### 2.3 Output rules
 

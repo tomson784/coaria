@@ -152,9 +152,10 @@ The outputs of the Genesis joint mode (`<model>_joints`) are the joint angles, j
 | x, y, yaw | The body pose itself (ideal value; not a GNSS fix: no noise, delay or antenna position) | Estimate: fusion of GNSS (dual-antenna heading), IMU and wheel speed |
 | v | `sim.v` (same as above) | Measurable (approximate): track or wheel rotation × radius, or GNSS velocity |
 | joints | The work-joint angles themselves | Measurable: joint encoders |
+| z, pitch | Height and pitch (nose up) of the body itself (ideal value) | Estimate: fusion of GNSS and IMU |
 | conveyor_on | The commanded state | Measurable: switch state |
 
-- Ground truth (soil volume, terrain, the load in the bed, cutting-edge position, pose z, pitch and roll) is not in any of the tables (`ground_truth()` / `SiteGroundTruth`, evaluation only).
+- Ground truth (soil volume, terrain, the load in the bed, cutting-edge position, roll) is not in any of the tables (`ground_truth()` / `SiteGroundTruth`, evaluation only). Pose z and pitch are only in `SiteState`.
 - `MachineIoBackend` is the path that publishes only measured values (`measured`). When a procedure trained and evaluated on ideal values is aimed at a real machine, check it by giving the same quantities with noise and delay through this path (or a sensor suite) ([machine_io.md](machine_io.md) §8).
 
 ## Time and expiry

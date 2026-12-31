@@ -328,7 +328,7 @@ Keys of the file:
 | | `lidars` | Only in `free`. List of LiDAR mounts of the model, e.g. `["roof"]` (§4.5) | – |
 | | `sensor_suite` | Only in `free`. Sensor suite: an id such as `cad_wl_basic/0.1`, or the path of a `.yaml` file ([machine_io.md](machine_io.md) §5) | – |
 | | `joint_converter` | Only in `free`, for the ROS bridge ([ros2.md](ros2.md) §20.4); `run_scene.py` names it and goes on. Converter of the command signal: `identity`, `sample_wl_drive`, `sample_skid_drive`, `package`, `package.module:Factory` or `file.py:Factory` | – |
-| | `demo` | `{ cycles = 3 }` for an excavator, `{ passes = 2 }` for a wheel loader that loads a truck. Not in `free` | `--cycles`, `--passes` |
+| | `demo` | `{ cycles = 3 }` for an excavator, or a bulldozer with `dig_area` and `pit_entry`; `{ passes = 2 }` for a wheel loader that loads a truck. Not in `free` | `--cycles`, `--passes` |
 | `[[piles]]` | `name`, `x`, `y`, `radius`, `height`, `top_radius`, `length` | Only in `free`. A pile (m): cone with `radius` at the ground; `top_radius` makes its top flat, `length` stretches it along y. The last two may be omitted (0) | – |
 | | `soil` | Only in `free`. `loose`, `firm`: soil of this pile. Omitted = `method.pile_soil` | – |
 | `[method]` | `motion` | `dynamic`, `kinematic` | `--motion` |
@@ -337,6 +337,7 @@ Keys of the file:
 | | `pile_soil` | Soil of the piles before they are dug: `loose` (default), `firm` (§6.6). `firm` needs `material = "soil"` | `--pile-soil` |
 | | `ground_soil` | Soil of the ground of `dig_area`: `firm` (default), `loose` (§6.7) | `--ground-soil` |
 | | `pit_entry` | `true`: the machines go down into the `dig_area` (§6.7). Default `false`. Only with `run_site.py` and `run_scene.py`, not with the ROS bridges | `--pit-entry` |
+| | `track_support` | With `pit_entry`: what carries tracks: `surface` (default), `firm` (they press through loose soil, §6.7). Only with `run_site.py` and `run_scene.py`, not with the ROS bridges | `--track-support` |
 | | `ground_grip` | Friction of wheels and tracks: `fixed` (default), `soil` (from the soil under them, §6.8) | `--ground-grip` |
 | | `swell`, `firm_cohesion`, `firm_angle` | Values of the firm soil: volume after digging / before (at least 1), cohesion (kPa), steepest face (degrees). Omitted: those of the material. An error if neither a pile nor the ground of `dig_area` is firm | `--swell`, `--firm-cohesion`, `--firm-angle` |
 | | `cell` | Terrain grid (m) | `--cell` |
@@ -527,7 +528,7 @@ The output goes to `outputs/site/<machine>[_<tag>]/`. It contains `site_grid.mp4
 |---|---|---|
 | `--machine` | `cad_backhoe` | `cad_backhoe` (excavator), `cad_backhoe20` (20 t class excavator), `cad_dozer` (bulldozer), `cad_truck` (dump truck). CAD models from assets/models. Also the name of a machine package on `COARIA_MACHINE_PATH` / `--machine-file` |
 | `--material` | `crushed_stone` | `soil`, `crushed_stone`, `coarse_rock` (§6). `coarse_rock` cannot be combined with `--granular mpm` |
-| `--cycles` | 3 | Number of excavator dig cycles |
+| `--cycles` | 3 | Number of excavator dig cycles, or of layers that the bulldozer cuts (§6.7, at most 2) |
 | `--policy` | `demo` | `demo` (work demo), `idle` (does nothing; "Idle mode" in §4) |
 | `--seconds` | 180 (90 with `--motion kinematic`, 30 with `--policy idle`) | |
 | `--cameras` | none | `side,front,chase,closeup,overview,cab,orbit,ego` |
@@ -538,6 +539,7 @@ The output goes to `outputs/site/<machine>[_<tag>]/`. It contains `site_grid.mp4
 | `--ground-grip` | `fixed` | `soil`: friction of wheels and tracks from the soil under them, less on loose soil (§6.8) |
 | `--dig-area`, `--ground-soil` | none, `firm` | `--dig-area X Y LENGTH WIDTH DEPTH`: part of the flat ground (m) that the excavator can dig; it digs a trench there instead of a pile. `--ground-soil`: `firm` or `loose` (§6.7) |
 | `--pit-entry`, `--dig-ramp` | none | The machine goes down into the `--dig-area`; with `--dig-ramp RATIO` it starts as a pit with ramps (§6.7) |
+| `--track-support` | `surface` | With `--pit-entry`: `firm` lets tracks press through loose soil down to the firm soil (§6.7) |
 | `--actuators` | None | Response of the machines to their commands: `none`, `DEADTIME,TAU` (s) or a `.toml` file (§4.6) |
 | `--grains`, `--grain-cohesion` | auto, 1.0 | Rigid grain pool. Auto = 60 when the material has a grain setting and `--granular` is `t0`, otherwise 0. `--grains 0` for the height field (T0) only |
 | `--cell` | scene default | Grid of the T0 height field (m). Default 0.1 m. A coarser grid means fewer cells to dig, collapse and draw, so it runs faster, and the terrain appearance and dig marks become coarser ("T0 grid size" in GALLERY.md). Tried: 0.1, 0.2 and 0.3 m |
@@ -675,6 +677,7 @@ print(digger.schema.named(obs["digger_1"].machine.values, outputs=True))
 | `--ground-grip` | `fixed` | `soil`: friction of wheels and tracks from the soil under them, less on loose soil (§6.8) |
 | `--dig-area`, `--ground-soil` | None, `firm` | Part of the flat ground that can be dug, and its soil (§6.7) |
 | `--pit-entry`, `--dig-ramp` | None | The machines go down into the `--dig-area`; with `--dig-ramp RATIO` it starts as a pit with ramps (§6.7) |
+| `--track-support` | `surface` | With `--pit-entry`: `firm` lets tracks press through loose soil down to the firm soil (§6.7) |
 | `--actuators` | None | Response to the commands, for every machine (§4.6). Per machine: `actuators` in the file |
 | `--viewer`, `--realtime` | None | Interactive window; not faster than the wall clock |
 | `--render` | `deferred` (`sync` with `--viewer`) | `sync`, `deferred` (§5.3) |
@@ -1151,7 +1154,7 @@ PYTHONPATH=src python scripts/run_site.py --machine cad_backhoe20 --material soi
 
 - The 1.5 m is an assumed value and not calibrated.
 - `firm` needs `--material soil`. The other materials work with `--ground-soil loose`.
-- Only for scenes with excavators and dump trucks, with at least one excavator. With `--pit-entry` (below) `run_scene.py` takes any machine. Rigid grains and particles cannot be combined with it: automatic grains become 0, and `--grains 60` or `--granular mpm` stops the start with a message.
+- Only for scenes with excavators and dump trucks, with at least one excavator. With `--pit-entry` (below) `run_scene.py` takes any machine, and `run_site.py` also the bulldozer. Rigid grains and particles cannot be combined with it: automatic grains become 0, and `--grains 60` or `--granular mpm` stops the start with a message.
 - Each cycle digs one layer: 0.2 m with `cad_backhoe`, down to 1.0 m; 0.25 m with `cad_backhoe20`, down to 1.5 m. The trench is never deeper than `DEPTH`.
 - If the rectangle does not hold this trench, the start stops with a message. With `--policy idle` any rectangle inside the terrain can be used.
 - By default machines do not go down into the trench: wheels and tracks stay at the height of the ground. If one of them comes over a pit deeper than 0.1 m, a warning appears and the time is written to `over_pit_s` of the report. The walls are no collision shapes: the tool only feels the digging force.
@@ -1176,15 +1179,33 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/trench_loading.toml
 PYTHONPATH=src python scripts/simulate.py configs/sim/pit_entry.toml
 ```
 
-- Works in both motion models: in `run_scene.py` with any machine, in `run_site.py` with the excavators. The ROS bridges refuse it.
+- Works in both motion models: in `run_scene.py` with any machine, in `run_site.py` with the excavators and the bulldozer. The ROS bridges refuse it.
 - `--dig-ramp` must be 3 or more, and both ramps must fit the length. The pit is there when the run starts, and `pit_m3` of the report counts it.
 - A wall is not an obstacle. A machine that drives against it or over its edge goes over it like over a slope of 24°, an assumed value. A warning appears, and the time is written to `over_wall_s` of the report (instead of `over_pit_s`). A wall beside the machine only tilts it when it comes very near.
 - Lift the blade or the bucket before the ramp. With a low bucket the wheel loader digs into the ramp or the wall in front of it and stops there.
 - A machine cannot start in the pit: the start stops with a message.
-- In the pit, a bulldozer of the dynamic motion model climbs onto the soil that it spills under its own tracks. The built-in motions have no cut into the ground with a blade or a loader bucket.
 - `--policy pit` of `run_scene.py` is a sample: every machine that starts beside an end of the area and looks along x across it drives through it. It does not steer. The other machines stand still.
 - The run is about 8 to 13 % slower near the pit (dynamic motion model, one machine, one camera, RTX 4060 Ti, 2026-12-31).
 - From Python: `pit_entry=True` and `dig_ramp=4.0` in `SiteConfig` and `MachineSceneConfig`.
+
+**Cutting the ground with a bulldozer.** With `--pit-entry` and without `--dig-ramp`, the built-in motion of the bulldozer cuts the flat ground of the area in layers of 0.1 m and pushes the soil out at the far end:
+
+```bash
+PYTHONPATH=src python scripts/run_site.py --machine cad_dozer --material soil --dig-area 9 0 12 5 1 --pit-entry --track-support firm --cycles 2 --cameras side,front
+```
+
+| `--track-support` | What carries tracks |
+|---|---|
+| `surface` (default) | The surface of the soil, loose or firm. In the dynamic motion model the bulldozer climbs onto the soil that it spills under its own tracks, and can get stuck there |
+| `firm` | The firm soil. Tracks press through the loose soil on it, up to 0.3 m deep |
+
+- `firm` is an approximation: the tracks look sunk into the loose soil, and that soil is neither moved nor compacted. The 0.3 m is an assumed value and not calibrated. It needs `--pit-entry` and firm ground, and acts on every machine with tracks, also on loose soil outside the area. Wheels always stand on the surface. With `--ground-grip soil` (§6.8) the grip still counts that loose soil.
+- One layer per cycle, at most two. The soil spilled beside and behind the blade stays in the cut, so the second layer is less even than the first.
+- When the bulldozer gets stuck, the motion raises the blade by 0.02 m at a time.
+- The motion controls the height of the cutting edge from the pose of the machine and the angle of the lift joint. It does not read the soil.
+- The area must be at least 3.6 m long for two layers and as wide as the blade around y = 0, and must begin in front of the blade. If it does not fit, the start stops with a message.
+- There is no built-in cut into the ground with a loader bucket.
+- From Python: `track_support="firm"` in `SiteConfig` and `MachineSceneConfig`.
 
 ### 6.8 Grip of wheels and tracks (`--ground-grip soil`)
 

@@ -123,7 +123,7 @@
    | `cad` | `cad_models` の名前（4章） |
 
 2. 道具の断面を作る（3.2節）。
-3. 上位の制御を書く（`policies/site_scripts.py`）。入力は `SiteState`（時刻、車体の位置、速度、関節角）だけにする。
+3. 上位の制御を書く（`policies/site_scripts.py`）。入力は `SiteState`（時刻、車体の位置と前後の傾き、速度、関節角）だけにする。
 4. シナリオを足す（`backends/site_scenarios.py` の `build_scenario`）。土山・カメラ・初期姿勢を決める。
 5. テストを足す（7章）。`scripts/run_site.py --machine` は名前を `is_site_machine`（`CAD_SITE_MACHINES` と機械パッケージ）で確かめるので、スクリプトの変更は要らない。
 

@@ -152,9 +152,10 @@ Genesis の joint モード（`<model>_joints`）の出力は、関節の角度�
 | x、y、yaw | 車体の姿勢そのもの（理想の値。GNSS の測位ではない: 雑音・遅れ・アンテナの位置なし） | 推定: GNSS（2 つのアンテナの方位）と IMU・車輪速の融合 |
 | v | `sim.v`（上と同じ） | 測れる（近似）: 履帯・車輪の回転 × 半径、または GNSS の速度 |
 | joints | 作業関節の角度そのもの | 測れる: 関節のエンコーダ |
+| z、pitch | 車体の高さと、前後の傾き（前上がりが正）そのもの（理想の値） | 推定: GNSS と IMU の融合 |
 | conveyor_on | 指令した状態 | 測れる: スイッチの状態 |
 
-- Ground Truth（土量、地形、荷台の荷、刃先の位置、姿勢の z・ピッチ・ロール）は、どの表にも入らない（`ground_truth()` / `SiteGroundTruth`、評価だけ）。
+- Ground Truth（土量、地形、荷台の荷、刃先の位置、姿勢のロール）は、どの表にも入らない（`ground_truth()` / `SiteGroundTruth`、評価だけ）。姿勢の z とピッチが入るのは `SiteState` だけ。
 - `MachineIoBackend` が計測した値だけを出す経路（`measured`）。理想の値で学習・評価した手順を実機に向けるときは、この経路（またはセンサーセット）で同じ量を雑音・遅れつきで与えて確かめる（[machine_io.ja.md](machine_io.ja.md) §8）。
 
 ## 時刻・期限
