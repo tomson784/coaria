@@ -144,7 +144,7 @@ The outputs of the Genesis joint mode (`<model>_joints`) are the joint angles, j
 | `RobotState.vehicle_velocity` | `sim.v` (dynamic: rigid-body velocity of the body; kinematic: integrated velocity) | Measurable (approximate): track or wheel rotation × radius (off by the slip), or GNSS velocity |
 | `RobotState.articulation_angle`, `boom_angle`, `bucket_angle` | Not used (always the default 0). The joint angles of these machines are in `<joint>_position` above | – |
 
-**`SiteState` (`SiteSimulator.state()`, for site scripts)**
+**`SiteState` (`SiteSimulator.state()` and `SceneMachine.state()`, for the built-in motions)**
 
 | Value | Value in the simulator | On a real machine |
 |---|---|---|

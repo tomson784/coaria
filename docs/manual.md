@@ -223,6 +223,7 @@ What you can do (one command per machine type; the options are in §4.1 to §4.5
 | Wheel loader → dump truck | `scripts/run_truck_loading.py` | Scoops crushed stone and loads it into the dump truck bed (2 passes, §4.2) | ![](images/truck_dump_cad_wl.jpg) |
 | Multi-machine (excavator + wheel loader + 2 dump trucks) | `scripts/run_fleet.py` | 2 dump trucks arrive, the excavator and the wheel loader each load one, and the dump trucks leave (§4.4) | ![](images/demo_motion/fleet_cad_overview.jpg) |
 | Excavator → dump truck, a trench in the flat ground | `scripts/simulate.py configs/sim/trench_loading.toml` | Digs a trench and loads the soil into the dump truck beside it (5 cycles, §6.7) | – |
+| Wheel loader, cutting flat ground | `scripts/simulate.py configs/sim/loader_cut.toml` | Cuts the ground in two layers of 0.1 m and tips the soil behind the area (§6.7) | – |
 | Bulldozer and wheel loader, a pit with ramps | `scripts/simulate.py configs/sim/pit_entry.toml` | Both drive down a ramp into a pit, wait there and drive up on the other side (§6.7) | – |
 | Any machines at any place | `scripts/simulate.py configs/sim/free_scene.toml` | Every machine takes commands under its own name; the sample only moves the joints to and fro (§4.5) | – |
 
@@ -290,7 +291,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --no-sce
 PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 ```
 
-- `configs/sim/` has eleven files: `wheel_loader.toml`, `backhoe.toml`, `firm_soil.toml` (§6.6), `dig_area.toml` (§6.7), `dozer.toml`, `dump_truck.toml`, `truck_loading.toml`, `fleet.toml`, `free_scene.toml`, `trench_loading.toml` (§6.7) and `pit_entry.toml` (§6.7). Copy one and edit it to make your own.
+- `configs/sim/` has twelve files: `wheel_loader.toml`, `backhoe.toml`, `firm_soil.toml` (§6.6), `dig_area.toml` (§6.7), `dozer.toml`, `dump_truck.toml`, `truck_loading.toml`, `fleet.toml`, `free_scene.toml`, `trench_loading.toml` (§6.7), `pit_entry.toml` (§6.7) and `loader_cut.toml` (§6.7). Copy one and edit it to make your own.
 - The file comes first. All arguments after it are arguments of the started script.
 - The order is: default of the script < file < typed argument. A typed argument also wins when it equals the default.
 - An omitted key keeps the default of the started script. The defaults of `material`, `motion` and `cell` differ between the scripts, so the shipped files write these three.
@@ -348,7 +349,7 @@ Keys of the file:
 | | `renderer`, `quality` | §5.4. `free`: only the rasterizer | `--renderer`, `--quality` |
 | `[lidar]` | `hz`, `pattern` | Only in `free`, for all LiDARs of the scene. Scans per second (at most 10); `generic16`, `generic32` | `--lidar-hz`, `--lidar-pattern` |
 | | `fields`, `objects` | `xyzi`, `xyzirt`; `off`, `scene`, `all` (§4.5) | `--lidar-fields`, `--lidar-objects` |
-| `[run]` | `policy`, `seconds` | `demo` or `idle` (`free`: `sample`, `trench` or `idle`), episode length (s) | `--policy`, `--seconds` |
+| `[run]` | `policy`, `seconds` | `demo` or `idle` (`free`: `sample`, `trench`, `pit`, `strip` or `idle`), episode length (s) | `--policy`, `--seconds` |
 | | `device` | `cpu`, `gpu`. Not in `truck_loading` and `free` | `--device` |
 
 - The ROS bridge takes the same files with `--config` ([ros2.md](ros2.md) §12.1). Files with the layout `free` go to the scene bridge ([ros2.md](ros2.md) §20). The layout `fleet` cannot be used.
@@ -625,7 +626,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/free_scene.toml --viewer -
 
 The same model may be used more than once. The name of a machine is its address: commands, feedback, camera names and the report use it.
 
-`--policy sample` (default) moves every joint and drive slowly to and fro. It does no work. `--policy trench` digs a trench and loads a dump truck, `--policy pit` drives through a pit (both §6.7). For another task, send your own commands, for example from Python:
+`--policy sample` (default) moves every joint and drive slowly to and fro. It does no work. `--policy trench` digs a trench and loads a dump truck, `--policy pit` drives through a pit, `--policy strip` cuts flat ground in thin layers with a wheel loader (all §6.7). For another task, send your own commands, for example from Python:
 
 ```python
 from coaria.backends.genesis_site import Pile
@@ -663,9 +664,9 @@ print(digger.schema.named(obs["digger_1"].machine.values, outputs=True))
 
 | Option | Default | Description |
 |---|---|---|
-| `--policy` | `sample` | `sample`, `trench` (digs a trench and loads the dump truck beside it, §6.7), `pit` (drives through a pit, §6.7), `idle` (every machine stands still) |
+| `--policy` | `sample` | `sample`, `trench` (digs a trench and loads the dump truck beside it, §6.7), `pit` (drives through a pit, §6.7), `strip` (cuts flat ground in thin layers with a wheel loader, §6.7), `idle` (every machine stands still) |
 | `--motion` | `dynamic` | Motion model of the machines that set no `motion` in the file: `dynamic`, `kinematic` |
-| `--seconds` | 20 (30 with `--policy idle`, 200 with `--policy trench` or `pit`) | Length of the run. `trench` and `pit` end earlier, when they are done |
+| `--seconds` | 20 (30 with `--policy idle`, 200 with `--policy trench`, `pit` or `strip`) | Length of the run. `trench`, `pit` and `strip` end earlier, when they are done |
 | `--grains` | 0 | Number of rigid grains that all machines share (§6.3) |
 | `--cameras` | None | `overview`, `top` (they stand still), `follow_<name>` (behind a machine), `ego_<name>` (fixed to its body, §5.1) |
 | `--lidar-hz` | 10 | Scans per second of the LiDARs, at most 10 |
@@ -1204,8 +1205,22 @@ PYTHONPATH=src python scripts/run_site.py --machine cad_dozer --material soil --
 - When the bulldozer gets stuck, the motion raises the blade by 0.02 m at a time.
 - The motion controls the height of the cutting edge from the pose of the machine and the angle of the lift joint. It does not read the soil.
 - The area must be at least 3.6 m long for two layers and as wide as the blade around y = 0, and must begin in front of the blade. If it does not fit, the start stops with a message.
-- There is no built-in cut into the ground with a loader bucket.
 - From Python: `track_support="firm"` in `SiteConfig` and `MachineSceneConfig`.
+
+**Cutting the ground with a wheel loader.** In `run_scene.py`, `--policy strip` cuts flat ground in two layers of 0.1 m. For each layer it takes the soil into the bucket, carries it across the area, tips it on the far side and backs up:
+
+```bash
+PYTHONPATH=src python scripts/simulate.py configs/sim/loader_cut.toml
+```
+
+- It needs `--pit-entry` and does not go with `--dig-ramp`. Works in both motion models.
+- Every wheel loader that starts beside an end of the area and looks along x across it (within 1°) cuts, any number of them and from either end. They do not watch out for each other: place them so that their ways do not cross. The other machines stand still.
+- One cut is at most 7 m long. Soil that the bucket does not hold stays beside and at the end of the cut.
+- The edge goes down only when the whole floor of the bucket is over the area, so about the first 1.4 m of the area is not cut.
+- When the wheel loader gets stuck, the motion raises the edge by 0.02 m at a time.
+- The motion controls the height of the cutting edge from the pose of the machine (ideal values) and the angles of the arm joints. It does not read the soil.
+- For `cad_wl` and two layers the area must be at least 5.4 m long and 2.95 m wide around the way of the machine. The machine starts at least 6.4 m before it, and the terrain must reach 6.5 m past its far end. If something does not fit, the start stops with a message.
+- After each layer `cad_wl` backs up to about 8.6 m before the area (reference point of the machine). Keep the space behind it free: this is not checked.
 
 ### 6.8 Grip of wheels and tracks (`--ground-grip soil`)
 
@@ -1419,6 +1434,7 @@ ta, tb = sim.trucks                            # FleetTruck: phase, load.volume,
 | `firm_soil` | Firm soil (§6.6), `null` without: `swell`, `cohesion_kPa`, `angle_deg`, volume at the start `start_m3`, and `loosened_m3`: how much of it was dug or broke off (both as volume in place) |
 | `ground_grip` | Grip of wheels and tracks (§6.8), `null` with `fixed`: values of the material (`tire`, `track`) and by machine, as means over its wheels or rollers, share of the time on loose soil `on_loose`, distance slid over the ground `slid_m` and distance travelled `travelled_m` |
 | `dig_area` | `run_site.py`, `run_scene.py`: ground that can be dug (§6.7), `null` without: `area`, `soil`, height up to which a wall stands upright `wall_m`, depth of the deepest cell `deepest_m`, space below the ground `pit_m3`, seconds a machine was over a pit `over_pit_s`, with `--pit-entry` seconds on a wall `over_wall_s` instead |
+| `strip` | `run_scene.py --policy strip` (§6.7), by machine name: `phase` and number of `passes` at the end, start times of the `phases`, `phase_timeouts`, and `stall_retries`: when and how far the edge was raised |
 | `trench` | `run_scene.py --policy trench` (§6.7): name of the `excavator`, `phase` and number of `cycles` at the end, start times of the `phases`, `phase_timeouts`, and `clearance`: how often the motion made way for the truck |
 | `actuators` | Response of the machine to its commands that was used (§4.6); `run_fleet.py`: by machine name, `run_scene.py`: in the entry of each machine |
 | `phase_timeouts` | Phases of the work sequence that ended by timeout (time and phase). Empty means none fired |

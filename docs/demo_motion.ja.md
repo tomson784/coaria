@@ -205,6 +205,12 @@ PYTHONPATH=src python scripts/run_site.py --machine cad_backhoe20 --motion kinem
 
 `run_scene.py --policy pit`（`PitDrive`）は、どちらの運動モデルでも使えるサンプルです。ブレードかローダーのアームを上げ、`--dig-area` の真ん中まで 1 m/s で走り、3 s 待ってから、範囲の端の 5 m 先まで走ります。走った距離は、報告された車輪か履帯の速度から数えます。かじ取りはしません。
 
+`run_scene.py --policy strip`（[`LoaderCutPolicy`](../src/coaria/policies/loader_cut.py)）は、ホイールローダーで平らな地面を薄く削るサンプルです。1 層ごとに `cut` → `curl` → `carry` → `raise` → `dump` → `reverse` と進みます。
+
+- `line(x)` が、刃先の高さの目標です。勾配 0.2 で下がり、`layer` の深さで進み、また上がります。
+- `arm(...)` は、車体の高さと前後の傾きから、刃先を目標の高さに置くブームとバケットの角度を求めます。バケットの底は、ほぼ水平（−0.06 rad）に保ちます。ブームが下限にあるときは、バケットをさらに傾けます。
+- 位置と姿勢は `SiteState`（`SceneMachine.state()`、理想の値）から取ります。
+
 `dump_ready` は複数台デモの配車の合図です。`run_site.py` では常に True です。
 
 `cad_backhoe` で3サイクル掘ったときの、段階・各関節の角度・バケットの中の土量です。
