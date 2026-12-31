@@ -276,10 +276,10 @@ class _Entity:
         self.calls = []
 
     def control_dofs_position_velocity(self, pos, vel, dofs):
-        self.calls.append(("pd", list(np.asarray(dofs)), np.asarray(pos, float).copy()))
+        self.calls.append(("pd", np.arange(4)[dofs].tolist(), np.asarray(pos, float).copy()))
 
     def control_dofs_force(self, force, dofs):
-        self.calls.append(("force", list(np.asarray(dofs)), np.asarray(force, float).copy()))
+        self.calls.append(("force", np.arange(4)[dofs].tolist(), np.asarray(force, float).copy()))
 
 
 def _crawler(monkeypatch, tmp_path=None):

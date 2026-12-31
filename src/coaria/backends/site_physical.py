@@ -45,7 +45,7 @@ import numpy as np
 
 from coaria.backends.parts.tool_wrench import tool_wrench
 from coaria.backends.parts.truck_body import CAD_TRUCK_WHEELS, DumpTruck
-from coaria.backends.parts.util import _np, _write_atomic
+from coaria.backends.parts.util import _np, _write_atomic, write_dofs
 from coaria.backends.parts.wheel_support import warm_up_wheel_support, wheel_support_poses
 from coaria.robots.site_machines import on_tracks
 from coaria.terrain.pit_entry import SupportHold, floor_open, support_lines
@@ -273,7 +273,7 @@ class PhysicalSiteTruck:
         qt = float(np.clip(qt, q - self.p.bed_lead, q + self.p.bed_lead))
         self.q_target = float(np.clip(qt, b.lower, b.upper))
         if self.q_target != self._sent:
-            self.entity.control_dofs_position(np.array([self.q_target]), self.bed_dof)
+            write_dofs(self.entity.control_dofs_position, self.bed_dof, np.array([self.q_target]))
             self._sent = self.q_target
 
     def command_wheels(self, omega: np.ndarray, bed_rate: float, dt: float) -> None:
@@ -1296,13 +1296,13 @@ class PhysicalSiteCrawler:
         pd = np.flatnonzero(~torque)
         jdof = np.asarray(self.jdof)
         if len(pd):
-            self.entity.control_dofs_position_velocity((self.q_target + ff / self.kp)[pd],
-                                                       rates[pd], jdof[pd])
+            write_dofs(self.entity.control_dofs_position_velocity, jdof[pd],
+                       (self.q_target + ff / self.kp)[pd], rates[pd])
         tq = np.flatnonzero(torque)
         if len(tq):
             tau = np.clip(values[tq], -self.tau_lim[tq], self.tau_lim[tq])
             self.torque_clamped_ticks[tq] += np.abs(values[tq]) > self.tau_lim[tq]
-            self.entity.control_dofs_force(tau, jdof[tq])
+            write_dofs(self.entity.control_dofs_force, jdof[tq], tau)
 
     def command_drive(self, lay, drives: dict, values: np.ndarray, hold: bool | Sequence[bool],
                       w_meas: float, dt: float) -> None:
@@ -1327,7 +1327,7 @@ class PhysicalSiteCrawler:
 
     def _rollers(self, wl: float, wr: float) -> None:
         n = len(self.left)
-        self.entity.control_dofs_velocity(np.array([wl] * n + [wr] * n), self.rdof)
+        write_dofs(self.entity.control_dofs_velocity, self.rdof, np.array([wl] * n + [wr] * n))
 
     def track_velocity(self) -> tuple[float, float]:
         """Mean roller speed (rad/s) of the left and right track."""
@@ -1353,8 +1353,8 @@ class PhysicalSiteCrawler:
         self.q_target = np.clip(qt, lo, hi)
         ff = self.holding(sim.q, sim.base_T(), self.loads)
         self.ff_max = np.maximum(self.ff_max, np.abs(ff))
-        self.entity.control_dofs_position_velocity(self.q_target + ff / self.kp, rates,
-                                                   self.jdof)
+        write_dofs(self.entity.control_dofs_position_velocity, self.jdof,
+                   self.q_target + ff / self.kp, rates)
 
     def supports_parked(self) -> None:
         self.plate_on, self.plate_top = np.zeros(2, bool), np.zeros(2)

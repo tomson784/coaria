@@ -89,7 +89,7 @@ class ToolProxy:
                                   decimate=False, contype=PROXY_MASK, conaffinity=0,
                                   visualization=visible)
         self.entity = scene.add_entity(morph, material=mat)
-        self._dofs: list[int] = []
+        self._dofs = slice(0, 0)
         self.clear_stats()
 
     def clear_stats(self) -> None:
@@ -99,7 +99,7 @@ class ToolProxy:
                       "pos_err_sum_m": 0.0, "ang_err_max_deg": 0.0, "pos_err_over_5mm": 0}
 
     def post_build(self) -> None:
-        self._dofs = list(range(self.entity.n_dofs))
+        self._dofs = slice(0, self.entity.n_dofs)  # Genesis writes a slice faster than a list
 
     def drive(self, T_a: np.ndarray, T_b: np.ndarray, dt: float) -> None:
         """Pose T_a now, velocity that reaches T_b after dt (4x4 world poses)."""
