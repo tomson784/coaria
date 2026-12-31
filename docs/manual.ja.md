@@ -318,6 +318,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 | | `plant` | `field`、`cad`。`run_dig.py` と `run_truck_loading.py` だけ | `--plant` |
 | | `material` | `soil`、`crushed_stone`、`coarse_rock` | `--material` |
 | | `dig_area` | 平らな地面のうち、掘れる範囲（6.7節）: `[x, y, 長さ, 幅, 深さ]`（m）。`run_site.py` と `run_scene.py` の、バックホウがいる場面だけ | `--dig-area` |
+| | `dig_ramp` | `pit_entry` と一緒に使う。`dig_area` を、始めから底まで掘った穴にする。x 方向の両端は斜路で、値は深さ 1 m あたりの長さ（3 以上。6.7節）。書かなければ、まだ掘っていない地面。`run_site.py` と `run_scene.py` だけで、ROS ブリッジでは使えない | `--dig-ramp` |
 | `[[machines]]` | `name` | 必須。英字・数字・`_`。同じ名前は使えない | – |
 | | `model` | 必須。組み込みのモデルか機械パッケージ | `--machine`、`--truck` |
 | | `actuators` | 指令への応答（4.6節）: モデルの名前か `{ model = ..., channels = { ... } }`。書かなければ機械パッケージの値、それもなければ遅れなし。`truck_loading` の停まったままのトラックには書けない | `--actuators` |
@@ -334,6 +335,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 | | `relaxation` | 安息角より急な斜面の崩れ方: `isotropic`（どの向きでも同じ角度）、`axis` | `--relaxation` |
 | | `pile_soil` | 掘る前の山の土: `loose`（ゆるい土。既定）、`firm`（固い土。6.6節）。`firm` は `material = "soil"` だけ | `--pile-soil` |
 | | `ground_soil` | `dig_area` の地面の土: `firm`（既定）、`loose`（6.7節） | `--ground-soil` |
+| | `pit_entry` | `true`: 機械が `dig_area` の中へ下りる（6.7節）。既定は `false`。`run_site.py` と `run_scene.py` だけで、ROS ブリッジでは使えない | `--pit-entry` |
 | | `ground_grip` | 車輪と履帯の摩擦: `fixed`（既定）、`soil`（その下の土で決まる。6.8節） | `--ground-grip` |
 | | `swell`、`firm_cohesion`、`firm_angle` | 固い土の値: 掘った後の体積 / 掘る前の体積（1 以上）、粘着力（kPa）、面の最大の角度（度）。書かなければ材料の値。固い山も、`dig_area` の固い地面もなければエラー | `--swell`、`--firm-cohesion`、`--firm-angle` |
 | | `cell` | 地形の格子（m） | `--cell` |

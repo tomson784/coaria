@@ -1,0 +1,34 @@
+# A bulldozer and a wheel loader drive down a ramp into a pit, wait there and drive up again.
+# Start: python scripts/simulate.py configs/sim/pit_entry.toml   (keys: docs/manual.md)
+format = "coaria.sim/0.1"
+
+[world]
+layout         = "free"             # any machines at any place
+field          = "pit"              # pit | river
+material       = "soil"             # the only material with firm soil
+dig_area       = [14.0, 0.0, 24.0, 10.0, 1.0]  # m: centre x, y, length along x, width along y, depth
+dig_ramp       = 4.0                # dug already, ramps of 1 m down in 4 m; omitted = flat ground
+terrain_origin = [-12.0, -8.0]      # m; corner of the terrain with the smallest x and y
+terrain_size   = [50.0, 16.0]       # m
+
+[[machines]]
+name  = "dozer"
+model = "cad_dozer"
+pose  = { x = -4.0, y = 2.5, yaw_deg = 0.0 }    # m, degrees; yaw 0 looks along +x
+
+[[machines]]
+name  = "loader"
+model = "cad_wl"
+pose  = { x = -6.0, y = -2.5, yaw_deg = 0.0 }
+
+[method]
+motion      = "dynamic"             # dynamic | kinematic; [[machines]] motion = ... for one machine
+cell        = 0.1                   # m
+ground_soil = "firm"                # firm | loose
+pit_entry   = true                  # the machines go down into the dig_area
+
+[render]
+cameras = ["overview"]              # overview | top | follow_<name> | ego_<name>
+
+[run]
+policy = "pit"                      # pit (drive through it) | sample (joints move to and fro) | idle

@@ -122,6 +122,7 @@ KEYS: tuple[Key, ...] = (
     Key("world", "plant", "string", "--plant", (DIG, TRUCK)),
     Key("world", "material", "string", "--material"),
     Key("world", "dig_area", "area", "--dig-area", (SITE, SCENE)),
+    Key("world", "dig_ramp", "number", "--dig-ramp", (SITE, SCENE), minimum=0, bridge=REFUSED),
     Key("demo", "cycles", "integer", "--cycles", (SITE, FLEET), minimum=0, bridge=SKIPPED),
     Key("demo", "passes", "integer", "--passes", (TRUCK, FLEET), minimum=0, bridge=SKIPPED),
     Key("method", "motion", "string", "--motion"),
@@ -130,6 +131,7 @@ KEYS: tuple[Key, ...] = (
     Key("method", "pile_soil", "string", "--pile-soil"),
     Key("method", "ground_soil", "string", "--ground-soil", (SITE, SCENE)),
     Key("method", "ground_grip", "string", "--ground-grip"),
+    Key("method", "pit_entry", "boolean", "--pit-entry", (SITE, SCENE), bridge=REFUSED),
     Key("method", "swell", "number", "--swell", minimum=1),
     Key("method", "firm_cohesion", "number", "--firm-cohesion", minimum=0, zero=True),
     Key("method", "firm_angle", "number", "--firm-angle", minimum=0),
@@ -919,11 +921,14 @@ def _check_grip(args: argparse.Namespace, fleet: bool) -> None:
 
 
 def check_dig_area_options(args: argparse.Namespace) -> None:
-    """ValueError if --dig-area does not fit, or for --ground-soil without it."""
-    from coaria.terrain.dig_area import check_dig_area
-    if getattr(args, "dig_area", None) is not None:
-        check_dig_area(args.dig_area)
-    elif getattr(args, "ground_soil", None) is not None:
+    """ValueError if --dig-area, --pit-entry or --dig-ramp does not fit, or for --ground-soil
+    without an area."""
+    from coaria.terrain.dig_area import check_dig_area, check_pit_entry
+    area = check_dig_area(getattr(args, "dig_area", None))
+    check_pit_entry(area, getattr(args, "pit_entry", False), getattr(args, "dig_ramp", None))
+    if area is not None:
+        return
+    if getattr(args, "ground_soil", None) is not None:
         raise ValueError("--ground-soil: there is no --dig-area")
 
 

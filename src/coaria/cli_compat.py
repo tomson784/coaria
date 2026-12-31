@@ -51,6 +51,7 @@ __all__ = [
     "add_dig_area_options",
     "add_firm_soil_options",
     "add_ground_grip_option",
+    "add_pit_entry_options",
     "add_relaxation_option",
     "add_renamed_option",
     "add_render_options",
@@ -278,17 +279,31 @@ def add_dig_area_options(parser_or_group) -> None:
              "for --material soil) or loose (walls slump to the repose angle)")
 
 
+def add_pit_entry_options(parser_or_group) -> None:
+    """`--pit-entry` and `--dig-ramp` (`coaria.terrain.dig_area`)."""
+    add = parser_or_group.add_argument
+    add("--pit-entry", action="store_true",
+        help="the machines go down into the --dig-area and drive on what is dug (default: they stay "
+             "at the height of the ground). run_scene.py then takes it with every machine")
+    add("--dig-ramp", type=float, default=None, metavar="RATIO",
+        help="with --pit-entry: the --dig-area starts as a pit of its full depth with a ramp at each "
+             "end along x, RATIO m long per m of depth (3 or more; default: not dug yet)")
+
+
 def keep_short_options(parser: argparse.ArgumentParser) -> None:
     """An abbreviation that is unique without the options of `add_firm_soil_options`,
-    `add_dig_area_options` and `add_ground_grip_option` stays one (for example `--s` of
+    `add_dig_area_options`, `add_pit_entry_options` and `add_ground_grip_option` stays one (for example `--s` of
     `--seconds` beside `--swell`). Call it when all options are there."""
     options = parser._option_string_actions
-    new = {o for o in ("--pile-soil", "--swell", "--firm-cohesion", "--firm-angle", "--dig-area",
-                       "--ground-soil", "--ground-grip") if o in options}
-    for short in {o[:n] for o in new for n in range(3, len(o))}:
-        others = {id(a): a for o, a in options.items() if o.startswith(short) and o not in new}
-        if len(others) == 1 and short not in options:
-            options[short] = next(iter(others.values()))
+    pit = ("--pit-entry", "--dig-ramp")
+    soil = ("--pile-soil", "--swell", "--firm-cohesion", "--firm-angle", "--dig-area", "--ground-soil",
+            "--ground-grip")
+    for names in ((*soil, *pit), pit):  # then what is unique without the options of the pit alone
+        new = {o for o in names if o in options}
+        for short in {o[:n] for o in new for n in range(3, len(o))}:
+            others = {id(a): a for o, a in options.items() if o.startswith(short) and o not in new}
+            if len(others) == 1 and short not in options:
+                options[short] = next(iter(others.values()))
 
 
 def firm_soil_values(ns: argparse.Namespace) -> dict[str, float] | None:

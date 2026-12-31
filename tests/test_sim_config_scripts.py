@@ -20,7 +20,7 @@ from coaria.machines import package as P
 ROOT = Path(__file__).resolve().parents[1]
 SHIPPED = sorted((ROOT / "configs" / "sim").glob("*.toml"))
 # the machines of a scene script
-DEMO_FILES = [p for p in SHIPPED if p.stem not in ("free_scene", "trench_loading")]
+DEMO_FILES = [p for p in SHIPPED if p.stem not in ("free_scene", "trench_loading", "pit_entry")]
 FREE = ROOT / "configs" / "sim" / "free_scene.toml"
 SAMPLES = ROOT / "examples" / "machine_package"
 
@@ -88,8 +88,9 @@ def _as_arguments(path: Path) -> tuple[str, list[str], set[str]]:
     items = [*sim.values.items(), *(kv for m in sim.machines for kv in m["demo"].items())]
     argv, dests = [], set()
     for key, v in items:
-        assert key.type not in ("boolean", "paths"), key  # none in the shipped files
-        argv += [key.option, *map(str, v if key.type == "area" else [v])]
+        assert key.type != "paths" and (key.type != "boolean" or v), key  # none in the shipped files
+        argv += [key.option, *([] if key.type == "boolean" else
+                               map(str, v if key.type == "area" else [v]))]
         dests.add(key.dest)
     if sim.layout == "single_machine":
         argv += ["--machine", sim.machines[0]["model"]]

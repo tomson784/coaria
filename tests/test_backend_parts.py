@@ -29,7 +29,7 @@ HOST_IMPORTS = {
     "site_unit": {"site_joint", "site_physical"},
     "genesis_site": {"site_config", "site_physical", "site_unit", "site_scene"},
     "site_scene": {"hosted_scene", "machine_scene", "scene_view"},
-    "site_scenarios": {"genesis_site", "site_config"},
+    "site_scenarios": {"genesis_site", "site_config", "site_joint"},
     "site_config": set(), "sensor_handover": set(), "hosted_scene": {"machine_scene"},
     "fleet_physical": {"site_physical"},
     "genesis_fleet": {"fleet_scene", "site_config", "site_physical"},

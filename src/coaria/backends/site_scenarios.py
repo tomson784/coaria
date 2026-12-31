@@ -31,7 +31,7 @@ from coaria.policies.site_scripts import (
     ExcavatorTrenchPolicy,
     TrenchScenario,
 )
-from coaria.robots.registry import EXCAVATOR, default_motion
+from coaria.robots.registry import EXCAVATOR, WHEEL_LOADER, default_motion, machine_kind
 from coaria.robots.site_machines import CAD_SITE_MACHINES as SITE_MACHINE_NAMES
 from coaria.robots.site_machines import site_machine
 from coaria.terrain.dig_area import check_dig_area, dig_rectangle
@@ -294,6 +294,49 @@ def trench_loading(cfg):
                  dump_azimuths=tuple(math.atan2(y, x) for x, y in places),
                  truck=TruckSite(TRUCKS[truck_model], (tx, ty, tyaw)))
     return diggers[0].name, ExcavatorTrenchPolicy(spec, sc, cycles=TRENCH_CYCLES)
+
+
+PIT_CLEAR = 5.0  # m that `--policy pit` drives on beyond the end of the pit
+
+
+def _pit_route(model: str, middle: float, end: float):
+    """`PitRoute` of a model, with its blade or loader arm up."""
+    from coaria.policies.pit_drive import PitRoute
+    if machine_kind(model) == WHEEL_LOADER:
+        from coaria.robots.wheel_loader import MODELS
+        s = MODELS[model]
+        return PitRoute(middle, end, tuple(s.wheel_joints), s.wheel_radius, {s.boom_joint: 0.3})
+    from coaria.backends.site_joint import drive_layout
+    spec, drives = site_machine(model), drive_layout(model)
+    lift = {}
+    if "lift" in spec.joints:  # a blade: lifting is the negative direction
+        joint = spec.joints["lift"]
+        lift = {joint: spec.kinematics().limits(joint)[0] + 0.01}
+    return PitRoute(middle, end, tuple(drives.names), drives.radius, lift)
+
+
+def pit_routes(cfg) -> dict:
+    """name -> `PitRoute` of the machines of a `MachineSceneConfig` that `--policy pit` drives through
+    `cfg.dig_area`: those that start beside its end and look along x across it. ValueError if there
+    is none."""
+    if not cfg.pit_entry:
+        raise ValueError("--policy pit needs machines that go down into the ground that can be dug "
+                         "(--pit-entry)")
+    (x0, x1), (y0, y1) = dig_rectangle(cfg.dig_area)
+    out = {}
+    for m in cfg.machines:
+        x, y, yaw = m.pose
+        ahead = math.cos(yaw)
+        if abs(math.sin(yaw)) > 0.06 or not y0 < y < y1 or x0 < x < x1:
+            continue
+        near, far = (x0 - x, x1 - x) if ahead > 0 else (x - x1, x - x0)
+        route = _pit_route(m.model, 0.5 * (near + far), far + PIT_CLEAR)
+        if near > 0 and route.drives:
+            out[m.name] = route
+    if not out:
+        raise ValueError("--policy pit: no machine starts beside an end of dig_area and looks along x "
+                         "across it")
+    return out
 
 
 def _dozer_scenario(machine: str, spec, common: dict, gscene: str, k: float = 1.0,

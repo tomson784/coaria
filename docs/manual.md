@@ -318,6 +318,7 @@ Keys of the file:
 | | `plant` | `field`, `cad`. Only with `run_dig.py` and `run_truck_loading.py` | `--plant` |
 | | `material` | `soil`, `crushed_stone`, `coarse_rock` | `--material` |
 | | `dig_area` | Part of the flat ground that can be dug (§6.7): `[x, y, length, width, depth]` (m). Only with an excavator, in `run_site.py` and `run_scene.py` | `--dig-area` |
+| | `dig_ramp` | With `pit_entry`: `dig_area` starts as a pit of its full depth, with a ramp of this length per m of depth at each end along x (at least 3; §6.7). Omitted: not dug yet. Only with `run_site.py` and `run_scene.py`, not with the ROS bridges | `--dig-ramp` |
 | `[[machines]]` | `name` | Required. Letters, digits and `_`; each name once | – |
 | | `model` | Required. Built-in model or machine package | `--machine`, `--truck` |
 | | `actuators` | Response of the machine to its commands (§4.6): a model name or `{ model = ..., channels = { ... } }`. Omitted: that of the machine package, else none. Not for the parked truck of `truck_loading` | `--actuators` |
@@ -334,6 +335,7 @@ Keys of the file:
 | | `relaxation` | How slopes steeper than the angle of repose collapse: `isotropic` (the same angle in every direction), `axis` | `--relaxation` |
 | | `pile_soil` | Soil of the piles before they are dug: `loose` (default), `firm` (§6.6). `firm` needs `material = "soil"` | `--pile-soil` |
 | | `ground_soil` | Soil of the ground of `dig_area`: `firm` (default), `loose` (§6.7) | `--ground-soil` |
+| | `pit_entry` | `true`: the machines go down into the `dig_area` (§6.7). Default `false`. Only with `run_site.py` and `run_scene.py`, not with the ROS bridges | `--pit-entry` |
 | | `ground_grip` | Friction of wheels and tracks: `fixed` (default), `soil` (from the soil under them, §6.8) | `--ground-grip` |
 | | `swell`, `firm_cohesion`, `firm_angle` | Values of the firm soil: volume after digging / before (at least 1), cohesion (kPa), steepest face (degrees). Omitted: those of the material. An error if neither a pile nor the ground of `dig_area` is firm | `--swell`, `--firm-cohesion`, `--firm-angle` |
 | | `cell` | Terrain grid (m) | `--cell` |

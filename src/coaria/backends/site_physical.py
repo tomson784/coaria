@@ -39,7 +39,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -47,6 +47,7 @@ from coaria.backends.parts.tool_wrench import tool_wrench
 from coaria.backends.parts.truck_body import CAD_TRUCK_WHEELS, DumpTruck
 from coaria.backends.parts.util import _np, _write_atomic
 from coaria.backends.parts.wheel_support import warm_up_wheel_support, wheel_support_poses
+from coaria.terrain.pit_entry import SupportHold, floor_open, support_lines
 
 # machines with a dynamic variant in the site scene (others: ValueError)
 PHYSICAL_SITE_MACHINES = ("cad_truck", "cad_backhoe", "cad_backhoe20", "cad_dozer")
@@ -234,7 +235,7 @@ class PhysicalSiteTruck:
         self.wheel_links = [e.get_link(f"wheel_{k}_{s}").idx
                             for k in range(len(tr.spec.axles_x)) for s in ("left", "right")]
         self.support_links = [b.base_link.idx for b in self.supports]
-        self._support_on = False
+        self._support_on, self._hold_at = False, SupportHold(0.3)
         self.mass = float(np.sum(_np(e.get_mass())))
         # wheel-support kernel (numba): compile / load now, not in the first tick
         warm_up_wheel_support(_np(self.sim.scene.sim.rigid_solver.get_links_quat(
@@ -250,6 +251,7 @@ class PhysicalSiteTruck:
 
     def reset(self) -> None:
         self.truck._place_at_start()
+        self._hold_at.forget()
         self.entity.set_dofs_position(np.zeros(1), self.bed_dof)
         self.q_target = 0.0
         self.entity.control_dofs_position(np.zeros(1), self.bed_dof)
@@ -313,6 +315,7 @@ class PhysicalSiteTruck:
 
     def supports_parked(self) -> None:
         self._support_on = False
+        self._hold_at.forget()
 
     def update_support(self, terrain) -> None:
         solver = self.sim.scene.sim.rigid_solver
@@ -327,6 +330,8 @@ class PhysicalSiteTruck:
         if not active.any() and not self._support_on:
             return
         self._support_on = bool(active.any())
+        if getattr(terrain, "pit_box", None) is not None and not self._hold_at.moved(center, q):
+            return
         solver.set_base_links_pos(center, self.support_links)
         solver.set_base_links_quat(q, self.support_links)
 
@@ -860,6 +865,10 @@ def joint_mass_matrix(kin, driven: list[str], q: dict, props: dict,
     return M
 
 
+OPEN_MARGIN = 0.3  # m around ground without a floor (`floor_open`) in which the plates are out
+PIT_RISE = 0.01  # m per call: a plate follows a slope of 24 deg at up to 2 m/s
+
+
 def track_plate_poses(t, T_base: np.ndarray, gauge: float, width: float,
                       plate_length: float, thick: float, threshold: float,
                       prev_top: np.ndarray, rise: float, park,
@@ -871,7 +880,8 @@ def track_plate_poses(t, T_base: np.ndarray, gauge: float, width: float,
     sloped along the heading only. A plate is out while its highest sample is `threshold` above the ground;
     its top then rises at most `rise` per call from the previous top (the ground when it was in),
     so a plate coming out does not kick the machine (P3: 61-70 m/s^2 in one tick); it drops at
-    once. Returns (active (2,), top (2,), centre (2, 3), quaternion wxyz (2, 4), target top
+    once. Where machines go down into pits (`HeightfieldTerrain.enter_pits`) the plates are always out,
+    also below the ground, and rise up to `PIT_RISE` per call. Returns (active (2,), top (2,), centre (2, 3), quaternion wxyz (2, 4), target top
     before the rise limit (2,)); left first."""
     yaw = math.atan2(T_base[1, 0], T_base[0, 0])
     fwd = np.array([math.cos(yaw), math.sin(yaw)])
@@ -886,20 +896,29 @@ def track_plate_poses(t, T_base: np.ndarray, gauge: float, width: float,
     quat = np.zeros((2, 4))
     target = np.full(2, base)
     sm = s_ - s_.mean()
+    lines = None
+    if getattr(t, "pit_box", None) is not None:
+        c = T_base[:2, 3] + np.array([[0.5], [-0.5]]) * gauge * lat
+        lines = support_lines(t, c[:, 0], c[:, 1], np.full(2, fwd[0]), np.full(2, fwd[1]), s_, l_)
+        near = floor_open(t, c[:, 0], c[:, 1], OPEN_MARGIN + math.hypot(ls, width) / 2)
     for k, side in enumerate((1.0, -1.0)):
         c = T_base[:2, 3] + side * gauge / 2 * lat
-        X = c[0] + s_[:, None] * fwd[0] + l_[None] * lat[0]
-        Y = c[1] + s_[:, None] * fwd[1] + l_[None] * lat[1]
-        hs = t.support_heights_at(X, Y).max(axis=1)
-        slope = float((hs - hs.mean()) @ sm / (sm @ sm))
-        a = float(hs.mean() + np.max(hs - (hs.mean() + slope * sm)))
-        if hs.max() <= base + threshold:
+        if lines is None:
+            X = c[0] + s_[:, None] * fwd[0] + l_[None] * lat[0]
+            Y = c[1] + s_[:, None] * fwd[1] + l_[None] * lat[1]
+            hs = t.support_heights_at(X, Y).max(axis=1)
+            slope = float((hs - hs.mean()) @ sm / (sm @ sm))
+            a, high, pit = float(hs.mean() + np.max(hs - (hs.mean() + slope * sm))), hs.max(), False
+        else:
+            (slope, a, high), pit = (float(v[k]) for v in lines), bool(near[k])
+        if not pit and high <= base + threshold:
             centre[k] = park(k)
             quat[k] = (1.0, 0.0, 0.0, 0.0)
             continue
         active[k] = True
         target[k] = a
-        a = min(a, max(float(prev_top[k]), base) + rise)
+        a = min(a, float(prev_top[k]) + max(rise, PIT_RISE) if pit
+                else max(float(prev_top[k]), base) + rise)
         top[k] = a
         th = math.atan(float(np.clip(slope, -0.9, 0.9)))
         ez = np.array([-math.cos(yaw) * math.sin(th), -math.sin(yaw) * math.sin(th),
@@ -973,6 +992,8 @@ class PhysicalSiteCrawler:
         self.sim = sim
         spec = sim.spec
         self.p = params or crawler_params(spec.name, sim.cfg.resistance)
+        if sim.cfg.pit_entry and not self.p.plates:  # nothing else carries it in a pit
+            self.p = replace(self.p, plates=True, plate_threshold=math.inf)  # and only there
         self.roles = list(spec.joints)
         self.driven = [spec.joints[r] for r in self.roles]
         self.group_of, self.props = lump_groups(sim.kin, parse_inertials(spec.urdf_text()),
@@ -1335,6 +1356,7 @@ class PhysicalSiteCrawler:
 
     def supports_parked(self) -> None:
         self.plate_on, self.plate_top = np.zeros(2, bool), np.zeros(2)
+        self._hold_at = SupportHold(0.1)
 
     def update_support(self, terrain, T_base: np.ndarray) -> None:
         p, spec = self.p, self.sim.spec
@@ -1352,6 +1374,8 @@ class PhysicalSiteCrawler:
         if not active.any() and not self.plate_on.any():
             return
         self.plate_on, self.plate_top = active, top
+        if getattr(terrain, "pit_box", None) is not None and not self._hold_at.moved(centre, quat):
+            return
         solver = self.sim.scene.sim.rigid_solver
         solver.set_base_links_pos(centre, self.plate_links)
         solver.set_base_links_quat(quat, self.plate_links)
@@ -1481,7 +1505,8 @@ class PhysicalSiteCrawler:
             "base_yaw_drift_max_deg": round(math.degrees(self.drift_yaw_max), 3),
             "work_contacts": self.work_contact_summary(),
             **self._drive_summary(),
-            "plates": p.plates, "plate_threshold_m": p.plate_threshold,
+            "plates": p.plates, "plate_threshold_m":
+                p.plate_threshold if math.isfinite(p.plate_threshold) else None,
             "plate_rise_m_per_tick": p.plate_rise,
             "plate_active_ticks": self.plate_ticks, "plate_rise_limited_ticks":
                 self.plate_rise_ticks,
