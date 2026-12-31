@@ -223,6 +223,7 @@ What you can do (one command per machine type; the options are in §4.1 to §4.5
 | Wheel loader → dump truck | `scripts/run_truck_loading.py` | Scoops crushed stone and loads it into the dump truck bed (2 passes, §4.2) | ![](images/truck_dump_cad_wl.jpg) |
 | Multi-machine (excavator + wheel loader + 2 dump trucks) | `scripts/run_fleet.py` | 2 dump trucks arrive, the excavator and the wheel loader each load one, and the dump trucks leave (§4.4) | ![](images/demo_motion/fleet_cad_overview.jpg) |
 | Excavator → dump truck, a trench in the flat ground | `scripts/simulate.py configs/sim/trench_loading.toml` | Digs a trench and loads the soil into the dump truck beside it (5 cycles, §6.7) | – |
+| Bulldozer and wheel loader, a pit with ramps | `scripts/simulate.py configs/sim/pit_entry.toml` | Both drive down a ramp into a pit, wait there and drive up on the other side (§6.7) | – |
 | Any machines at any place | `scripts/simulate.py configs/sim/free_scene.toml` | Every machine takes commands under its own name; the sample only moves the joints to and fro (§4.5) | – |
 
 All scripts select the material with `--material` (default `soil` for `run_dig.py` and `crushed_stone` for the others; §6.2) and use the rigid grain pool by default (§6.3). The exception is `run_scene.py`: it has no grains unless you set `--grains`.
@@ -289,7 +290,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --no-sce
 PYTHONPATH=src python scripts/simulate.py configs/sim/wheel_loader.toml --help
 ```
 
-- `configs/sim/` has ten files: `wheel_loader.toml`, `backhoe.toml`, `firm_soil.toml` (§6.6), `dig_area.toml` (§6.7), `dozer.toml`, `dump_truck.toml`, `truck_loading.toml`, `fleet.toml`, `free_scene.toml` and `trench_loading.toml` (§6.7). Copy one and edit it to make your own.
+- `configs/sim/` has eleven files: `wheel_loader.toml`, `backhoe.toml`, `firm_soil.toml` (§6.6), `dig_area.toml` (§6.7), `dozer.toml`, `dump_truck.toml`, `truck_loading.toml`, `fleet.toml`, `free_scene.toml`, `trench_loading.toml` (§6.7) and `pit_entry.toml` (§6.7). Copy one and edit it to make your own.
 - The file comes first. All arguments after it are arguments of the started script.
 - The order is: default of the script < file < typed argument. A typed argument also wins when it equals the default.
 - An omitted key keeps the default of the started script. The defaults of `material`, `motion` and `cell` differ between the scripts, so the shipped files write these three.
@@ -317,7 +318,7 @@ Keys of the file:
 | | `scenery` | `true`, `false` | `--scenery`, `--no-scenery` |
 | | `plant` | `field`, `cad`. Only with `run_dig.py` and `run_truck_loading.py` | `--plant` |
 | | `material` | `soil`, `crushed_stone`, `coarse_rock` | `--material` |
-| | `dig_area` | Part of the flat ground that can be dug (§6.7): `[x, y, length, width, depth]` (m). Only with an excavator, in `run_site.py` and `run_scene.py` | `--dig-area` |
+| | `dig_area` | Part of the flat ground that can be dug (§6.7): `[x, y, length, width, depth]` (m). Only with an excavator or `pit_entry`, in `run_site.py` and `run_scene.py` | `--dig-area` |
 | | `dig_ramp` | With `pit_entry`: `dig_area` starts as a pit of its full depth, with a ramp of this length per m of depth at each end along x (at least 3; §6.7). Omitted: not dug yet. Only with `run_site.py` and `run_scene.py`, not with the ROS bridges | `--dig-ramp` |
 | `[[machines]]` | `name` | Required. Letters, digits and `_`; each name once | – |
 | | `model` | Required. Built-in model or machine package | `--machine`, `--truck` |
@@ -536,6 +537,7 @@ The output goes to `outputs/site/<machine>[_<tag>]/`. It contains `site_grid.mp4
 | `--pile-soil`, `--swell`, `--firm-cohesion`, `--firm-angle` | `loose`, values of the material | `--pile-soil firm`: the piles are firm soil, which has not been dug yet. The other three set its values (§6.6) |
 | `--ground-grip` | `fixed` | `soil`: friction of wheels and tracks from the soil under them, less on loose soil (§6.8) |
 | `--dig-area`, `--ground-soil` | none, `firm` | `--dig-area X Y LENGTH WIDTH DEPTH`: part of the flat ground (m) that the excavator can dig; it digs a trench there instead of a pile. `--ground-soil`: `firm` or `loose` (§6.7) |
+| `--pit-entry`, `--dig-ramp` | none | The machine goes down into the `--dig-area`; with `--dig-ramp RATIO` it starts as a pit with ramps (§6.7) |
 | `--actuators` | None | Response of the machines to their commands: `none`, `DEADTIME,TAU` (s) or a `.toml` file (§4.6) |
 | `--grains`, `--grain-cohesion` | auto, 1.0 | Rigid grain pool. Auto = 60 when the material has a grain setting and `--granular` is `t0`, otherwise 0. `--grains 0` for the height field (T0) only |
 | `--cell` | scene default | Grid of the T0 height field (m). Default 0.1 m. A coarser grid means fewer cells to dig, collapse and draw, so it runs faster, and the terrain appearance and dig marks become coarser ("T0 grid size" in GALLERY.md). Tried: 0.1, 0.2 and 0.3 m |
@@ -621,7 +623,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/free_scene.toml --viewer -
 
 The same model may be used more than once. The name of a machine is its address: commands, feedback, camera names and the report use it.
 
-`--policy sample` (default) moves every joint and drive slowly to and fro. It does no work. `--policy trench` digs a trench and loads a dump truck (§6.7). For another task, send your own commands, for example from Python:
+`--policy sample` (default) moves every joint and drive slowly to and fro. It does no work. `--policy trench` digs a trench and loads a dump truck, `--policy pit` drives through a pit (both §6.7). For another task, send your own commands, for example from Python:
 
 ```python
 from coaria.backends.genesis_site import Pile
@@ -659,9 +661,9 @@ print(digger.schema.named(obs["digger_1"].machine.values, outputs=True))
 
 | Option | Default | Description |
 |---|---|---|
-| `--policy` | `sample` | `sample`, `trench` (digs a trench and loads the dump truck beside it, §6.7), `idle` (every machine stands still) |
+| `--policy` | `sample` | `sample`, `trench` (digs a trench and loads the dump truck beside it, §6.7), `pit` (drives through a pit, §6.7), `idle` (every machine stands still) |
 | `--motion` | `dynamic` | Motion model of the machines that set no `motion` in the file: `dynamic`, `kinematic` |
-| `--seconds` | 20 (30 with `--policy idle`, 200 with `--policy trench`) | Length of the run. `trench` ends earlier, when its work is done |
+| `--seconds` | 20 (30 with `--policy idle`, 200 with `--policy trench` or `pit`) | Length of the run. `trench` and `pit` end earlier, when they are done |
 | `--grains` | 0 | Number of rigid grains that all machines share (§6.3) |
 | `--cameras` | None | `overview`, `top` (they stand still), `follow_<name>` (behind a machine), `ego_<name>` (fixed to its body, §5.1) |
 | `--lidar-hz` | 10 | Scans per second of the LiDARs, at most 10 |
@@ -672,6 +674,7 @@ print(digger.schema.named(obs["digger_1"].machine.values, outputs=True))
 | `--pile-soil`, `--swell`, `--firm-cohesion`, `--firm-angle` | `loose`, values of the material | Soil of the piles that set no `soil` in the file, and the values of firm soil (§6.6) |
 | `--ground-grip` | `fixed` | `soil`: friction of wheels and tracks from the soil under them, less on loose soil (§6.8) |
 | `--dig-area`, `--ground-soil` | None, `firm` | Part of the flat ground that can be dug, and its soil (§6.7) |
+| `--pit-entry`, `--dig-ramp` | None | The machines go down into the `--dig-area`; with `--dig-ramp RATIO` it starts as a pit with ramps (§6.7) |
 | `--actuators` | None | Response to the commands, for every machine (§4.6). Per machine: `actuators` in the file |
 | `--viewer`, `--realtime` | None | Interactive window; not faster than the wall clock |
 | `--render` | `deferred` (`sync` with `--viewer`) | `sync`, `deferred` (§5.3) |
@@ -1148,10 +1151,10 @@ PYTHONPATH=src python scripts/run_site.py --machine cad_backhoe20 --material soi
 
 - The 1.5 m is an assumed value and not calibrated.
 - `firm` needs `--material soil`. The other materials work with `--ground-soil loose`.
-- Only for scenes with excavators and dump trucks, with at least one excavator. Rigid grains and particles cannot be combined with it: automatic grains become 0, and `--grains 60` or `--granular mpm` stops the start with a message.
+- Only for scenes with excavators and dump trucks, with at least one excavator. With `--pit-entry` (below) `run_scene.py` takes any machine. Rigid grains and particles cannot be combined with it: automatic grains become 0, and `--grains 60` or `--granular mpm` stops the start with a message.
 - Each cycle digs one layer: 0.2 m with `cad_backhoe`, down to 1.0 m; 0.25 m with `cad_backhoe20`, down to 1.5 m. The trench is never deeper than `DEPTH`.
 - If the rectangle does not hold this trench, the start stops with a message. With `--policy idle` any rectangle inside the terrain can be used.
-- Machines do not go down into the trench: wheels and tracks stay at the height of the ground. If one of them comes over a pit deeper than 0.1 m, a warning appears and the time is written to `over_pit_s` of the report. The walls are no collision shapes: the tool only feels the digging force.
+- By default machines do not go down into the trench: wheels and tracks stay at the height of the ground. If one of them comes over a pit deeper than 0.1 m, a warning appears and the time is written to `over_pit_s` of the report. The walls are no collision shapes: the tool only feels the digging force.
 - `run_site.py`, `run_scene.py` and both ROS bridges ([ros2.md](ros2.md) §12.1 and §20) take the setting. `run_fleet.py` and the scripts of the wheel loader do not.
 - In `run_scene.py` the default `cell` is 0.2 m. 0.1 m shows the walls of a trench better.
 - From Python: `dig_area=(3, 0, 5, 3, 2)` and `ground_soil="firm"` in `SiteConfig`, `MachineSceneConfig` and `build_scenario(...)`.
@@ -1166,6 +1169,22 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/trench_loading.toml
 - The truck stands 5.4 to 6 m to the left or right of the excavator, at most 1 m ahead or behind, and parallel to it. The excavator may stand anywhere and look in any direction, as long as `dig_area` holds the trench in front of it. If something does not fit, the start stops with a message.
 - The run ends after 5 cycles. The truck does not drive away.
 - The motion uses the places in the file and the joint angles that the excavator reports. It does not read the depth of the trench or the load of the truck.
+
+**Machines that go down into the pit.** With `--pit-entry` the machines drive on what is dug, instead of staying at the height of the ground. `--dig-ramp 4` makes the area a pit of its full depth from the start, with a ramp of 1 m down in 4 m at both ends along x:
+
+```bash
+PYTHONPATH=src python scripts/simulate.py configs/sim/pit_entry.toml
+```
+
+- Works in both motion models: in `run_scene.py` with any machine, in `run_site.py` with the excavators. The ROS bridges refuse it.
+- `--dig-ramp` must be 3 or more, and both ramps must fit the length. The pit is there when the run starts, and `pit_m3` of the report counts it.
+- A wall is not an obstacle. A machine that drives against it or over its edge goes over it like over a slope of 24°, an assumed value. A warning appears, and the time is written to `over_wall_s` of the report (instead of `over_pit_s`). A wall beside the machine only tilts it when it comes very near.
+- Lift the blade or the bucket before the ramp. With a low bucket the wheel loader digs into the ramp or the wall in front of it and stops there.
+- A machine cannot start in the pit: the start stops with a message.
+- In the pit, a bulldozer of the dynamic motion model climbs onto the soil that it spills under its own tracks. The built-in motions have no cut into the ground with a blade or a loader bucket.
+- `--policy pit` of `run_scene.py` is a sample: every machine that starts beside an end of the area and looks along x across it drives through it. It does not steer. The other machines stand still.
+- The run is about 8 to 13 % slower near the pit (dynamic motion model, one machine, one camera, RTX 4060 Ti, 2026-12-31).
+- From Python: `pit_entry=True` and `dig_ramp=4.0` in `SiteConfig` and `MachineSceneConfig`.
 
 ### 6.8 Grip of wheels and tracks (`--ground-grip soil`)
 
@@ -1378,7 +1397,7 @@ ta, tb = sim.trucks                            # FleetTruck: phase, load.volume,
 | `relaxation` | How slopes collapse (`isotropic` or `axis`) |
 | `firm_soil` | Firm soil (§6.6), `null` without: `swell`, `cohesion_kPa`, `angle_deg`, volume at the start `start_m3`, and `loosened_m3`: how much of it was dug or broke off (both as volume in place) |
 | `ground_grip` | Grip of wheels and tracks (§6.8), `null` with `fixed`: values of the material (`tire`, `track`) and by machine, as means over its wheels or rollers, share of the time on loose soil `on_loose`, distance slid over the ground `slid_m` and distance travelled `travelled_m` |
-| `dig_area` | `run_site.py`, `run_scene.py`: ground that can be dug (§6.7), `null` without: `area`, `soil`, height up to which a wall stands upright `wall_m`, depth of the deepest cell `deepest_m`, space below the ground `pit_m3`, seconds a machine was over a pit `over_pit_s` |
+| `dig_area` | `run_site.py`, `run_scene.py`: ground that can be dug (§6.7), `null` without: `area`, `soil`, height up to which a wall stands upright `wall_m`, depth of the deepest cell `deepest_m`, space below the ground `pit_m3`, seconds a machine was over a pit `over_pit_s`, with `--pit-entry` seconds on a wall `over_wall_s` instead |
 | `trench` | `run_scene.py --policy trench` (§6.7): name of the `excavator`, `phase` and number of `cycles` at the end, start times of the `phases`, `phase_timeouts`, and `clearance`: how often the motion made way for the truck |
 | `actuators` | Response of the machine to its commands that was used (§4.6); `run_fleet.py`: by machine name, `run_scene.py`: in the entry of each machine |
 | `phase_timeouts` | Phases of the work sequence that ended by timeout (time and phase). Empty means none fired |

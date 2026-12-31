@@ -336,9 +336,9 @@ By default $b_{ij}$ is the flat ground, so only piles can be dug. `open_ground(x
 - **Walls of firm ground**: a wall stands upright up to 1.5 m, plus the rise of one cell at the angle of the firm soil (60°). What is higher breaks off until it slopes at that angle. The height of the wall counts from the surface at its foot, so soil that fills a trench supports its walls. Ground of loose soil slumps to the angle of repose.
 - **Soil beside a pit**: soil that is pushed or spilled stays in the pit that is connected to the tool, or goes onto the ground. It does not pass through standing ground into another pit.
 - **Digging force** (`wedge`, §1.9): the ground around the rectangle counts as the same soil while the cutting edge is inside, so the force does not drop at its border or below its bottom.
-- **Machines**: wheels and tracks read $\max(h_{ij}, z_g)$, so machines stay at the height of the ground.
+- **Machines**: wheels and tracks read $\max(h_{ij}, z_g)$, so machines stay at the height of the ground, unless `enter_pits` lets them go down (`--pit-entry`, `terrain/pit_entry.py`). Then they stand on $h_{ij}$, with two limits below $z_g$: along the way of a wheel or track the ground that carries it is nowhere steeper than 0.45 (24°), and in any direction nowhere steeper than 2. So a wall carries like a slope instead of throwing the machine up. Soil above $z_g$ keeps its shape. In the dynamic motion model the floor is open in the rectangle: a plane lies below its bottom, four fixed slabs surround it, and the wheel boxes and track plates (§3) carry the machines there. A box is moved only when its top face would change or the machine comes near its end.
 
-Source: COARIA's own approximation. 1.5 m is an assumed value and not calibrated.
+Source: COARIA's own approximation. 1.5 m, 0.45 and 2 are assumed values and not calibrated.
 
 ## 2. Rigid grain pool (T1)
 

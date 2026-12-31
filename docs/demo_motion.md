@@ -203,6 +203,8 @@ With `--dig-area` ([manual.md](manual.md) §6.7), `build_scenario` returns `Exca
 - `curl` curls on the floor of the trench and then lifts straight up, out of the trench, before the swing.
 - With a dump truck beside the trench (`run_scene.py --policy trench`, `TrenchLoading`) the bucket opens above the bed, at another place along the bed in each cycle, and keeps clear of the truck ([contacts.md](contacts.md) §2).
 
+`run_scene.py --policy pit` (`PitDrive`) is a sample for the dynamic and the kinematic motion model: it lifts the blade or the loader arm, drives at 1 m/s to the middle of the `--dig-area`, waits 3 s and drives on until 5 m beyond its end. It counts the distance from the reported wheel or track speeds and does not steer.
+
 `dump_ready` is the dispatch signal of the multi-machine demo. In `run_site.py` it is always True.
 
 Phases, joint angles and soil volume in the bucket when `cad_backhoe` digs for three cycles.

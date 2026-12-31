@@ -73,10 +73,11 @@ assert isinstance(my_terrain, TerrainModel)  # members exist (signatures are not
 | `interact(geom, pose, dt)` → `StepReport` | `genesis_wl._terrain_tick`, the `genesis_site` tick, each tool in `genesis_fleet` (all through `tool_step` in `backends/parts/tool.py`) | Every physics tick (default 100 Hz) |
 | `relax_local(center, half=3.0)` | Same as above. Only on ticks with cutting, pushing, or spillage | Every physics tick |
 | `relax(iterations=2)` | Global relaxation | `terrain_hz` (default 20 Hz) |
-| `support_heights_at(x, y)`, `support_plane` | Wheel support (`wheel_support_poses` in `backends/parts/wheel_support.py`), crawler fitting (`site_unit.SiteUnit.place_base`). Not below the flat ground where that can be dug. A subclass of `HeightfieldTerrain` inherits `support_heights_at`, which reads its `heights_at`; any other terrain class must have it | Every physics tick |
+| `support_heights_at(x, y, way=None)`, `support_plane` | Wheel support (`wheel_support_poses` in `backends/parts/wheel_support.py`), crawler fitting (`site_unit.SiteUnit.place_base`). Not below the flat ground where that can be dug, unless after `enter_pits`; only then `way` (the heading) is passed. A subclass of `HeightfieldTerrain` inherits `support_heights_at`, which reads its `heights_at`; any other terrain class must have it | Every physics tick |
 | `heights_at(x, y)`, `height_at` | Rock landing, soil that falls | Every physics tick |
 | `deposit(x, y, volume, radius)` | Rocks returning to the ground, pouring from a truck bed, conveyor flow falling off | When needed |
 | `open_ground(x, y, depth, firm, wall)` | Ground that can be dug (`dig_area`, [manual.md](../manual.md) §6.7), before the piles | At `reset` |
+| `enter_pits()`, `pit_box`, `carrying_height` | Machines that go down into that ground (`pit_entry`), after `open_ground`. `pit_box` is `None` without it | At `reset`; every physics tick |
 | `add_pile(...)` | Initial piles of a scenario | At `reset` |
 | `fill_polygon` | Payload display (cross-section) | Display rate |
 | `bucket_capacity` | Used inside `interact`. Backends do not call it directly (they receive the capacity in `StepReport.capacity`) | — |

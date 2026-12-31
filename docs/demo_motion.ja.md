@@ -203,6 +203,8 @@ PYTHONPATH=src python scripts/run_site.py --machine cad_backhoe20 --motion kinem
 - `curl` は、溝の底で巻き込んでから、まっすぐ上げて溝から出します。旋回はその後です。
 - 溝の横にダンプトラックがいるとき（`run_scene.py --policy trench`、`TrenchLoading`）は、荷台の上でバケットを開きます。開く場所は、サイクルごとに荷台の前後へずらします。ダンプトラックには当たらないように動きます（[contacts.ja.md](contacts.ja.md) §2）。
 
+`run_scene.py --policy pit`（`PitDrive`）は、どちらの運動モデルでも使えるサンプルです。ブレードかローダーのアームを上げ、`--dig-area` の真ん中まで 1 m/s で走り、3 s 待ってから、範囲の端の 5 m 先まで走ります。走った距離は、報告された車輪か履帯の速度から数えます。かじ取りはしません。
+
 `dump_ready` は複数台デモの配車の合図です。`run_site.py` では常に True です。
 
 `cad_backhoe` で3サイクル掘ったときの、段階・各関節の角度・バケットの中の土量です。
