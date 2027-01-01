@@ -471,7 +471,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --config configs/sim/ba
 - The time breakdown inside the bridge with sensors (the breakdown was measured without sensors).
 - With the rigid grain pool, `disconnect` then `connect` again on the same backend does not give the same result as the first connect (in the pile dig, `curl` starts 0.02 s later; with `grain_pool=0` the results match). The cause has not been investigated.
 - Sending messages with fixed-length arrays (`sensor_msgs/Imu` and others) from the NumPy 2 venv.
-- Pinning apt dependencies (snapshot repository), pip hash checking.
+- Pinning the apt dependencies from Ubuntu, pip hash checking.
 
 ## 13. C++ ROS frontend (experimental)
 

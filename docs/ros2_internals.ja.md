@@ -68,14 +68,14 @@ scripts/ros2_docker.sh test tests/test_ros2_config.py tests/test_ros2_bridge.py 
 
 - `docker/Dockerfile.ros2-genesis`。ベースは ros2.ja.md §2 と同じ `ros:jazzy-ros-base`（同じ固定）。
 - apt で足したもの: `python3-venv`、`python3-dev`、`python3-pytest`（7.4.4）、`ros-jazzy-rmw-cyclonedds-cpp`（2.2.4。CycloneDDS 本体は `ros-jazzy-cyclonedds` 0.10.5）、Mesa の OpenGL のライブラリ（`docker/Dockerfile` と同じもの）。
-  - 名前を書いたパッケージは、版を固定しています（イメージを作ったときの版）。リポジトリから古い版が消えると、黙って変わらずにビルドが失敗します。
-  - それらの依存は固定していません（スナップショットのリポジトリは使っていません）。入ったパッケージの一覧は、イメージの `/opt/dpkg-list.txt` にあります。
+  - 名前を書いたパッケージは、版を固定しています。ROS のパッケージは、日付ごとの保管庫 `snapshots.ros.org/jazzy/2026-11-16` から取ります（ビルドの引数 `ROS_SNAPSHOT`）。通常の ROS のリポジトリには、最新の版しか残らないためです。保管庫の公開鍵は `docker/ros-snapshot-key.asc` です（期限は 2027-06-01）。期限が切れると、`apt-get update` が署名のエラーで失敗する見込みです。そのときは、期限が延びた鍵を `keyserver.ubuntu.com` から取り（[SnapshotRepository](https://wiki.ros.org/SnapshotRepository)）、指紋が Dockerfile に書いたものと同じことを確かめて、置き換えます。
+  - Ubuntu のパッケージは、通常の Ubuntu のリポジトリから取ります。固定した版がそこから消えると、黙って変わらずにビルドが失敗します。Ubuntu の依存は固定していません。入ったパッケージの一覧は、イメージの `/opt/dpkg-list.txt` にあります。
 - `/opt/venv`（`--system-site-packages`）: torch `2.11.0+cpu`、NumPy 2.5.5、genesis-world 1.5.0 など `pyproject.toml` の `[sim]`。推移的な依存も `docker/ros2-genesis-constraints.txt` で固定しています（pip のハッシュの確認はしていません）。
   - gs-madrona（Genesis の依存）が、pip の `nvidia-cuda-nvrtc-cu12` と `nvidia-nvjitlink-cu12`（12.8.93）を要求します。NVIDIA のライブラリはイメージに入れないので、入れた直後に消します。`libnv*`、`libcuda*` が残るとビルドが失敗します。
   - 消した後でも `gs.init(backend=gs.cpu)` と下のテストが通ることを確かめました。GPU はコンテナに渡しません。
 - ビルドの最後に、ローカル専用の機械モデルのパス（`assets/local*`、`assets/` の下の `*.xacro`、`local_models.toml`）がイメージにないことを `find` で確かめます。
 - `coaria_msgs` と ROS のメッセージは、apt と同じくシステムの NumPy 1.26 のヘッダーでビルドされたものを、NumPy 2.5.5 の venv から使います。生成された C のコードは NumPy の C-API の表を使わないためです。イメージのビルドの最後に、import と、メッセージを作ることを確かめます。
-- ビルドのコンテキストは、`docker/Dockerfile.ros2-genesis.dockerignore` で `pyproject.toml`、制約のファイル、`ros2/coaria_msgs`、`ros2/coaria_bridge_cpp` だけにしています。
+- ビルドのコンテキストは、`docker/Dockerfile.ros2-genesis.dockerignore` で `pyproject.toml`、制約のファイル、公開鍵 `docker/ros-snapshot-key.asc`、`ros2/coaria_msgs`、`ros2/coaria_bridge_cpp` だけにしています。
 - compose（`docker/compose.ros2-genesis.yaml`）: `network_mode: none`、`ROS_DOMAIN_ID=42`、GPU なし。
   - `assets/` は空の tmpfs で隠し、公開の `assets/models` だけを読み取り専用でマウントします（`ros2-mio` と同じ）。
   - `outputs/` も空の tmpfs で隠します。ホストの `outputs/` には、手元の機械モデルから作った URDF や報告がありうるためです。Genesis が書く `outputs/urdf/` の URDF などは、コンテナの中だけに残り、終わると消えます。ベンチの CSV は `docs/bench/` に書きます。

@@ -25,3 +25,7 @@ License.
 Parts of src/coaria/backends/deferred_readback.py follow the framebuffer
 readback sequence of Genesis 1.5.0 (Apache-2.0), genesis/ext/pyrender
 (originally pyrender, MIT).
+
+docker/ros-snapshot-key.asc is the public signing key of the ROS snapshot
+repository (snapshots.ros.org), published by the ROS project; it is not a work
+of this project.

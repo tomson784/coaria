@@ -137,7 +137,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_wl --scenar
 | `--camera-gop-s` | 1.0 | `h264` / `hevc`: keyframe interval (seconds) |
 | `--camera-timing-log` | none | Measurement only (for short benches): keeps per-frame acquisition, compression and publish times (CLOCK_MONOTONIC) in memory and writes them to a CSV on stop (up to 200,000 rows; about 1.4 hours for 2 cameras at 20 Hz) |
 
-- The apt versions in `docker/Dockerfile.ros2-camcomp` are pinned to the versions in the ROS apt repository on the build day (down to `-1noble.<date-time>`). The ROS apt repository keeps only the latest versions, so after a ROS sync the versions disappear and the build fails. In that case, look up the current versions with `apt-cache policy ros-jazzy-ffmpeg-image-transport-msgs` and so on, and rewrite the versions (or use the snapshot repository).
+- The apt versions in `docker/Dockerfile.ros2-camcomp` are pinned (down to `-1noble.<date-time>`) to versions of the ROS snapshot repository that the image `coaria:ros2-genesis` uses ([ros2_internals.md](ros2_internals.md) §12.2). To use newer versions, change `ROS_SNAPSHOT` in `docker/Dockerfile.ros2-genesis`, look up the versions in that snapshot (its `dists/noble/main/binary-amd64/Packages.gz`), rewrite the pinned `ros-jazzy-*` versions in both Dockerfiles, and rebuild the images from `coaria:ros2-genesis` on.
 
 #### 15.8.2 Topics
 

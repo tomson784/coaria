@@ -1,19 +1,33 @@
 # COARIA ROS 2 SIM bridge with the Genesis wheel loader (docs/ros2.md §12).
 # Simulation only. Build context: the repository root, filtered by
-# docker/Dockerfile.ros2-genesis.dockerignore to pyproject.toml, ros2/coaria_msgs and
-# ros2/coaria_bridge_cpp only (nothing under assets/ enters the image). The repository is bind-mounted at /workspace at
+# docker/Dockerfile.ros2-genesis.dockerignore to pyproject.toml, docker/ros2-genesis-constraints.txt,
+# docker/ros-snapshot-key.asc, ros2/coaria_msgs and ros2/coaria_bridge_cpp only (nothing under
+# assets/ enters the image). The repository is bind-mounted at /workspace at
 # run time (docker/compose.ros2-genesis.yaml), with assets/ hidden.
 # Base: the same pinned ROS 2 Jazzy image as docker/Dockerfile.ros2 (Ubuntu 24.04, Python 3.12).
 FROM ros:jazzy-ros-base@sha256:c7f97b40c5f31c00622bad14535a1fda6cc4d650f3c4c1b21e898cb68e68f75c
 
 ARG DEBIAN_FRONTEND=noninteractive
+# ROS apt packages come from a dated snapshot of the ROS repository: packages.ros.org keeps only the
+# latest version of a package, the snapshot keeps the versions pinned here and in
+# docker/Dockerfile.ros2-camcomp (which inherits this source). It holds the same package versions as
+# the base image. Its key: 4B63 CF8F DE49 746E 98FA 01DD AD19 BAB3 CBF1 25EA
+# (expires 2027-06-01), from keyserver.ubuntu.com as in https://wiki.ros.org/SnapshotRepository;
+# after that date, replace the file with the renewed key from there.
+ARG ROS_SNAPSHOT=2026-11-16
+COPY --chmod=644 docker/ros-snapshot-key.asc /usr/share/keyrings/ros-snapshot-key.asc
+RUN printf '%s\n' 'Types: deb' \
+        "URIs: http://snapshots.ros.org/jazzy/${ROS_SNAPSHOT}/ubuntu" \
+        'Suites: noble' 'Components: main' \
+        'Signed-By: /usr/share/keyrings/ros-snapshot-key.asc' \
+        > /etc/apt/sources.list.d/ros2.sources
 # venv support, pytest (apt 7.4.4: the ROS launch_testing pytest plugins are built for it),
 # CycloneDDS, and the headless OpenGL libraries Genesis loads at import (same set as
 # docker/Dockerfile). No NVIDIA library: physics runs on the CPU in this image.
 # The packages named here are pinned to the versions of the image recorded in docs/ros2_internals.md §12.2
-# (2026-12-07): when the Ubuntu / ROS repositories drop a version the build fails instead of
-# silently changing (e.g. CycloneDDS, or the pytest the launch_testing workaround depends on).
-# Their dependencies are not pinned (no snapshot repositories); the full list of installed
+# (2026-12-07): when the Ubuntu repository drops a version the build fails instead of
+# silently changing (e.g. the pytest the launch_testing workaround depends on).
+# Dependencies from Ubuntu are not pinned; the full list of installed
 # packages is written to /opt/dpkg-list.txt.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         python3-venv=3.12.3-0ubuntu2.1 python3-dev=3.12.3-0ubuntu2.1 \
