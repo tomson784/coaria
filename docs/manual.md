@@ -548,7 +548,7 @@ The output goes to `outputs/site/<machine>[_<tag>]/`. It contains `site_grid.mp4
 | `--render` | `deferred` (`sync` with `--viewer`) | `sync`, `deferred` (§5.3) |
 | `--res`, `--camera-hz`, `--realtime`, `--viewer`, `--no-scenery`, `--field`, `--no-shadow`, `--machine-file`, `--out`, `--tag` | | Same as `run_dig.py` |
 
-The render settings (`--renderer`, `--quality`, `--quality-set`, `--randomize-camera`) can also be used. The particle (experimental) options (`--granular`, `--granular-*`, `--particle-budget`) are in [granular_entities.md](granular_entities.md) §6 (MPM scenes exist only for `cad_backhoe`, `cad_dozer` and `cad_truck`, not for `cad_backhoe20`).
+The render settings (`--renderer`, `--quality`, `--quality-set`, `--randomize-camera`) can also be used. The particle (experimental) options (`--granular`, `--granular-*`, `--particle-budget`) are in [granular_entities.md](granular_entities.md) §2.2 (MPM scenes exist only for `cad_backhoe`, `cad_dozer` and `cad_truck`, not for `cad_backhoe20`).
 
 Work flow of each machine (the code of each phase and the conditions for moving on are in [demo_motion.md](demo_motion.md)):
 
@@ -587,7 +587,7 @@ PYTHONPATH=src python scripts/run_fleet.py --cameras overview,excavator,loader,f
 | `--material` | `crushed_stone` | Terrain material (§6) |
 | `--grains`, `--grain-cohesion` | auto, 1.0 | Same as `run_dig.py` (rigid grain pool) |
 | `--device` | `cpu` | Genesis backend. `--granular-config` requires `gpu` |
-| `--granular-config`, `--granular-substeps` | none, 5 | Per-machine settings for particles (experimental) ([granular_entities.md](granular_entities.md) §7) |
+| `--granular-config`, `--granular-substeps` | none, 5 | Per-machine settings for particles (experimental) ([granular_entities.md](granular_entities.md) §2.2, §2.3) |
 | `--telemetry` | none | Writes values per control period to `telemetry.csv` (`coaria.backends.fleet_telemetry`): joint angles, bucket reaction forces (computed by the T0 terrain; not applied to machines with the kinematic motion model), loaded amounts, dump truck states and the time breakdown of one step. `scripts/make_fleet_telemetry_video.py <output directory> --view excavator` overlays them on the video (`telemetry_<view>.mp4`, [demo_motion.md](demo_motion.md) §6.1) |
 | `--no-truck-genesis` | none | With `--telemetry`, does not read the dump truck values from Genesis (those columns are NaN) |
 | `--stream-video` | none | Writes camera images to video during the run instead of keeping them in memory. `fleet_grid.mp4` is not created |

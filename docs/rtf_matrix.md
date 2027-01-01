@@ -601,7 +601,7 @@ The arguments are the same as in the demo manifest (`[methods.*]` in `configs/de
 | 10 | **0.50**<br><sub>p99 107 ms, overrun 100%</sub> | ×0.51 | 97.7 |
 
 - At 10, the MPM step (`granular_ms`) almost doubled, and the RTF dropped to about half.
-- **3 was slower than 5** (particles 53.4 ms and 49.5 ms). These are one run each, from different sweeps. At grid 10, a request of 3 is raised to 5 ([granular_entities.md](granular_entities.md) §6.2), so this is probably the spread of two runs with the same setting; the value these runs used is not in the record, so this was not verified.
+- **3 was slower than 5** (particles 53.4 ms and 49.5 ms). These are one run each, from different sweeps. At grid 10, a request of 3 is raised to 5 ([granular_entities.md](granular_entities.md) §2.2), so this is probably the spread of two runs with the same setting; the value these runs used is not in the record, so this was not verified.
 
 **MPM for fleet** (optional. `run_fleet.py --models cad --motion kinematic --device gpu`, cell 0.2, kinematic. With MPM the pool becomes 0, so the compared row also uses `--grains 0`):
 

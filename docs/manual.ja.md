@@ -548,7 +548,7 @@ PYTHONPATH=src python scripts/run_site.py --machine cad_truck --cameras side,fro
 | `--render` | `deferred`（`--viewer` では `sync`） | `sync`・`deferred`（5.3節） |
 | `--res`, `--camera-hz`, `--realtime`, `--viewer`, `--no-scenery`, `--field`, `--no-shadow`, `--machine-file`, `--out`, `--tag` | | `run_dig.py` と同じ |
 
-描画の設定のオプション（`--renderer`、`--quality`、`--quality-set`、`--randomize-camera`）も使えます。粒子（実験）のオプション（`--granular`、`--granular-*`、`--particle-budget`）は [granular_entities.ja.md](granular_entities.ja.md) §6 にあります（MPM の場面があるのは `cad_backhoe`・`cad_dozer`・`cad_truck` だけで、`cad_backhoe20` にはありません）。
+描画の設定のオプション（`--renderer`、`--quality`、`--quality-set`、`--randomize-camera`）も使えます。粒子（実験）のオプション（`--granular`、`--granular-*`、`--particle-budget`）は [granular_entities.ja.md](granular_entities.ja.md) §2.2 にあります（MPM の場面があるのは `cad_backhoe`・`cad_dozer`・`cad_truck` だけで、`cad_backhoe20` にはありません）。
 
 機械ごとの作業の流れ（各段階のコードと、次の段階へ進む条件は [demo_motion.ja.md](demo_motion.ja.md)）:
 
@@ -587,7 +587,7 @@ PYTHONPATH=src python scripts/run_fleet.py --cameras overview,excavator,loader,f
 | `--material` | `crushed_stone` | 地形の材料（6章） |
 | `--grains`, `--grain-cohesion` | 自動、1.0 | `run_dig.py` と同じ（剛体粒プール） |
 | `--device` | `cpu` | Genesis のバックエンド。`--granular-config` には `gpu` が要る |
-| `--granular-config`, `--granular-substeps` | なし、5 | 粒子（実験）の機械ごとの設定（[granular_entities.ja.md](granular_entities.ja.md) §7） |
+| `--granular-config`, `--granular-substeps` | なし、5 | 粒子（実験）の機械ごとの設定（[granular_entities.ja.md](granular_entities.ja.md) §2.2、§2.3） |
 | `--telemetry` | なし | `telemetry.csv` に制御周期ごとの値を書く（`coaria.backends.fleet_telemetry`）: 関節角、バケットの反力（T0 地形で計算した値。運動学的な型の機械には加えない）、積載量、ダンプの状態、1ステップの時間の内訳。`scripts/make_fleet_telemetry_video.py <出力ディレクトリ> --view excavator` で動画に重ねる（`telemetry_<視点>.mp4`、[demo_motion.ja.md](demo_motion.ja.md) §6.1） |
 | `--no-truck-genesis` | なし | `--telemetry` で、ダンプの値を Genesis から読まない（その列は NaN） |
 | `--stream-video` | なし | カメラの画像をメモリに溜めず、実行中に動画へ書く。`fleet_grid.mp4` は作らない |
