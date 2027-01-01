@@ -14,6 +14,7 @@ plates of every bucket and blade, and the hollow bucket itself of a dynamic whee
 and the bed of a kinematic machine do not stop them, and neither do the piles."""
 from __future__ import annotations
 
+from functools import partial
 from types import SimpleNamespace
 
 import numpy as np
@@ -25,7 +26,7 @@ from coaria.backends.parts.pool_scene import (
     add_tool_proxy,
     attach_pool,
     check_proxies,
-    drive_proxies,
+    drive_proxy,
     proxy_plates,
     warm_up_pool,
 )
@@ -98,23 +99,33 @@ class SceneGrains:
     def source(self, member) -> None:
         """The grains that spawn from now on come from `member`; None: from nobody."""
         kind = None if member is None else member.kind
-        self._source = kind
+        self._source = member
         self.terrain.cut_sink = (self._cut if kind in BUCKETS
                                  else self._blade if kind == DOZER else None)
         if member is not None:
             self.pool.set_owner(self._owner[member.name])
 
+    @staticmethod
+    def _jumps(member) -> bool:
+        """Whether the pose of the tool can jump: a kinematic wheel loader follows the terrain. A fast
+        motion of any other tool is real (the bucket of a large excavator that swings: 6 m/s)."""
+        return member.kind == WHEEL_LOADER and not member.dynamic
+
+    def _spawn_pose(self, pose):
+        """`pose` with the velocity that new grains of the source get: none of a pose jump."""
+        return _calm_pose(pose) if self._jumps(self._source) else pose
+
     def _cut(self, dv: float, geom, pose) -> float:
-        return self.pool.cut_sink(dv, geom, _calm_pose(pose))
+        return self.pool.cut_sink(dv, geom, self._spawn_pose(pose))
 
     def _blade(self, dv: float, geom, pose) -> float:
-        return blade_grains(self.pool, dv, geom, _calm_pose(pose))
+        return blade_grains(self.pool, dv, geom, self._spawn_pose(pose))
 
     def spill(self, out: float, geom, pose) -> float:
         """The part of a bucket's spill away from every truck bed that falls as grains."""
-        if self._source not in BUCKETS:
+        if self._source is None or self._source.kind not in BUCKETS:
             return 0.0
-        return self.pool.spill_sink(out, geom, _calm_pose(pose))
+        return self.pool.spill_sink(out, geom, self._spawn_pose(pose))
 
     def pour(self, member):
         """Grain hook of `truck_bed.pour_tipped` for the bed of `member`."""
@@ -136,8 +147,10 @@ class SceneGrains:
     def before_step(self) -> None:
         """The proxies follow their tools over the coming step, the grains hold together."""
         T = self._proxy_targets()
-        drive_proxies(self.proxies, self._T_prev, T, self.dt, jump_speed=POOL_JUMP_SPEED,
-                      carry=self._carry)
+        for name, px in self.proxies.items():
+            jumps = self._jumps(self.members[self._owner[name]])
+            drive_proxy(px, self._T_prev[name], T[name], self.dt, jump_speed=POOL_JUMP_SPEED,
+                        carry=partial(self._carry, name) if jumps else None)
         self._T_prev = T
         self.pool.apply_cohesion(self.dt)
 

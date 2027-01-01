@@ -6,7 +6,6 @@ tool pose jump carries along. Genesis is imported only by the pool and proxy con
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from functools import partial
 
 import numpy as np
 
@@ -102,14 +101,6 @@ def drive_proxy(proxy: ToolProxy, T_a: np.ndarray, T_b: np.ndarray, dt: float, *
         carry(T_a, T_b)
         T_a = T_b
     proxy.drive(T_a, T_b, dt)
-
-
-def drive_proxies(proxies: dict[str, ToolProxy], T_prev: dict, T_now: dict, dt: float, *,
-                  jump_speed: float, carry: Callable | None) -> None:
-    """`drive_proxy` for every proxy, tool poses by proxy name; `carry(name, T_a, T_b)`."""
-    for name, px in proxies.items():
-        drive_proxy(px, T_prev[name], T_now[name], dt, jump_speed=jump_speed,
-                    carry=None if carry is None else partial(carry, name))
 
 
 def check_proxies(proxies: dict[str, ToolProxy], log: dict, t: float) -> None:
