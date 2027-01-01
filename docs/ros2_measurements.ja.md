@@ -5,7 +5,7 @@
 ROS 2 ブリッジ（SIM）の遅れと RTF を測った記録です。条件、コマンド、表、生データの場所があります。
 使い方は [ros2.ja.md](ros2.ja.md)、今の値のまとめと勧める設定は [rtf_matrix.ja.md](rtf_matrix.ja.md) §9 にあります。
 
-- **節の番号は [ros2.ja.md](ros2.ja.md) と同じ**です。同じ番号の節に、その機能の説明があります。計測のない番号は抜けています。
+- **節の番号は [ros2.ja.md](ros2.ja.md)、[ros2_sensors.ja.md](ros2_sensors.ja.md)、[ros2_internals.ja.md](ros2_internals.ja.md) と共通**です。機能の説明は、そのどれかの同じ番号の節にあります。計測のない番号は抜けています。
 - 計測は WSL2 の上で行いました（[manual.ja.md](manual.ja.md) §2.1 の環境）。別の節の値は条件が違うので、直接は比べないでください。
 - ほかの環境（ネイティブの Linux など）では測っていません。
 
@@ -171,7 +171,7 @@ scripts/ros2_docker.sh rtf-genesis --modes realtime --reps 3 --ticks 3000 --tick
 | cad_dozer | C++ / Python | 27.4〜30.1 | 14.6〜17.8 | 40〜47% | 0.46〜0.64 / 0.53〜1.47 |
 | cad_dozer | C++ / C++ | 28.8〜30.6 | 19.8〜20.9 | **31〜33%** | **0.30〜0.34** / 0.31〜0.42 |
 
-- **Python のクライアントでは、C++ 前段にしても費用はほとんど変わらなかった**（cad_backhoe 平均 0.54 → 0.51 ms、cad_dozer 0.47 → 0.52 ms。cad_dozer の C++ / Python の 2 回目は、直接も 27.4 と低く、lockstep の p99 も 1.47 ms と大きい。ほかの負荷と推定したが確かめていない。除くと 0.46〜0.47 ms）。ホイールローダーでは、物理ホストが次の刻みの地形の分（`prepare_next_tick`）を回している間に、別のプロセスの前段とクライアントが往復を済ませられる（ros2.ja.md §12.10）。これらの建機のバックエンド（`SiteJointBackend`）には `prepare_next_tick` がなく、往復に重ねる仕事がない。これが理由と推定したが、分けて測ってはいない。
+- **Python のクライアントでは、C++ 前段にしても費用はほとんど変わらなかった**（cad_backhoe 平均 0.54 → 0.51 ms、cad_dozer 0.47 → 0.52 ms。cad_dozer の C++ / Python の 2 回目は、直接も 27.4 と低く、lockstep の p99 も 1.47 ms と大きい。ほかの負荷と推定したが確かめていない。除くと 0.46〜0.47 ms）。ホイールローダーでは、物理ホストが次の刻みの地形の分（`prepare_next_tick`）を回している間に、別のプロセスの前段とクライアントが往復を済ませられる（ros2_internals.ja.md §12.10）。これらの建機のバックエンド（`SiteJointBackend`）には `prepare_next_tick` がなく、往復に重ねる仕事がない。これが理由と推定したが、分けて測ってはいない。
 - C++ の前段とクライアントの組では、費用は 0.27〜0.34 ms / step（Python の組の約 6 割）、低下は cad_backhoe 22〜24%、cad_dozer 31〜33%。**運動学的な型の cad_backhoe・cad_dozer では、どの組も目標の 10% 以下に届かない**（直接の 1 step が約 0.65〜1.0 ms と軽いため）。C++ のクライアントは別の条件（指令の名前が 4 つだけ、Python のクライアントの手間がない）。
 - 拒否は 0。最後の関節の位置（cad_backhoe の swing / boom、cad_dozer の blade lift / tilt）は、全回で直接と同じ（小数 4 桁）。
 - 未計測: 動力学的な型、cad_truck、`--spin-us 5000`、CycloneDDS、realtime（遅れ）、tracker を通した lockstep。
@@ -335,7 +335,7 @@ docker compose -f docker/compose.ros2-mio.yaml -f docker/compose.ros2-camcomp.ya
 
 - 「失った」= 計時の間にブリッジが publish した画像（`--camera-timing-log`）のうち、受け手に届かなかったもの。同じ時刻の小さな `frame_info` はすべて届いた。**best effort の DDS で落ちたのは大きいメッセージ（raw、それより少なく zstd）だけ**で、JPEG / H.264 / HEVC は 0 枚だった。raw は 1280×720 の 1 台で 5 回とも 11〜24 枚（約 2〜4%。`--tick-profile` の回を含む）、2 台で 35〜46 枚。
 - RTF は 20 行とも 0.9999〜1.0001。上書きは 0。描画器の飛ばしは 1280×720 の 2 台の NVENC で 8 枚、ほかは 0〜1。
-- **feedback**: 20 行とも 100.0 通/s（間隔 p99 11〜17 ms）。圧縮のある行の間隔 p99（11〜12 ms、zstd 15.5 ms）は raw（15〜17 ms）より小さい。raw の変換と publish は executor にあり、圧縮は `images` スレッドに移ったため（ros2.ja.md §15.8.3）。
+- **feedback**: 20 行とも 100.0 通/s（間隔 p99 11〜17 ms）。圧縮のある行の間隔 p99（11〜12 ms、zstd 15.5 ms）は raw（15〜17 ms）より小さい。raw の変換と publish は executor にあり、圧縮は `images` スレッドに移ったため（ros2_sensors.ja.md §15.8.3）。
 - **取得から受信までの遅れの絶対の値は、回によって変わる**: この表では 1280×720 の 1 台で p50 32〜36 ms。描画と tick（10 ms 刻み）の位相と考えているが、確かめていない。**比べるのは同じ組の中だけ**にする: 同じ組の中では、JPEG と x264 は raw とほぼ同じ（−1.6〜+0.4 ms）、NVENC は 2.4 ms 遅い（1280×720 の 1 台）。圧縮の時間は、raw の DDS の受け渡し（720p で publish → 受信 2.5 ms、圧縮は 0.14〜0.18 ms）とほぼ相殺する。zstd は圧縮に 12 ms かかり、約 10 ms 遅くなった。2 台では、同じスレッドで 2 枚を順に圧縮するので、後の 1 枚の publish → 受信が延びる（JPEG で p50 3.0 ms）。
 - **overrun（ブリッジの一生、接続と準備を含む約 3,314 tick あたり）: JPEG だけが多い**。6 回で 17〜29、raw・H.264・HEVC は 2〜4、zstd は 10。tick の 1% 未満で、RTF と feedback の数は落ちていない。`--tick-profile` の 1 回ずつ（1280×720 の 1 台）: JPEG の 29 回は全部カメラの tick で、遅れの平均 12.8 ms（最大 33 ms）、その内訳は物理のスレッドの起き遅れ（wake）が平均 12.6 ms、step は 9.9 ms。raw（2 回、wake 3.7 ms）や NVENC（3 回、wake 4.7 ms）より起き遅れが大きい。圧縮の CPU 時間（1.4 ms）は x264 より短く、JPEG の圧縮が直接の原因とは言えない。OpenCV の並列のスレッドを 1 本にしても（`cv2.setNumThreads(1)`、2 回）、overrun の数は 19 と 17 で変わらなかった。**原因は分かっていない**。
 - CPU は `/proc` の utime + stime を計時の間だけ取り、壁時計で割った。圧縮しても、ブリッジの CPU は raw より 0.0〜0.3 コア多いだけ。
@@ -510,7 +510,7 @@ docker compose -f docker/compose.ros2-mio.yaml -f docker/compose.ros2-mio.wsl.ya
 - 最後の関節の位置も一致（描画は物理を変えない）。
 - 凍結の確かめ（`tests/test_site_split_render.py`）: vis の後に機械の姿勢を変えて `scene.step()` しても、描いた画像は deferred の同じ刻みと一致する。凍結を外すと違う画像になる（試験が古い描画を見分けられること）。
 
-**計測**: `coaria:ros2-mio` と WSL の GPU のオーバーレイ、物理は CPU、Fast DDS、WSL2、平地、3000 刻み、`--warmup-commands 20`、`--ticks-per-command 2`、ego 640×360 20 Hz、cad_backhoe。各条件 3 回。**1 回ずつ新しいコンテナで、3 回の中で deferred と split を交互に**回した（深度なしと深度ありは見出しが違うので別のセッション。どちらもほかの計測と重ねずに続けて実行）。生データ: [bench/ros2_bridge_genesis_rtf_site_split.csv](bench/ros2_bridge_genesis_rtf_site_split.csv)（深度なし）、[bench/ros2_bridge_genesis_rtf_site_split_depth.csv](bench/ros2_bridge_genesis_rtf_site_split_depth.csv)（`--depth-cameras ego`）。表は `note` が `laneA2b-<運動モデル>-<async|split>-depth<no|yes>-r<回>` の行。`note` の `async` は deferred の行（`--render-mode deferred` と同じ）。`laneA2-…` は別のセッションの行（`splitk2` は読み出しを k+2 にした試し。k はカメラの刻みで、刻みの表は ros2.ja.md §16.7.3）。
+**計測**: `coaria:ros2-mio` と WSL の GPU のオーバーレイ、物理は CPU、Fast DDS、WSL2、平地、3000 刻み、`--warmup-commands 20`、`--ticks-per-command 2`、ego 640×360 20 Hz、cad_backhoe。各条件 3 回。**1 回ずつ新しいコンテナで、3 回の中で deferred と split を交互に**回した（深度なしと深度ありは見出しが違うので別のセッション。どちらもほかの計測と重ねずに続けて実行）。生データ: [bench/ros2_bridge_genesis_rtf_site_split.csv](bench/ros2_bridge_genesis_rtf_site_split.csv)（深度なし）、[bench/ros2_bridge_genesis_rtf_site_split_depth.csv](bench/ros2_bridge_genesis_rtf_site_split_depth.csv)（`--depth-cameras ego`）。表は `note` が `laneA2b-<運動モデル>-<async|split>-depth<no|yes>-r<回>` の行。`note` の `async` は deferred の行（`--render-mode deferred` と同じ）。`laneA2-…` は別のセッションの行（`splitk2` は読み出しを k+2 にした試し。k はカメラの刻みで、刻みの表は ros2_sensors.ja.md §16.7.3）。
 
 ```
 docker compose -f docker/compose.ros2-mio.yaml -f docker/compose.ros2-mio.wsl.yaml run --rm -T \
@@ -589,7 +589,7 @@ docker compose -f docker/compose.ros2-mio.yaml -f docker/compose.ros2-mio.wsl.ya
 | cad_backhoe realtime、ego カメラ（`--render-mode deferred`） | 1.000 | **132〜239** | 刻みの 4〜8 %。画像 19.9 Hz、取得から publish まで p50 約 60 ms |
 
 - 1 スキャン（ホスト CPU）: cad_backhoe で generic16 1.6 ms、generic32 6.1 ms。
-- lockstep のスキャンは物理のスレッドで行う（ros2.ja.md §17.3）。LiDAR なしとの比（3 回、50 Hz の指令、平地、generic16）: cad_backhoe 運動学的な型 **10.7〜10.9**（なし 13.4〜13.8。−20〜−21%）、cad_backhoe 動力学的な型 **3.49〜3.51**（なし 3.81〜3.86。−8〜−9%）。スキャン 1 回は物理のスレッドで 1.5〜2.0 ms。点群は全回 304 枚、落ち 0、tail 0。生データ [bench/ros2_bridge_genesis_rtf_lidar_inline.csv](bench/ros2_bridge_genesis_rtf_lidar_inline.csv)（表は `note` が `branch-` で始まる行）。
+- lockstep のスキャンは物理のスレッドで行う（ros2_sensors.ja.md §17.3）。LiDAR なしとの比（3 回、50 Hz の指令、平地、generic16）: cad_backhoe 運動学的な型 **10.7〜10.9**（なし 13.4〜13.8。−20〜−21%）、cad_backhoe 動力学的な型 **3.49〜3.51**（なし 3.81〜3.86。−8〜−9%）。スキャン 1 回は物理のスレッドで 1.5〜2.0 ms。点群は全回 304 枚、落ち 0、tail 0。生データ [bench/ros2_bridge_genesis_rtf_lidar_inline.csv](bench/ros2_bridge_genesis_rtf_lidar_inline.csv)（表は `note` が `branch-` で始まる行）。
 - **物体（`--lidar-objects all`）**: メッシュでの RTF は、ROS なしの直接経路で [lidar_viz.ja.md](lidar_viz.ja.md) §5.3 に載せた（どれも 1 以上）。ブリッジを通した計測はしていない。
 - 未計測: ブリッジを通した `--lidar-objects all` の RTF、cad_wl の LiDAR ありの RTF、100 Hz の指令、カメラと LiDAR の同時、CycloneDDS、ネイティブの Linux。cad_backhoe・cad_dozer・cad_truck の遅れと lockstep は §16.7。
 

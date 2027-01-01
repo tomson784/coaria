@@ -24,7 +24,7 @@
 - Docker の中で動きます: `scripts/ros2_docker.sh {build,test,bench,shell}`（ROS 2 Jazzy、`docker/Dockerfile.ros2`、ネットワークなし、SIM domain 42）と、`scripts/ros2_docker.sh {build,test,bench,shell}-genesis`（ROS 2 + Genesis、`docker/Dockerfile.ros2-genesis`、docs/ros2.ja.md §12）。
 - ブリッジとノードは SIM 以外の ROS domain を拒否します。
 - `scripts/ros2_docker.sh test` を引数なしで実行すると、設定とブリッジのテストだけを流します。M4 には `tests/test_ros2_tracking.py tests/test_target_tracking.py` を明示して渡してください。
-- POSIX 共有メモリを使う C++ の ROS の前段（実験的、opt-in の `--frontend cpp`。既定は `--frontend python` のまま）: `shm.py`（セグメントの配置）、`shm_host.py`（ROS を使わない物理のホスト）、`ros2/coaria_bridge_cpp`。docs/ros2.ja.md §13。
+- POSIX 共有メモリを使う C++ の ROS の前段（実験的、opt-in の `--frontend cpp`。既定は `--frontend python` のまま）: `shm.py`（セグメントの配置）、`shm_host.py`（ROS を使わない物理のホスト）、`ros2/coaria_bridge_cpp`。docs/ros2_internals.ja.md §13。
 - `machine_io/`（+ `machine_io_demo.py`、`machine_io_eval.py`）: 機械の入出力のプロファイル、アルゴリズム側のノード、サンプルのアルゴリズム（docs/machine_io.ja.md、`scripts/ros2_machine_io.sh`）。
 - `samples/`: SIM ブリッジにつなぐサンプルのノード。`simple_teleop.py` は、標準のメッセージ（`cmd_vel` の Twist、`joint_cmd` の JointState）を、サンプルの関節の変換向けの `MachineCommand` に中継します。`teleop_mapping.py` はその ROS を使わない部分です（docs/ros2.ja.md §19、`scripts/ros2_simple_teleop.sh`）。
 - `ext_topics/`: 任意の拡張。シミュレーターの上で、1 つの外部の ROS 2 のトピックの組を使うためのブリッジ（docs/ext_topics_bridge.ja.md、`scripts/ros2_ext_topics.sh`）。

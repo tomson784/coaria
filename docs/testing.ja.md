@@ -33,7 +33,7 @@
 | Core | `pip install -e '.[dev]'`（Python 3.11 以上） | 標準ライブラリだけで動くテスト。契約、CLI、Mock、スキーマ、文書の確認。CI の `core` ジョブがこの一覧を実行します |
 | GPU なし | `pip install -e '.[dev,test]'`（Python 3.12 以上） | GPU、Genesis、ROS 2 が要らないもの全部（NumPy、trimesh など）。numba は入らないので、numba のテストはスキップされます。CI の `test` ジョブです |
 | シミュレーター | GPU のある `[sim]` 環境（[manual.ja.md](manual.ja.md) §2） | ROS 2 以外の全部。Genesis のバックエンド、描画、センサー、シミュレーターの中の地形と粒 |
-| ROS 2（Docker） | Docker イメージ（[ros2.ja.md](ros2.ja.md) §10） | ROS 2 のブリッジ、ノード、E2E のテスト（下のコマンド） |
+| ROS 2（Docker） | Docker イメージ（[ros2_internals.ja.md](ros2_internals.ja.md) §10） | ROS 2 のブリッジ、ノード、E2E のテスト（下のコマンド） |
 
 シミュレーターの環境では次のように実行します。
 
@@ -55,10 +55,10 @@ ROS 2 のテストはコンテナの中で実行します。引数にテスト�
 | `scripts/ros2_machine_io.sh test` | 機械 I/O | `test_ros2_machine_io_bridge.py`、`test_ros2_machine_io_nodes.py` |
 | `scripts/ros2_machine_io.sh test-genesis` | 機械 I/O | `test_ros2_machine_io_genesis.py` |
 | `scripts/ros2_ext_topics.sh test` | 外部トピックブリッジ | `test_ext_topics_mapping.py`、`test_ros2_ext_topics_bridge.py` |
-| `scripts/ros2_simple_teleop.sh test` | Genesis の ROS 2（`coaria:ros2-genesis`） | `test_simple_teleop_mapping.py`、`test_ros2_simple_teleop.py`（[ros2.ja.md](ros2.ja.md) §19.4） |
+| `scripts/ros2_simple_teleop.sh test` | Genesis の ROS 2（`coaria:ros2-genesis`） | `test_simple_teleop_mapping.py`、`test_ros2_simple_teleop.py`（[ros2_internals.ja.md](ros2_internals.ja.md) §19.4） |
 
 - 機械 I/O のイメージ（`coaria:ros2-mio`）には、Genesis、`coaria_msgs`、`coaria_io_msgs` が入っています。ROS 2 のテストのほとんどは、ここで `scripts/ros2_machine_io.sh test-genesis <ファイル>` として実行します。Genesis のイメージ（`coaria:ros2-genesis`）には `coaria_io_msgs` が無いので、センサー、LiDAR、機械 I/O のテストはスキップされます。
-- カメラ転送のテストには、イメージ `coaria:ros2-camcomp` が要ります（[ros2.ja.md](ros2.ja.md) §15.8）。`docker compose -f docker/compose.ros2-mio.yaml -f docker/compose.ros2-camcomp.yaml run --rm mio python3 -m pytest -q tests/test_ros2_camera_transport.py` で実行します。
+- カメラ転送のテストには、イメージ `coaria:ros2-camcomp` が要ります（[ros2_sensors.ja.md](ros2_sensors.ja.md) §15.8）。`docker compose -f docker/compose.ros2-mio.yaml -f docker/compose.ros2-camcomp.yaml run --rm mio python3 -m pytest -q tests/test_ros2_camera_transport.py` で実行します。
 - （任意の拡張）外部トピックブリッジのテストにはそのメッセージのパッケージが要り、`scripts/ros2_ext_topics.sh test` だけで実行します。ほかのイメージに渡さないでください。そこではモジュール単位のスキップが、セッション全体をスキップさせます（`tests/conftest.py` を参照）。
 
 ## 3. テストがスキップされるとき
@@ -111,7 +111,7 @@ ROS 2 のテストはコンテナの中で実行します。引数にテスト�
 | 動画集 | `python scripts/make_gallery.py --check` | 動画集のページが設定と一致すること |
 | 機械パッケージ | `python -m coaria.machines.check <パッケージ> [--run N]` | パッケージが読み込めること、関節と符号、`--run` を付けると短い実行（[extending/tutorial_own_machine.ja.md](extending/tutorial_own_machine.ja.md)） |
 | 動きの記録（開発用） | `scripts/dev_golden.py capture --label <名前>`、`scripts/dev_golden.py diff <a> <b>` | リファクタリングの前と後で比べます。短い決まった実行（CPU、固定の種、LiDAR の点群は記録しない）を制御の 1 ステップごとに記録し、項目ごとに比べます（違いがあると `diff` は 1 で終わります） |
-| ROS 2 の出力の記録（開発用） | `scripts/dev_ros2_wire.py capture --label <名前>`、`scripts/dev_ros2_wire.py diff <a> <b>` | ROS 2 ブリッジのリファクタリングの前と後で比べます。短い実行で送ったトピック、サービス、QoS、lockstep のメッセージを記録し、比べます（違いがあると `diff` は 1 で終わります）。`coaria_io_msgs` の入ったコンテナで動かします（[ros2.ja.md](ros2.ja.md) §15.8） |
+| ROS 2 の出力の記録（開発用） | `scripts/dev_ros2_wire.py capture --label <名前>`、`scripts/dev_ros2_wire.py diff <a> <b>` | ROS 2 ブリッジのリファクタリングの前と後で比べます。短い実行で送ったトピック、サービス、QoS、lockstep のメッセージを記録し、比べます（違いがあると `diff` は 1 で終わります）。`coaria_io_msgs` の入ったコンテナで動かします（[ros2_sensors.ja.md](ros2_sensors.ja.md) §15.8） |
 | デモの実行 | `scripts/demo_checks.py`（`scripts/demos.py` から呼ばれます） | 録画したデモの、荷こぼれ、作業具をすり抜けた粒、体積台帳。結果は NG か 注意（見て確かめる）です |
 
 ## 7. 結果

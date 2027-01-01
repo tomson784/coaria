@@ -1,5 +1,5 @@
-"""Timing measurement of the realtime bridge loop and the RTF bench columns (docs/ros2.md
-§16.7.2, ROS-free and Genesis-free: fake clocks and timers)."""
+"""Timing measurement of the realtime bridge loop and the RTF bench columns
+(docs/ros2_internals.md §16.7.2, ROS-free and Genesis-free: fake clocks and timers)."""
 from __future__ import annotations
 
 import csv

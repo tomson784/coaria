@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Camera transports of the ROS 2 SIM bridge: size, encode time, quality, latency, loss
-(docs/ros2.md §15.8). Measurement only. Simulation only, SIM ROS
+(docs/ros2_sensors.md §15.8). Measurement only. Simulation only, SIM ROS
 domain only.
 
 Run inside coaria:ros2-camcomp with the WSL GPU overlay (Mesa D3D12 rendering, NVENC):

@@ -10,7 +10,7 @@ ARG DEBIAN_FRONTEND=noninteractive
 # venv support, pytest (apt 7.4.4: the ROS launch_testing pytest plugins are built for it),
 # CycloneDDS, and the headless OpenGL libraries Genesis loads at import (same set as
 # docker/Dockerfile). No NVIDIA library: physics runs on the CPU in this image.
-# The packages named here are pinned to the versions of the image recorded in docs/ros2.md §12.2
+# The packages named here are pinned to the versions of the image recorded in docs/ros2_internals.md §12.2
 # (2026-12-07): when the Ubuntu / ROS repositories drop a version the build fails instead of
 # silently changing (e.g. CycloneDDS, or the pytest the launch_testing workaround depends on).
 # Their dependencies are not pinned (no snapshot repositories); the full list of installed

@@ -16,7 +16,7 @@ encoding + "; jpeg compressed " + bgr8 for colour input; zstd_image_transport 4.
 actually compresses with gzip, see `ZstdEncoder`; ffmpeg_encoder_decoder 3.0.x:
 "codec;av_source_pixel_format;cv_bridge_target_format;ros_encoding"), so that
 ``ros2 run image_transport republish`` and the plugins' subscribers decode them (checked in
-Docker, docs/ros2.md §15.8).
+Docker, docs/ros2_sensors.md §15.8).
 
 Libraries are imported lazily (OpenCV for jpeg/png, zlib for zstd, PyAV for h264/hevc);
 nothing here imports ROS. An encoder is used by one thread at a time (the bridge's executor
@@ -195,7 +195,7 @@ def parse_zstd(data: bytes) -> tuple[int, int, int, str, bytes]:
 class ZstdEncoder:
     """Lossless "zstd" transport, byte-compatible with zstd_image_transport 4.0.7 (Jazzy).
 
-    Measured 2026-12-16 (docs/ros2.md §15.8): despite its name, that plugin's publisher writes a
+    Measured 2026-12-16 (docs/ros2_sensors.md §15.8): despite its name, that plugin's publisher writes a
     GZIP stream (magic 1f 8b; its zlib_cpp wrapper) after the 17-byte header, and its subscriber
     inflates it; a real zstd frame (28 b5 2f fd) is republished as an empty image. So this
     encoder writes gzip (Python's zlib, stdlib) in the same layout. `level`: zlib 1-9."""

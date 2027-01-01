@@ -316,5 +316,5 @@ cad_backhoe（ショベル）、cad_wl（ホイールローダー）、ダンプ
 - [interface_contract.ja.md](interface_contract.ja.md#観測の値の出どころ暫定): 観測の値の出どころ（理想の値か計測した値か）
 - [machine_io.ja.md](machine_io.ja.md): センサーセットと機械の入出力の契約
 - [ext_topics_bridge.ja.md](ext_topics_bridge.ja.md): 外部トピックブリッジ
-- [lidar_viz.ja.md](lidar_viz.ja.md)、[ros2.ja.md §17](ros2.ja.md#17-lidar-とcad_backhoecad_dozercad_truck-のセンサー): LiDAR
+- [lidar_viz.ja.md](lidar_viz.ja.md)、[ros2_sensors.ja.md §17](ros2_sensors.ja.md#17-lidar-とcad_backhoecad_dozercad_truck-のセンサー): LiDAR
 - [rtf_matrix.ja.md](rtf_matrix.ja.md): 条件ごとの RTF

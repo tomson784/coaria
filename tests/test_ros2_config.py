@@ -58,7 +58,7 @@ def test_config():
     assert BridgeConfig(machine="wl0").topic("command") == "/wl0/command"
     assert BridgeConfig().lockstep_prepare  # default on
     assert not config_from_mapping({"lockstep_prepare": "false"}).lockstep_prepare
-    assert not BridgeConfig().tick_profile  # measurement only, opt-in (docs/ros2.md §16.7.2)
+    assert not BridgeConfig().tick_profile  # measurement only, opt-in (docs/ros2_internals.md §16.7.2)
     assert config_from_mapping({"tick_profile": "true"}).tick_profile
     assert config_from_mapping({"tick_profile": True}).tick_profile
     for bad in ({"tick_ns": "0"}, {"machine": "a/b"}, {"foo": 1},

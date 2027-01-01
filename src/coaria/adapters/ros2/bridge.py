@@ -405,7 +405,7 @@ class SimBridge(BridgeHost):
         # evaluation truth: small FIFO (each sample carries its own stamp)
         self._gt_queue: deque[object] = deque(maxlen=EVAL_GT_QUEUE_MAX)
         self._io: _IoPublishers | None = None
-        # measurement only, opt-in (`tick_profile`, docs/ros2.md §16.7.2): per-tick lateness /
+        # measurement only, opt-in (`tick_profile`, docs/ros2_internals.md §16.7.2): per-tick lateness /
         # parts of the realtime loop and the backend's own timers (vis, render, read-back, ...)
         self._timing = backend_timing(self.inner) if cfg.tick_profile else None
         if cfg.tick_profile and not lockstep:
@@ -720,7 +720,7 @@ class SimBridge(BridgeHost):
 
     def tick_profile_stats(self) -> dict:
         """Measurement only, opt-in (`BridgeConfig.tick_profile`, `--tick-profile`; {} when
-        off; docs/ros2.md §16.7.2). The backend's cumulative timers as mean ms
+        off; docs/ros2_internals.md §16.7.2). The backend's cumulative timers as mean ms
         per tick over the bridge's life (`backend_<timer>_ms_per_tick`; site machines: machine,
         terrain, physics, vis, render_draw, readback, ...; {} for a backend without timers) and,
         in realtime, the per-tick lateness (`late_ms_p50/p99/max`: end of the tick - its
@@ -1230,7 +1230,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--tick-profile", action="store_true",
                    help="measurement only (off by default): backend timers per tick in "
                         "bridge_status and a tick_profile line at stop; realtime also the "
-                        "per-tick lateness and its parts (docs/ros2.md 16.7.2)")
+                        "per-tick lateness and its parts (docs/ros2_internals.md 16.7.2)")
     p.add_argument("--topic-map", default="",
                    help="opt-in: remap table id (configs/machine_io/remaps, e.g. "
                         "wl_example_names, needs --machine wl) or YAML path: rename topics to "

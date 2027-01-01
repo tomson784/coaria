@@ -1041,7 +1041,7 @@ int main(int argc, char ** argv)
   std::signal(SIGINT, SIG_IGN);  // the host stops this process (b"Q" or end of file)
   if (a.host_pid > 0) {
     // also stop when the host dies without closing the sockets cleanly (SIGKILL). The signal
-    // follows the host thread that started this process (ShmHost.start), see docs/ros2.md §13.8.
+    // follows the host thread that started this process (ShmHost.start), see docs/ros2_internals.md §13.8.
     if (prctl(PR_SET_PDEATHSIG, SIGTERM) != 0 || getppid() != a.host_pid) {
       std::fprintf(stderr, "coaria_bridge_cpp: physics host %ld is gone\n", a.host_pid);
       return 1;

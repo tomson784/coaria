@@ -26,7 +26,7 @@ COARIA の文書は英語と日本語の両方があります。英語版が `fo
 - **デモを動かす**: [../README.ja.md](../README.ja.md#クイックスタート) の Quick start → [manual.ja.md](manual.ja.md) の §2（環境とインストール）・§4（シナリオとスクリプト）・§5（カメラと描画）・§9（出力ファイルと見方）→ [demo_videos.ja.md](demo_videos.ja.md) → [terrain_materials.ja.md](terrain_materials.ja.md)
 - **運動学的な型と動力学的な型のどちらを使うか決める**: [dynamics_scope.ja.md](dynamics_scope.ja.md) → [contacts.ja.md](contacts.ja.md)
 - **地形やバックエンドを拡張する**: [architecture.ja.md](architecture.ja.md) → [interface_contract.ja.md](interface_contract.ja.md) → [algorithms.ja.md](algorithms.ja.md) → [extending/README.ja.md](extending/README.ja.md)
-- **ROS 2 でつなぐ**: [interface_contract.ja.md](interface_contract.ja.md) → [machine_io.ja.md](machine_io.ja.md) → [ros2.ja.md](ros2.ja.md)（最初のクイックスタートのあと、§1〜§3 を読む。§12 以降は機能ごとの説明。§19 は標準メッセージのトピックで機械を動かす）
+- **ROS 2 でつなぐ**: [interface_contract.ja.md](interface_contract.ja.md) → [machine_io.ja.md](machine_io.ja.md) → [ros2.ja.md](ros2.ja.md)（最初のクイックスタートのあと、§1〜§3 と、realtime / lockstep の §6 を読む。§12 以降は機能ごとの説明。§19 は標準メッセージのトピックで機械を動かす）。画像、深度、LiDAR を使うなら [ros2_sensors.ja.md](ros2_sensors.ja.md)
 - **自分の機械を入れる**: [extending/tutorial_own_machine.ja.md](extending/tutorial_own_machine.ja.md)（機械パッケージ。サンプルは `examples/machine_package`）→ [extending/machine_package_format.ja.md](extending/machine_package_format.ja.md)
 - **自分の機械の制御の入出力を書く**: [interface_contract.ja.md](interface_contract.ja.md) → [extending/control_io.ja.md](extending/control_io.ja.md) → [ros2.ja.md](ros2.ja.md) の §16 → [machine_io.ja.md](machine_io.ja.md)
 
@@ -36,6 +36,8 @@ COARIA の文書は英語と日本語の両方があります。英語版が `fo
 |---|---|
 | [manual.ja.md](manual.ja.md) | マニュアル。デモの動かし方と結果の見方（スクリーンショット付き）、環境構築、全オプション、Python API、出力、レイトレーサの導入 |
 | [ros2.ja.md](ros2.ja.md) | ROS 2 アダプタの使い方 |
+| [ros2_sensors.ja.md](ros2_sensors.ja.md) | ROS 2 のカメラの画像、深度画像、LiDAR の点群の出し方 |
+| [ros2_internals.ja.md](ros2_internals.ja.md) | ROS 2 ブリッジの内部の仕組み、C++ の前段、テストの内容（直す人、調べる人向け） |
 | [ext_topics_bridge.ja.md](ext_topics_bridge.ja.md) | 任意の拡張: 1 つの外部のトピックの組のための外部トピックブリッジ（SIM 専用）とサンプル、E2E の結果 |
 | [machine_io.ja.md](machine_io.ja.md) | 機械の入出力の契約（RAW の指令とセンサーセット、低レベル制御器（controller）、サンプル、暫定） |
 | [lidar_viz.ja.md](lidar_viz.ja.md) | LiDAR 点群の可視化（当たった物体ごとの色分け、単体の機械と積込み、自機による遮蔽などの所見、メッシュへの当て方とスキャン時間） |
@@ -81,7 +83,7 @@ COARIA の文書は英語と日本語の両方があります。英語版が `fo
 |---|---|
 | [realtime_performance.ja.md](realtime_performance.ja.md) | リアルタイム性の考え方。判定の基準、測り方、描画の方式、用途ごとの設定（数値は持たない） |
 | [rtf_matrix.ja.md](rtf_matrix.ja.md) | 条件の組み合わせ（カメラ・解像度・同期 / 非同期・描画の品質・場面）と手法（運動モデル・プール・土質・セル・MPM・バックエンド・numba）の組み合わせごとの RTF の一覧と、ROS 2 ブリッジの今の値（§9） |
-| [ros2_measurements.ja.md](ros2_measurements.ja.md) | ROS 2 ブリッジの遅れと RTF の計測の記録（条件、コマンド、表）。節の番号は ros2.ja.md と同じ |
+| [ros2_measurements.ja.md](ros2_measurements.ja.md) | ROS 2 ブリッジの遅れと RTF の計測の記録（条件、コマンド、表）。節の番号は ros2.ja.md、ros2_sensors.ja.md、ros2_internals.ja.md と共通 |
 | [demo_videos.ja.md](demo_videos.ja.md) | デモ動画の撮影計画（マニフェスト）。何を撮るか・いつ撮り直すか（動画は git に入れない） |
 | [bench/](bench/) | ベンチマークの生の表（CSV）。計測の方針は [../benchmarks/README.ja.md](../benchmarks/README.ja.md) |
 | [media/gallery/README.ja.md](media/gallery/README.ja.md) | 動画集の GIF を置く場所 |

@@ -601,7 +601,7 @@ flowchart TD
 - 失敗: 指令の適用の `ValueError` / `RuntimeError` は拒否として数えます。それ以外の例外（物理のスレッド、`step`、executor）は、ログに出し、`bridge_status` を ERROR にし、物理を止めます。黙って止まりません。
 - Docker の中で動かします。
   - `coaria:ros2-jazzy`（`docker/Dockerfile.ros2`）: ROS 2 だけ。Mock を載せます。
-  - `coaria:ros2-genesis`（`docker/Dockerfile.ros2-genesis`）: ROS 2 と Genesis（CPU）。同じ `ros:jazzy-ros-base` の上に、NumPy 2.5.5 の venv を `--system-site-packages` で重ねます。ROS のメッセージは apt のもの（NumPy 1.26 でビルド）をそのまま使います。理由は [ros2.ja.md §12.2](ros2.ja.md#122-イメージ-coariaros2-genesis) にあります。
+  - `coaria:ros2-genesis`（`docker/Dockerfile.ros2-genesis`）: ROS 2 と Genesis（CPU）。同じ `ros:jazzy-ros-base` の上に、NumPy 2.5.5 の venv を `--system-site-packages` で重ねます。ROS のメッセージは apt のもの（NumPy 1.26 でビルド）をそのまま使います。理由は [ros2_internals.ja.md §12.2](ros2_internals.ja.md#122-イメージ-coariaros2-genesis) にあります。
 - 使い方は [ros2.ja.md](ros2.ja.md)、計測は [ros2_measurements.ja.md](ros2_measurements.ja.md) にあります。
 
 ```mermaid

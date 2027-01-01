@@ -4,7 +4,7 @@ English | [日本語](lidar_viz.ja.md)
 
 This document summarizes the tools for checking, with videos and still images, how the roof-mounted 3D LiDAR (COARIA's ray caster) captures the machine models, dump trucks, payload and terrain, and the results. The LiDAR sees machines and trucks as the same display (visual) triangle meshes as rendering (§5).
 
-- For how the point cloud itself is made (terrain height field, the outer plane, `lidar_objects`), see [ros2.md §17.3](ros2.md#173-when-and-where-to-fire) and §5.
+- For how the point cloud itself is made (terrain height field, the outer plane, `lidar_objects`), see [ros2_sensors.md §17.3](ros2_sensors.md#173-when-and-where-to-fire) and §5.
 - The hit labels used here and the world-frame poses used for drawing are **ground truth for rendering and tests**, and are put neither into observations nor into policy inputs. The published point cloud (`SensorFrame`, ROS 2 PointCloud2) does not change with or without labels (identical bit for bit; tested).
 
 ## Contents

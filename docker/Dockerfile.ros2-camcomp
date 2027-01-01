@@ -1,4 +1,4 @@
-# COARIA camera transport image (docs/ros2.md §15.x). Simulation
+# COARIA camera transport image (docs/ros2_sensors.md §15). Simulation
 # only. Base: coaria:ros2-mio (ROS 2 Jazzy, coaria_msgs, coaria_io_msgs, Genesis on the CPU,
 # PyAV 19.0.2 and opencv-python 5.1.0.95 with libjpeg-turbo in /opt/venv), used as built
 # locally and NOT rebuilt here. Adds only apt packages, pinned:
