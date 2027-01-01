@@ -4,7 +4,7 @@
 # wheel loader's "region". Patches (genesis_fleet.default_region_patch): loader = the dig face on
 # its three dig lines, backhoe = the drag of its dig cycle, each cut back to half the budget.
 # budget 65536 = 8.2 m3 as 0.05 m particles (4.1 m3 per patch). The truck beds stay heightfield
-# loads. Not measured before the first demo run.
+# loads. Measured values: docs/granular_entities.md §9.2, docs/rtf_matrix.md §4.6.
 #   scripts/run_fleet.py --models cad --device gpu --granular-config configs/granular/fleet_region.yaml
 solver: mpm
 psize: 0.05

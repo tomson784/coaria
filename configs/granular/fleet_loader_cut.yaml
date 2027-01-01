@@ -2,7 +2,7 @@
 # bucket cuts becomes MPM particles, they turn into the heightfield payload when it backs out);
 # the backhoe stays T0, the truck beds stay heightfield loads. (EXPERIMENTAL)
 #   scripts/run_fleet.py --models cad --device gpu --granular-config configs/granular/fleet_loader_cut.yaml
-# Both machines on "cut" works on grid 10 but see docs/granular_entities.md §7 (proxy drift).
+# "cut" for both machines also works: docs/granular_entities.md §7.4.
 solver: mpm
 psize: 0.05
 grid_density: 10

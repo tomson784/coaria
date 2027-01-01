@@ -4,7 +4,7 @@
 # MPM particles. The cad_backhoe bucket (0.36 m wide) holds 3 particles across at this size, the
 # minimum a particle tool needs (genesis_granular.MIN_TOOL_PARTICLES). grid_density 5 = 0.5 / psize
 # (two particles per cell across, as 0.05 m at 10); budget 4096 = the bulk volume of 32768 x
-# 0.05 m particles (4.1 m3). Not measured before the first demo runs.
+# 0.05 m particles (4.1 m3). Measured values: docs/rtf_matrix.md §4.6.
 #   scripts/run_dig.py  --device gpu --granular-scene small_pile --granular-config configs/granular/coarse_0.1.yaml
 #   scripts/run_site.py --device gpu --machine cad_backhoe --granular-scene small_pile --granular-config configs/granular/coarse_0.1.yaml
 solver: mpm
