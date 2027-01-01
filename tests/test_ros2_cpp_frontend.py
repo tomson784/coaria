@@ -299,16 +299,21 @@ def test_realtime_rejects_bad_commands(realtime):
 
 
 def test_realtime_latest_wins_counts_overwritten(realtime):
-    """Commands published faster than the 100 Hz physics: the ones never taken are counted."""
+    """Commands published faster than the 100 Hz physics: the ones never taken are counted.
+
+    The topic keeps the last 10 (realtime: latest wins), so DDS itself may drop some of a burst
+    before the front-end: only the last command is sure to arrive, and the counts are checked
+    against the commands that arrived."""
     h, cl = realtime
     fb = cl.wait(lambda f: True)
     n = 200
     for k in range(n):
         cl.pub.publish(cl.command(k, fb=fb, accelerator=0.1))
-    f = cl.wait(lambda f: f.last_sequence == n - 1 and f.commands_received == n)
+    f = cl.wait(lambda f: f.last_sequence == n - 1)
     assert f.commands_rejected == 0
     assert f.commands_overwritten > 0
-    assert h.received + f.commands_overwritten == n  # every command either taken or counted
+    assert f.commands_received <= n
+    assert h.received + f.commands_overwritten == f.commands_received  # each taken or counted
 
 
 # ------------------------------------------------------------------ lockstep

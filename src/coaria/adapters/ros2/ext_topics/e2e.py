@@ -440,6 +440,7 @@ def run_scenario(setup: MachineSetup, scenario: str, rec: Recorder, *,
     res = Result(m, scenario, mode)
     rec.clear()
     time.sleep(0.3)  # some state before the start
+    rec.wait_for_states()  # clear() emptied the record: a busy computer may need longer
     if scenario == "expiry":
         return run_expiry(setup, rec, res)
     if scenario == "path":

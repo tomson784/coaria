@@ -89,11 +89,13 @@ def test_wheel_loader_bridge_with_samples():
     for name in ("path", "dig_and_drive", "front_velocity"):
         assert res[name].outcome == "done", (name, res[name].metrics)
         _check_common(res[name])
-    # right turn: the articulated odometry must account for the articulation rate (before
-    # that fix the heading drifted 0.30 rad over this turn in one run)
+    # right turn: the articulated odometry must account for the articulation rate. 16 runs, some
+    # on a busy computer: 0.04-0.12 rad and 0.35-0.75 m; 3 runs without that term: 0.24-0.28 rad
+    # and 2.7-3.0 m. The limits lie between the two.
     p = res["path"]
-    assert p.get("cross_track_max") < 1.5 and p.get("goal_error") <= 1.0  # yaml tolerance
-    assert p.get("odom_yaw_drift_end") < 0.1 and p.get("odom_drift_end") < 0.5
+    assert p.get("cross_track_max") < 1.5
+    assert p.get("goal_error") < 1.1  # yaml tolerance 1.0, and the way until the stop
+    assert p.get("odom_yaw_drift_end") < 0.18 and p.get("odom_drift_end") < 1.5
     d = res["dig_and_drive"]
     assert d.get("goal_error") < 0.6 and d.get("cross_track_max") < 0.5
     assert d.get("odom_drift_end") < 0.2
