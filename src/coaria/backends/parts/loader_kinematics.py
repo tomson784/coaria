@@ -272,7 +272,7 @@ POOL_JUMP_SPEED = 4.0
 def carry_grains(solver, pool, geom: BucketGeometry, T_a: np.ndarray, T_b: np.ndarray) -> int:
     """Move the active grains of `pool` (links of the rigid `solver`) that are inside the bucket `geom` at pose T_a rigidly to
     T_b (positions only, velocities kept); returns how many. For a kinematic tool pose jump
-    of a scene (`pool_scene.drive_proxies`)."""
+    of a scene (`pool_scene.drive_proxy`)."""
     idx = np.flatnonzero(pool.active)
     if not len(idx):
         return 0

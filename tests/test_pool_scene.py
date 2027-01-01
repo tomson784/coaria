@@ -158,15 +158,6 @@ def test_without_carry_every_motion_is_driven():
     assert px.log[0][0] is a and px.log[0][1] is b
 
 
-def test_only_the_tool_that_jumped_carries():
-    pxs = {"x": _Proxy(), "y": _Proxy()}
-    prev, now = {"x": _T(), "y": _T()}, {"x": _T(0.01), "y": _T(0.5)}
-    got = []
-    PS.drive_proxies(pxs, prev, now, 0.01, jump_speed=4.0, carry=lambda *a: got.append(a))
-    assert got == [("y", prev["y"], now["y"])]
-    assert pxs["x"].log[0][0] is prev["x"] and pxs["y"].log[0][0] is now["y"]
-
-
 def test_tracking_errors_the_largest_and_the_first_large_ones():
     pxs = {"x": _Proxy(errors=[(0.05, 1.0)] + [(0.0612345, 2.34567)] * 30),
            "y": _Proxy(errors=[(0.01, 0.0)] * 31)}
@@ -283,12 +274,14 @@ def test_sinks_of_a_scene_follow_the_machine_at_work(monkeypatch):
         if m.kind in ("excavator", "wheel_loader"):
             assert t.cut_sink(0.4, geom, pose) == 0.1 and g.spill(0.3, geom, pose) == 0.15
             (dv, v), (out, w) = pool.cuts.pop(), pool.spills.pop()
-            assert (dv, out) == (0.4, 0.3) and np.all(v == 0) and np.all(w == 0)  # a pose jump
+            # the pose of the kinematic wheel loader jumps, a fast excavator swings
+            want = 0 * FAST if m.kind == "wheel_loader" else FAST
+            assert (dv, out) == (0.4, 0.3) and np.all(v == want) and np.all(w == want)
         else:
             assert g.spill(0.3, geom, pose) == 0.0 and pool.spills == []
             if m.kind == "dozer":
                 dv, v = t.cut_sink(0.4, geom, pose)
-                assert dv == 0.4 and np.all(v == 0)
+                assert dv == 0.4 and np.all(v == FAST)
             else:
                 assert t.cut_sink is None
     g.source(None)  # between the tools
@@ -341,6 +334,27 @@ def test_a_scene_drives_its_proxies_and_carries_the_grains_over_a_jump():
     np.testing.assert_allclose(moved[:2], [[0, 0, 0.13]] * 2, atol=1e-12)
     assert np.all(moved[2:] == 0)  # outside, and parked
     assert (g.log["tool_jumps"], g.log["carried"]) == (1, 2)
+
+
+def test_a_fast_swing_is_driven_and_carries_nothing():
+    """The bucket of a 20 t excavator swings at 6 m/s: its proxy pushes the grains it holds."""
+    m = _member("digger", "excavator")
+    pool = _Pool(pos=[_inside(m.unit.tool_geometry)])
+    g = _grains(m, pool=pool)
+    a, before = m.T, pool.pos.copy()
+    m.T = _T(0.0, 0.06)
+    g.before_step()
+    assert pool.log[0][0] is a and pool.log[0][1] is m.T
+    assert np.all(pool.pos == before) and g.log["tool_jumps"] == g.log["carried"] == 0
+
+
+def test_a_simulated_wheel_loader_has_no_pose_jump():
+    pool = _Pool()
+    m = _member("loader", "wheel_loader", dynamic=True)
+    g = _grains(m, pool=pool)
+    g.source(m)
+    g.terrain.cut_sink(0.4, m.unit.tool_geometry, BucketPose(np.zeros(3), np.eye(3), FAST))
+    assert np.all(pool.cuts.pop()[1] == FAST)
 
 
 @pytest.mark.parametrize("grains, patch", [(True, False), (False, True), (False, False)])
