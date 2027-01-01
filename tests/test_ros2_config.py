@@ -582,9 +582,10 @@ def test_bridge_config_motion_for_every_machine():
     # the new key keeps the refusal of kinematic (above)
     for name, v in (("site_motion", "kinematic"), ("site_motion", "dynamic"),
                     ("site_dynamics", "physical"), ("site_dynamics", "kinematic")):
-        with pytest.warns(DeprecationWarning, match=f"'{name}' is deprecated, use 'motion'"), \
-                pytest.warns(UserWarning, match=f"{name} is ignored for the wheel loader"):
+        with pytest.warns(UserWarning, match=f"{name} is ignored for the wheel loader") as rec:
             wl = BridgeConfig(backend="genesis", model="cad_wl", **{name: v})
+        assert any(w.category is DeprecationWarning
+                   and f"'{name}' is deprecated, use 'motion'" in str(w.message) for w in rec)
         assert wl.motion is None
     # `model` given by position: a site machine keeps the old key's value
     from coaria.adapters.ros2.config import BridgeMode
@@ -646,10 +647,11 @@ def test_make_backend_motion_reaches_the_site_machine(monkeypatch):
 
     monkeypatch.setattr(backend_mod, "resolve_motion", stop)
     for name, v in (("site_motion", "kinematic"), ("site_dynamics", "physical")):
-        with pytest.warns(DeprecationWarning, match=f"'{name}' is deprecated"), \
-                pytest.warns(UserWarning, match=f"{name} is ignored for the wheel loader"), \
+        with pytest.warns(UserWarning, match=f"{name} is ignored for the wheel loader") as rec, \
                 pytest.raises(Stop):
             make_backend("genesis", 10_000_000, model="cad_wl", **{name: v})
+        assert any(w.category is DeprecationWarning
+                   and f"'{name}' is deprecated" in str(w.message) for w in rec)
     assert got == [None, None]
 
 

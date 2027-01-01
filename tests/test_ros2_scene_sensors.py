@@ -6,28 +6,31 @@ from pathlib import Path
 
 import pytest
 
+# Skip by marker, not by a module-level pytest.skip (see tests/test_ros2_genesis.py).
 try:
+    import numpy as np
+    import trimesh  # noqa: F401
+    import yaml  # noqa: F401
     from coaria_io_msgs.msg import MachineIoInfo, SensorFrameInfo, SensorSync
     from coaria_msgs.srv import SceneReset, SceneStep  # noqa: F401 - the bridge needs both
+    from sensor_msgs.msg import CameraInfo, Image, Imu, PointCloud2
+    from test_ros2_scene_bridge import Client, sim_domain, until  # noqa: F401 - a fixture
+    from tf2_msgs.msg import TFMessage
+
+    from coaria.adapters.ros2.bridge import CAMERA_RT_QOS, INFO_QOS, SENSOR_QOS, SYNC_QOS
+    from coaria.adapters.ros2.config import BridgeMode
+    from coaria.adapters.ros2.scene_bridge import SceneBridge
+    from coaria.adapters.ros2.scene_config import SceneBridgeConfig
+    from coaria.adapters.ros2.sensor_convert import image_array, pointcloud2_points
+    from coaria.backends.machine_scene import MachineEntry, MachineScene, MachineSceneConfig
+    from coaria.robots.cad_models import CAD_MODELS
+    MISSING = ""
 except ImportError as e:
-    pytest.skip(f"ROS 2 (rclpy + coaria_msgs + coaria_io_msgs) not available: {e}",
-                allow_module_level=True)
-np = pytest.importorskip("numpy")
-pytest.importorskip("trimesh")
-pytest.importorskip("yaml")
+    MISSING = str(e)
+    Client = object  # Receiver is defined, not used
 
-from sensor_msgs.msg import CameraInfo, Image, Imu, PointCloud2
-from test_ros2_scene_bridge import Client, sim_domain, until  # noqa: F401 - a fixture
-from tf2_msgs.msg import TFMessage
-
-from coaria.adapters.ros2.bridge import CAMERA_RT_QOS, INFO_QOS, SENSOR_QOS, SYNC_QOS
-from coaria.adapters.ros2.config import BridgeMode
-from coaria.adapters.ros2.scene_bridge import SceneBridge
-from coaria.adapters.ros2.scene_config import SceneBridgeConfig
-from coaria.adapters.ros2.sensor_convert import image_array, pointcloud2_points
-from coaria.backends.machine_scene import MachineEntry, MachineScene, MachineSceneConfig
-from coaria.robots.cad_models import CAD_MODELS
-
+pytestmark = pytest.mark.skipif(bool(MISSING), reason="ROS 2 (rclpy + coaria_msgs + "
+                                f"coaria_io_msgs) not available: {MISSING}")
 SUITE = "cad_backhoe_basic"
 CAMERAS = {"cameras": ("ego_c",), "camera_res": (96, 64), "all_images": True, "scenery": False}
 
@@ -58,14 +61,15 @@ class Receiver(Client):
         time.sleep(0.3)  # matched on both sides
 
 
-TOPICS = {"/a/sensors/imu/imu_upper": (Imu, SENSOR_QOS),
-          "/b/sensors/imu/imu_upper": (Imu, SENSOR_QOS),
-          "/a/sensors/lidar/roof": (PointCloud2, SENSOR_QOS),
-          "/c/sensors/lidar/rear": (PointCloud2, SENSOR_QOS),
-          "/a/sensors/lidar/roof/frame_info": (SensorFrameInfo, SENSOR_QOS),
-          "/a/machine_io/sensor_sync": (SensorSync, SYNC_QOS),
-          "/c/sensors/sync": (SensorSync, SYNC_QOS),
-          "/b/machine_io/info": (MachineIoInfo, INFO_QOS), "/tf_static": (TFMessage, INFO_QOS)}
+TOPICS = {} if MISSING else {
+    "/a/sensors/imu/imu_upper": (Imu, SENSOR_QOS),
+    "/b/sensors/imu/imu_upper": (Imu, SENSOR_QOS),
+    "/a/sensors/lidar/roof": (PointCloud2, SENSOR_QOS),
+    "/c/sensors/lidar/rear": (PointCloud2, SENSOR_QOS),
+    "/a/sensors/lidar/roof/frame_info": (SensorFrameInfo, SENSOR_QOS),
+    "/a/machine_io/sensor_sync": (SensorSync, SYNC_QOS),
+    "/c/sensors/sync": (SensorSync, SYNC_QOS),
+    "/b/machine_io/info": (MachineIoInfo, INFO_QOS), "/tf_static": (TFMessage, INFO_QOS)}
 
 
 def test_lockstep_delivers_every_frame_of_every_machine(tmp_path):
