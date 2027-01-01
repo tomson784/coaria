@@ -18,6 +18,7 @@ env -u PYTHONPATH PYTHONPATH=src python scripts/docs_figures/<スクリプト>.p
 <!-- toc:start -->
 - [一覧](#一覧)
 - [名前の一覧](#名前の一覧)
+- [terrain_materials の図](#terrain_materials-の図)
 - [1回の実行かどうか](#1回の実行かどうか)
 - [注意](#注意)
 <!-- toc:end -->
@@ -32,7 +33,7 @@ env -u PYTHONPATH PYTHONPATH=src python scripts/docs_figures/<スクリプト>.p
 | `demo_motion.py` | `docs/images/demo_motion/` の `dig_phases_mock.png`、`truck_loading_path.png`、`backhoe_phases.png`、`dozer_push.png`（demo_motion.md） | CPU（運動学の計算だけ。Genesis のシーンを作らない） | 約 16 s |
 | `extending.py` | `docs/images/extending/` の `materials_effect.png`、`terrain_calls_hooks.png`、`two_layer_commands.png`（extending/） | CPU | 約 2.6 s |
 | `terrain_materials.py` | `docs/images/terrain_materials/*.png`（terrain_materials.md） | CPU（Genesis を読み込まない） | 約 10.6 s |
-| `terrain_materials_shots.py` | `docs/images/terrain_materials/*.jpg`（terrain_materials.md） | GPU（Genesis 1.5、ラスタライザ、1 本ずつ） | 未計測 |
+| `terrain_materials_shots.py` | `docs/images/terrain_materials/*.jpg`（terrain_materials.md） | Genesis 1.5（CPU バックエンド、ラスタライザ、1 本ずつ） | 未計測 |
 | `genesis_shots.py` | Genesis の画面の JPEG（algorithms/、demo_motion/、extending/ と `fleet_gantt.png`） | GPU（Genesis 1.5、ラスタライザ） | 未計測（Genesis の初期化を含む） |
 | `render_compare.py` | `docs/images/render_quality_presets.jpg`、`raytrace_compare.jpg`（manual.md 5.4・5.5） | GPU（Genesis、`run_dig.py` を cad_wl で 3 本 + 5 本、1 本ずつ。レイトレーサ（`--renderer raytracer`）は OptiX が要る。`--compose-only` で保存済みのフレームから並べるだけ） | 未計測 |
 | `granular.py` | `docs/images/granular/granular_*.png・jpg`、`docs/bench/granular_compare.csv`（granular_entities.md §4.1）、`coarse_sheet` で `docs/images/granular/coarse_cad_wl_closeup_p*.jpg` | CPU（`outputs/videos/granular/` と `outputs/docs_shots/granular_coarse_p*/` の実行結果を読むだけ） | 未計測 |
@@ -55,6 +56,34 @@ env -u PYTHONPATH PYTHONPATH=src python scripts/docs_figures/<スクリプト>.p
   - `fleet_gantt` は `fleet` が残した `outputs/docs_shots/fleet/report.json` を読みます。先に `fleet` を実行してください。
   - `--compose-only` を付けると、Genesis を動かさずに、保存済みの候補のフレームから画像だけを作り直します。
 - `ext_topics.py`: `fig_topics`、`fig_joint_map`、`fig_steering`、`fig_ttl`、`fig_odom`
+
+## terrain_materials の図
+
+CPU の図は Genesis を import しません（スクリプトが最後に確かめます）。Genesis の画面は、ほかの Genesis のジョブが走っていないことを確かめてから作ります。
+
+| 図 | 作るコマンドの名前 | 種類 | 示すもの |
+|---|---|---|---|
+| material_layers.png | `layers` | 模式図 | 判定の流れ |
+| ledger_flow.png | `ledger_flow` | 模式図 | 台帳の流れ |
+| materials_params.png | `params` | CPU | パラメータ |
+| column_cut.png | `column_cut` | CPU（`interact` 1 回） | COARIA のモデル |
+| relax_materials.png | `relax` | CPU（`relax`） | COARIA のモデル |
+| reaction_terms.png | `reaction` | CPU（`_reaction`） | COARIA のモデル |
+| rock_pool_sizes.png | `grain_pool` | CPU（式） | 剛体粒の大きさ・質量・soil の結合（Genesis なし） |
+| conveyor_ballistics.png、vessel_heap.png | `conveyor` | CPU（`SiteSimulator` headless、約 67 s のシミュレーション） | COARIA のモデル + 表示の岩の位置 |
+| tiles_dirty.png | `tiles` | CPU | 表示だけ |
+| rates_timeline.png | `rates` | 模式図（既定値から） | 周期 |
+| materials_side_by_side.jpg | `materials` | Genesis（3 回） | 表示と台帳 |
+| coarse_rock_closeup.jpg、rocks_marked.jpg | `rocks` | Genesis（1 回） | 剛体と表示の区別 |
+| heightfield_grid.jpg | `grid` | Genesis（1 回） | 高さ場のセル |
+| conveyor_closeup.jpg | `conveyor` | Genesis（1 回） | 表示だけの岩 |
+| vessel_heap.jpg | `vessel` | Genesis（1 回） | 荷台の積荷 |
+| scenery_vs_ledger.jpg | `scenery` | Genesis（2 回） | 表示だけの背景 |
+
+- Genesis の画面はすべてラスタライザ、同期描画、Genesis の CPU バックエンドで、公開のモデル（cad_wl、cad_truck と CAD のプラント。`assets/models` のもの）だけを使っています。
+- 重ねた印（マゼンタの球、セルの柱、外形の角柱）は debug mesh で、描いて同じ tick のカメラをもう一度描画し、すぐに消しています（`terrain_materials_shots.py:rerender`）。衝突物ではなく、シミュレーションを変えません。
+- 候補のフレームは `outputs/docs_shots/tm_*/`（git の対象外）に保存され、`--compose-only` で Genesis を動かさずに画像だけを作り直せます。
+- 時刻はすべてシミュレーションの時刻です。性能は測っていません。
 
 ## 1回の実行かどうか
 

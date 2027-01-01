@@ -4,13 +4,14 @@
 
 この文書は、積み上がった原料（土砂・砕石・岩）の掘削・運搬・積込みが、画面の裏でどう計算されているかを説明します。見た目のどの部分が物理で、どの部分が COARIA 独自の簡易モデルで、どの部分が表示だけなのかを、スクリーンショットとコードの場所で示します。
 
-- 対象: すべての説明はコード（`ファイル:関数`）を読んで書きました。既存の文書（[algorithms.ja.md](algorithms.ja.md)、[architecture.ja.md](architecture.ja.md)）は参照しましたが、食い違う場合はコードを優先しています。
+- この文書は全体の説明です。高さ場と荷台の式と細かい規則は [algorithms.ja.md](algorithms.ja.md) §1 に、車輪の支持は同じ文書の §3 にあります。剛体粒プールは、この文書の §4 にすべて書いています。
+- 対象: すべての説明はコード（`ファイル:関数`）を読んで書きました。ほかの文書と食い違う場合は、コードを優先します。
 - 数値は、断りのない限りコードの既定値です。**暫定**の値（実機・実験と照合していない値）が多くあります。
 - 性能の数値は、この文書のために計測していません。既存の計測（[realtime_performance.ja.md](realtime_performance.ja.md)）を引用するときは、条件と「計測値」であることを書きます。
 - 図の中の文字は英語です。
 - 各図の説明に、**何を示すか**（Genesis の物理 / COARIA のモデル / 表示だけ）と、作り方（コマンド、1 回の実行）を書きます。作り直し方は [§11](#11-図の作り方) にあります。
 
-記号: $\Delta$ はセルの辺（既定 0.1 m）、$A=\Delta^2$ はセル面積、$\varphi$ は安息角、$\rho$ はゆるみ嵩密度、$W$ は道具（バケット・排土板）の幅、$g = 9.81\ \mathrm{m/s^2}$。
+記号: $\Delta$ はセルの辺（既定 0.1 m）、$\varphi$ は安息角、$\rho$ はゆるみ嵩密度、$W$ は道具（バケット・排土板）の幅、$g = 9.81\ \mathrm{m/s^2}$。
 
 ## 目次
 
@@ -125,19 +126,10 @@
 
 ### 2.2 体積の台帳
 
-台帳は体積で持ちます（`heightfield.py` のモジュールの docstring、`total_volume`）。
+台帳は体積（ゆるんだ状態のかさ体積、m³）で持ちます。合計は、地面の土、道具の積載、飛んでいる剛体粒（§4）、格子の外に置いた分の和です。下の各処理は、この 4 つの間か、別の台帳を持つ荷台（§6）へ、体積を移すだけです。荷台と合わせた合計は、コンベヤの供給（§5）の分のほかは変わりません。式と検査は [algorithms.ja.md](algorithms.ja.md) §1.1 にあります。
 
-$$
-V_\text{total} = A\sum_{i,j}(h_{ij}-b_{ij}) + V_\text{payload} + V_\text{dynamic} + V_\text{outside}
-$$
-
-- 地面の項（`ground_volume`）は、固い土があるときは、ふくらみの分を足します（[algorithms.ja.md](algorithms.ja.md) §1.12）。
-- `payload_volume`: 道具（バケット）に入っている体積。**スカラー 1 つ**で、バケットの中の形は持ちません（形は表示のときに `fill_polygon` で作る、§7）。
-- `dynamic_volume`: 飛んでいる剛体粒が持っている体積（§4）。
-- `outside_volume`: 格子の外へ `_deposit` された体積（黙って消えないようにする）。
-- 不変条件（`terrain/protocol.py:ledger_errors`）: 相対誤差 1e-9 以内の保存、h ≥ base、値が有限、payload・outside ≥ 0、dynamic ≥ −1e-9。
-- 質量は体積 × `density`（`payload_mass`）。coarse_rock の剛体の岩の質量とは一致させていません（soil・crushed_stone の剛体粒は一致、§4）。
-- 荷台の積荷（§6）は別の台帳です。コンベヤの供給は台帳の外からの流入として `fed_volume` に数えます（§5）。
+- 道具の積載は**スカラー 1 つ**です。バケットの中の形は持たず、表示のときに作ります（§7）。
+- 荷台の積荷（§6）は別の台帳で、コンベヤの供給（§5）は台帳の外から入ります。
 
 ![体積の台帳の流れ](images/terrain_materials/ledger_flow.png)
 
@@ -145,16 +137,7 @@ $$
 
 ### 2.3 切削（`HeightfieldTerrain.interact`）
 
-各道具について、物理の 1 tick（10 ms）に 1 回呼ばれます。
-
-1. 道具の外形は、凸の多角形 `profile_xz` を幅 $W$ だけ押し出した角柱です（`BucketGeometry`）。profile の各頂点を幅の両端（±W/2）に置いた点（2 × 頂点数、cad_wl は 19 頂点で 38 点）の AABB に入る列を走査します。
-2. 列ごとに、鉛直線と外形の交差区間 $[t_\text{lo}, t_\text{hi}]$ を、多角形の辺ごとの半平面で切って求めます。幅方向の判定は $|y_b| \le W/2$ で、**ロールは小さいと仮定**しています。
-3. `hit = inside_w & (t_hi > t_lo) & (h > t_lo)` の列は、`new_h = max(t_lo, base)` に下げられます。**外形の上端 $t_\text{hi}$ より上にある材料も、その列ごと全部取り除かれます**（外形の下面より上を全部取る）。
-4. 取り除いた体積 $dV = A\sum \text{removed}$。バケット（`drive` / `attitude`）では、まず `_opening_share` で、開口から入った分と外面が押した分（`displaced`）に分けます。外面が押した分は $dV$ から除きます。満杯（98 % 以上）のバケットでは分けないので、ここで除く分はありません（[algorithms.ja.md](algorithms.ja.md) §1.5）。`cut_sink`（剛体粒プール、§4）があれば、次にその分を差し引きます。
-5. 残りは $\min(dV, \text{capacity} - V_\text{payload})$ を積載に入れ、それでも残る分は `_push_ahead`（§2.5）に回します。外面が押した分（`displaced`）は `_shove` で押し出します。ブレードが主に下向きに、または長さ方向に動いているとき（`_blade_off_axis`）は、残りを `_push_ahead` ではなく `_shove` で置きます（[algorithms.ja.md §1.5](algorithms.ja.md)）。
-6. 積載が容量の 98 % 以上のとき、外面が押し出している間（`displaced`）、その後バケットが 0.05 m/s 未満のまま（`shove_hold`）の間は、足跡の列を `blocked` にし、その列には緩和の流束を流しません（満杯のバケットが占めている場所に土が流れ込み、毎 tick 削られて押し出される循環を防ぐ）。押し出しによる分は、満杯でなければ `shove_blocked` にも入れ、格子全体の `relax()` でも外します。
-
-道具の速度は刃先位置の差分 ÷ dt です（`parts/tool.py:tool_pose`。`genesis_wl.py:_update_bucket_state`、`site_unit.py:SiteUnit.track_tool`、`parts/loader_kinematics.py:KinematicLoader.tick`、`fleet_physical.py:PhysicalLoader.tick` が呼ぶ）。
+物理の 1 tick（10 ms）に 1 回、道具ごとに、外形と重なったセルを外形の下面まで下げます。**外形の上端より上にある土も、その列ごと取り除きます。** 取り除いた体積は、まず剛体粒（§4）へ、次に容量（§2.4）まで積載へ入り、残りは前へ押し出します（§2.5）。バケットの外面（底・背・天板・側板）が押した分は、中に入らず、脇へ押し出します。手順は [algorithms.ja.md](algorithms.ja.md) §1.3、面の判定は同じ文書の §1.5 にあります。
 
 ![1 回の interact で起こること](images/terrain_materials/column_cut.png)
 
@@ -162,51 +145,19 @@ $$
 
 ### 2.4 容量と道具のモード（`bucket_capacity`、`_driving_into_opening`）
 
-- **struck**: 外形を世界の鉛直方向へ射影し、刃先とリップの低い方の高さより下で切り取った面積 × $W$。
-- **heap**: $W \cdot \text{span}^2/4 \cdot \tan\varphi \cdot \text{heap\_factor}$（span は自由表面の長さ）。free = struck + heap。
-- **confined**: 開口の前 0.25 m の地形の高さ（幅方向 5 点の中央値、`front_level`）より下を切り取った面積 × $W$。山に埋まっているときは max(free, confined) を使い、こぼしません（`buried`）。
-- 道具のモード（`BucketGeometry.mode`）:
-  - `attitude`（ホイールローダー）: 上の式のとおり。
-  - `drive`（バックホウ）: 開口の方向へ 0.05 m/s 以上、開口の法線から 60° 以内で動いているときは、容量は struck 以上。
-  - `push`（ドーザ）: 容量 0。切削した分はすべて押し出し。
-  - `drive` / `attitude` 共通: 開口から入った分だけがバケットに入り、外面（底・背・天板・側板）が押した分は押し出し（`displaced`、[algorithms.md §1.5](algorithms.ja.md)）。
-
-| 道具 | W | struck 容量（profile の面積 × W） | mode |
-|---|---|---|---|
-| cad_wl | 2.75 m | 3.99 m³ | attitude |
-| cad_backhoe | 0.36 m | 0.149 m³ | drive |
-| cad_dozer | 3.36 m | 1.27 m³ | push（side_spill_cost 10） |
-
-道具の定義は `robots/wheel_loader.py:MODELS`、`robots/site_machines.py:_cad_specs` にあります。容量と姿勢の関係の図は [algorithms.md の capacity_vs_pitch.png、tool_modes.png](algorithms.ja.md) を参照してください（重複を避けて、ここでは作り直していません）。
+容量は、今の姿勢でバケットが持てる量です。あふれる高さより下の部分に、安息角の山を足した量です。前の山が開口をふさいでいる間は、それより多く持て、こぼしません。土の扱いは道具のモードで変わります。`attitude`（ホイールローダー）は姿勢で持てる分だけを持ちます。`drive`（バックホウ）は掘っている間、内側の容積（struck 容量）まで入れます。`push`（ブルドーザーのブレード）は何も持たず、すべて押します。式、道具ごとの内側の容積、容量とモードの図は [algorithms.ja.md](algorithms.ja.md) §1.2、§1.4、§1.5 にあります。
 
 ### 2.5 押し出し（`_push_ahead`）
 
-容量を超えて切った体積 $V$ は、刃先の前に安息角の形で積みます。
-
-- 刃先の線分からの距離 $d$（横方向は `side_spill_cost` 倍）を使って、$c = h + \tan\varphi \cdot d$ を作ります。
-- 「水位」$L$ を $\sum \max(L - c, 0)\,A = V$ となるように厳密に解き、新しい高さを $\max(h, L - \tan\varphi \cdot d)$ にします。
-- 到達距離は 3 m（+ W/2）、足跡の中には置きません。刃先より前（s > 0）のほか、刃先の 0.3 m 後ろまでは道具の側方（幅の外、w > 0）にも置きます（`(s_ > -0.3) & ((s_ > 0) | (w_ > 0))`）。push モードでは中央が高い三日月形にするため $d$ に $0.25\,W u^2$ を足します。attitude 以外では、水平の速さが 0.05 m/s を超えるときだけ押す向きを移動方向にします。
-- 丸め誤差は need/tot の比で補正し、台帳を厳密に保ちます。
-
-図 2-3 の平面図の「pushed」のセルが、この結果です。
+入りきらない土は、道具の前と横に、安息角の山として置きます。押した体積がちょうど加わるように、山の高さを解きます。ブレードの前では、中央が高い三日月形になります。式は [algorithms.ja.md](algorithms.ja.md) §1.6 にあります。図 2-3 の平面図の「pushed」のセルが、この結果です。
 
 ### 2.6 こぼれ（`interact` の後半）
 
-埋まっておらず $V_\text{payload} > \text{capacity}$ のとき、$\min(\text{excess}, 4\ \mathrm{m^3/s}\cdot dt)$ を外へ出します。先に `spill_sink`（荷台・剛体粒）に渡し、残りは安息角の山として地形に置きます（`_deposit_heap`）。置く元の線分は、刃先に沿って中心から左右に $\max(W/2 - 0.2, 0)$ の範囲です。`side_pour` を持つバケットが横に傾いているとき（バケットの y 軸の鉛直成分が 0.1 を超える）は、低い側の側板に沿った線分から置きます。放土（dump）もこの仕組みです。積載を傾けて容量を下げると、その分がこぼれます。
+積載が容量を超え、バケットが埋まっていないとき、超えた分が最大 4 m³/s でこぼれます。放土も同じ仕組みで、バケットを傾けると容量が下がります。こぼれた土は、先に下の荷台か剛体粒へ渡り、残りは地形の上に山を作ります（[algorithms.ja.md](algorithms.ja.md) §1.7）。
 
 ### 2.7 安息角の緩和（`relax`、`relax_local`）
 
-隣り合う 4 近傍のセルの段差が $\tan\varphi\cdot\Delta$ を超えた分を、少しずつ低い方へ流します。これは `--relaxation axis` です。既定の `isotropic` は、代わりに勾配の大きさを比べるので、どの向きでも同じ角度になります（[algorithms.ja.md](algorithms.ja.md) §1.8）。
-
-$$
-\text{flux} = \operatorname{sign}(\Delta h)\cdot\max(|\Delta h| - \tan\varphi\,\Delta,\ 0)\cdot\text{rate}
-$$
-
-- x 方向、y 方向の順に処理します。流束は流れ出す側の $(h - b)$ の半分までに制限し、base より下は掘りません。質量は保存されます。
-- `window` を指定すると流束はその内側だけで動き、`blocked` の列は交換しません。
-- 呼ばれ方:
-  - **局所**（`relax_local`）: 切削・押し出し・こぼれがあった tick に、刃先の ±3 m で最大 12 反復、rate 0.4、段差の超過が 5 mm 未満で打ち切り（`parts/tool.py:tool_step`。道具のある機械はどれも tick ごとに呼ぶ）。
-  - **全体**（`relax`）: 格子全体を 2 反復、rate 0.25。20 Hz（genesis_wl は `terrain_hz`、site と fleet は `physics_hz // 20` tick ごと）。結果は格子の全セルを計算したときと同じですが、計算するのは動きうる範囲だけです（2048 セル以上の格子）。段差が安息角を超える隣り合う 2 セル、または `base` より低いセル（NaN も含む）を探し、そこから掃引の回数（2 反復 × 2 軸 = 4）だけ広げた互いに重ならない窓にだけ緩和をかけます。1 回の掃引で影響が広がるのは 1 セルなので、窓の外は全セルの計算でも変わりません。高さは全セルの計算とビット単位で同じで、返す移動量だけは足す順番が変わるため最後の桁が違うことがあります（相対 1e-16 程度）。
+隣り合うセルの間の傾きが安息角より急なとき、超えた分の一部を低いセルへ移します。体積は保たれます。道具が土を動かした tick ごとに刃先のまわりで（`relax_local`）、格子全体では 20 Hz で（`relax`）動きます。傾きの測り方は `--relaxation` で選びます。既定の `isotropic` は、どの向きでも同じ角度になります。`axis` では、格子に対して 45° の斜面が急なまま残ります（図 2-4）。式、率、2 つの比較は [algorithms.ja.md](algorithms.ja.md) §1.8 にあります。
 
 ![安息角緩和の収束形](images/terrain_materials/relax_materials.png)
 
@@ -214,14 +165,12 @@ $$
 
 ### 2.8 反力（`_reaction`）
 
-刃先の速度 $\mathbf v$ と、低域フィルタ（τ = 0.1 s、深さの上限 1.5 m）をかけた切削深さ $d_f$ から、暫定の力を出します。これはモデル `simple` の式です。モデル `wedge` は [algorithms.ja.md](algorithms.ja.md) §1.9 にあります。
+道具にかかる力は、土の抵抗と積載の重さです。モデル `simple` の抵抗は、2 つの項の和です（図 2-5）。
 
-- 切削抵抗（$d_f > 10^{-4}$ のとき）:
-  $\mathbf F_\text{cut} = -(c_\text{cut} W d_f + c_\text{fill} V_\text{payload})\,\mathbf v/\sqrt{|\mathbf v|^2 + 0.05^2}$
-- 受働土圧（Rankine。満杯で埋まったバケットを山に押し込んだとき、および push モード（ドーザ）では毎 tick）: $0.5\,K_p\,\rho g H_s^2 W$、水平方向の動きに逆向き。$H_s$ は前面の高さ − 刃先の高さで、0〜開口の高さに制限し、τ 0.1 s でフィルタします。$K_p$ は安息角を内部摩擦角とみなした値です。
-- 積載の重さ: $F_z \mathrel{-}= V_\text{payload}\rho g$。
+- 切削の抵抗。切削の深さ `d_f` で増える分と、積載で増える分（fill の項）があります。
+- 受働土圧。山に埋まった満杯のバケットと、ブレードだけにかかります。前の土が刃先より高い分 `Hs` で増えます。
 
-この力がどこへ行くかは §3 にあります（**機体に作用させるのは動力学的な型だけ**）。
+`d_f` と `Hs` は、時定数 0.1 s でならした値です。モデル `wedge` は、この 2 つの項を、道具の前の土のくさびで置き換えます。`simple` の式（`d_f` と `Hs` は、そこでは $\bar d$ と $\bar H$）と、2 つのモデルの選び方は [algorithms.ja.md](algorithms.ja.md) §1.9 にあります。値はすべて暫定です。この力がどこへ行くかは §3 にあります（**機体に作用させるのは動力学的な型だけ**）。
 
 ![簡易反力の各項](images/terrain_materials/reaction_terms.png)
 
@@ -241,23 +190,19 @@ T0 高さ場は NumPy の配列で、**Genesis の衝突体ではありません
 | 反力を機体に作用 | **する**（`apply_links_external_wrench`） | 運動学的な型: しない（計算して記録だけ）。動力学的な型: **する**（切削の分は動きを妨げる向きだけ。`site_physical.py:tool_reaction`。ダンプトラックは道具がないのでなし） | 運動学的な型: しない（計算して記録だけ）。動力学的な型: 掘削機とローダーに**する**（site と同じ `tool_reaction`） |
 | 剛体粒 | 全材料で既定 最大 60 個（`grain_pool=0` でなし） | `run_site.py` では全材料で既定 最大 60 個（ライブラリの既定の `SiteConfig.grain_pool` は 0）。粒は地面の Plane と道具の代理に当たる（§4） | 全材料で既定 最大 60 個を 2 つの道具で共有（`grain_pool=0` でなし、粒子のときは 0）。道具は非表示の代理（`ToolProxy`）で粒に当たる。動力学的な型のローダーは代理を使わず、中空のバケット自身が当たる |
 
-- **車輪の支持**（`parts/loader_dynamics.py:LoaderBody.support`。`genesis_wl.py:_update_support` が物理の毎 tick に呼ぶ）: 非表示の固定の箱（2.0 × 0.8 × 1.0 m）が 4 個あります（`wl_scene.py:LoaderMember.add_body`）。車輪ごとに前後 ±0.9 m（9 点）× 横 ±0.25 m（3 点）の高さを取り、横方向の最大を取ってから最小二乗の直線を当て、最も高い列が下に収まるまで持ち上げます（傾きは arctan(±0.9) で制限）。その面を箱の上面にし、山がないとき（h_max ≤ `ground_level` + 0.03 m）は箱を (−120 − 3k, 30, −2) へ退避します。接地と摩擦は Genesis が解きます。計算は 4 輪まとめて `parts/wheel_support.py:wheel_support_poses` で行います（[algorithms.ja.md](algorithms.ja.md) §3）。
-- **反力の作用**（`simple`、`genesis_wl.py:_terrain_tick`）: |F| が 250 kN を超えたら全体を同じ比率で縮め、切削の分は刃先に、重さは profile の頂点の平均（面積の重心ではない）に置いて、力とトルクをバケットのリンクに加えます。
+- **車輪の支持**: 車輪ごとに、描かない固定の箱が 1 つあり、下の高さ場に合わせて動きます。車輪と箱の接触は Genesis が解きます。山がない所では箱を退避し、車輪は地面に乗ります（[algorithms.ja.md](algorithms.ja.md) §3）。
+- **反力の作用**（genesis_wl）: 力とトルクを、バケットのリンクに加えます。切削の分は刃先に、重さはバケットの中ほどに作用させます。既定の `auto` がここで選ぶ `wedge` では、250 kN の上限は抵抗だけにかかり、重さはそのまま加わります。`simple` では、上限は合計にかかります（[algorithms.ja.md](algorithms.ja.md) §1.9）。
 - **共有の地形**（fleet）: 1 つの高さ場を掘削機とローダーで共有し、`_ToolSlot` が道具ごとに payload・フィルタ・blocked と押し出しの状態（sweep_dir・shove_hold・shove_blocked・blade_v）を入れ替えます（ほかの道具の shove_blocked は `other_blocked` として全体の relax が外します）（`parts/tool.py:_ToolSlot.swap_in/swap_out`）。
-
-![車輪の下の支持の箱](images/algorithms/wheel_support_boxes.jpg)
-
-*図 3-1（既存の Genesis の画面、[algorithms.ja.md](algorithms.ja.md) から再掲）: 各車輪の下で高さ場に合わせて動かす非表示の箱（4 個、撮影用に表示）。**genesis_wl で山が Genesis の衝突体として働くのはこの箱だけ**。*
 
 ![表示だけの背景と台帳を持つ山](images/terrain_materials/scenery_vs_ledger.jpg)
 
-*図 3-2（Genesis の画面、cad_wl・soil、CAD のプラント、overview カメラ、balanced、2 回の実行、どちらも t = 6.25 s）: 上は scenery=True、下は scenery=False。採石場の壁、背景の山、プラントは**表示だけのメッシュ**で、消すと Genesis のチェッカー模様の Plane と手前の T0 の山だけが残る。衝突用の地面は、両方の実行とも描かれない別の Plane。掘削の対象として台帳を持つのは手前の T0 の山だけ。右下の枠は赤枠の部分の 2.2 倍の拡大（`terrain_materials_shots.py scenery`）。genesis_wl では背景の場は衝突体にならない（衝突用の地面にするのは fleet の `add_quarry_collision` だけ）。*
+*図 3-1（Genesis の画面、cad_wl・soil、CAD のプラント、overview カメラ、balanced、2 回の実行、どちらも t = 6.25 s）: 上は scenery=True、下は scenery=False。採石場の壁、背景の山、プラントは**表示だけのメッシュ**で、消すと Genesis のチェッカー模様の Plane と手前の T0 の山だけが残る。衝突用の地面は、両方の実行とも描かれない別の Plane。掘削の対象として台帳を持つのは手前の T0 の山だけ。右下の枠は赤枠の部分の 2.2 倍の拡大（`terrain_materials_shots.py scenery`）。genesis_wl では背景の場は衝突体にならない（衝突用の地面にするのは fleet の `add_quarry_collision` だけ）。*
 
 ---
 
 ## 4. 剛体粒プール（T1、全材料の既定）
 
-`backends/parts/grain_pool.py:GrainPool`。**genesis_wl で、`Material.grain` を持つ全材料のときに既定で**作られます（`resolve_grain_pool`）。`grain_pool=0`（`--grains 0`）で T0 だけ、粒子モードでは自動で 0、粒子モードとプールの明示の併用はエラーです。非同期の描画ワーカーも、表示のために同じプールを作ります（`wl_render_worker.py`。解決済みの cfg を受け取る）。
+`backends/parts/grain_pool.py:GrainPool`。数の決まった、剛体の凸の粒です。コードの名前にある「rock」は、どの材料の粒も指します。**genesis_wl で、`Material.grain` を持つ全材料のときに既定で**作られます（`resolve_grain_pool`）。`grain_pool=0`（`--grains 0`）で T0 だけ、粒子モードでは自動で 0、粒子モードとプールの明示の併用はエラーです。非同期の描画ワーカーも、表示のために同じプールを作ります（`wl_render_worker.py`。解決済みの cfg を受け取る）。
 
 **形と大きさ**（材料ごとの値は §1 の表）
 - `scene_assets.grain_mesh(shape, 100 + k)` で凸包を 6 種類作ります。`angular` は `rock_mesh`（ゆがめた icosphere）、`clod` は `clod_mesh`（ゆがみと平たさが小さい丸い土塊）。
@@ -287,11 +232,11 @@ soil・crushed_stone は剛体の密度を嵩密度 / (1 − porosity) にする
 **消え方**（`update`、terrain_hz = 20 Hz）
 - **地面に戻す**: `landed`（中心 z − 0.3r が高さ場より下、そこに山がある、バケットの外、vz < 0.5）、`rest`（速さ 0.2 m/s 未満が 0.6 s 以上、バケットの外）、`lost`（z < −1 または 12 s 超）。**粒はその場で消え**、体積を半径 0.25 m で高さ場に `deposit` します。
 - **荷台に戻す**: トラックがあるとき、荷台の箱の中（床より上）で止まった・着地した粒は `VesselLoad.add` へ（`_grain_to_bed`。突き抜けた粒と 12 s を過ぎてまだ動いている粒は地面へ）。荷台の中に剛体粒を残すことはしません。
-- **積載に戻す**: `settle`（バケットの中、相対速度 < 0.5 m/s、「4 s 超 または 空きが 10 個未満」、かつ 1 s 超。または `grain_settle_time` 0.8 s 以上バケットの中）。
-- 戻した粒は退避位置（x = −130〜−116.7 m、y = −8〜−6.6 m（60 個のとき））へ移し、待機中は `EntityVisibility` でカメラ画像に描きません（Genesis 1.5 の内部の API を使う回避策）。
+- **積載に戻す**: `settle`（バケットの中、相対速度 < 0.5 m/s、「4 s 超 または 空きが 10 個未満」、かつ 1 s 超。または `grain_settle_time` 0.8 s 以上バケットの中）。最後の条件は、動くバケットの中の粒が互いに押し合い、相対速度が 0.5 m/s を下回ることが少ないためにあります。これがないと、プールの空きがほとんどなくなるまで積載に戻りません。戻った粒はその瞬間に消え、そのあとは積荷の表示に含まれます。
+- 戻した粒は退避位置（x = −130〜−116.7 m、y = −8〜−6.6 m（60 個のとき））へ移します。そこでは重さなしで浮かび、何にも触れないので、接触の計算は増えません。待機中はカメラ画像に描きません（`hide_parked_grains`。Genesis 1.5 の内部の API を使う回避策の `EntityVisibility` による）。
 - `stats`: `spawned`、`to_ground`、`to_vessel`、`to_payload` と、すり抜け・引っかかりを見るための `lost_fell`（z < −1）・`lost_age`（12 s 超）。
 
-**衝突**: 粒どうし、中空バケット（外形の辺ごとの板 + 側板、厚さ 0.05 m、`wheel_loader.bucket_plates_xml`）、車体、支持の箱、地面の Plane、トラックの箱との間を Genesis が解きます。**高さ場とは衝突しません**。山の上に落ちた粒は「着地した」という判定で高さ場に吸収されます。
+**衝突**: 粒どうし、中空バケット（外形の辺ごとの板 + 側板、厚さ 0.05 m、`wheel_loader.bucket_plates_xml`）、車体、支持の箱、地面の Plane、トラックの箱との間を Genesis が解きます。**高さ場とは衝突しません**。山の上に落ちた粒は「着地した」という判定で高さ場に吸収されます。バケットを板で作るのは、凸包にすると開口が閉じるためです。粒の接触のカーネルは、ビルドのときにコンパイルします。しないと、最初の接触で制御ステップが止まります。
 
 **fleet（複数台、`genesis_fleet.py`）**
 - 既定・opt-out・材料ごとの粒・粘着は genesis_wl と同じ（`resolve_pool_size`）。どちらかの道具が粒子（tool `cut`）ならプールは全体で 0。
@@ -341,8 +286,6 @@ soil・crushed_stone は剛体の密度を嵩密度 / (1 − porosity) にする
 - すべて `RockInstancer` の 1 枚の debug mesh で、**剛体でも台帳でもありません**。`conveyor_on` のときだけ描きます。
 - コンベヤ本体と尾部の山（`stockpile`、半径 4 m、高さ 2.4 m）も表示だけで、山は減りません。
 
-**荷台を傾けた排出**: 傾けた荷台の積荷は、床の上を後ろへ滑り、鉛直に垂れたあおりの下から出ます（`terrain/bed_flow.py`、[algorithms.ja.md](algorithms.ja.md) §1.11）。出始める傾きと速さは、材料の摩擦角で変わります。出た分は、滑る速さで後ろ端から飛び出して落ちた所の地形に、荷台の幅に広げて deposit し、`relax_local`（±3 m、6 反復）をかけます。
-
 ![コンベヤの近景](images/terrain_materials/conveyor_closeup.jpg)
 
 *図 5-1（Genesis の画面、cad_truck、fast、1 回の実行）: 上はベルトを見るカメラ（load + 3 s、t = 18 s）、下は落下点と荷台を見るカメラ（load + 12 s、t ≈ 27 s、荷台 3.0 m³）。**ベルト上と落下流の岩は表示だけ**（`ConveyorFlow`、剛体でも台帳でもない）。台帳では、流量 0.25 m³/s のスカラーを放物線の落下点で荷台（VesselLoad）に足しているだけ。荷台の円錐形の山は VesselLoad の高さ場（`terrain_materials_shots.py conveyor`）。*
@@ -357,18 +300,17 @@ soil・crushed_stone は剛体の密度を嵩密度 / (1 − porosity) にする
 
 `terrain/vessel.py:VesselLoad` は、荷台の座標系で持つ `HeightfieldTerrain` です（セル 0.1 m、base = 床の高さ）。
 
-- **壁は格子の境界だけ**で表しています。緩和は格子の中だけで流れるので、緩和では積荷は外へ出ません（壁の高さを渡したときは、縁で頭打ちにした分だけが外へ出ます。下の「縁の扱い」）。
-- 追加: `add`（半径 0.25 m）、`add_segment`（線分上に 12 点、半径 0.15 m）。
-- 重心 `centroid`: 高さで重みを付けた x, y と、z = 床 + 0.5·Σd²/Σd。
-- 緩和: genesis_wl は terrain_hz ごとに 3 反復・rate 0.3、fleet は 5 tick ごとに 2 反復・rate 0.3、site のダンプトラックと `MachineScene` は毎 tick 2 反復・rate 0.3。どれも荷台が水平なとき（傾きが 0.02 rad 以下）で、傾けた荷台では下の「傾けたとき」の計算が崩れも扱います。
-- 荷台への入り方: こぼれのフック（`genesis_wl._spill_sink`、`FleetScene._spill`、`MachineScene._spill`。どれも `parts/truck_bed.py:spill_into_beds` を呼ぶ）が、刃先の線を幅方向に 16 点に分け、荷台の上にある点の割合をそのまま荷台へ回します。荷台の近くで外れた分は `side_spill` に数えます（地面へ落ちる。`MachineScene` では数えません）。
-- 傾けたとき（site のダンプトラックと `MachineScene`、`parts/truck_bed.py:pour_tipped`、`terrain/bed_flow.py:BedFlow`）: 荷が床の上を後ろへ滑り、あおりの下のすき間から地形へ落ちます。式は [algorithms.ja.md](algorithms.ja.md) §1.11 にあります。
+式と設定は [algorithms.ja.md](algorithms.ja.md) §1.11 にあります。
+
+- **壁は格子の端**です。そのため、緩和では積荷は外へ出ません。縁で壁より高くなった分は、壁を越えて落ちます（下の「縁の扱い」）。
+- 積込み: バケットからこぼれた土のうち、荷台の上の分が荷台に入ります（`parts/truck_bed.py:spill_into_beds`）。荷台の近くで外れた分は地面へ落ち、`side_spill` に数えます（`MachineScene` では数えません）。
+- 傾けたとき（site のダンプトラックと `MachineScene`）: 積荷は床の上を後ろへ滑り、鉛直に垂れたあおりの下のすき間から出ます。出始める傾きと速さは、材料の摩擦角で変わります。滑る速さで後ろ端から飛び出し、落ちた所に置きます（`parts/truck_bed.py:pour_tipped`、`terrain/bed_flow.py:BedFlow`）。
 - 物理への結合:
   - fleet、`run_site.py`、`MachineScene` の動力学的な型のトラック: `PhysicalSiteTruck.update_payload` が、積荷の質量・重心・慣性を、傾く荷台の Genesis の `payload` リンクに設定します（質量が 50 kg 以上変わったとき、または重心が 5 cm 以上動いたとき）。
   - genesis_wl のトラック: 固定の箱（荷台の側壁は衝突体ではない）。積荷の質量は効きません。
 - 描画: `grid_mesh(h + 0.02, mask dh > 0.01)` を荷台の姿勢で置く**上面だけのメッシュ**です（側面はありません）。
 
-**縁の扱い（注意）**: genesis_wl、fleet、`genesis_site`、`MachineScene` のトラックでは、`VesselLoad` に壁の高さ（`DumpTruckSpec.wall_heights`、側壁は `side_height`（cad_truck は 0.72 m））を渡します。緩和のあと、縁のセルを「壁の上端 + 壁の内面までの距離に安息角の傾きを掛けた高さ」で頭打ちにし、超えた分を壁の外の地面に円錐で置きます（`VesselLoad.spill_over_rim`、`genesis_wl._settle_truck_load`。台帳は荷台 → 地形で正確、量は `truck_rim_overflow`）。縁から離れた内側のセルには上限がないので、頂部は側壁より高く残ることがあります。
+**縁の扱い（注意）**: 荷台の縁のセルは、壁の高さ（cad_truck の側壁は 0.72 m）に、安息角の分を少し足した高さで頭打ちにします。超えた分は壁の外の地面に円錐で置き、`truck_rim_overflow` に数えます。体積は失われません。縁から離れたセルには上限がないので、頂部は側壁より高く残ることがあります。
 
 ![荷台の積荷の形](images/terrain_materials/vessel_heap.png)
 
@@ -389,16 +331,16 @@ soil・crushed_stone は剛体の密度を嵩密度 / (1 − porosity) にする
 **地形のメッシュ**（`wl_visuals._terrain_meshes`、`scene_view.SceneView.pose_scene`）
 - `scene_assets.TerrainTiles`: 32 × 32 セル（3.2 m）のタイルに分け、高さが 1e-4 m を超えて変わったタイルだけを作り直します。隣のタイルと縁の頂点を共有します（すき間なし）。LOD はありません。
 - `scene_assets.grid_mesh`: 1 つの四角形を 2 つの三角形にし、`mask` の頂点に触れる四角形だけを残します。呼ぶ側（`parts/scene_draw.py:terrain_tile_meshes`。`wl_visuals._terrain_meshes`、`SceneView`、`genesis_fleet._render` が使う）が mask = dh > 0.005 m と、z の +0.02 m（床との z-fighting の回避）を与えます。掘れる地面（`--dig-area`）は、いつも描きます。掘る前は床と同じ高さに描き、床はその範囲だけ穴を開けます（`scene_assets.floor_hole`）。
-- 頂点色 `rendering/shading.py:terrain_colors`: 材料の色 × (0.78 + 0.3·dh/pile_height + noise·amp)。`terrain_detail`（品質 `balanced`・`camera`。どちらのレンダラーでも）のときは、フラクタルノイズ、傾斜による暗化、凹部の陰、初期の高さからの変化（掘り跡）の色を加えます。dh < 0.05 m では床の色に溶かします。
+- 頂点色 `rendering/shading.py:terrain_colors`: 材料の色 × (0.78 + 0.3·dh/pile_height + noise·amp)。品質 `balanced` と `camera` では、ノイズ、傾斜、凹部、掘り跡の効果を加えます（[algorithms.ja.md](algorithms.ja.md) §8.3）。dh < 0.05 m では床の色に溶かします。
 
 **表示用の石**（`display_stone_diameter` を持つ coarse_rock のときだけ、`wl_visuals.py`、表示だけ。剛体粒プールの有無とは別）
-- 地表の岩 `_terrain_rocks`: 0.2 m 格子にジッタを付けた候補点のうち、h − base 平均 > 0.06 m の点に 12 頂点の岩を置きます。描き直しは 0.2 s に 1 回まで。山の形に追従するだけで、掘っても岩が「取れる」わけではありません。
+- 地表の岩 `_terrain_rocks`: 0.2 m 格子にジッタを付けた候補点のうち、h − base 平均 > 0.06 m の点に 12 頂点の岩を置きます。描き直しは 0.2 s に 1 回までで、その間に入った最後の切削も、次の更新で描きます（`_rocks_due`）。山の形に追従するだけで、掘っても岩が「取れる」わけではありません。
 - 積載の岩 `_draw_payload`: 積荷の山の上面のうち、壁に接しない自由な面に最大 300 個（自由な面 1 m² あたり 30 個まで）。山は積載の断面（`HeightfieldTerrain.fill_polygon`。重力に垂直な自由表面を二分法で求め、あふれる分は丸い山）から作ります。積荷自体は、この山のメッシュ（`parts/scene_draw.py:payload_heap`、`scene_assets.heap_mesh`）を 0.96 倍に縮めた表示です。
 - 剛体粒（GrainPool）は Genesis のエンティティとしてそのまま描かれます。soil・crushed_stone には表示用の石がないので、土塊・砕石の剛体粒は着地して高さ場に戻ると、なめらかな面の中に急に消えて見えます。crushed_stone の 6〜10 cm の粒は、実際の C-40 の骨材より大きい代表の粒です。
 
 **更新の頻度**: genesis_wl は revision が変わり、かつカメラの tick（camera_hz 20）のとき（viewer やカメラがないときは terrain_hz）。site は camera_hz のとき。非同期描画では高さを SHM で送り、revision が変わったときだけ送ります（`genesis_wl._snapshot`）。
 
-**レイトレーサ**（`backends/raytrace_mirror.py:RayTraceMirror`、`--renderer raytracer` のとき `render_setup.make_mirror` が作る）: debug mesh ごとに LuisaRender の deformable を 1 つ持ち、色は 64³ 色のパレットテクスチャ（512²）で面ごとに 1 色、更新では頂点と uv だけを書き換えます。隠すときは z = −5000 の退化三角形にします。レイトレースの画面は遅いので新しく撮っていません（既存の [raytrace_compare.jpg](images/raytrace_compare.jpg) を参照）。
+**レイトレーサ**（`--renderer raytracer`、`backends/raytrace_mirror.py:RayTraceMirror`）: 同じ debug mesh をレイトレーサへ写し、更新では頂点と色だけを書き換えます（[algorithms.ja.md](algorithms.ja.md) §8.6）。例は [raytrace_compare.jpg](images/raytrace_compare.jpg) にあります。
 
 ![表示の更新範囲と色](images/terrain_materials/tiles_dirty.png)
 
@@ -462,10 +404,6 @@ genesis_wl の列は、既定の動力学的な型です。site と fleet の列
 - 性能はすべて既存の計測の引用です（§8）。
 - 反力・安息角・密度などは、実験・実機と照合していません。
 
-![1 回の interact の断面（再掲）](images/terrain_materials/column_cut.png)
-
-*図 9-1（図 2-3 の再掲、COARIA のモデル）: 列ごとの高さ 1 つという表現の限界がよく見える図。外形の上の材料も列ごと取り除かれ、オーバーハングは残らない。*
-
 ---
 
 ## 10. コードの場所の一覧
@@ -493,51 +431,8 @@ genesis_wl の列は、既定の動力学的な型です。site と fleet の列
 | レイトレーサ | `backends/raytrace_mirror.py:RayTraceMirror`、`render_setup.py:make_mirror` |
 | 周期 | `genesis_wl.py:GenesisWheelLoaderBackend.step`、`genesis_site.py:SiteSimulator.step`、`genesis_fleet.py:FleetSimulator.step` |
 
-![材料の表現の選び方（再掲）](images/terrain_materials/material_layers.png)
-
-*図 10-1（図 0-1 の再掲、模式図）: 上の表の関数が、どの層に属するかの対応。*
-
 ---
 
 ## 11. 図の作り方
 
-リポジトリの根から実行します。
-
-```bash
-# CPU の図（Genesis を import しない。最後にそれを確かめる）
-env -u PYTHONPATH PYTHONPATH=src python scripts/docs_figures/terrain_materials.py \
-    [layers ledger_flow params column_cut relax reaction grain_pool conveyor tiles rates]
-# conveyor は conveyor_ballistics.png と vessel_heap.png の両方を作る
-
-# Genesis の画面（Genesis の CPU バックエンド、1 本ずつ。ほかの Genesis のジョブが走っていないことを確かめてから）
-env -u PYTHONPATH PYTHONPATH=src python scripts/docs_figures/terrain_materials_shots.py \
-    {materials|rocks|grid|conveyor|vessel|scenery|all} [--compose-only]
-```
-
-| 図 | 作るコマンドの名前 | 種類 | 示すもの |
-|---|---|---|---|
-| material_layers.png | `layers` | 模式図 | 判定の流れ |
-| ledger_flow.png | `ledger_flow` | 模式図 | 台帳の流れ |
-| materials_params.png | `params` | CPU | パラメータ |
-| column_cut.png | `column_cut` | CPU（`interact` 1 回） | COARIA のモデル |
-| relax_materials.png | `relax` | CPU（`relax`） | COARIA のモデル |
-| reaction_terms.png | `reaction` | CPU（`_reaction`） | COARIA のモデル |
-| rock_pool_sizes.png | `grain_pool` | CPU（式） | 剛体粒の大きさ・質量・soil の結合（Genesis なし） |
-| conveyor_ballistics.png、vessel_heap.png | `conveyor` | CPU（`SiteSimulator` headless、約 67 s のシミュレーション） | COARIA のモデル + 表示の岩の位置 |
-| tiles_dirty.png | `tiles` | CPU | 表示だけ |
-| rates_timeline.png | `rates` | 模式図（既定値から） | 周期 |
-| materials_side_by_side.jpg | `materials` | Genesis（3 回） | 表示と台帳 |
-| coarse_rock_closeup.jpg、rocks_marked.jpg | `rocks` | Genesis（1 回） | 剛体と表示の区別 |
-| heightfield_grid.jpg | `grid` | Genesis（1 回） | 高さ場のセル |
-| conveyor_closeup.jpg | `conveyor` | Genesis（1 回） | 表示だけの岩 |
-| vessel_heap.jpg | `vessel` | Genesis（1 回） | 荷台の積荷 |
-| scenery_vs_ledger.jpg | `scenery` | Genesis（2 回） | 表示だけの背景 |
-
-- Genesis の画面はすべてラスタライザ、同期描画、Genesis の CPU バックエンドで、公開のモデル（cad_wl、cad_truck と CAD のプラント。`assets/models` のもの）だけを使っています。
-- 重ねた印（マゼンタの球、セルの柱、外形の角柱）は debug mesh で、描いて同じ tick のカメラをもう一度描画し、すぐに消しています（`terrain_materials_shots.py:rerender`）。衝突物ではなく、シミュレーションを変えません。
-- 候補のフレームは `outputs/docs_shots/tm_*/`（git の対象外）に保存され、`--compose-only` で Genesis を動かさずに画像だけを作り直せます。
-- 時刻はすべてシミュレーションの時刻です。性能は測っていません。
-
-![同じ tick に印を重ねる方法の例](images/terrain_materials/rocks_marked.jpg)
-
-*図 11-1（図 0-2 の再掲）: 重ねた印は、同じ tick をもう一度描画するときだけ置く debug mesh。左右の画像で、印以外が同じであることを確かめられる。*
+図を作り直すコマンドと、どのコマンドがどの図を作るかの表は、[scripts/docs_figures/README.ja.md](../scripts/docs_figures/README.ja.md#terrain_materials-の図) にあります。

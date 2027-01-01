@@ -4,7 +4,7 @@ English | [日本語](algorithms.ja.md)
 
 This document summarizes the simulation and policy algorithms of COARIA, with equations and file locations. The structure and data flow are in [architecture.md](architecture.md).
 
-The document that explains, with screenshots, how soil, crushed stone and rock are computed and rendered (what is physics, what is a COARIA model, and what is display only) is [terrain_materials.md](terrain_materials.md).
+The document that explains, with screenshots, how soil, crushed stone and rock are computed and rendered (what is physics, what is a COARIA model, and what is display only) is [terrain_materials.md](terrain_materials.md). It also holds the full description of the rigid grain pool (T1).
 
 - How this was checked: written by reading the source.
 - Sources are cited by their number `[n]` in [references.md](references.md) (§1, §2 and §12). §12 summarizes the relation to each source and the simplifications.
@@ -52,8 +52,10 @@ $$
 | $V_\text{dynamic}$ | Amount held by the particle layer (rigid grains) (`dynamic_volume`) |
 | $V_\text{outside}$ | Amount placed outside the grid (`outside_volume`; not silently deleted) |
 
-- The payload in a truck bed (`VesselLoad`) is a separate small height field. The backend ground truth adds it to the total.
+- The payload in a truck bed (`VesselLoad`) is a separate small height field (§1.11). The backend ground truth adds it to the total. What a belt conveyor feeds enters from outside the ledger and is counted in `fed_volume`.
+- Mass is volume × `density` (`payload_mass`).
 - The hooks `cut_sink` / `spill_sink` can pass part of the cut or spilled amount to another layer (grain pool, truck bed). The part not passed is handled by the height field, so nothing is counted twice.
+- `ledger_errors` (`terrain/protocol.py`) checks a ledger: the total is conserved within a relative error of 1e-9, $h \ge b$ (with firm soil $b \le f \le h$), all heights are finite, and the load, the amount outside the grid and the amount held by grains are not negative.
 - Tests check that the relative volume error stays within floating-point range (1e-9 or less, often about 1e-15) (`tests/test_terrain_t0.py` and others).
 - Materials (`MATERIALS`, all provisional):
 
@@ -73,7 +75,7 @@ Figure: the cad_wl bucket passed through a pile with scripted poses (approach �
 
 - x points outward through the opening, z points up. It has the cutting edge `edge_xz` and the upper lip `lip_xz`.
 - Wheel loader buckets: `cad_wl` and local machine types build it from the convex hull of the side of the bucket mesh (excluding the pin bosses; `robots/wheel_loader.py`).
-- Inner volume (struck): $V_\text{struck} = |\text{area}(\text{profile})|\,W$.
+- Inner volume (struck): $V_\text{struck} = |\text{area}(\text{profile})|\,W$. It is 3.99 m³ for cad_wl ($W$ = 2.75 m), 0.149 m³ for cad_backhoe (0.36 m) and 1.27 m³ for cad_dozer (3.36 m). The tools are defined in `robots/wheel_loader.py:MODELS` and `robots/site_machines.py:_cad_specs`.
 - Source: defining a tool by its cutting edge and upper edge is based on the tool definition of AGX Terrain [1][2] (cutting edge, top edge, cutting direction; called digging tool in [1] and shovel in [2]). COARIA has no separate cutting direction; the x axis of the tool frame points outward through the opening. The convex hull of the cross-section uses Andrew's algorithm [10].
 
 ![Cross-sections of the cad_wl, cad_backhoe and cad_backhoe20 buckets and the cad_dozer blade](images/algorithms/bucket_profiles.png)
@@ -82,7 +84,7 @@ Figure: tool cross-sections `profile_xz` (link frame). The red circle is the cut
 
 ### 1.3 Cutting (bucket sweep)
 
-`HeightfieldTerrain.interact` is called on every physics tick.
+`HeightfieldTerrain.interact` is called on every physics tick (10 ms), once per tool. The velocity of the tool is the change of the position of the cutting edge in one tick (`parts/tool.py:tool_pose`).
 
 Removing the soil that overlaps the tool from the terrain is the same as in [1][2]. However, [1] computes the failure wedge (active zone) in front of the cutting edge with soil mechanics equations and turns it into particles, while COARIA removes only the columns that overlap the tool outline (there is no wedge). This is a simplification based on [1][2].
 
@@ -94,13 +96,15 @@ $$
 \Delta V_\text{cut} = A \sum_\text{hits} (h - h')
 $$
 
-4. For a bucket, the part that the outer faces pushed is taken out of the cut amount first (§1.5; not when the bucket is full). The rest is distributed in this order: `cut_sink` (rocks) → free space in the load → pushing (§1.6).
+4. For a bucket, the part that the outer faces pushed is taken out of the cut amount first (§1.5; not when the bucket is full). The rest is distributed in this order: `cut_sink` (rigid grains, §2) → free space in the load → pushing (§1.6).
 
 $$
 V_\text{take} = \min\!\big(\Delta V_\text{cut},\ \max(C - V_\text{payload}, 0)\big)
 $$
 
 $C$ is the capacity at that tick (§1.4).
+
+A hit column is cut down to $t_\text{lo}$, so the soil above the top $t_\text{hi}$ of the outline is taken as well. There is one height per column, so no overhang can remain. As in §1.4, roll is assumed to be small.
 
 ![y=0 cross-section of the bucket cutting a pile, at three times](images/algorithms/cut_section.png)
 
@@ -129,6 +133,7 @@ C = \max\!\big(C_\text{free},\ W\,|\text{area}(\text{profile} \cap \{z \le z_\te
 $$
 
 - While the confined capacity is larger than the free capacity, the bucket is treated as "buried" and does not spill forward. Spilling forward put material back on the cutting face, where it was cut again and the pile grew like a column.
+- A bucket with `side_pour` (optional, for side-dump buckets) also loses capacity when it tilts sideways: the overflow height falls to the top edge of the lower side plate, and the heap shrinks to 0 within 0.1 rad.
 
 ![Capacity of the cad_wl bucket versus bucket pose](images/algorithms/capacity_vs_pitch.png)
 
@@ -146,13 +151,13 @@ Figure: the capacity of the cad_wl bucket computed with `bucket_capacity` while 
 
 **Which face the material entered through (`_opening_share`)**: for buckets (`drive` and `attitude`), the volume of a cut column is split into "the part that entered through the opening" and "the part pushed by an outer face (bottom, back, top plate, side plates)". Only the former enters the bucket (goes to `cut_sink` and the load). The latter is pushed out by `_shove` as `StepReport.displaced` (included in `pushed`). It is placed ahead of and beside the frontmost point of the bucket in the horizontal direction of motion (`sweep_dir` when slow). When the bucket moves mainly vertically (horizontal component less than 0.3 of the speed), it is placed around the bucket. The shape uses the same angle-of-repose water-filling computation as `_push_ahead`. The surplus when the bucket is full is placed in front of the cutting edge (`_push_ahead`). If the pushed part were also placed in front of the cutting edge, a wheel loader pulling backward would place it on its own track and take it in again on the next forward run.
 
-A full bucket takes nothing in, so no split is made (everything that goes neither to the rigid grain pool nor into the remaining room goes to `_push_ahead`). Whether the bucket is full is judged against the larger of the capacity in the current pose and the capacity of the full outline (`struck_capacity`). This keeps a bucket with only a few liters left in the tilted pose after dumping from being treated as full. If a full bucket were split, the outer-face part would spread sideways while the wheel loader of the dynamic motion model stops in the pile and sways sideways; the approach path of the next dig would become higher and the load would decrease.
+A full bucket takes nothing in, so no split is made (everything that goes neither to the rigid grain pool nor into the remaining room goes to `_push_ahead`). A bucket is full when it holds 98 % of the larger of the capacity in the current pose and the capacity of the full outline (`struck_capacity`). This keeps a bucket with only a few liters left in the tilted pose after dumping from being treated as full. If a full bucket were split, the outer-face part would spread sideways while the wheel loader of the dynamic motion model stops in the pile and sways sideways; the approach path of the next dig would become higher and the load would decrease.
 
 - Part inside the outline: the material is at rest, so seen from the bucket it moves at $-v$. A ray is cast from the midpoint of that part in the $+v$ direction (bucket frame); the first face through which it leaves the outline is the face through which the material entered (each edge of the outline, and the side plates at width $\pm W/2$).
 - Part above the outline (because T0 takes whole columns): it rests on the face that closes that column from above. If that face is the opening, it falls inside; if it is the top plate or the back, it is pushed out.
 - Each column is split by a ratio weighted by the lengths of the two parts. Opening face: edges whose both ends are within $\max(0.02\ \text{m},\ 3\%)$ of the segment from the cutting edge to the lip.
 - When $|v| < 0.05$ m/s, the direction from the last time the speed was at least that (`sweep_dir`, per-tool state, also updated on ticks without cutting) is used (a pull that is about to stop is still a pull). On the first tick, when there is no direction, no split is made. Rotation (crowd) is not considered (only the cutting-edge velocity is known).
-- While pushing out, and while the bucket then stays below 0.05 m/s (`shove_hold`), the cells under the bucket are excluded from `relax_local` (`blocked`), as when the bucket is full. Without this, the pushed berm collapses back under the bucket and "cut and push out" repeats. The global `relax()` (called at 20 Hz by site, the wheel loader and genesis_fleet) excludes only the part caused by pushing (`shove_blocked`) and the part from other tools on the same terrain (`other_blocked`, set by machine_scene). It does not exclude the `blocked` cells of a full bucket, because the pile collapsing onto the bucket makes a heaped load when scooping (excluding them reduces the load). A full bucket does not push out (above), so `shove_blocked` is not set either.
+- While pushing out, and while the bucket then stays below 0.05 m/s (`shove_hold`), the cells under the bucket are excluded from `relax_local` (`blocked`), as when the bucket is full (here 98 % of the capacity in the current pose). Without this, the pushed berm collapses back under the bucket and "cut and push out" repeats. The global `relax()` (called at 20 Hz by site, the wheel loader and genesis_fleet) excludes only the part caused by pushing (`shove_blocked`) and the part from other tools on the same terrain (`other_blocked`, set by machine_scene). It does not exclude the `blocked` cells of a full bucket, because the pile collapsing onto the bucket makes a heaped load when scooping (excluding them reduces the load). A full bucket does not push out (above), so `shove_blocked` is not set either.
 - The blade (`push`) does not split (material hits it from outside the front face). However, when it moves at 0.05 m/s or more mainly downward (horizontal component less than 0.3 of the speed, while descending), or when it moves more than 60° away from the front-face normal (lengthwise), material is placed by `_shove` instead of `_push_ahead` (`_blade_off_axis`). This is because `_push_ahead` assumes that the cutting edge is perpendicular to the motion. At the end of a pass, when the blade leaves while rising, material is placed in front. The check uses the cutting-edge velocity smoothed with a time constant of 0.2 s (`BLADE_V_TAU`, provisional) (`blade_v`, per-tool state). With the raw velocity, sideways sway from contact of the cad_dozer in the dynamic motion model would enter the check and place the pushed soil sideways.
 
 ### 1.6 Pushing (blade load)
@@ -194,7 +199,7 @@ V_\text{spill} = \min\!\big(V_\text{payload} - C,\ r_\text{spill}\,\Delta t\big)
 $$
 
 - Dumping uses the same mechanism (tilting the bucket back lowers $C$).
-- The part not taken by `spill_sink` (rocks, truck bed) falls from the cutting-edge segment ($\pm(W/2 - 0.2)$ m across the width) and accumulates on the ground as an angle-of-repose heap (`_deposit_heap`). The new surface is $\max(h,\ L - d\tan\varphi)$, where $d$ is the horizontal distance from the segment (up to 3 m) and $L$ is solved so that the added volume is exactly the spilled amount (the same water-filling solution as the pushing in §1.6). Small amounts per tick add up to a ridge-shaped or cone-shaped heap under the cutting edge.
+- The part not taken by `spill_sink` (rigid grains, truck bed) falls from the cutting-edge segment ($\pm\max(W/2 - 0.2, 0)$ m across the width; for a `side_pour` bucket that tilts sideways by more than about 0.1 rad, a segment along the lower side plate) and accumulates on the ground as an angle-of-repose heap (`_deposit_heap`). The new surface is $\max(h,\ L - d\tan\varphi)$, where $d$ is the horizontal distance from the segment (up to 3 m) and $L$ is solved so that the added volume is exactly the spilled amount (the same water-filling solution as the pushing in §1.6). Small amounts per tick add up to a ridge-shaped or cone-shaped heap under the cutting edge.
   - Dropping 2 m³ in 0.04 m³ steps on flat ground (coarse_rock, with local relaxation) gives a flat top (within 2 cm) of 0.48 m² and a height of 0.70 m (one computation). `tests/test_payload_heap.py` checks that the flat part is less than 1 m² and that the slope does not exceed the angle of repose. The ledger is exact.
 
 - The time series of spill and dump is in the top panel (purple line) of the figure in §1.1.
@@ -210,9 +215,11 @@ q = \operatorname{sign}(\Delta h)\,\max(|\Delta h| - \Delta h_\text{max}, 0)\,r
 $$
 
 - The flow is limited to half of the amount above the base on the giving side (no digging below the base). The x and y directions are processed alternately. Flows come in pairs, so the ledger is conserved exactly.
-- Global relaxation: twice per `terrain_hz` (20 Hz) tick, $r = 0.25$.
-- Local relaxation (`relax_local`): on every tick in which the terrain changed, up to 12 iterations in a ±3 m window around the cutting edge, $r = 0.4$. It stops when the excess is less than 5 mm.
+- Global relaxation: two iterations at 20 Hz, $r = 0.25$ (`genesis_wl` at `terrain_hz`, the other scenes every `physics_hz // 20` ticks).
+  - On grids of 2048 cells or more, only the windows in which soil can move are computed (`_active_windows`): around neighbor pairs that are too steep, widened by the number of sweeps (2 iterations × 2 axes = 4 cells). One sweep spreads the effect by one cell, so the heights are bit for bit those of the computation over all cells. Only the returned moved volume can differ in the last digits.
+- Local relaxation (`relax_local`): after every tick in which a tool cut, pushed or spilled (`parts/tool.py:tool_step`), up to 12 iterations in a ±3 m window around the cutting edge, $r = 0.4$. It stops when the excess is less than 5 mm. Flow stays inside the window.
 - Cells occupied by a full tool (`blocked`) do not exchange material.
+- The loads of truck beds are relaxed with other settings (§1.11).
 
 **`isotropic`**: `axis` compares the height difference along x and along y, each on its own, so a slope at 45° to the grid can stay up to √2 times steeper. `isotropic` compares the whole gradient. For a pair along x, $\Delta h_\perp$ is the mean height difference per cell along y at the two cells (up to 4 differences; those to a blocked cell or beyond the edge of the grid do not count):
 
@@ -238,19 +245,21 @@ Figure: relaxation of a soil column of 1 m × 1 m and 1 m height. Top: y = 0 cro
 
 ### 1.9 Simple reaction force
 
-This section describes the model `simple`. The default `auto` selects `wedge` where its force acts on the machine, else `simple`. `wedge` replaces the cutting and passive terms with a soil wedge in front of the tool (weight, surcharge, cohesion, speed, edge penetration). This part of the force is horizontal and acts against the digging direction. An edge that moves up also gets a downward force from the soil it shears off. In the kinematic motion model the force is only logged. In the dynamic motion model it is available for `cad_wl`, `cad_backhoe`, `cad_backhoe20` and `cad_dozer`, and acts on the machine. Soil values are uncalibrated.
+This section describes the model `simple`. The default `auto` selects `wedge` where its force acts on the machine, else `simple`. `wedge` replaces the cutting and passive terms with a soil wedge in front of the tool (weight, surcharge, cohesion, speed, edge penetration). In the Genesis wheel loader `max_terrain_force` (250 kN) then limits this resistance, without the weight of the load. This part of the force is horizontal and acts against the digging direction. An edge that moves up also gets a downward force from the soil it shears off. In the kinematic motion model the force is only logged. In the dynamic motion model it is available for `cad_wl`, `cad_backhoe`, `cad_backhoe20` and `cad_dozer`, and acts on the machine. Soil values are uncalibrated.
 
 `_reaction` (provisional, not calibrated). Let $v$ be the velocity of the tool's cutting edge.
 
 Source: the passive earth pressure uses the Rankine equation [9] as is (treating the angle of repose as the internal friction angle and applying it to the height in front of the bucket is COARIA's approximation). The cutting and filling resistances are COARIA's provisional equations, not FEE [13]. COARIA also does not derive the reaction force from an aggregate body as [1][2] do.
 
-- Cutting resistance ($\bar d$ is the per-tick cutting depth, low-passed with a time constant of 0.1 s; $\alpha = \min(\Delta t/0.1, 1)$):
+- Cutting resistance ($\bar d$ is the per-tick cutting depth, up to 1.5 m, low-passed with a time constant of 0.1 s; $\alpha = \min(\Delta t/0.1, 1)$):
 
 $$
 F_\text{cut} = -\big(c_\text{cut}\,W\,\bar d + c_\text{fill}\,V_\text{payload}\big)\frac{v}{\sqrt{|v|^2 + 0.05^2}}
 $$
 
-- Passive earth pressure (a full, buried tool; for a `push` tool, every tick). $\bar H$ is the height of material in front of the cutting edge (up to the height of the opening, low-passed):
+  The whole term, with the part of the load, is 0 when $\bar d$ is at most $10^{-4}$ m.
+
+- Passive earth pressure (a full, buried tool; for a `push` tool, every tick). $\bar H$ is how far the material in front of the opening stands above the cutting edge (0 up to the height of the opening, low-passed with the same time constant of 0.1 s):
 
 $$
 F_p = \tfrac12 K_p\,\rho\,g\,\bar H^2 W,\qquad K_p = \frac{1+\sin\varphi}{1-\sin\varphi}
@@ -258,7 +267,7 @@ $$
 
   It is applied opposite to the horizontal velocity, with the same smoothing.
 - Weight of the load: $-V_\text{payload}\,\rho\,g\,\hat z$.
-- In the Genesis wheel loader, the resultant is clamped to $|F| \le 250$ kN and applied to `bucket_link` as one wrench (`genesis_wl._terrain_tick`). The cutting force acts at the cutting edge, and the weight acts at the mean of the outline vertices of the cross-section (`profile_xz.mean(0)`). This generally does not match the area centroid (an approximation that depends on the vertex order). $p_\text{centroid}$ in the equation below is this point.
+- In the Genesis wheel loader, the resultant is clamped to $|F| \le 250$ kN and applied to `bucket_link` as one wrench (`genesis_wl._terrain_tick`). Above the limit, the cutting part and the weight are scaled down by the same ratio. The cutting force acts at the cutting edge, and the weight acts at the mean of the outline vertices of the cross-section (`profile_xz.mean(0)`). This generally does not match the area centroid (an approximation that depends on the vertex order). $p_\text{centroid}$ in the equation below is this point.
 
 - Example magnitudes of the reaction force are in the bottom panel of the figure in §1.1 (scripted poses, without Genesis).
 
@@ -283,13 +292,14 @@ $$
 
 Location: `src/coaria/terrain/vessel.py`.
 
-- A small height field in the bed frame (10 cm cells). The grid border acts as a wall, so relaxation does not move material out.
+- A small height field in the bed frame (10 cm cells, base = the floor of the bed). The grid border acts as a wall, so relaxation does not move material out.
+- Relaxation of a level bed (tilt of at most 0.02 rad), $r = 0.3$: `genesis_wl` 3 iterations at `terrain_hz`; the multi-machine demo 2 iterations every 5 ticks; `genesis_site` and `MachineScene` 2 iterations on every tick.
 - **Wall heights (`wall_heights`)**: without wall heights, the grid border is equivalent to an infinitely high wall, and material dropped near the wall leans on it and piles up without limit (in practice, a vertical face of stones would stand above the plate, which is impossible). When `wall_heights=(x0, x1, y0, y1)` (height above the floor) is given, `spill_over_rim()` cuts the height of the border cells at "top of the wall $+\tan\varphi \times$ distance from the cell center to the inner face of the wall" (corner cells use the lower wall). The excess is treated as having fallen over the wall and is returned as pairs of a point `offset` m outside the inner face of the wall and a volume (bed frame). The total returned volume equals the amount removed from the bed. `settle()` calls this after relaxation. When the two walls at a corner cell have the same height (tailgate and side plate), the material goes outside the side plate (loading comes from the side).
   - Dump truck (`DumpTruckSpec.wall_heights`): the tailgate and side plates use `side_height`, and the front guard uses `guard_height`. `genesis_wl` (the 20 Hz terrain rate) and `genesis_fleet` (every 5 ticks, also 20 Hz) transform the returned points to the world with the current truck pose and place them on the terrain as cones (`HeightfieldTerrain.deposit_cone`; base radius `RIM_SPILL_RADIUS` = 0.5 m; the center is 0.5 m outside the outer plate and the handrail, so the foot of the cone starts at the outer face of the plate; the weight is 1 − r/radius at the cell center and is normalized by the weights inside the grid, so the volume is exact). Placing them as a uniform square (`deposit`) would make small amounts into flat plates gentler than the angle of repose, which terrain relaxation would not round. The amount is counted in `truck_rim_overflow` (`rim_overflow_m3` of `run_truck_loading.py`) and in `truck_rim_overflow_m3` of the fleet. In the volume accounts, the amount only moves from the bed to the terrain, so they stay closed.
   - **The spilled heap is display and accounting only**: it is only placed on the T0 terrain; it is not a rigid rock or a collider, so the body of a dump truck passes through it. In the fleet the wheels do not: each stands on a support box that follows the terrain under it (`parts/wheel_support.py`), so a truck drives over what it spilled. The foot of the heap also spreads under the body and wheels by terrain relaxation. In `genesis_wl` loading, the terrain outside the bed is not a collider of the truck.
   - The dump-truck beds of `genesis_site` and `MachineScene` use the same wall heights.
   - The border height can exceed the top of the wall only by the slope of one step (the distance from the center to the wall), and the inner heap may be higher than the rim (heaped load).
-- Loading from the bucket (`spill_into_beds` in `backends/parts/truck_bed.py`, called by `genesis_wl._spill_sink`, `FleetScene._spill` and `MachineScene._spill`): the cutting-edge line is divided into 16 points across the width, and only the fraction of points that are inside the bed (5 cm margin) and above the floor goes into the bed. The amount put in is placed at 12 points along the segment that joins the first and last inside points. The fraction that misses near the bed is counted as "side spill".
+- Loading from the bucket (`spill_into_beds` in `backends/parts/truck_bed.py`, called by `genesis_wl._spill_sink`, `FleetScene._spill` and `MachineScene._spill`): the cutting-edge line is divided into 16 points across the width, and only the fraction of points that are inside the bed (5 cm margin) and above the floor goes into the bed. The amount put in is placed at 12 points (radius 0.15 m) along the segment that joins the first and last inside points (`add_segment`; a single point, such as the conveyor or a grain, uses `add` with a radius of 0.25 m). The fraction that misses near the bed is counted as "side spill".
 - Centroid (`centroid`): weighted by the height $d_{ij}$ above the floor. $z$ is floor $+\tfrac12\sum d^2/\sum d$.
 - **A tipped bed** (`BedFlow` in `src/coaria/terrain/bed_flow.py`, called by `HingedBed.tick` every physics tick while the tilt $\theta$ exceeds 0.02 rad; below that only the relaxation above applies):
   - **Sliding on the floor**: each row of cells across the bed has one speed $u$ (the form of the depth-averaged flow equations [16]). $h$ is the mean height of the row and $x$ points forward.
@@ -301,7 +311,7 @@ $$
   $\delta$ is the friction angle between soil and steel and $\varphi$ the internal friction angle, both from the strength of the material (`Material.strength`). Friction only stops the soil, it does not push it back. Nothing holds the soil outside the rear edge, so the height drops to 0 there. Soil that has just reached a place moves as fast as the soil behind it. A nearly level load starts to slide when the tilt exceeds $\delta$ (soil 22°, crushed_stone 26°, coarse_rock 28°). A load that reaches the rear edge, and a high heap whose slopes fall to the rear, lose a part at a smaller tilt.
   - **Falling slopes**: in a tipped bed the angle of repose is measured from the horizontal. The slope along the bed, in the bed frame, is kept between $-\tan(\varphi_r + \theta)$ and $\tan(\max(\varphi_r - \theta, 0))$ ($\varphi_r$: angle of repose; $\varphi_r + \theta$ is at most 1.4 rad). Across the bed it is as in a level bed. Beyond the angle of repose the sliding alone decides how fast the soil goes.
   - **Outlet**: the tailgate is hinged at its top edge and hangs plumb, so its gap to the floor is $2H\sin(\theta/2)$ ($H$: height of the tailgate). Soil thicker than the gap does not leave.
-  - **Landing** (`truck_bed.pour_tipped`): the soil leaves the rear edge at the speed it slides at, falls along a parabola and is placed where it lands, spread over the bed width. The total volume is exact.
+  - **Landing** (`truck_bed.pour_tipped`): the soil leaves the rear edge at the speed it slides at, falls along a parabola and is placed where it lands, spread over the bed width. `relax_local` (±3 m, up to 6 iterations) then runs around that point. The total volume is exact.
   - Simplifications: a heap on the ground higher than the rear edge does not block the flow. The velocity of the truck body is not part of the landing point. The friction angles are not calibrated.
 
 ![Height distribution and centroid of the payload after two passes into the dump truck bed](images/algorithms/vessel_load.png)
@@ -342,42 +352,17 @@ Source: COARIA's own approximation. 1.5 m, 0.45, 2 and 0.3 m are assumed values 
 
 ## 2. Rigid grain pool (T1)
 
-Location: `GrainPool` in `src/coaria/backends/parts/grain_pool.py`. **Default for all materials that have `Material.grain` (`GrainSpec`)**. `grain_pool=0` (`--grains 0`) gives T0 only; in particle mode it is automatically 0. Below, "rock" means a rigid grain (soil clods for soil, angular grains for crushed_stone, rocks for coarse_rock).
+Location: `GrainPool` in `src/coaria/backends/parts/grain_pool.py`. The full description, with the equations, the values per material, the rules for creating and returning grains, and the differences between the scenes, is in [terrain_materials.md §4](terrain_materials.md#4-rigid-grain-pool-t1-default-for-all-materials).
+
+Part of the soil that a tool cuts, spills or dumps becomes rigid bodies of Genesis (for every material with a `GrainSpec`; 60 grains by default, 0 in `run_scene.py`). They fall, roll and hit each other and the bucket. Grains that land or come to rest go back to the height field, or to the load of the truck bed they are in. Grains that stay in the bucket go back to its load. The volume they hold is $V_\text{dynamic}$ in §1.1, so the ledger stays exact. Genesis has no cohesion between rigid bodies, so COARIA adds cohesion and damping forces between soil grains (`terrain/grain_cohesion.py`). `--grains 0` turns the pool off.
 
 - Sources: the flow of turning part of the soil cut near the cutting edge into grains and returning them to the height field once they land or come to rest is based on the dynamic mass method of AGX Terrain [1][2] and the rigid grains of OperaSim-PhysX [6] (rigid grains are created when the bucket touches the terrain, and grains that have stopped are returned to the height field; [4][5]). Differences: COARIA's grains are representative grains, and most of the cut amount stays in the height-field ledger. The number of grains, spawn rate, return thresholds and cohesion equation are COARIA's own values. There is no active zone or aggregate body as in [1].
-- A fixed number of rigid convex grains (default 60) are held as Genesis rigid bodies. Diameter, density, friction and shape come from the material's `GrainSpec` (soil 6–12 cm, 1600 kg/m³, 0.8, clod; crushed_stone 6–10 cm, 2833 kg/m³, 0.9; coarse_rock 10–20 cm, 2650 kg/m³, 0.9). Unused grains are parked: they float off screen without weight and touch nothing, so the contact solver has no work with them.
-- Bulk volume represented by one grain: for soil and crushed_stone, the convex hull volume $V_\text{hull} r^3 / (1 - n_g)$ (rigid body mass = ledger mass). For coarse_rock, the following approximation:
-
-$$
-V_\text{rock} = \frac{\tfrac43\pi r^3 \times 0.55}{1 - n}
-$$
-
-  $n$ is the porosity. The amount held by grains is added to $V_\text{dynamic}$, so the ledger is conserved.
-- Cohesive forces and viscous damping are added between soil grains (`terrain/grain_cohesion.py`, every physics tick, because Genesis rigid bodies have no cohesion parameter). With gap $g$ = center distance − sum of the radii of equal-volume spheres and weight $w = \mathrm{clip}(1 - g/\ell, 0, 1)$: attraction $w \min(c\,\pi R^{*2}, 5 g m^*)$, damping of relative velocity $w\,\gamma\,m^*\,\Delta v$, and damping of relative angular velocity $w\,\gamma\,I^*\,\Delta\omega$ (scaled per grain so that the sum of damping rates × dt ≤ 0.5). The forces come in opposite pairs, so momentum is conserved. The values ($c$ = 4000 Pa, $\ell$ = 0.02 m, $\gamma$ = 10 1/s) were chosen by appearance and are not calibrated.
-- When there is a truck, grains that stopped or landed inside the bed box go into the bed payload (`VesselLoad`) (grains that passed through, and grains still moving after 12 s, go to the ground).
-- Where grains are created:
-  - Cutting (`cut_sink`): per tick, up to the integer count accumulated from `grain_spawn_rate / physics_hz` (default 60 grains/s), and up to `grain_cut_fraction` (50 %) of the cut amount. When the bucket already holds `grain_bucket_max` (default 12) rigid grains, none are created (that amount stays in the height-field load). They are created behind the cutting edge, inside the opening, with a velocity that rolls them into the bucket.
-  - Spill and dump (`spill_sink`): up to 4 per tick, outward from the low side of the opening.
-- Return conditions (checked at `terrain_hz`):
-
-  | Condition | Returned to |
-  |---|---|
-  | Landed on the height field ($z - 0.3r < h$, on soil, moving down), at rest for 0.6 s or more, fell below the ground, or older than 12 s | Height field (placed within a radius of 0.25 m) |
-  | Stayed in the bucket continuously for `grain_settle_time` (default 0.8 s). Or, in the bucket with relative speed below 0.5 m/s, and (older than 4 s or fewer than 10 free slots in the pool), and older than 1 s (`grain_settle_mask`) | Load |
-
-  The `grain_settle_time` condition exists because rocks in a moving bucket push each other and rarely fall below 0.5 m/s relative speed; with only the latter condition they would not return to the load until the pool filled up. A rock returned to the load disappears at that moment and is included in the payload display.
-
-- So that rocks can enter, the bucket collision shape is a set of plate boxes along the cross-section (`bucket_plates_xml`). If the simulator used a convex hull, the opening would be closed.
-- The contact kernel between rocks and the wheel support boxes is warmed up at build time. Without this, the first contact stalled the control step for a long time.
-- Parked rocks are not drawn in images (`hide_parked_grains`, display only).
-- Most of the rocks visible on the pile surface and in the bucket are display-only instances without physics (12 vertices, `RockInstancer`). Most of the load comes from the ledger (height field and scalar load).
-  - The rocks on the pile surface (`terrain_rocks` of `WLVisuals`) are re-placed when the terrain revision changes (at most once per 0.2 s). The last cut within the 0.2 s is also re-placed on the next render (`_rocks_due`).
 
 ## 3. Wheel support
 
 Location: `LoaderBody.support` in `backends/parts/loader_dynamics.py` (computed by `wheel_support_poses` in `backends/parts/wheel_support.py`; also runs as a numba kernel; `active` and the sample heights match NumPy, and the poses match within rounding; `COARIA_WHEEL_SUPPORT_KERNEL=numpy` selects NumPy).
 
-The pile is not a Genesis collider. Instead, one fixed box is placed per wheel and moved on every physics tick so that its top face matches the support surface under the wheel.
+The pile is not a Genesis collider. Instead, one hidden fixed box (2.0 × 0.8 × 1.0 m for `cad_wl`) is placed per wheel and moved on every physics tick so that its top face matches the support surface under the wheel.
 
 1. Heights are sampled at 9 points $s \in [-0.9, 0.9]$ m along the wheel heading $f$ (axle × up), in 3 lateral rows $\{-0.25, 0, 0.25\}$ m, and the maximum $h_s$ of each row is used.
 2. The least-squares line $h \approx a + m\,s$ is computed and raised until it covers all points.
