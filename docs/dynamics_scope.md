@@ -316,5 +316,5 @@ A rough guide. Whichever is chosen, the limitations of §3 remain.
 - [interface_contract.md](interface_contract.md#where-observation-values-come-from-provisional): where observation values come from (ideal or measured)
 - [machine_io.md](machine_io.md): sensor suites and the machine I/O contract
 - [ext_topics_bridge.md](ext_topics_bridge.md): external topic bridge
-- [lidar_viz.md](lidar_viz.md), [ros2.md §17](ros2.md#17-lidar-and-the-sensors-of-cad_backhoe-cad_dozer-cad_truck): LiDAR
+- [lidar_viz.md](lidar_viz.md), [ros2_sensors.md §17](ros2_sensors.md#17-lidar-and-the-sensors-of-cad_backhoe-cad_dozer-cad_truck): LiDAR
 - [rtf_matrix.md](rtf_matrix.md): RTF per condition

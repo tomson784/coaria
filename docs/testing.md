@@ -33,7 +33,7 @@ The results of a full run are in §7.
 | Core | `pip install -e '.[dev]'` (Python 3.11 or later) | The tests that use only the standard library: contract, CLI, Mock, schemas, docs checks. The CI `core` job runs this list |
 | Without GPU | `pip install -e '.[dev,test]'` (Python 3.12 or later) | Everything that needs no GPU, Genesis or ROS 2 (NumPy, trimesh and so on). numba is not installed, so the numba tests skip. The CI `test` job |
 | Simulator | `[sim]` environment with a GPU ([manual.md](manual.md) §2) | All the tests except the ROS 2 ones: the Genesis backends, rendering, sensors, terrain and grains in the simulator |
-| ROS 2 (Docker) | The Docker images ([ros2.md](ros2.md) §10) | The ROS 2 bridge, nodes and E2E tests (the commands below) |
+| ROS 2 (Docker) | The Docker images ([ros2_internals.md](ros2_internals.md) §10) | The ROS 2 bridge, nodes and E2E tests (the commands below) |
 
 Run in the simulator environment:
 
@@ -55,10 +55,10 @@ The ROS 2 tests run in the containers. Without a test file among the arguments (
 | `scripts/ros2_machine_io.sh test` | Machine I/O | `test_ros2_machine_io_bridge.py`, `test_ros2_machine_io_nodes.py` |
 | `scripts/ros2_machine_io.sh test-genesis` | Machine I/O | `test_ros2_machine_io_genesis.py` |
 | `scripts/ros2_ext_topics.sh test` | External topic bridge | `test_ext_topics_mapping.py`, `test_ros2_ext_topics_bridge.py` |
-| `scripts/ros2_simple_teleop.sh test` | ROS 2 with Genesis (`coaria:ros2-genesis`) | `test_simple_teleop_mapping.py`, `test_ros2_simple_teleop.py` ([ros2.md](ros2.md) §19.4) |
+| `scripts/ros2_simple_teleop.sh test` | ROS 2 with Genesis (`coaria:ros2-genesis`) | `test_simple_teleop_mapping.py`, `test_ros2_simple_teleop.py` ([ros2_internals.md](ros2_internals.md) §19.4) |
 
 - The machine I/O image (`coaria:ros2-mio`) has Genesis, `coaria_msgs` and `coaria_io_msgs`. Most ROS 2 tests run there: `scripts/ros2_machine_io.sh test-genesis <files>`. The Genesis image (`coaria:ros2-genesis`) has no `coaria_io_msgs`, so the sensor, LiDAR and machine I/O tests skip in it.
-- The camera transport tests need the image `coaria:ros2-camcomp` ([ros2.md](ros2.md) §15.8): `docker compose -f docker/compose.ros2-mio.yaml -f docker/compose.ros2-camcomp.yaml run --rm mio python3 -m pytest -q tests/test_ros2_camera_transport.py`.
+- The camera transport tests need the image `coaria:ros2-camcomp` ([ros2_sensors.md](ros2_sensors.md) §15.8): `docker compose -f docker/compose.ros2-mio.yaml -f docker/compose.ros2-camcomp.yaml run --rm mio python3 -m pytest -q tests/test_ros2_camera_transport.py`.
 - (Optional extension) The external topic bridge tests need its message package and run only with `scripts/ros2_ext_topics.sh test`. Do not pass them to the other images: a skip at module level there skips the whole session (see `tests/conftest.py`).
 
 ## 3. When a test is skipped
@@ -111,7 +111,7 @@ The ROS 2 tests run in the containers. Without a test file among the arguments (
 | Gallery | `python scripts/make_gallery.py --check` | The gallery pages match their configuration |
 | Machine package | `python -m coaria.machines.check <package> [--run N]` | A package loads, its joints and signs, and with `--run` a short run ([extending/tutorial_own_machine.md](extending/tutorial_own_machine.md)) |
 | Behaviour capture (developer tool) | `scripts/dev_golden.py capture --label <name>`, `scripts/dev_golden.py diff <a> <b>` | Before and after a refactor: short scripted runs (CPU, fixed seed), recorded per control step without the LiDAR scans and compared field by field (`diff` exits 1 on a difference) |
-| ROS 2 output capture (developer tool) | `scripts/dev_ros2_wire.py capture --label <name>`, `scripts/dev_ros2_wire.py diff <a> <b>` | Before and after a refactor of the ROS 2 bridges: the topics, services, QoS and lockstep messages of short runs, compared (`diff` exits 1 on a difference). In the container with `coaria_io_msgs` ([ros2.md](ros2.md) §15.8) |
+| ROS 2 output capture (developer tool) | `scripts/dev_ros2_wire.py capture --label <name>`, `scripts/dev_ros2_wire.py diff <a> <b>` | Before and after a refactor of the ROS 2 bridges: the topics, services, QoS and lockstep messages of short runs, compared (`diff` exits 1 on a difference). In the container with `coaria_io_msgs` ([ros2_sensors.md](ros2_sensors.md) §15.8) |
 | Demo run | `scripts/demo_checks.py` (called by `scripts/demos.py`) | A recorded demo: spills, grains through the tool, the volume ledger. Results are NG or 注意 (look at it) |
 
 ## 7. Results

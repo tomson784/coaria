@@ -283,7 +283,7 @@ def test_lever_converter():
 
 ## 5. 次に読むもの
 
-- [../ros2.ja.md](../ros2.ja.md) §16（関節レベルの指令、トピック）と §17（関節レベルの指令を受ける機械のカメラ、LiDAR、センサー）
+- [../ros2.ja.md](../ros2.ja.md) §16（関節レベルの指令、トピック）と [../ros2_sensors.ja.md](../ros2_sensors.ja.md) §17（関節レベルの指令を受ける機械のカメラ、LiDAR、センサー）
 - [../ros2.ja.md](../ros2.ja.md) §19（標準のメッセージ `Twist`・`JointState` を、サンプルの変換の指令に変える中継ノード。ブリッジの前に置くノードの小さな例）
 - [../machine_io.ja.md](../machine_io.ja.md)（プロファイル、センサーのセット、`RawCommandSink`、§9 の自分の機械のプロファイルの足し方）
 - [../ext_topics_bridge.ja.md](../ext_topics_bridge.ja.md)（拡張: 外部トピックのブリッジと、その対応の定数）

@@ -87,7 +87,7 @@ uv pip install --python .venv/bin/python torch==2.11.0 --index-url https://downl
 uv pip install --python .venv/bin/python -e '.[dev,sim]'
 ```
 
-`[sim]` also installs numba 0.68.1. It is used when the LiDAR sees machines and trucks with the same triangle meshes as the renderer (when `lidar_objects` is `scene` / `all`). In an environment without numba, the LiDAR computes with NumPy: one warning is shown, and one scan takes 85 to 485 ms (it does not fit 10 Hz; [ros2.md](ros2.md) §17, [lidar_viz.md](lidar_viz.md)).
+`[sim]` also installs numba 0.68.1. It is used when the LiDAR sees machines and trucks with the same triangle meshes as the renderer (when `lidar_objects` is `scene` / `all`). In an environment without numba, the LiDAR computes with NumPy: one warning is shown, and one scan takes 85 to 485 ms (it does not fit 10 Hz; [ros2_sensors.md](ros2_sensors.md) §17, [lidar_viz.md](lidar_viz.md)).
 
 numba is also used for kernels in the CPU-heavy parts. When numba cannot be imported, each of them runs with a NumPy implementation of the same processing (the LiDAR mesh also runs with NumPy, with the warning described above). Setting the following environment variables to `numpy` forces NumPy for that part only (for comparison and isolating problems; the default is numba).
 
@@ -1575,7 +1575,7 @@ Skipped items are those skipped when Genesis, a GPU, ROS 2 (rclpy), OptiX, local
 | `test_genesis_machine.py` | Driving the Genesis WL with `MachineCommand` (acceleration and stopping, boom holding, expiry, rejection) |
 | `test_target_tracking.py` | Tracking of target values (`coaria.control`). Mock, and one test with the Genesis cad_wl |
 | `test_ros2_config.py` | ROS 2 domain check, handover framework (runs without ROS) |
-| `test_ros2_bridge.py`, `test_ros2_tracking.py` | ROS 2 bridge and tracking nodes. Skipped without rclpy (run inside Docker, [ros2.md](ros2.md) §10) |
+| `test_ros2_bridge.py`, `test_ros2_tracking.py` | ROS 2 bridge and tracking nodes. Skipped without rclpy (run inside Docker, [ros2_internals.md](ros2_internals.md) §10) |
 | `test_extension_points.py` | Terrain extension points (`terrain/protocol.py`) |
 | `test_numba_*.py` | Match between the numba kernels and the NumPy implementations (bit for bit for terrain), fallback to NumPy without numba or with `COARIA_*_KERNEL=numpy` |
 | `test_raytracer.py` | Meshes copied to the ray tracer (color, position, update, hiding). Skipped without OptiX. On WSL2 run it with `COARIA_OPTIX_DIR` |

@@ -48,7 +48,7 @@ Adapters connect COARIA to third-party frameworks. Core (`coaria.core`, `machine
   `tests/test_ros2_tracking.py tests/test_target_tracking.py` explicitly for M4.
 - C++ ROS front-end with POSIX shared memory (experimental, opt-in `--frontend cpp`; the
   default stays `--frontend python`): `shm.py` (segment layout), `shm_host.py` (ROS-free
-  physics host) and `ros2/coaria_bridge_cpp`. See docs/ros2.md §13.
+  physics host) and `ros2/coaria_bridge_cpp`. See docs/ros2_internals.md §13.
 - `machine_io/` (+ `machine_io_demo.py`, `machine_io_eval.py`): machine I/O profiles, the
   algorithm-side nodes and sample algorithms (docs/machine_io.md,
   `scripts/ros2_machine_io.sh`).

@@ -962,15 +962,15 @@ python scripts/rtf_sweep.py collect --priority optional --out-root OUT2 --csv OU
 
 ### 9.3 勧める設定
 
-| 用途 | 設定 | ros2.ja.md の詳細 |
+| 用途 | 設定 | 詳細 |
 |---|---|---|
-| 既定 | rclpy のブリッジ（`--frontend python`）、single の executor | §13.5 |
-| ホイールローダーの lockstep を速くする | `--frontend cpp --spin-us 0`（machine I/O のプロファイル、カメラ、LiDAR は使えない） | §12.10.1、§13.5 |
-| 学習用のカメラ画像、画素を正確に、lockstep の RTF を落とさない | raw（既定） | §15.8.5 |
-| realtime の監視・遠隔表示 | JPEG q75（realtime の超過が raw・H.264 より多い。原因は不明） | §15.8.5 |
-| 帯域の狭い回線、長いログ | H.264 | §15.8.5 |
-| カメラ付きの `cad_backhoe`・`cad_dozer`・`cad_truck` を realtime で | 既定（`split`）。depth を使うときは `--render-mode deferred` を避ける | §16.7.3、§18.5 |
+| 既定 | rclpy のブリッジ（`--frontend python`）、single の executor | ros2_internals.ja.md §13.5 |
+| ホイールローダーの lockstep を速くする | `--frontend cpp --spin-us 0`（machine I/O のプロファイル、カメラ、LiDAR は使えない） | ros2_measurements.ja.md §12.10.1、ros2_internals.ja.md §13.5 |
+| 学習用のカメラ画像、画素を正確に、lockstep の RTF を落とさない | raw（既定） | ros2_sensors.ja.md §15.8.5 |
+| realtime の監視・遠隔表示 | JPEG q75（realtime の超過が raw・H.264 より多い。原因は不明） | ros2_sensors.ja.md §15.8.5 |
+| 帯域の狭い回線、長いログ | H.264 | ros2_sensors.ja.md §15.8.5 |
+| カメラ付きの `cad_backhoe`・`cad_dozer`・`cad_truck` を realtime で | 既定（`split`）。depth を使うときは `--render-mode deferred` を避ける | ros2_sensors.ja.md §16.7.3、§18.5 |
 
 ### 9.4 計測していないもの
 
-- CycloneDDS（`cad_wl` の遅れと realtime の計測を除く。ros2_measurements.ja.md §12.5、§12.6）、ネイティブ Linux、センサー付き・realtime での C++ 前段、tracker を通した lockstep の RTF、カメラ 2 台（ros2.ja.md §12.7、§13.5、§18.6、ros2_measurements.ja.md §15.7）。
+- CycloneDDS（`cad_wl` の遅れと realtime の計測を除く。ros2_measurements.ja.md §12.5、§12.6）、ネイティブ Linux、センサー付き・realtime での C++ 前段、tracker を通した lockstep の RTF、カメラ 2 台（ros2.ja.md §12.7、ros2_internals.ja.md §13.5、ros2_sensors.ja.md §18.6、ros2_measurements.ja.md §15.7）。

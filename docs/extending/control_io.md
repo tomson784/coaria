@@ -283,7 +283,7 @@ These are the rules of [../interface_contract.md](../interface_contract.md) as t
 
 ## 5. Where to look next
 
-- [../ros2.md](../ros2.md) §16 (joint-level commands, topics) and §17 (cameras, LiDAR and sensors of the machines with joint-level commands)
+- [../ros2.md](../ros2.md) §16 (joint-level commands, topics) and [../ros2_sensors.md](../ros2_sensors.md) §17 (cameras, LiDAR and sensors of the machines with joint-level commands)
 - [../ros2.md](../ros2.md) §19 (a sample relay from standard messages, `Twist` / `JointState`, to the command of a sample converter; a small example of a node in front of the bridge)
 - [../machine_io.md](../machine_io.md) (profiles, sensor suites, `RawCommandSink`, adding a profile for your machine in §9)
 - [../ext_topics_bridge.md](../ext_topics_bridge.md) (extension: the external topic bridge and its mapping constants)

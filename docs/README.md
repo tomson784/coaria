@@ -26,7 +26,7 @@ Recommended reading order for each goal.
 - **Run the demos**: Quick start in [../README.md](../README.md#quick-start) → §2 (environment and installation), §4 (scenarios and scripts), §5 (cameras and rendering) and §9 (output files and how to read them) of [manual.md](manual.md) → [demo_videos.md](demo_videos.md) → [terrain_materials.md](terrain_materials.md)
 - **Decide between the kinematic variant and the dynamic variant**: [dynamics_scope.md](dynamics_scope.md) → [contacts.md](contacts.md)
 - **Extend the terrain or backends**: [architecture.md](architecture.md) → [interface_contract.md](interface_contract.md) → [algorithms.md](algorithms.md) → [extending/README.md](extending/README.md)
-- **Connect over ROS 2**: [interface_contract.md](interface_contract.md) → [machine_io.md](machine_io.md) → [ros2.md](ros2.md) (start with its quick start, then read §1–§3; §12 and later are per-feature descriptions; §19 drives a machine with standard-message topics)
+- **Connect over ROS 2**: [interface_contract.md](interface_contract.md) → [machine_io.md](machine_io.md) → [ros2.md](ros2.md) (start with its quick start, then read §1–§3, and §6 for realtime / lockstep; §12 and later are per-feature descriptions; §19 drives a machine with standard-message topics); for images, depth and LiDAR, [ros2_sensors.md](ros2_sensors.md)
 - **Bring in your own machine**: [extending/tutorial_own_machine.md](extending/tutorial_own_machine.md) (machine packages with the samples in `examples/machine_package`) → [extending/machine_package_format.md](extending/machine_package_format.md)
 - **Write the control I/O for your own machine**: [interface_contract.md](interface_contract.md) → [extending/control_io.md](extending/control_io.md) → §16 of [ros2.md](ros2.md) → [machine_io.md](machine_io.md)
 
@@ -36,6 +36,8 @@ Recommended reading order for each goal.
 |---|---|
 | [manual.md](manual.md) | Manual. How to run the demos and read the results (with screenshots), environment setup, all options, Python API, output, installing the ray tracer |
 | [ros2.md](ros2.md) | How to use the ROS 2 adapter |
+| [ros2_sensors.md](ros2_sensors.md) | How to publish camera images, depth images and LiDAR point clouds over ROS 2 |
+| [ros2_internals.md](ros2_internals.md) | Internals of the ROS 2 bridge, the C++ frontend and what the tests cover (for people who change or debug it) |
 | [ext_topics_bridge.md](ext_topics_bridge.md) | Optional extension: external topic bridge for one external topic set (SIM only), samples, E2E results |
 | [machine_io.md](machine_io.md) | Machine I/O contract (RAW commands and sensor suites, low-level controllers, samples, provisional) |
 | [lidar_viz.md](lidar_viz.md) | LiDAR point cloud visualization (colored by hit object, single machine and loading, observations such as occlusion by the own machine, how the meshes are hit and the scan time) |
@@ -81,7 +83,7 @@ Recommended reading order for each goal.
 |---|---|
 | [realtime_performance.md](realtime_performance.md) | Approach to real-time performance: criteria, how to measure, rendering modes, settings by use (no numbers) |
 | [rtf_matrix.md](rtf_matrix.md) | RTF list per combination of conditions (camera, resolution, sync / async, rendering quality, scene) and methods (motion model, pool, soil type, cell, MPM, backend, numba), and the current values of the ROS 2 bridge (§9) |
-| [ros2_measurements.md](ros2_measurements.md) | Measurement records of the latency and RTF of the ROS 2 bridge (conditions, commands, tables). Same section numbers as ros2.md |
+| [ros2_measurements.md](ros2_measurements.md) | Measurement records of the latency and RTF of the ROS 2 bridge (conditions, commands, tables). Shares its section numbers with ros2.md, ros2_sensors.md and ros2_internals.md |
 | [demo_videos.md](demo_videos.md) | Recording plan for the demo videos (manifest). What to record and when to re-record (videos are not tracked in git) |
 | [bench/](bench/) | Raw benchmark tables (CSV). The measurement approach is in [../benchmarks/README.md](../benchmarks/README.md) |
 | [media/gallery/README.md](media/gallery/README.md) | The GIFs used by the gallery |

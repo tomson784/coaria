@@ -158,7 +158,7 @@ ROS describes a camera with `sensor_msgs/CameraInfo`: the 3x3 matrix K (fx, fy, 
 
 - The COARIA ROS bridge publishes K from `pinhole_K` (square pixels, centre at the image centre) and `plumb_bob` with all coefficients zero.
 - The distortion of `--quality camera` (with either renderer) maps each output pixel back to its source, zooms so the corners stay inside, and shifts red and blue differently. No exact `plumb_bob` coefficients describe this.
-- So the bridge (`--renderer`, `--render-quality`) refuses `camera` and the ray tracer for cameras (exit code 2; the old names `photo` / `raytrace` likewise). The bridge has no randomization setting; in the Python API, `camera_intrinsics()` of the backends refuses `render_randomize` (fail closed). `fast` and `balanced` pass: `balanced` changes colours but does not move pixels. Details are in [ros2.md](ros2.md) §15.
+- So the bridge (`--renderer`, `--render-quality`) refuses `camera` and the ray tracer for cameras (exit code 2; the old names `photo` / `raytrace` likewise). The bridge has no randomization setting; in the Python API, `camera_intrinsics()` of the backends refuses `render_randomize` (fail closed). `fast` and `balanced` pass: `balanced` changes colours but does not move pixels. Details are in [ros2_sensors.md](ros2_sensors.md) §15.
 
 ## 6. What COARIA has
 
@@ -192,7 +192,7 @@ The render mode (`--render`) does not change the pixels. It changes when the ima
 
 - `deferred` means *deferred readback*. It is not *deferred shading*, a different graphics technique with a similar name.
 - Ray-traced cameras and cameras whose post-processing needs depth (rasterizer `camera`) are always read at once.
-- The ROS bridge has its own `--render-mode` with its own values (`auto`, `sync`, `deferred`, `split`); the default is `auto` ([ros2.md](ros2.md) §15). The old bridge value `async` is a deprecated alias of `auto` (not the same as the scripts' `--render async`).
+- The ROS bridge has its own `--render-mode` with its own values (`auto`, `sync`, `deferred`, `split`); the default is `auto` ([ros2_sensors.md](ros2_sensors.md) §15). The old bridge value `async` is a deprecated alias of `auto` (not the same as the scripts' `--render async`).
 - The Python API (`render_mode`) defaults to `sync`. Only the scripts default to `deferred`, and they use `sync` when `--viewer` is given (`run_fleet.py` has no `--viewer`; [manual.md](manual.md) §5.3).
 
 ### 6.3 Ray tracer requirements (CUDA, OptiX, WSL2)

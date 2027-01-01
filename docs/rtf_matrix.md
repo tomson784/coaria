@@ -962,15 +962,15 @@ The current values of the ROS 2 bridge (SIM), collected in one place from the me
 
 ### 9.3 Recommended settings
 
-| Use | Setting | Details in ros2.md |
+| Use | Setting | Details |
 |---|---|---|
-| Default | rclpy bridge (`--frontend python`), single executor | §13.5 |
-| Fast lockstep for the wheel loader | `--frontend cpp --spin-us 0` (no machine I/O profiles, cameras or LiDAR) | §12.10.1, §13.5 |
-| Camera images for training, exact pixels, lockstep RTF | raw (default) | §15.8.5 |
-| realtime monitoring and remote display | JPEG q75 (more realtime overruns than raw and H.264; cause unknown) | §15.8.5 |
-| Low-bandwidth links, long logs | H.264 | §15.8.5 |
-| `cad_backhoe`, `cad_dozer`, `cad_truck` with cameras in realtime | the default (`split`); avoid `--render-mode deferred` with depth | §16.7.3, §18.5 |
+| Default | rclpy bridge (`--frontend python`), single executor | ros2_internals.md §13.5 |
+| Fast lockstep for the wheel loader | `--frontend cpp --spin-us 0` (no machine I/O profiles, cameras or LiDAR) | ros2_measurements.md §12.10.1, ros2_internals.md §13.5 |
+| Camera images for training, exact pixels, lockstep RTF | raw (default) | ros2_sensors.md §15.8.5 |
+| realtime monitoring and remote display | JPEG q75 (more realtime overruns than raw and H.264; cause unknown) | ros2_sensors.md §15.8.5 |
+| Low-bandwidth links, long logs | H.264 | ros2_sensors.md §15.8.5 |
+| `cad_backhoe`, `cad_dozer`, `cad_truck` with cameras in realtime | the default (`split`); avoid `--render-mode deferred` with depth | ros2_sensors.md §16.7.3, §18.5 |
 
 ### 9.4 Not measured
 
-- CycloneDDS (except the `cad_wl` latency and realtime runs, ros2_measurements.md §12.5, §12.6), native Linux, the C++ frontend with sensors and in realtime, lockstep RTF through the tracker, two cameras (ros2.md §12.7, §13.5, §18.6; ros2_measurements.md §15.7).
+- CycloneDDS (except the `cad_wl` latency and realtime runs, ros2_measurements.md §12.5, §12.6), native Linux, the C++ frontend with sensors and in realtime, lockstep RTF through the tracker, two cameras (ros2.md §12.7; ros2_internals.md §13.5; ros2_sensors.md §18.6; ros2_measurements.md §15.7).

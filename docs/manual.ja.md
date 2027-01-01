@@ -87,7 +87,7 @@ uv pip install --python .venv/bin/python torch==2.11.0 --index-url https://downl
 uv pip install --python .venv/bin/python -e '.[dev,sim]'
 ```
 
-`[sim]` には numba 0.68.1 も入ります。LiDAR が機械・トラックを描画と同じ三角形メッシュで見るとき（`lidar_objects` が `scene` / `all` のとき）に使います。numba のない環境では NumPy で計算します。警告が 1 回出て、1 回のスキャンに 85〜485 ms かかります（10 Hz に収まりません。[ros2.ja.md](ros2.ja.md) §17、[lidar_viz.ja.md](lidar_viz.ja.md)）。
+`[sim]` には numba 0.68.1 も入ります。LiDAR が機械・トラックを描画と同じ三角形メッシュで見るとき（`lidar_objects` が `scene` / `all` のとき）に使います。numba のない環境では NumPy で計算します。警告が 1 回出て、1 回のスキャンに 85〜485 ms かかります（10 Hz に収まりません。[ros2_sensors.ja.md](ros2_sensors.ja.md) §17、[lidar_viz.ja.md](lidar_viz.ja.md)）。
 
 numba は CPU の重い所のカーネルにも使います。numba が import できないときは、どれも同じ処理の NumPy の実装で動きます（LiDAR のメッシュは、上のとおり警告を出して NumPy で計算します）。次の環境変数を `numpy` にすると、その部分だけ NumPy を強制します（比較・切り分け用。既定は numba）。
 
@@ -1575,7 +1575,7 @@ ruff check src tests scripts
 | `test_genesis_machine.py` | Genesis の WL を `MachineCommand` で動かす（加速・停止、ブームの保持、期限切れ、拒否） |
 | `test_target_tracking.py` | 目標値の追従（`coaria.control`）。Mock と、Genesis の cad_wl の1つの試験 |
 | `test_ros2_config.py` | ROS 2 の domain の確認、受け渡しの枠（ROS なしで動く） |
-| `test_ros2_bridge.py`, `test_ros2_tracking.py` | ROS 2 のブリッジ・追従のノード。rclpy がないとスキップ（Docker の中で実行、[ros2.ja.md](ros2.ja.md) §10） |
+| `test_ros2_bridge.py`, `test_ros2_tracking.py` | ROS 2 のブリッジ・追従のノード。rclpy がないとスキップ（Docker の中で実行、[ros2_internals.ja.md](ros2_internals.ja.md) §10） |
 | `test_extension_points.py` | 地形の拡張点（`terrain/protocol.py`） |
 | `test_numba_*.py` | numba のカーネルと NumPy の実装の一致（地形はビット単位）、numba がない・`COARIA_*_KERNEL=numpy` のときの NumPy への切り替え |
 | `test_raytracer.py` | レイトレーサに写したメッシュ（色・位置・更新・非表示）。OptiX がなければスキップ。WSL2 では `COARIA_OPTIX_DIR` を付けて実行 |

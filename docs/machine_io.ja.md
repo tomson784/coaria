@@ -666,7 +666,7 @@ python3 -m coaria.adapters.ros2.topic_map wl_example_names [--ros-args]
 | `imu_cab` | `rear_body` | (0.95, 0, 1.5) | キャブ（x 0.27〜1.62）の中央、床（地面から約 1.4 m）の 0.1 m 上 |
 | `strain` | `boom`（仮置き） | (0, 0, 0) | 宣言だけの例。出力しない |
 
-車輪速は入れていない（この例のセットには無い）。カメラと LiDAR はセットではなくブリッジの指定（`--cameras ego --lidars roof,rear`）。LiDAR の 2 台目 `rear` は cad_wl だけにある取付（`coaria.robots.lidar_mounts`、親は後フレーム、(-1.9, 0, 1.25)、水平。フードの後端（x -1.7、高さ 1.16）の後ろで、カウンターウェイトの上面（0.6）から 0.65 m の仮想の台の上、地面から 2.05 m。`gnss_rear` のアンテナの 0.3 m 後ろ。公開のメッシュに縦のレイを当てて決めた）。[ros2.ja.md](ros2.ja.md) §17。
+車輪速は入れていない（この例のセットには無い）。カメラと LiDAR はセットではなくブリッジの指定（`--cameras ego --lidars roof,rear`）。LiDAR の 2 台目 `rear` は cad_wl だけにある取付（`coaria.robots.lidar_mounts`、親は後フレーム、(-1.9, 0, 1.25)、水平。フードの後端（x -1.7、高さ 1.16）の後ろで、カウンターウェイトの上面（0.6）から 0.65 m の仮想の台の上、地面から 2.05 m。`gnss_rear` のアンテナの 0.3 m 後ろ。公開のメッシュに縦のレイを当てて決めた）。[ros2_sensors.ja.md](ros2_sensors.ja.md) §17。
 
 確認: ホストの `tests/test_topic_map.py`（表の検査、元がすべてその構成で出ること、型、重複・不正な名前・`/coaria_eval`・衝突の拒否、既定は付け替えないこと、セットと取付）。Docker の `tests/test_ros2_topic_map.py`（Mock、ROS のグラフで先の名前・型があり元の名前が無いこと、ほかのトピックは元の名前のまま、メッセージが先の名前で届くこと、既定では付け替えないこと）と `tests/test_ros2_topic_map_genesis.py`（Genesis の cad_wl、LiDAR 2 台の点群が先の名前で届き、stamp は取得時刻、frame_id が別々）。`/wl/machine_io/info` の `sensor_topics` が先の名前でグラフにあることも確かめる。
 

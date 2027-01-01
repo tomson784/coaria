@@ -2,7 +2,17 @@
 
 [English](ros2.md) | 日本語
 
-ROS 2 Jazzy（Docker）、rclpy 7.1.13。計測は WSL2 の上で行いました（[manual.ja.md](manual.ja.md) §2.1 の環境）。このページには主な結果だけを書きます。条件・表・コマンドは、同じ節の番号で [ros2_measurements.ja.md](ros2_measurements.ja.md) にあります。
+ROS 2 Jazzy（Docker）、rclpy 7.1.13。計測は WSL2 の上で行いました（[manual.ja.md](manual.ja.md) §2.1 の環境）。このページには主な結果だけを書きます。計測の条件・表・コマンドは [ros2_measurements.ja.md](ros2_measurements.ja.md) にあります。
+
+| 文書 | 内容 |
+|---|---|
+| このページ | ブリッジの使い方 |
+| [ros2_sensors.ja.md](ros2_sensors.ja.md) | カメラ、深度、LiDAR |
+| [ros2_internals.ja.md](ros2_internals.ja.md) | 内部の仕組み、C++ の前段、テスト |
+| [ros2_measurements.ja.md](ros2_measurements.ja.md) | 遅れと RTF の計測の記録 |
+
+節の番号は 4 つの文書で共通です。このページにない番号は、ほかの文書にあります。
+
 全体の中での位置は [architecture.ja.md](architecture.ja.md) §11、追従制御の式は [algorithms.ja.md](algorithms.ja.md) §11.3。
 
 > ブリッジは SIM 用の ROS domain でだけ起動します（§9）。
@@ -103,9 +113,9 @@ RMW_IMPLEMENTATION=rmw_cyclonedds_cpp python3 -m coaria.adapters.ros2.bridge
 | `--no-clock`、`--no-joint-states` | | `/clock`、`joint_states` を出さない |
 | `--status-period` | 1.0 | `bridge_status` の周期（秒、単調増加の時計 steady。システムの時計の飛びで止まらない） |
 | `--tick-profile` | | 計測だけ（opt-in）: バックエンドのタイマーの 1 刻みあたりの時間を `bridge_status` に足し、止めるときに `tick_profile` の行を出す。realtime では刻みごとの締め切りからの遅れと内訳も（§16.7.2）。`--frontend cpp` では拒否 |
-| `--no-lockstep-prepare` | | lockstep: 応答の後に次の刻みの地形の分を先に回すのをやめる（既定は回す。Genesis だけ効く。§12.10） |
+| `--no-lockstep-prepare` | | lockstep: 応答の後に次の刻みの地形の分を先に回すのをやめる（既定は回す。Genesis だけ効く。ros2_internals.ja.md §12.10） |
 | `--config` | | シミュレータの設定ファイル（§12.1） |
-| `--model`、`--motion`、`--resistance`、`--relaxation`、`--pile-soil`、`--swell`、`--firm-cohesion`、`--firm-angle`、`--ground-grip`、`--actuators`、`--material`、`--scenario`、`--truck`、`--device`、`--seed`、`--grains`、`--field`、`--no-scenery`、`--plant`、`--cell` | | Genesis だけ（§12、§15.1）。Mock は掘削の力を計算しないが、`wedge` を拒否する機械と運動モデルは Genesis のバックエンドと同じ |
+| `--model`、`--motion`、`--resistance`、`--relaxation`、`--pile-soil`、`--swell`、`--firm-cohesion`、`--firm-angle`、`--ground-grip`、`--actuators`、`--material`、`--scenario`、`--truck`、`--device`、`--seed`、`--grains`、`--field`、`--no-scenery`、`--plant`、`--cell` | | Genesis だけ（§12.1）。Mock は掘削の力を計算しないが、`wedge` を拒否する機械と運動モデルは Genesis のバックエンドと同じ |
 
 ## 3. トピックとサービス
 
@@ -115,7 +125,7 @@ RMW_IMPLEMENTATION=rmw_cyclonedds_cpp python3 -m coaria.adapters.ros2.bridge
 |---|---|---|---|
 | `/<machine>/command` | `coaria_msgs/msg/MachineCommand` | 受信 | realtime: reliable、keep last 10。lockstep: reliable、keep all |
 | `/<machine>/feedback` | `coaria_msgs/msg/MachineFeedback` | 送信 | reliable、keep last 1、transient local（後から来た購読者も最新を受け取る） |
-| `/<machine>/joint_states` | `sensor_msgs/msg/JointState` | 送信 | 既定（depth 10）。ホイールローダーは `articulation`、`boom`、`bucket` の角度。cad_backhoe・cad_backhoe20・cad_dozer・cad_truck は作業の関節（§17.4） |
+| `/<machine>/joint_states` | `sensor_msgs/msg/JointState` | 送信 | 既定（depth 10）。ホイールローダーは `articulation`、`boom`、`bucket` の角度。cad_backhoe・cad_backhoe20・cad_dozer・cad_truck は作業の関節（§17） |
 | `/clock` | `rosgraph_msgs/msg/Clock` | 送信 | best effort、keep last 1。シミュレーション時間 |
 | `/<machine>/step` | `coaria_msgs/srv/Step` | サービス | lockstep のときだけ |
 | `/<machine>/bridge_status` | `diagnostic_msgs/msg/DiagnosticStatus` | 送信 | reliable、keep last 1、transient local。ブリッジの状態（§12） |
@@ -171,7 +181,7 @@ RMW_IMPLEMENTATION=rmw_cyclonedds_cpp python3 -m coaria.adapters.ros2.bridge
 
 | フィールド | 意味 |
 |---|---|
-| `ticks` | 進める物理の刻みの数（1 以上） |
+| `ticks` | 進める物理の刻みの数（1 以上。センサーを出すときは 100 まで） |
 | `with_command`、`command` | 進める前に適用する指令（トピックとの順序の競合がない） |
 | `wait`、`wait_sequence`、`wait_timeout_s` | `wait_sequence` 以上の指令がトピックで届くまで待つ。0 以下の時間は 1 秒。時間切れなら進めずに失敗 |
 | 応答 `success`、`message`、`feedback` | 進めた後の状態 |
@@ -266,7 +276,7 @@ python3 -m coaria.adapters.ros2.planner --policy dig    # phase が done にな�
   - realtime（`--rtf 2`）: planner → tracker → ブリッジで、掘削サイクルの全 phase（approach → crowd → curl → reverse → dump_raise → dump → done）を通る。拒否は 0。
   - 目標が途切れると、tracker は止めて保持する。sequence が増えない目標は拒否する。
 - 追従制御を、ROS なしで Genesis の cad_wl（`control_mode="machine"`）に直接つなぐ試験もあります（Genesis がある環境だけ。`tests/test_target_tracking.py` の最後。目標 1.5 m/s に ±0.2 m/s、ブーム 0.2 rad/s を 2 秒で ±30%）。
-- Genesis を載せたブリッジでの raise_lower と、山での掘削サイクル（lockstep）は §12 にあります。
+- Genesis を載せたブリッジでの raise_lower と、山での掘削サイクル（lockstep）の確認は [ros2_internals.ja.md](ros2_internals.ja.md) §12.4 にあります。
 
 ### トラックへの積込み（サンプル）
 
@@ -296,6 +306,7 @@ python3 -m coaria.adapters.ros2.planner --policy truck_loading --period-ns 50000
 - 刻み 1 ms で p50 0.5〜1.2 ms、p99 0.7〜1.3 ms。ブリッジ（rclpy）と DDS の往復の目安です。
 - 刻み 10 ms で p50 2.4〜3.9 ms、p99 3.1〜4.6 ms。大部分は次の刻みまでの待ちです。
 - 条件・表・コマンドは [ros2_measurements.ja.md](ros2_measurements.ja.md) §8 にあります。
+
 ## 9. SIM と実機の domain の分離
 
 ブリッジは、次をすべて満たさないと起動しません（終了コード 2）。
@@ -315,30 +326,11 @@ python3 -m coaria.adapters.ros2.planner --policy truck_loading --period-ns 50000
 
 ## 10. テスト
 
-| ファイル | 場所 | 内容 |
-|---|---|---|
-| `tests/test_ros2_config.py` | ホストとコンテナ | domain の確認、設定、最新優先の枠、FIFO、Backend の選択 |
-| `tests/test_ros2_bridge.py` | コンテナ（ホストでは飛ばす） | メッセージの変換、ROS 経由の往復、期限切れと fallback、拒否、lockstep で指令を落とさないこと、FIFO 満杯の拒否、非 SIM domain の拒否 |
-| `tests/test_ros2_tracking.py` | コンテナ（ホストでは飛ばす） | M4: lockstep の掘削サイクルが直接経路と同じ指令になること、realtime の planner → tracker で掘削サイクルが終わること、目標が途切れたときの保持、目標の sequence の拒否、非 SIM domain の拒否 |
-| `tests/test_ros2_genesis.py` | `coaria:ros2-genesis`（ほかでは飛ばす） | Genesis の cad_wl を載せたブリッジ（§12） |
-| `tests/test_ros2_cpp_frontend.py` | コンテナ（ホストでは飛ばす） | 実験的な C++ の前段と共有メモリ（§13） |
-| `tests/test_ros2_scene_config.py` | ホストとコンテナ | 場面のブリッジのコマンドラインと設定（§20） |
-| `tests/test_ros2_scene_bridge.py` | コンテナ（ホストでは飛ばす） | 場面のブリッジ（§20）: 機械ごとのトピック、場面を直接進めたときと同じ結果になること、何台かの指令を待つこと、拒否、リセット、故障 |
-| `tests/test_ros2_scene_sensors.py` | `coaria_io_msgs` のあるコンテナ（ほかでは飛ばす） | 場面のブリッジのセンサー（§20.3）: 画像・点群・センサーの値を、場面を直接進めたときと比べる。realtime、リセット |
-| `tests/test_ros2_scene_options.py` | `coaria_io_msgs` のあるコンテナ（ほかでは飛ばす） | 場面のブリッジのオプション（§20.3、§20.4）: 深度画像、圧縮した画像、センサーセットの状態、トピックの付け替え、変換器 |
-| `tests/test_ros2_convert.py` | ホストとコンテナ | ROS なしの指令の変換（`sequence` の範囲）、共有メモリの枠の NUL の印（§13） |
-| `tests/test_target_tracking.py` | ホストとコンテナ | 追従制御（Mock）: 車速・前後進の切り替え・停止、屈曲角、ブーム / バケットの角速度、期限切れの保持、掘削と raise_lower のサイクル、Core に依存を足さないこと。Genesis の cad_wl の試験は Genesis があるときだけ（コンテナでは飛ばす） |
-
-- `scripts/ros2_docker.sh test` は、テストのファイルを渡さないとき（引数なし、または `-rs` などのオプションだけ）、`test_ros2_config.py` と `test_ros2_bridge.py` を足して実行します。M4 のテストは、ファイルを指定してください。
-
-```bash
-scripts/ros2_docker.sh test tests/test_ros2_config.py tests/test_ros2_bridge.py \
-    tests/test_ros2_tracking.py tests/test_target_tracking.py
-```
+ROS 2 のテストは Docker の中で動かします。コマンドは [testing.ja.md](testing.ja.md) §2、ファイルごとの内容は [ros2_internals.ja.md](ros2_internals.ja.md) §10 にあります。
 
 ## 11. 未確認・未実装
 
-- 通信性能（[DEVELOPMENT_ROADMAP.ja.md](../DEVELOPMENT_ROADMAP.ja.md) の B05〜B12）: B05、B08、B09 は Mock で測りました（§8）。B07（C++ / SHM）は実験的な `--frontend cpp` です（§13）。B10（Zenoh）、B11（RViz）、B12（MCAP）は測っていません。Genesis を載せた遅れ・RTF・Bridge による低下は §16.7（cad_backhoe・cad_dozer・cad_truck）と [rtf_matrix.ja.md](rtf_matrix.ja.md) §9 にあります。ホイールローダー（cad_wl）の値は §12.5、§12.6、§12.10.1、§15.7 にあります。
+- 通信性能（[DEVELOPMENT_ROADMAP.ja.md](../DEVELOPMENT_ROADMAP.ja.md) の B05〜B12）: B05、B08、B09 は Mock で測りました（§8）。B07（C++ / SHM）は実験的な `--frontend cpp` です（§13）。B10（Zenoh）、B11（RViz）、B12（MCAP）は測っていません。Genesis を載せた遅れ・RTF・Bridge による低下は §16.7（cad_backhoe・cad_dozer・cad_truck）と [rtf_matrix.ja.md](rtf_matrix.ja.md) §9 にあります。ホイールローダー（cad_wl）の値は §12.5、§12.6、ros2_measurements.ja.md §12.10.1、ros2_measurements.ja.md §15.7 にあります。
 - Genesis を載せたブリッジの未確認のこと（GPU、岩の材料など）は §12 にあります。
 - M4 の追従制御の、坂や積んだバケットでの確認。Genesis の山では、掘削サイクルが終わることと、トラックへの積込みの手順が done まで進むこと（荷台を外す。§7）を確かめました。
 - 目標値の専用のメッセージ（今は汎用の `MachineCommand` に `wheel_loader_target/0.1` を載せています）。
@@ -349,6 +341,8 @@ scripts/ros2_docker.sh test tests/test_ros2_config.py tests/test_ros2_bridge.py 
 - メッセージの形（名前と値の配列か、固定のフィールドか）は、連携先（実機側）と合意していません。
 
 ## 12. Genesis のホイールローダーを載せる
+
+lockstep の内部の仕組み（executor、クライアントの待ち方、次の刻みの先回り）は [ros2_internals.ja.md](ros2_internals.ja.md) §12.8〜§12.10 にあります。
 
 ### 12.1 動かし方
 
@@ -376,6 +370,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_wl --scenar
 | `--backend genesis` | | Genesis のホイールローダー（`control_mode="machine"`。カメラ（§15）とビューア（§19.5）は opt-in） |
 | `--model` | `cad_wl` | `cad_wl`、または機械パッケージ（`COARIA_MACHINE_PATH` か `--machine-file`、[extending/tutorial_own_machine.ja.md](extending/tutorial_own_machine.ja.md)）。手元の機械モデル（配布しないモデル）は opt-in（`COARIA_ALLOW_PRIVATE_MODELS=1` と手元の機械モデル。Docker では `scripts/ros2_machine_io.sh --private-models`、`scripts/ros2_docker.sh --private-models <*-genesis>`、`scripts/ros2_ext_topics.sh --private-models`）のときだけ。無ければ拒否します（[machine_io.ja.md](machine_io.ja.md) §11） |
 | `--material` | `soil` | `soil`、`crushed_stone`、`coarse_rock`（岩はブリッジでは未確認） |
+| `--grains` | 材料の既定 | 剛体粒プールの粒数（soil は 60）。`0` = 高さ場だけ。`shm_host`（`--frontend cpp`）とベンチ（`scripts/bench_ros2_genesis_rtf.py --grains`）も同じ |
 | `--scenario` | `pile` | `pile`（前に山）、`flat`（山を地形の外に置く）、`truck_loading`（トラックへの積込み、§7） |
 | `--truck` | `cad_truck` | `--scenario truck_loading` だけ。静止したトラックか、ダンプの機械パッケージ |
 | `--device` | `cpu` | `cpu`。`gpu` も選べますが、このイメージに CUDA の torch はありません（未確認） |
@@ -407,7 +402,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --config configs/sim/ba
     --joint-converter sample_skid_drive
 ```
 
-- 用意したファイルには `cameras` があります。ブリッジでカメラを使うには `coaria:ros2-mio` が要ります（§15.1）。`coaria:ros2-genesis` では `--cameras=` を付けて、カメラなしで起動します。
+- 用意したファイルには `cameras` があります。ブリッジでカメラを使うには `coaria:ros2-mio` が要ります（ros2_sensors.ja.md §15.1）。`coaria:ros2-genesis` では `--cameras=` を付けて、カメラなしで起動します。
 - 優先の順は、ブリッジの既定値 < ファイル < 打った引数です。`--backend genesis` がなければ Mock が動きます。Mock がファイルから使うのは、名前空間とカメラだけです。
 - ファイルのキーは、次のようにブリッジのオプションになります。ほかのキーは、同じ意味のオプションになります（`field` → `--field`、`cell` → `--cell` など）。
 
@@ -433,22 +428,10 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --config configs/sim/ba
 
 ### 12.2 イメージ `coaria:ros2-genesis`
 
-- `docker/Dockerfile.ros2-genesis`。ベースは §2 と同じ `ros:jazzy-ros-base`（同じ固定）。
-- apt で足したもの: `python3-venv`、`python3-dev`、`python3-pytest`（7.4.4）、`ros-jazzy-rmw-cyclonedds-cpp`（2.2.4。CycloneDDS 本体は `ros-jazzy-cyclonedds` 0.10.5）、Mesa の OpenGL のライブラリ（`docker/Dockerfile` と同じもの）。
-  - 名前を書いたパッケージは、版を固定しています（イメージを作ったときの版）。リポジトリから古い版が消えると、黙って変わらずにビルドが失敗します。
-  - それらの依存は固定していません（スナップショットのリポジトリは使っていません）。入ったパッケージの一覧は、イメージの `/opt/dpkg-list.txt` にあります。
-- `/opt/venv`（`--system-site-packages`）: torch `2.11.0+cpu`、NumPy 2.5.5、genesis-world 1.5.0 など `pyproject.toml` の `[sim]`。推移的な依存も `docker/ros2-genesis-constraints.txt` で固定しています（pip のハッシュの確認はしていません）。
-  - gs-madrona（Genesis の依存）が、pip の `nvidia-cuda-nvrtc-cu12` と `nvidia-nvjitlink-cu12`（12.8.93）を要求します。NVIDIA のライブラリはイメージに入れないので、入れた直後に消します。`libnv*`、`libcuda*` が残るとビルドが失敗します。
-  - 消した後でも `gs.init(backend=gs.cpu)` と下のテストが通ることを確かめました。GPU はコンテナに渡しません。
-- ビルドの最後に、ローカル専用の機械モデルのパス（`assets/local*`、`assets/` の下の `*.xacro`、`local_models.toml`）がイメージにないことを `find` で確かめます。
-- `coaria_msgs` と ROS のメッセージは、apt と同じくシステムの NumPy 1.26 のヘッダーでビルドされたものを、NumPy 2.5.5 の venv から使います。生成された C のコードは NumPy の C-API の表を使わないためです。イメージのビルドの最後に、import と、メッセージを作ることを確かめます。
-- ビルドのコンテキストは、`docker/Dockerfile.ros2-genesis.dockerignore` で `pyproject.toml`、制約のファイル、`ros2/coaria_msgs`、`ros2/coaria_bridge_cpp` だけにしています。
-- compose（`docker/compose.ros2-genesis.yaml`）: `network_mode: none`、`ROS_DOMAIN_ID=42`、GPU なし。
-  - `assets/` は空の tmpfs で隠し、公開の `assets/models` だけを読み取り専用でマウントします（`ros2-mio` と同じ）。
-  - `outputs/` も空の tmpfs で隠します。ホストの `outputs/` には、手元の機械モデルから作った URDF や報告がありうるためです。Genesis が書く `outputs/urdf/` の URDF などは、コンテナの中だけに残り、終わると消えます。ベンチの CSV は `docs/bench/` に書きます。
-  - `docker/compose.ros2.yaml`（Mock）も同じです。
-  - `tests/test_ros2_config.py` の `test_container_hides_private_files` が、コンテナの中で `assets/` に `models` のほかが見えず、`assets/`・`outputs/` に手元の機械モデルの名前のファイルがないことを確かめます（ホストと `--private-models` のコンテナではスキップ。後者は `test_container_private_models_mount_is_read_only` が読み取り専用のマウントを確かめます）。
-- イメージの中の版: Python 3.12.3、rclpy 7.1.13、NumPy 2.5.5（venv）/ 1.26.4（apt）、torch 2.11.0+cpu、genesis 1.5.0。中の版の一覧は `/opt/venv/pip-freeze.txt`（制約のファイルから NVIDIA の 2 つを除いたものと一致）と `/opt/dpkg-list.txt`。
+- ROS 2 と Genesis（CPU）の両方が入っています。GPU はコンテナに渡しません。
+- コンテナの中の `outputs/` は空の一時領域です。書いたファイルは、コンテナが終わると消えます。
+- 見える機械モデルは、既定では公開の `assets/models` だけです。機械パッケージは `COARIA_MACHINE_DIR` で足します（§12.1）。
+- 作り方と版の固定は [ros2_internals.ja.md](ros2_internals.ja.md) §12.2 にあります。
 
 ### 12.3 ブリッジの状態と失敗
 
@@ -466,29 +449,17 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --config configs/sim/ba
 - `observe().machine` を返さない Backend（Genesis の action モードなど）は、ROS を始める前に拒否します。
 - Ground Truth（積んだ量、車体の位置、地形）は出しません。デバッグ用のトピックもありません。
 
-### 12.4 テスト（`tests/test_ros2_genesis.py`）
-
-- Genesis のシーンは、モジュールで1回だけ作ります（cad_wl、平地）。ブリッジごとに接続し直します（epoch が変わり、地形を作り直す）。テストでは、接続の前に `cfg.pile_center` を変えて、平地と山を切り替えます。
-- 内容:
-  - lockstep: 往復と `bridge_status`（ready）、ブームのレバーでブームが上がり、離すと保持する、加速して 3 m/s を超え、ブレーキで止まる、期限切れで EXPIRED と fallback、拒否（sequence、epoch）を数える、要求の指令が拒否されたら進めない。
-  - lockstep の raise_lower（tracker が `step` を呼ぶ）: 全 phase を通り、ブームが上がる。拒否 0。
-  - lockstep の掘削（山）: ROS 経由の指令が、同じ Backend を直接回したときと**ビット単位で同じ**。phase の時刻も同じ（approach → crowd → curl → reverse → dump_raise → dump → done）。
-  - realtime: 50 Hz の指令を 4 秒。feedback が届き、車が進み、ブームが上がる。物理のスレッドは生きている。`bridge_status` が OK か WARN。指令を送った区間の RTF（feedback の stamp の差 / 壁時計）が 0.9 より大きい。
-  - opt-in なしで手元の機械モデルを指定した `--model` と、`--tick-ns 5000000` は終了コード 2。
-- 失敗の扱いは、Mock で `tests/test_ros2_bridge.py` に入れました。
-  - 物理のスレッドの例外で ERROR になり、黙って止まらない。lockstep の `step` が失敗を返す。feedback のない Backend の拒否。
-  - ほかに: 指令の適用で想定外の例外（`TypeError`）が出ても `step` に答え、`stop()` の前に ERROR が出て、executor は回り続ける（要求の指令と topic の指令の 2 通り）。feedback が NaN なら失敗。`main` が失敗で終了コード 1。起動の途中の失敗で Backend を切断する。状態の最後が stopped（STALE）になる。
-
 ### 12.5 遅れの計測（Genesis、各条件 3 回）
 
 - cad_wl、realtime、指令 100 Hz: p50 3.7〜11.6 ms、p99 5.0〜13.1 ms（次の刻みまでの最大 10 ms の待ちを含む）。overrun は 0。
 - 仮の目標「指令の届くまでの P99 が 5 ms 以内」は満たしません。
 - cad_backhoe・cad_dozer・cad_truck の遅れは §16.7 にあります。
 - 条件・表・コマンドは [ros2_measurements.ja.md](ros2_measurements.ja.md) §12.5 にあります。
+
 ### 12.6 RTF と Bridge による低下（Genesis）
 
 - cad_wl、センサーなしの realtime は、12 回すべてで RTF 1.000（overrun 0〜4）。
-- lockstep の低下は、剛体粒プールありの既定のブリッジで 19.7%（指令 100 Hz）と 10.9%（50 Hz）です（§15.7 のセンサーなし）。目標の 10% 以下は満たしません。
+- lockstep の低下は、剛体粒プールありの既定のブリッジで 19.7%（指令 100 Hz）と 10.9%（50 Hz）です（ros2_measurements.ja.md §15.7 のセンサーなし）。目標の 10% 以下は満たしません。
 - 測る道具は `scripts/bench_ros2_genesis_rtf.py`（`scripts/ros2_docker.sh rtf-genesis [args]`）です。
 - 今の値のまとめと勧める設定は [rtf_matrix.ja.md](rtf_matrix.ja.md) §9 にあります。
 - 条件・表・コマンドは [ros2_measurements.ja.md](ros2_measurements.ja.md) §12.6 にあります。
@@ -502,124 +473,20 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --config configs/sim/ba
 - 固定長の配列を持つメッセージ（`sensor_msgs/Imu` など）を NumPy 2 の venv から送ること。
 - apt の依存の固定（スナップショットのリポジトリ）、pip のハッシュの確認。
 
-### 12.8 lockstep の executor
-
-- executor は single-threaded の 1 種類だけです（realtime も同じ）。`wait` は `await` で待ち、feedback・`/clock`・`joint_states` の topic を応答の後に publish します（§6）。
-- multi-threaded の executor を使わない理由: rclpy 7.1.13 では、実行中のコルーチンへ別のスレッドから予約した再開が捨てられることがあり、`step` が答えないまま止まりえます。publish が次の `step` と重なりうるので、「次の step の前に topic を出す」も保てません。
-
-### 12.9 lockstep のクライアントの待ち方
-
-- tracker の lockstep のクライアントは、`step` の応答を `spin_until_future_complete` で待ちます（executor のスレッドを持たない）。ベンチ（`scripts/bench_ros2_genesis_rtf.py`）の `--client-wait` の既定も `spin` です（`event` も選べる。CSV の `client` の列）。
-- 未確認: tracker を通した lockstep の RTF（tracker 自身の計算が入る。RTF はベンチのクライアントで測っている）。
-
-### 12.10 lockstep の先回り: 次の刻みの地形の分を往復の間に回す
-
-- 仕組み:
-  - `GenesisWheelLoaderBackend.prepare_next_tick()`: 次の刻みの地形の処理（バケットの位置、掘削と盛り、バケットへの外力）を先に済ませる。次の `step` は、指令を当ててから、その刻みの地形の処理を飛ばす。車輪の支えの箱と岩は、`step` の中で指令の後に動く。
-  - lockstep のブリッジと C++ 前段の物理ホストは、`step` に答えた後に、これを呼ぶ。応答の送信と、クライアントが次の要求を作って送る間に、物理の側が地形の分を進める。
-  - 既定で有効。`--no-lockstep-prepare`（`BridgeConfig.lockstep_prepare=False`）で止める。realtime では使わない。
-  - どちらのホストも、コマンドラインから起動したとき（`freeze_gc=True`）だけ、Backend の接続の後に 1 回 GC を回してから `gc.freeze()` する（凍らせないと、3000 回の `step` の中で約 100 ms の世代 2 の GC が 1 回ある。direct にはない）。プロセス全体に効くので、ライブラリとしての利用では凍らせず、凍らせたブリッジは `stop()` で `gc.unfreeze()` する（ほかが先に凍らせていたときはそのまま）。
-- 結果は同じか:
-  - 指令と地形の処理は、別の状態を触る（指令: 駆動のモデル、アクチュエータの目標と力。関節の状態から読む。地形: 地形、バケットへの外力。バケットのリンクの位置から読む）。
-  - 山を掘るサイクル（tracker と掘削の上位の制御、20 ms ごと）で、指令・feedback・地形の ground truth が、ビット単位で同じだった（`tests/test_genesis_machine.py::test_prepare_next_tick_gives_the_same_dig`）。ROS 経由（rclpy、C++ 前段）でも、直接経路と指令がビット単位で同じ（`tests/test_ros2_genesis.py`、`tests/test_ros2_cpp_frontend.py`、どちらも `prepares > 0` を確かめる）。
-  - 車輪の支えの箱を指令の前に動かすと、同じ掘削で 210 回目の指令（4.2 s）から値が変わった。そのため、支えの箱は先に回さない。原因は調べていない（Genesis の `set_base_links_pos` の中の処理と考えている）。
-  - 粒子のパッチ（granular）を使うときは確かめていないので、何もしない（`False` を返す）。
-  - `prepare_next_tick` の後、次の `step` の前には、`ground_truth()` と地形がすでに次の刻みの地形の処理を含む。`observe()`（関節の状態）は変わらない。`reset()` で捨てる。
-- CPU: `--spin-us 5000` では前段が step の間ずっと回る（設計の上で）ので、`--spin-us 0` を勧める。cad_wl では `--spin-us 0` に対する改善は 100 Hz で 2.0 ポイント、50 Hz で 0.4 ポイントだった（[ros2_measurements.ja.md](ros2_measurements.ja.md) §12.10.1）。CPU の使用量は cad_wl では測っていない。
-- なぜ rclpy では効かないか:
-  - C++ 前段では、ROS の仕事は別のプロセスにある。物理ホストが地形の分を回している間に、前段とクライアントの往復が終わり、次の要求はもう届いている。ホストは待たない。
-  - rclpy のブリッジでは、ROS の仕事（要求の取り出し、応答の送信、topic の publish、executor の Python）も同じスレッドにある。地形の分を往復に重ねると、今度はブリッジのスレッドが詰まる。
-- `realtime` では prepare は使わない（テストで確かめた）。`--spin-us` の realtime への影響は測っていない（realtime では使わない設定）。
-
-#### 12.10.1 計測（cad_wl、高さ場だけ）
-
-- lockstep の低下（指令 100 Hz / 50 Hz）: 既定の rclpy 22.0% / 12.2%、C++ 前段（`--spin-us 0`）**8.6% / 4.5%**。100 Hz の 1 回は 10.0% で、余裕は小さいです。
-- 条件・表・コマンドは [ros2_measurements.ja.md](ros2_measurements.ja.md) §12.10.1 にあります。
-
 ## 13. C++ の ROS の前段（実験的）
 
-- ROS の側を C++（rclcpp）の別のプロセスにし、物理の Python のプロセスと POSIX の共有メモリでつなぐ。物理のプロセスは rclpy を import しない。
-- **既定は変えない**。`--frontend cpp` で選ぶ。プロセス、共有メモリとその寿命は §13.8。
-
-### 13.1 動かし方
+ROS の側を C++（rclcpp）の別のプロセスにするオプションです。`--frontend cpp` で選びます。既定は rclpy です。
 
 ```bash
-scripts/ros2_docker.sh build-genesis      # coaria_bridge_cpp もイメージの中でビルドする
-scripts/ros2_docker.sh shell-genesis
+scripts/ros2_docker.sh shell-genesis      # イメージ coaria:ros2-genesis。次のコマンドはこの中で実行
 python3 -m coaria.adapters.ros2.bridge --frontend cpp --mode ros2_lockstep \
-    --backend genesis --model cad_wl --spin-us 5000
+    --backend genesis --model cad_wl --spin-us 0
 ```
 
-- トピック、サービス、メッセージ、QoS は rclpy のブリッジと同じ。tracker もベンチもそのまま使える。
-- `--spin-us N`（lockstep だけ）: 2 つのプロセスが、眠る前に共有メモリを最大 N µs 見続ける。速くなるが、設計の上では lockstep の間 1〜2 コアを回し続ける（使用量は測っていない）。既定は 0（すぐ眠る）。
-- 前段は、ホストが起こしたときだけ動く。単独では動かない。
-- 置き場所: `ros2/coaria_bridge_cpp`（ament_cmake、`coaria_bridge_cpp` と計測用の `coaria_lockstep_client`）、`src/coaria/adapters/ros2/{shm,shm_host,convert}.py`。
-- 調べるための時刻の記録: 環境変数 `COARIA_CPP_TRACE=<ファイル>` で、前段が step ごとの時刻（CLOCK_MONOTONIC）を書く。
-
-### 13.2 テスト（`tests/test_ros2_cpp_frontend.py`）
-
-- 共有メモリの形（C++ と Python の大きさと位置）、指令の枠の往復。
-- SIM でない domain の拒否（ホストと前段の両方。前段は終了コード 2）。前段だけが拒んだときの報告。
-- 止めたあと `/dev/shm` に何も残らない。名前はつないだ直後に消える。ホストがいなくなると前段も止まる。
-- realtime: 往復、期限切れの代わりの入力、拒否の数と理由、枠に入らない指令の拒否、最新優先の置き換えの数（届いた数 = 取った数 + 置き換えた数）。
-- lockstep（すぐ眠る / `--spin-us` の両方）: 指令を落とさない、後から来る指令を待つ、時間切れ、待ちの負荷（200 回）、列が満杯の拒否、拒否の数、期限切れ、物理の失敗（ERROR の状態、以後の `step` を断る）。
-- CLI: `--frontend cpp` が rclpy のモジュールから exec し、SIGTERM で終了コード 0 で止まる。
-- 壊れ方: 文字列の中の NUL と 2^63 以上の sequence の拒否（feedback は読めるまま）、lockstep で 2^63 以上の sequence はその `step` だけ失敗、最新の指令の枠が書きかけのままでも物理は進む、feedback が書きかけのままでも前段は止まれる（realtime / lockstep）、ホストを SIGKILL すると前段も止まる、前段を SIGKILL するとホストは失敗にする（realtime / lockstep）、計測用の C++ のクライアントも SIM でない domain を拒む。
-- ROS なしのテスト（`tests/test_ros2_convert.py`、ホストでも動く）: `sequence` の範囲、枠の NUL の印。
-- Genesis のイメージだけ: tracker と掘削の上位の制御で、指令が直接経路と**ビット単位で同じ**、段階も同じ時刻。
-
-### 13.3 RTF と Bridge による低下
-
-- ホイールローダー（cad_wl、高さ場だけ、Fast DDS、Python のクライアント）: `--spin-us 0` で 100 Hz 8.6%、50 Hz 4.5%。`--spin-us 5000` で 6.6%、4.1%。既定の rclpy は 22.0%、12.2%（[ros2_measurements.ja.md](ros2_measurements.ja.md) §12.10.1）。
-- C++ 前段が効きうるのは、物理ホストが次の刻みの地形の分（`prepare_next_tick`）を回している間に、別のプロセスの前段とクライアントが往復を済ませるためです（§12.10）。
-- 運動学的な型の cad_backhoe・cad_dozer の値は §13.7 にあります。
-- 未計測: CycloneDDS、C++ のクライアント（`--client-impl cpp`）のホイールローダー、realtime。
-
-### 13.4 イメージ
-
-- ビルドは、`ros2/coaria_bridge_cpp` を最後の層で colcon でビルドするだけ。ベースの ROS のパッケージ（rclcpp、`diagnostic_msgs`、`sensor_msgs`、`rosgraph_msgs`）だけを使う。NVIDIA のライブラリは入れない。手元の機械モデルはビルドの文脈に入らない（dockerignore）。
-
-### 13.5 判断と残り
-
-- **既定は rclpy（`--frontend python`）**。lockstep で速さが要るときは `--frontend cpp --spin-us 0` を推奨のオプションとして使う。既定を rclpy にしている理由: C++ 前段は機械の入出力のプロファイルに対応していない。realtime の遅れと取りこぼしを rclpy と比べていない。センサーのトピックや粒子のモードで試していない。100 Hz では余裕が小さい。
-- 未確認: センサーを載せたとき、長時間の運転（300 s）、ネイティブの Linux、tracker を通した lockstep の RTF、realtime の Bridge による低下、x86-64 以外。
-
-### 13.6 壊れ方への備え
-
-- ホストの feedback の書き込み: 先にバイト列に詰めてから seqlock の番号を奇数にする（詰められない値で例外が出ても、番号が奇数のまま残らない）。
-- `sequence` は 0〜2^63−1 だけ受ける（`convert.msg_to_command`。rclpy のブリッジも同じ）。
-- seqlock を読む側を有限にした。ホスト（realtime の最新の指令）は 64 回でその刻みをあきらめる（`latest_busy`）。前段（feedback）は 50 ms であきらめる。物理は前段を待たない。どちらかが落ちても、もう一方は EOF に気づいて止まる。
-- 前段は `PR_SET_PDEATHSIG` で、ホストが SIGKILL されても止まる（`--host-pid` で起動直後の親を確かめる）。
-- 文字列の中の NUL: 前段が印をつけ、ホストが拒否する。
-- 計測用の C++ のクライアントも、前段と同じ SIM の domain の確かめ（`sim_domain.hpp`）。
-- tracker（lockstep）: 歩みのループが終わった後も、止めるまで executor を回す（feedback の購読が古くならない）。外から context が止められたときは静かに終わる。
-- `bridge.main([...])` を関数で呼んだときは `exec` しない。
-- Dockerfile: 手元の機械モデルと NVIDIA のライブラリがないことを、C++ の層の後（最後）に確かめる。`Dockerfile.ros2` も手元の機械モデルがないことを確かめる。
-
-### 13.7 cad_backhoe・cad_dozer・cad_truck（関節の指令のスキーマ）
-
-- `--frontend cpp` は `cad_backhoe`・`cad_backhoe20`・`cad_dozer`・`cad_truck`（`--motion kinematic|dynamic`）と、ホイールローダー以外の機械パッケージ（`--machine-file`）の `--joint-converter` を受ける。ホストは rclpy のブリッジと同じ `ConvertingBackend` を作る。ホイールローダーの `--joint-converter`（`identity`・`sample_wl_drive`）は、C++ 前段で rclpy と比べていないので拒否する（終了コード 2。`ShmHost` はバックエンドを作る前に拒否する）。
-- 指令と feedback の長さはスキーマから取る（最大 16 チャンネル、名前は頭に書く）。これらの建機のスキーマは 6〜10 チャンネルで、枠の形は変えていない。
-- `joint_states`: rclpy のブリッジと同じ規則。これらの建機は作業の関節（URDF の名前）の位置と速度。ホストがバックエンドの `joint_state_indices()`（`SiteJointBackend` が持つ。`joint_state(obs)` が読む feedback の値の位置）を共有メモリの頭に一度だけ書き、前段は毎回 feedback の値からそのまま詰める（Python を呼ばない）。`joint_state()` はあるが `joint_state_indices()` がないバックエンドは、始める前に拒否する。`joint_state` のない建機は出さない（rclpy と同じ）。
-- 共有メモリの頭の版は 2。版 1 の頭の項目はそのままの位置にあり、その後ろに `joint_states` の表（数、名前、位置と速度の添え字）がある。feedback・指令・要求・返事の区画の位置と大きさは版 1 と同じ。ホストは、表が空でないとき（cad_backhoe・cad_dozer・cad_truck）は版 2、表が空のとき（ホイールローダー）は版 1 を書く（`shm.header_version`）。前段は、版 1 を表が 0 個のときだけ受ける。それ以外の版の違い（版 1 の前段に版 2 の頭、版 1 で表が空でない、未知の版）は、つながずに止まる（前段の終了コード 3、ホストは終了コード 1）。ホイールローダーは表が空（0 個）で、`Feedback.joints` から articulation・boom・bucket を出す。
-- 拒否: カメラ・LiDAR・`--machine-io-profile`・`--tick-profile`、それに `--sensor-suite`は C++ 前段では終了コード 2。ホスト（`ShmHost`）もこれらを設定に持つときは拒否する。
-- 計測用の C++ のクライアント: `--ns <名前空間> --site <w0>:<上限>,<w1>:<上限>` で `scripts/bench_site_signals.py` と同じ試験の信号を送る（名前は 4 つ）。1 回の step の wall 時間（`step_wall_ms_mean/p50/p99`、Python のクライアントと同じ定義）も出す。ベンチはこれらの建機で `--client-impl cpp` を受け付ける。C++ のクライアントには準備運転がないので、ベンチは `--client-impl cpp` と `--warmup-commands` 1 以上の組を拒否する（直接だけ準備運転をした `bridge_cost_ms_*` になり、現場の信号の位相もずれるため）。
-- テスト（`tests/test_ros2_cpp_frontend.py`）: Genesis のない偽の cad_backhoe（関節のスキーマ、`sample_skid_drive` の変換器の後ろ）で、rclpy のブリッジと C++ 前段に同じ lockstep の要求（要求の中の指令、topic の指令と `wait_sequence`、古い sequence の拒否、期限切れ）を送り、応答の feedback（stamp・値・名前・状態・数）と `joint_states`（名前・位置・速度・stamp）が**すべて同じ**こと。realtime の `joint_states`、`--no-joint-states`、ホイールローダーの表が空のこと、拒否（添え字なし、カメラ、表が空でない版 1 と未知の版 3 の頭、前段の表の確かめ: 名前の終わりの NUL なし・範囲外の位置・負の速度の添え字・17 個）、ホイールローダーの頭が版 1 のこと、ホイールローダーの `--joint-converter` の拒否、CLI の `--sensor-suite` の拒否。Genesis のイメージでは、設定から作った Genesis の cad_backhoe（運動学的な型）で同じ比べ方（60 指令）。ROS なし（`tests/test_ros2_convert.py`）: 頭の形と表の詰め方、`joint_state_map` の規則。
-
-**ブリッジの費用**（運動学的な型の cad_backhoe・cad_dozer、2 刻み / 指令）
-
-- Python のクライアントでは、C++ 前段にしても費用はほとんど変わりません（1 回の step あたり約 0.5 ms）。
-- C++ の前段とクライアントの組では 0.27〜0.34 ms。低下は cad_backhoe 22〜24%、cad_dozer 31〜33% で、10% 以下には届きません。
-- 条件・表・コマンドは [ros2_measurements.ja.md](ros2_measurements.ja.md) §13.7 にあります。
-
-### 13.8 プロセス・共有メモリ・寿命
-
-- 物理のホスト（`shm_host.py`。Python で、rclpy を import しない）が Backend を持ち、ROS の前段（`coaria_bridge_cpp`、rclcpp）を子プロセスとして起こす。`--frontend cpp` はブリッジのモジュールからホストへ exec する。
-- 共有メモリは 1 つで、名前は `/dev/shm/coaria_bridge_<pid>_<乱数>`（権限 0600、`O_EXCL`）。中身は、頭（版・大きさ・位置・スキーマの名前）、feedback（ホストが書く。seqlock）、最新の指令（realtime。前段が書く。seqlock と書いた数）、要求と返事の 1 組（lockstep）。呼び鈴は AF_UNIX の `SOCK_SEQPACKET` の組を 2 つ使う。EOF は相手がいなくなったこと。
-- 共有メモリはホストが作り、前段がつないだらすぐに名前を消す。その後は `/dev/shm` に何も残らない。前段がつなぐ前（最大 10 s）にホストが SIGKILL されたときは、`coaria_bridge_*` を手で消す（`ipc: private` のコンテナではコンテナが消す）。
-- 前段は SIGINT を無視し、ホストの終わりの知らせ・EOF・`PR_SET_PDEATHSIG` で止まる。`ShmHost.start()` は、ホストが続く間生きているスレッドから呼ぶ。
-- 指令の確かめは Python のまま（`convert.msg_to_command` と Backend の `send_command`）。前段は数えるだけで、自分で拒否するのは lockstep の列が満杯のときとブリッジが失敗した後だけ。`commands_received` は前段が数え、`commands_rejected` は両側の拒否の和、`last_reject_reason` は最後に数えた側の理由。`bridge_status` には `frontend=cpp` が入り、`window_step_ms_max` はない。
-- 限界: seqlock は x86-64 の記憶の順序（TSO）を前提にする。前段の executor のスレッドは 1 つで、`step` の間は返事を待つ。その間に来た指令は DDS に溜まる（KEEP_ALL）。
+- トピック、`step` サービス、メッセージ、QoS は rclpy のブリッジと同じです。リセットのサービス（`/<machine>/reset`）はありません。
+- 使いどころ: ホイールローダーの lockstep を速くしたいとき。低下は指令 100 Hz で 22.0% から 8.6% に、50 Hz で 12.2% から 4.5% になります（高さ場だけ、センサーなし）。cad_backhoe と cad_dozer では、Python のクライアントを使う限り、ほとんど変わりません。
+- 使えないもの（終了コード 2）: カメラ、LiDAR、`--machine-io-profile`、`--sensor-suite`、`--topic-map`、`--viewer`、`--tick-profile`、`--config`、`--field`、`--no-scenery`、`--plant`、`--cell`、`--dig-area` と `--pit-entry`、ホイールローダーの `--joint-converter`。
+- 動かし方、壊れ方への備え、共有メモリ、テストは [ros2_internals.ja.md](ros2_internals.ja.md) §13 に、計測は [ros2_measurements.ja.md](ros2_measurements.ja.md) §12.10.1 と §13.7 にあります。
 
 ## 14. 機械の入出力のプロファイル（docs/machine_io.md）
 
@@ -644,178 +511,27 @@ python3 -m coaria.adapters.ros2.bridge --frontend cpp --mode ros2_lockstep \
 
 カメラは opt-in で、付けなければカメラのトピックも処理もありません（リセットのサービスだけは、`Reset` のあるイメージでは常に出ます）。
 
-### 15.1 動かし方
-
 ```bash
-scripts/ros2_machine_io.sh build                       # coaria:ros2-mio（Reset と SensorFrameInfo を含む overlay）
-scripts/ros2_machine_io.sh --wsl-gpu shell             # WSL2: GPU（Mesa D3D12）で描く
-python3 -m coaria.adapters.ros2.bridge --backend genesis --mode ros2_lockstep \
-    --cameras ego --camera-res 640x360 --machine-io-profile cad_wl_canonical
+scripts/ros2_docker.sh build-genesis            # 最初の 1 回：土台のイメージ coaria:ros2-genesis
+scripts/ros2_machine_io.sh build                # coaria:ros2-mio
+scripts/ros2_machine_io.sh --wsl-gpu shell      # WSL2: GPU で描く
+python3 -m coaria.adapters.ros2.bridge --backend genesis --mode ros2_lockstep --cameras ego
 ```
 
-| オプション | 既定 | 意味 |
-|---|---|---|
-| `--cameras` | なし | カンマ区切り。Genesis はプリセット名（`ego`、`side` など）、Mock は合成の画像（画素に tick と epoch を書く） |
-| `--camera-res` | `640x360` | 幅x高さ |
-| `--camera-hz` | 20 | 物理の周期（100 Hz）を割り切る値 |
-| `--render-mode` | `auto` | `auto`（`async` は非推奨の別名。警告を出す）: 機械に合わせて選ぶ。ホイールローダーは描画のワーカー（別プロセス）で描く。cad_backhoe・cad_dozer・cad_truck は **realtime なら `split`、lockstep なら `deferred`**（画像・stamp は同じ）。`sync`: `step` の中で描く（lockstep だけ。realtime では拒否）。`deferred` / `split`: これらの建機だけ、そのモードに固定する（§16.7.3）。`deferred` は読み戻しを遅らせること（描いた画像を次のカメラの刻みで読み戻す）で、deferred shading（遅延シェーディング）ではない |
-| `--renderer` | `rasterizer` | Genesis の描画方式。`rasterizer` か `raytracer`（オフライン用、見た目は `camera` だけ）。カメラでは `rasterizer` だけ |
-| `--render-quality` | `fast` | Genesis の見た目。`fast`・`balanced`・`camera`。カメラでは `fast` か `balanced`。`camera`（どちらのレンダラーでも）はレンズの歪みと色収差をかけ、CameraInfo（歪みなしのピンホール）で表せないので拒否する（終了コード 2）。古い値 `photo` / `raytrace` は `camera` / `--renderer raytracer --render-quality camera` の非推奨の別名で、同じく拒否する |
-| `--publish-tf-static` | なし | 機械に固定したカメラ（`ego`）の取付を `/tf_static` に出す（プロファイルがあれば、センサーの取付と 1 通にまとめる） |
-| `--grains` | 材料の既定 | 剛体粒プールの粒数（soil は 60）。`0` = 高さ場だけ。`shm_host`（`--frontend cpp`）とベンチ（`scripts/bench_ros2_genesis_rtf.py --grains`）も同じ |
-
-- IMU などの小さなセンサーは`--machine-io-profile cad_wl_canonical`（§14）。
-- `--frontend cpp` と `--cameras` は同時に使えない（終了コード 2）。
-- `coaria:ros2-mio` でだけ動く（`coaria_io_msgs` が要る）。WSL2 では `--wsl-gpu`（`docker/compose.ros2-mio.wsl.yaml`）を付けないと、コンテナの中の描画は llvmpipe（CPU）になる。
-
-### 15.2 トピック
-
-| 名前 | 型 | QoS |
-|---|---|---|
-| `/<m>/sensors/camera/<cam>/image_raw` | `sensor_msgs/Image`（rgb8、step = 3 × 幅） | realtime: best effort、keep last 1、volatile。lockstep: reliable、keep last 40（20 Hz で、100 tick の step の 2 倍） |
-| `/<m>/sensors/camera/<cam>/image_raw/compressed`、`.../image_raw/zstd`、`.../image_raw/ffmpeg` | `CompressedImage` / `FFMPEGPacket`（`--camera-transport` を付けたときだけ、`image_raw` の代わりに 1 本。§15.8） | 同上 |
-| `/<m>/sensors/camera/<cam>/camera_info` | `sensor_msgs/CameraInfo`（ピンホールの K、`plumb_bob` の 0、R = 単位、P = [K \| 0]） | 同上 |
-| `/<m>/sensors/camera/<cam>/frame_info` | `coaria_io_msgs/SensorFrameInfo`（sensor、epoch、sequence、stamp_ns） | 同上 |
-| `/<m>/sensors/sync` | `coaria_io_msgs/SensorSync` | lockstep でプロファイルなしのとき。プロファイルありは `machine_io/sensor_sync` にカメラの枚数も入る |
-| `/<m>/sensors/lidar/<name>` | `sensor_msgs/PointCloud2`（x y z intensity、float32） | `--lidars` のとき（§17） |
-
-- 3 つのカメラのトピックは同じ header: stamp = **取得時刻**（描いた状態の模擬時刻。publish の時刻ではない）、frame_id = `camera_<cam>_optical`（REP-103 の光学フレーム）。
-- `frame_info.sequence` は epoch ごとに 0 から、ブリッジが受け取った順に数える。realtime で上書きされたフレームや通信で失ったフレームは番号が飛ぶ。飛ばないもの: 描画器が忙しくて飛ばしたカメラの刻み（フレームができない。`render_skipped`）と、バックエンドの有界の受け渡しであふれたフレーム（番号を付ける前。`camera_drain_dropped`、lockstep では ERROR）。
-- K は `coaria.rendering.ego_camera.pinhole_K`（ego は取付の `vfov_deg`、ほかのプリセットは 55°）。歪みのない画像にだけ出す（fail closed、`coaria.rendering.quality.pinhole_refusal`）: `render_randomize` と、画素を動かすカメラモデル（`--render-quality camera` の k1・k2・倍率色収差）は拒否する。後者は plumb_bob とは向きが逆の写像で、拡大と色ごとのずれも入るので、厳密な plumb_bob の係数がない。`balanced` は周辺減光・ぼけ・雑音・露出だけで、画素は動かないので通る。
-- Ground Truth は出さない。カメラの世界での姿勢も出さない。
-- `--publish-tf-static`: `ego` の取付を `rear_body` → `camera_ego_optical` として出す（実機でも校正で得られる静的な外部パラメータ。cad_wl では x 1.78 m、z 約 3.4 m（後軸の下の地面から。後軸の中心からは 2.60 m）、12° 下向き）。`/tf_static` は transient local・深さ 1 なので、センサー一式の取付と 1 通にまとめる（2 通に分けると、後から来た購読者には最後の 1 通しか届かない）。`side`・`chase` などの世界に固定・追従するプリセットには出さない（その姿勢は Ground Truth になる）。その frame_id は解決できない。`rear_body` の地図での姿勢はシミュレータは出さない（自己位置推定が出す）。
-
-### 15.3 物理のスレッドから出すまで
-
-- バックエンドの `drain_frames()` が、受け入れたフレームを取得の順にすべて渡す（`observe()` は最新の 1 枚だけで、5 tick を超える step では途中を失う）。物理のスレッドは、そのフレームの参照を `CameraOut` に移すだけ。変換と publish は executor のスレッド。
-- realtime: カメラごとの最新優先の枠。描画は非同期で `render_wait=False`（忙しければそのカメラの刻みを飛ばす）。
-- lockstep: 有界の FIFO。step の応答の後に、その step の間に戻った画像、同期の印の順に出す。非同期の描画は `render_wait=True` で、カメラの刻みで前の画像を待つ。画像は 1 回の描画の分遅れて届くので、step の終わりの時刻の画像は、次のカメラの刻みまでに出る。カメラありの lockstep の step は 100 tick まで。
-- エピソードの最後には次のカメラの刻みがないので、lockstep のリセットと停止では、描画中の画像をバックエンドの `flush_render()` で待ち、その epoch のまま出して、同じ時刻の同期の印をもう一度出す（`camera_tail_published` に数える）。realtime のリセットで捨てる描画中の画像は `camera_reset_dropped` に数える。
-- 接続のとき（t = 0）の画像は、最初の step（realtime は最初の tick）と一緒に出す（起動の時点では、まだ購読者がいないため）。
-- コピー（ゼロコピーではない）: 描画器の出力 → 共有メモリ（ワーカー）→ 新しい配列（物理のプロセス、`poll()`）→ `Image.data`（executor、1 回）→ rclpy のシリアライズ。同期の描画では、渡すフレームを 1 回コピーする（描画器が出力を使い回すかを確かめた範囲では使い回していなかった: `tests/test_genesis_camera_drain.py` の出力 `aliases ... False`）。
+- 画像は `/<m>/sensors/camera/<cam>/image_raw`、内部パラメータは `camera_info` に出ます。
+- lockstep では画像を失いません。1 回の `step` は 100 刻みまでです。画像は次のカメラの刻みまでに届きます。
+- realtime では最新の画像を優先します。届かない画像もあります（best effort）。
+- オプション、トピック、画像の圧縮、どれを使うかは [ros2_sensors.ja.md](ros2_sensors.ja.md) §15 にあります。
 
 ### 15.4 リセット
 
 `/<m>/reset`（`coaria_msgs/srv/Reset`、`seed` → `success`、`message`、`epoch`、`feedback`）。
 
 - realtime: コールバックが物理のスレッドに頼み、tick の境目で行うのを待つ（`await` なので、その間も executor は動く）。終わるまで待ってから答える。物理が失敗したときと、停止するときは、失敗と答える。指令の枠を捨てて（`commands_flushed`）、`backend.reset(seed)`、カメラの枠を空にし、締め切りを今にする。`stop()` は、step かリセットの途中のスレッド（realtime は物理、lockstep は executor）を最大 125 s 待ち、まだ動いていればバックエンドを切断しない。
-- lockstep: `step` と同じ排他のコールバックグループ。前の step のトピックと描画中の画像（上）を出してから、物理のロックの中で、指令の FIFO（と見た sequence）を捨て、リセットし、新しい feedback、`/clock`（0）、リセットの画像（t = 0、sequence 0）、同期の印を出す。
+- lockstep: `step` と同じ排他のコールバックグループ。前の step のトピックと描画中の画像（ros2_sensors.ja.md §15.3）を出してから、物理のロックの中で、指令の FIFO（と見た sequence）を捨て、リセットし、新しい feedback、`/clock`（0）、リセットの画像（t = 0、sequence 0）、同期の印を出す。
 - lockstep の指令のトピックは、今の epoch に結び付ける（リセットの間はどの epoch も受け付けない）。ほかの epoch の指令は届いたときに拒否し、その sequence は「見た」に入れない。リセットの後に executor が取った古い epoch の指令（sequence が大きい）が、新しい epoch の `wait_sequence = 0` の待ちを満たし、新しい指令なしで tick が進む、を防ぐ。
 - その後、古い epoch の指令は拒否される。`/clock` は 0 に戻る（`use_sim_time` のノードには時刻が戻って見える）。
 - `bridge_status` に `resets`、`commands_flushed`、`reset_service`（`Reset` のないイメージでは `False`）を出す。
-
-### 15.5 テスト
-
-| ファイル | 場所 | 内容 |
-|---|---|---|
-| `tests/test_ros2_sensor_buffers.py` | ホストとコンテナ | `CameraOut`（最新優先と上書きの数、lockstep の FIFO とあふれ、epoch ごとの sequence、リセット）、CameraInfo と PointCloud2 の形、オプションの拒否、Mock の合成カメラと `drain_frames`、`MachineIoBackend` を通すこと |
-| `tests/test_ros2_sensors.py` | `coaria:ros2-mio`（Mock） | トピックの型と QoS、frame_id、K、stamp = 取得時刻、20 Hz、lockstep で 1・10・100 tick の step で失わないこと、100 tick を超える step の拒否、同期の印の枚数、プロファイルと一緒のとき、realtime、リセット（両方のモード: epoch + 1、FIFO と枠を捨てる、古い epoch の指令の拒否、`/clock` 0）、`cpp` の拒否、Ground Truth のトピックがないこと、Image と PointCloud2 の往復 |
-| `tests/test_ros2_sensors_genesis.py` | `coaria:ros2-mio`（Genesis、`--wsl-gpu`） | lockstep の画像が、同じ時刻の直接経路の画像と画素まで同じ（160×96、10 枚中 10 枚）。描画のワーカーが動いたままのリセット（リセットの画像が最初の t = 0 の画像と同じ）。realtime の RTF > 0.9 とカメラの受信の周期 |
-| `tests/test_genesis_camera_drain.py` | ホスト（Genesis） | 複数 tick の step でもすべてのフレームを順に渡すこと、所有権（同期でも別の配列）、同期と非同期で同じ画素、内部パラメータ |
-
-### 15.6 計測の条件（cad_wl、各 3 回、剛体粒プールが既定）
-
-- 比べた組: カメラと IMU などあり（S3）、センサーなし（S0）、センサーなしで高さ場だけ（R0）。
-- 条件・表・コマンドは [ros2_measurements.ja.md](ros2_measurements.ja.md) §15.6 にあります。
-
-### 15.7 計測の結果（cad_wl、各 3 回）
-
-- realtime は、センサーありでも RTF 1.000（6 回とも）。overrun は 0〜2。
-- lockstep の低下（指令 100 Hz / 50 Hz）: センサーあり 27.6% / 23.1%、センサーなし 19.7% / 10.9%。10% 以下の目標は満たしません。
-- realtime の画像は best effort なので、数枚落ちることがあります。lockstep では落ちませんでした。取得から publish までは realtime で約 31 ms です。
-- 条件・表・コマンドは [ros2_measurements.ja.md](ros2_measurements.ja.md) §15.7 にあります。
-
-### 15.8 画像の圧縮（opt-in）
-
-既定は `raw`（`sensor_msgs/Image` rgb8）。圧縮すると、image_transport の標準のトピック名で **1 本だけ** 出す（`image_raw` は出さない）。
-
-#### 15.8.1 動かし方
-
-```bash
-# イメージ coaria:ros2-camcomp（= coaria:ros2-mio + image_transport の plugin と FFMPEGPacket、apt の版を固定）
-docker compose -f docker/compose.ros2-mio.yaml -f docker/compose.ros2-camcomp.yaml build mio
-docker compose -f docker/compose.ros2-mio.yaml -f docker/compose.ros2-camcomp.yaml \
-    -f docker/compose.ros2-mio.wsl.yaml run --rm mio bash      # WSL: GPU の描画と NVENC
-python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_wl --scenario pile \
-    --cameras ego --camera-res 1280x720 --camera-transport jpeg --camera-quality 75
-```
-
-| オプション | 既定 | 意味 |
-|---|---|---|
-| `--camera-transport` | `raw` | `raw` / `jpeg` / `png` / `zstd` / `h264` / `hevc` |
-| `--camera-quality` | 方式ごと | `jpeg`: 品質 1〜100（75）。`png`: 圧縮レベル 0〜9（1）。`zstd`: zlib のレベル 1〜9（1、下の注意）。`h264` / `hevc`: CRF（libx264 / libx265）または CQ（NVENC）0〜51（28 / 30、小さいほど高画質） |
-| `--camera-encoder` | `auto` | `h264` / `hevc`: `auto`（NVENC が開ければ `h264_nvenc` / `hevc_nvenc`、開けなければ `libx264` / `libx265`）か、その名前 |
-| `--camera-bitrate-kbps` | 0 | `h264` / `hevc`: 0 = CRF / CQ。正なら目標のビットレート |
-| `--camera-preset` | `ultrafast` / `p1` | `h264` / `hevc` のエンコーダのプリセット |
-| `--camera-gop-s` | 1.0 | `h264` / `hevc`: キーフレームの間隔（秒） |
-| `--camera-timing-log` | なし | 計測だけ（短いベンチ用）: 1 枚ごとの取得・圧縮・publish の時刻（CLOCK_MONOTONIC）をメモリに持ち、停止のときに CSV に書く（最大 200,000 行、2 カメラ 20 Hz で約 1.4 時間分） |
-
-- `docker/Dockerfile.ros2-camcomp` の apt の版は、ビルドした日の ROS の apt リポジトリの版（`-1noble.<日時>` まで）で固定している。ROS の apt リポジトリは最新の版しか置かないので、ROS の同期（sync）の後は版が消えてビルドできなくなる。そのときは `apt-cache policy ros-jazzy-ffmpeg-image-transport-msgs` などで今の版を調べて、版を書き直す（または snapshot のリポジトリを使う）。
-
-#### 15.8.2 トピック
-
-| 方式 | トピック | 型 | format / encoding |
-|---|---|---|---|
-| `raw` | `.../<cam>/image_raw` | `sensor_msgs/Image` | `rgb8` |
-| `jpeg` | `.../<cam>/image_raw/compressed` | `sensor_msgs/CompressedImage` | `rgb8; jpeg compressed bgr8`（compressed_image_transport 4.0.7 と同じ。4:2:0、libjpeg-turbo） |
-| `png` | `.../<cam>/image_raw/compressed` | `sensor_msgs/CompressedImage` | `rgb8; png compressed bgr8` |
-| `zstd` | `.../<cam>/image_raw/zstd` | `sensor_msgs/CompressedImage` | `zstd`（zstd_image_transport 4.0.7 と同じ 17 バイトの頭 + encoding + **gzip**） |
-| `h264` / `hevc` | `.../<cam>/image_raw/ffmpeg` | `ffmpeg_image_transport_msgs/FFMPEGPacket` | `h264;yuv420p;rgb8;rgb8`（codec;av の画素形式;cv_bridge の形式;元の encoding）、flags の bit 0 = キーフレーム、pts = 通し番号。公式の ffmpeg_image_transport 3.0.5 の publisher は rgb8 の入力で `h264;yuv420p;bgr8;rgb8` と書く（BGR に直してから符号化するため）。こちらは RGB から直接 YUV にするので 3 つ目を `rgb8` にしている。同じではない互換の形で、公式の subscriber（`republish`）で正しい色に復号できることを確かめた（`tests/test_ros2_camera_transport.py`） |
-
-- QoS、header（stamp = 取得時刻、frame_id）、`camera_info`（1 枚ごとのまま。`serialize_message` の CDR で 1 通 373 B、`frame_info` 76 B。CompressedImage の圧縮データ以外の分は 72 B、FFMPEGPacket は 92 B。コンテナで rclpy の `serialize_message` で測った）、`frame_info`、`sync`、深度（`32FC1` のまま）は変えない。
-- 標準の `image_transport republish` で読める（コンテナで確認、`tests/test_ros2_camera_transport.py`）:
-  `ros2 run image_transport republish --ros-args -p in_transport:=compressed -p out_transport:=raw --remap in/compressed:=/wheel_loader/sensors/camera/ego/image_raw/compressed --remap out:=/view`
-  （`zstd` は `in_transport:=zstd` と `in/zstd:=...`、H.264 / HEVC は `in_transport:=ffmpeg` と `in/ffmpeg:=...`）。
-- **realtime では QoS の上書きが要る**: realtime のブリッジはカメラを best effort で出す。`republish` は既定で reliable で購読するので、QoS が合わず 1 枚も受け取らない（「incompatible QoS ... RELIABILITY」と出る）。次を足す:
-  `-p qos_overrides./wheel_loader/sensors/camera/ego/image_raw/compressed.subscription.reliability:=best_effort`
-  （トピック名は購読するもの。`tests/test_ros2_camera_transport.py::test_standard_republish_realtime_best_effort` で確認）。lockstep（reliable）では要らない。
-- rqt_image_view と RViz では確かめていない。どちらも image_transport の plugin で読む作りなので読めるはずだが、未確認。realtime では同じく best effort の購読が要る。
-- **H.264 の受け手は、ソフトウェアのデコーダを指定する**: `-p in.ffmpeg.decoders.h264:=h264`（HEVC は `in.ffmpeg.decoders.hevc:=hevc`）。指定しないと ffmpeg_image_transport 3.0.5 は NVIDIA の GPU が見えると `h264_cuvid` を最初に使う。`h264_cuvid` で見たこと（WSL の NVIDIA の GPU、Mock の画像）:
-  - lockstep のブリッジ（step ごとに 2 枚ずつまとめて届く）から: 出力の stamp が画素と合わなかった。テスト（320×240、6 step）で 3 回とも 2 枚ずれた。20 step を続けて送ると 41 枚のうち 7 枚しか出ず、stamp は画素より 30 枚ほど先だった（1 回）。
-  - realtime（20 Hz で一定に届く）: stamp と画素は合った（1 回）。直接の publisher と壊れにくい画素の番号で確かめても合い、4〜5 枚分（20 Hz で 200〜250 ms）出力が遅れた。
-  - HEVC の `hevc_cuvid` は 64×48 で何も出さなかった（320×240 では出た）。
-  - 原因（plugin の側）は調べていない。ソフトウェアのデコーダでは、どの条件でも stamp と画素は合った。
-- **`zstd` の注意**: zstd_image_transport 4.0.7（Jazzy）の publisher は、名前に反して **gzip** で圧縮していた（公式の publisher の出力が `1f 8b` で始まる。本当の zstd のフレームを渡すと、その subscriber は空の画像を出した）。互換のため同じく gzip で書く。可逆だが、下のとおり速くも小さくもない。
-- `--topic-map` の置き換えは `image_raw` のトピックだけを対象にしている（`image_raw/compressed` などはそのまま）。
-
-#### 15.8.3 スレッドと取りこぼし
-
-- 物理のスレッドでは圧縮しない。
-- **realtime: 専用の `images` スレッド**で圧縮して publish する。executor は machine の feedback・`/clock`・`joint_states` を出した後、このスレッドを起こすだけで、圧縮を待たない。カメラごとの最新優先の枠で上書きされた画像は **圧縮する前に** 捨てる（数える）。H.264 の流れは壊れない。raw は executor で出す。
-  - 確かめ（Mock、realtime、1280×720、ego と side、6 s、各 2 回）: 受信した feedback は raw 100.0 通/s（間隔 p99 19.7 ms、最大 20.5 ms）、JPEG 100.0〜100.2 通/s（p99 14.0〜14.6 ms、最大 15.5 ms）、PNG 100.0 通/s（p99 12.5 ms、最大 13.2 ms）、H.264 libx264 640×360 100.0 通/s（p99 11.6 ms）。圧縮は 4 方式とも `images` スレッドだけで走った。raw の変換と publish は executor にある。
-- lockstep: executor のスレッドで、step の後のトピックの publish の中で圧縮する（`sync` の印は画像の後に出す必要があるため）。lockstep の応答は feedback を含むので、トピックの feedback が遅れても step は遅れない。
-- OpenCV の JPEG / PNG は、RGB → BGR を `cv2.cvtColor`（GIL を放して変換する）でしてから `imencode` に渡す。
-- **best effort の通信でパケットを失うと、H.264 / HEVC の受け手は次のキーフレームまで復号できない**（`--camera-gop-s`、既定 1 s。送り手は失ったことを知らない）。JPEG / PNG / zstd は 1 枚ずつ独立。
-- 接続とリセット（epoch が変わった最初の画像）は必ずキーフレーム。途中から購読した受け手は次のキーフレームから復号できる。lockstep（reliable）では失わない。
-- **非可逆（`jpeg`、`h264`、`hevc`）は画素を変える**。学習のデータ、画素まで比べるテストには `raw`（または可逆の `png` / `zstd`）を使う。
-
-#### 15.8.4 計測（目安）
-
-- 大きさ（1280×720、ego）: raw に比べて JPEG q75 は 1/55、H.264 は 1/226（libx264）〜1/313（NVENC）。
-- realtime: raw は 1280×720 の 1 台で約 2〜4% の画像が落ち（640×360 の 1 台では 0 枚）、JPEG・H.264・HEVC は 0 枚。JPEG だけ overrun が 17〜29 と多く、原因は分かっていません。
-- lockstep: 圧縮で RTF が 0〜16% 下がりました。
-- 条件・表・コマンドは [ros2_measurements.ja.md](ros2_measurements.ja.md) §15.8.4 にあります。
-
-#### 15.8.5 どれを使うか（この計測からの目安）
-
-- **realtime の監視・遠隔の表示: JPEG q75**。1280×720 で 1/55（1 カメラ 1 MB/s）、PSNR 約 40 dB、圧縮 1.4 ms、1 枚ずつ独立（落としても次の 1 枚は読める）、標準の `image_transport republish` で読める（realtime は best effort の購読が要る、§15.8.2。rqt / RViz は未確認）。**ただし realtime の overrun が raw・H.264 の 2〜4 に比べて 17〜29（約 3,300 tick あたり、1% 未満）と多く、原因は分かっていない**（[ros2_measurements.ja.md](ros2_measurements.ja.md) §15.8.4 (2)）。RTF と feedback（100 通/s）は落ちていない。overrun を避けたいときは H.264 にする。
-- **帯域の狭い回線、長いログ（rosbag）: H.264**（NVENC があれば `h264_nvenc`、なければ `libx264`）。1280×720 で 1/220〜1/310（0.2 MB/s）。ただし best effort で落とすと次のキーフレームまで読めない（`--camera-gop-s` を短くすると回復は早く、大きさは増える）。受け手はソフトウェアのデコーダを指定する（§15.8.2）。HEVC はさらに小さいが、復号できる受け手が少ない。
-- **学習・画素まで正確に要るとき: raw**（既定）。可逆の PNG / zstd は 4〜5 分の 1 にしかならず、圧縮に 13〜22 ms（1280×720）かかるので、勧めない。
-- **lockstep の RTF を落としたくないとき: raw**（圧縮で 0〜16% 下がった。JPEG は回によって 0〜10%、[ros2_measurements.ja.md](ros2_measurements.ja.md) §15.8.4 (3)）。
-- 既定は raw のまま（学習の経路と画素の一致のテストを変えないため）。
-
-#### 15.8.6 GPU を速くすれば速くなるか（未計測）
-
-- カメラの 1 枚は、描画（GPU、WSL では Mesa D3D12）→ GPU から CPU への読み戻し（`glReadPixels`）→ 共有メモリ → 変換（raw は executor でコピー、圧縮は realtime では `images` スレッドの CPU、NVENC は RGB → YUV の変換が CPU で符号化が GPU）→ DDS。GPU を速くして縮むのは描画と NVENC の符号化の部分だけで、読み戻し・コピー・JPEG / x264 の圧縮・DDS は CPU と回線で決まる。別の GPU では測っていないので、どれだけ速くなるかは分からない。
-
-#### 15.8.7 テスト
-
-| ファイル | 場所 | 内容 |
-|---|---|---|
-| `tests/test_camera_encode.py` | ホスト（OpenCV / PyAV がなければスキップ） | オプションの検査、zstd の頭の並び、JPEG / PNG の往復と色の順、zstd が gzip で可逆、H.264 / HEVC が 1 フレーム 1 パケット・キーフレームの間隔・強制キーフレーム・途中からの復号、NVENC が開けないときの切り替え |
-| `tests/test_ros2_camera_transport.py` | `coaria:ros2-camcomp`（Mock） | 既定の raw が変わらないこと、各方式のトピック名と型・format・stamp・sequence、H.264 のキーフレーム（epoch ごとの最初）と pts、realtime の圧縮が `images` スレッドだけで走ること、`ros2 run image_transport republish` での復号（JPEG・PNG・zstd・H.264・HEVC（320×240）のソフトウェアのデコーダは画素と stamp まで、`h264_cuvid` の既定は画像が出ることだけ。realtime の JPEG を best effort の QoS の上書きで受けること） |
-
-**未確認**: ばらつき（ほとんど 1〜2 回）。JPEG の realtime の overrun の多さの原因（物理のスレッドの起き遅れ）。lockstep の RTF の低下を、lockstep でも専用のスレッドにして減らせるか（`sync` の印の順を守る必要がある）。購読者がいないときに圧縮しないこと。`h264_cuvid` で lockstep の束で届いたときに stamp と画素が合わない原因。rqt_image_view と RViz での表示。CycloneDDS、ネイティブの Linux、実機の回線。深度の圧縮。C++ の前段。
 
 ## 16. 関節レベルの指令と、受けた信号からの変換
 
@@ -844,7 +560,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_wl \
   --joint-converter my_package.my_converter:MyConverter
 ```
 
-- Genesis のバックエンドだけ。`--machine-io-profile` とは同時に使えない。cad_backhoe・cad_backhoe20・cad_dozer・cad_truck と、ホイールローダー以外の機械パッケージでは `--frontend cpp`（実験的）でも使える（§13.7。センサー・`--sensor-suite` は C++ 前段では拒否。ホイールローダーの `--joint-converter` は C++ 前段では拒否）。
+- Genesis のバックエンドだけ。`--machine-io-profile` とは同時に使えない。cad_backhoe・cad_backhoe20・cad_dozer・cad_truck と、ホイールローダー以外の機械パッケージでは `--frontend cpp`（実験的）でも使える（ros2_internals.ja.md §13.7。センサー・`--sensor-suite` は C++ 前段では拒否。ホイールローダーの `--joint-converter` は C++ 前段では拒否）。
 - 公開モデル（`cad_wl`）の制限は §12.1 と同じ。
 
 ### 16.2 topic
@@ -919,7 +635,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_truck --mac
 - 範囲（暫定。機械のデータではない）: 作業の関節は ±`SiteMachineSpec.joint_speed`。ダンプの車輪は ±(max_speed + max_yaw_rate × トレッド / 2) / 車輪の半径。履帯のローラーは ±(max_speed + yaw_boost × max_yaw_rate × ゲージ / 2) / ローラーの半径。範囲の外は拒否する。中立と fallback はすべて 0。走行の駆動は止まり、作業の関節は保持する（シミュレーションの約束）。
 - 関節の指令だけ（`--joint-converter` が要る）。
 - 制限:
-  - カメラ・LiDAR・`joint_states` は §17。
+  - LiDAR・`joint_states` は §17、カメラは ros2_sensors.ja.md §17.4。
   - 現場のシナリオのまま（`--scenario` は効かない。`--material` は `--config` か固い土と一緒のときだけ効く。§12.1）。粒は既定で 0。
 - `--dig-area X Y LENGTH WIDTH DEPTH` を付けると、バックホウで平らな地面を掘れる（[manual.ja.md](manual.ja.md) 6.7節）。土の深さを出すトピックはない。`--frontend cpp` では拒否し、Mock では無視する。
 - `--pit-entry` を付けると、機械がその地面の中へ下りる。ブルドーザーでも使える。`--dig-ramp RATIO` を付けると、両端に斜路のある穴から始まる。`--track-support firm` では、履帯がゆるい土を踏み込む。穴へ走る動作や地面を削る動作は、ブリッジにはない。始まりの位置は決まっていて、バックホウは (0, 0)、ブルドーザーは (-1, 0)、向きは +x。穴の中からは始められないので、範囲はその前に置く。この 3 つも、`--frontend cpp` では拒否し、Mock では無視する。
@@ -948,15 +664,8 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_truck --mac
 
 #### 16.7.2 overrun の内訳とブリッジの一定の費用
 
-**計測の仕組み（計測だけ、既定の動き・出力は変えない）**
-
-- `SiteSimulator.timing_snapshot()`（`SiteJointBackend.timing_snapshot()` が転送）: `timing`（machine・terrain・physics・granular・grains・vis・render。累積の wall 秒）に `readback` を足したもの。`readback` は render のうち deferred の画像の読み出し（`CameraFrames.flush`: GPU の終わりを待つ + `glReadPixels` + 後処理）。render に含まれる（`render_draw = render − readback`）。sync のときは 0（読み出しは描画の中）。
-- ブリッジ（`coaria.adapters.ros2.tick_profile`、ROS なし。**opt-in**: `--tick-profile` / `BridgeConfig.tick_profile`、既定は off）: realtime の物理のループで、刻みごとに「締め切りからの遅れ」（刻みの終わり − 締め切り。間に合った刻みは 0）と内訳を取る。内訳は wake（予定の開始より遅れて始まった分）、step（backend.step）、バックエンドの各タイマーの分、step_other（step のうちタイマーの外: ラッパー・画像のコピー・変換器）、bridge（step の外のループ: 指令の適用・画像と点群の受け渡し・feedback のスロット）。全刻みと overrun の刻みに分けて平均を持つ。`bridge_status` に `late_ms_p50/p99/max`、`late_ticks`（= overruns）、`late_own`（自分の刻みが周期より長かった overrun）、`late_render`（描いた刻みの overrun）、`tick_ms_<部分>`、`overrun_ms_<部分>`、`backend_<タイマー>_ms_per_tick`（lockstep でも）を出す。止めるときに `tick_profile` の 1 行の JSON を出す。物理のスレッドの追加は刻みごとにタイマーの辞書のコピー 2 回と足し算（別には計っていない）。
-  - off（既定）のときは `bridge_status` のキーも `tick_profile` の行も増えず、物理のスレッドで刻みごとの計測もしない（`TickProfile` を作らない。overrun は数える）。`--frontend cpp` とは組み合わせられない（exit 2）。
-  - 遅れの値は有界の一様な標本（リザーバー、4096 個。overrun がそれ以下なら全部で厳密）に持つ。標本から外れた overrun も遅れた刻みとして数え、百分位は遅れた刻みの中の順位を標本に縮めて取る（落とした刻みを間に合った刻みとして数えない）。最大と overrun の平均は全部から（累積）。
-  - `bridge_status` / 止めるときの集計は、物理のスレッドが毎刻み取る統計のロックの中では生の値のコピー（標本と部分ごとの和）だけを取り、並べ替えと平均はロックの外で行う。
-- `scripts/bench_ros2_genesis_rtf.py`: ブリッジに `--tick-profile` を渡す（python の前段のとき。`--no-tick-profile` で渡さない）。列 `TIMING_FIELDS` を最後に出す（`step_wall_ms_mean/p50/p99`、`bridge_cost_ms_mean/p99`、`late_ms_p99/max`、`late_own`、`late_render`、`be_vis_ms_tick`・`be_render_ms_tick`・`be_readback_ms_tick`・`be_ms_tick`、`overrun_ms`・`tick_ms`）。`step_wall_ms` は 1 指令の step の wall 時間（直接: 指令 + step + 画像の取り出し。lockstep: クライアントの要求から応答まで）。`bridge_cost_ms` は同じ rep の lockstep − 直接（mean は平均の差、p99 は p99 の差で、差の p99 ではない）。`TIMING_FIELDS` のない古い見出しの CSV に `--append` するときは、その見出しのまま書く（新しい列は書かない）。どちらの CSV も DictReader で読める（テスト）。
-- テスト: `tests/test_tick_profile.py`（ホスト: 遅れの百分位、標本から落ちた後の百分位、スナップショットが有界の生のコピーであること、内訳の割り振り、タイマーの取り方、`CameraFrames.readback_s`、ベンチの列と `--append` の見出し）、`tests/test_ros2_config.py`（既定 off）、`tests/test_ros2_bridge.py`（Docker の Mock: off で `bridge_status` のキーと `tick_profile` の行がないこと、on で遅れの刻み = overrun、集計がロックの外であること、lockstep の Mock は `{}`、`--frontend cpp` との組み合わせの拒否）。
+- `--tick-profile`（既定は off）を付けると、`bridge_status` に刻みごとの遅れと時間の内訳が出ます。計測だけのもので、ブリッジの動きは変わりません。`--frontend cpp` とは一緒に使えません。
+- 内訳の項目と取り方は [ros2_internals.ja.md](ros2_internals.ja.md) §16.7.2 にあります。
 
 **結果**
 
@@ -971,181 +680,26 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_truck --mac
 
 #### 16.7.3 描画を刻みに分ける: render_mode `split`（realtime の既定）
 
-cad_backhoe・cad_dozer・cad_truck の `SiteConfig.render_mode` には、`deferred` のほかに `split` がある。**ブリッジの `--render-mode auto`（既定）は、これらの建機では realtime なら `split`、lockstep（とベンチの直接）なら `deferred`**（`SITE_RENDER_MODES`、`make_backend` の `render_wait` で分ける）。`--render-mode deferred` / `split` でどちらかに固定できる（これらの建機だけ。ホイールローダーでは `BridgeConfig` と `make_backend` が拒否）。`deferred` と `split` を比べた計測は、下にまとめてある。
+cad_backhoe・cad_dozer・cad_truck のカメラの描き方です。既定（`--render-mode auto`）は **realtime なら `split`、lockstep なら `deferred`** です。画像と stamp はどちらも同じです。
 
-**刻みの割り振り**（`coaria.backends.split_render`、`camera_ticks.CameraTicks.split_step`。物理 100 Hz・カメラ 20 Hz の例）
-
-| 刻み | deferred | split |
-|---|---|---|
-| k（カメラの刻み、取得） | vis + 描画 + 前の刻み k−5 の画像の読み出し | vis（姿勢・地形のメッシュ・粒の表示）、カメラの姿勢、描画の節点の同期 |
-| k+1 | – | 描画（全カメラ） |
-| k+4（次のカメラの刻みの前の刻み） | – | 読み出し（色、深度があれば深度も）。stamp は k |
-| k+5 | 刻み k の画像を読み出す | 次の vis |
-
-- 同期と凍結: Genesis 1.5.0 は、ソルバーの状態を描画の節点に写すのを `RasterizerContext.update` だけで行う（`Camera.render` が描く前に呼ぶ。強制されたとき、またはシミュレーションの刻みの数が進んだとき）。split は刻み k に `update(force_render=True)` を呼んで写し、刻み k+1 の描画の間は `update` を何もしないようにする（`split_render.frozen()`）。地形のタイル・荷のメッシュ（`marker_inplace`）、粒の表示（`EntityVisibility`）、カメラの節点（`Camera.set_pose`）は vis が節点に直接書く。だから刻み k+1 の物理（動力学的な機械の `scene.step()`、粒、粒子）は描画に写らない。
-- 読み出しは、次のカメラの刻みの前の刻み（周期が 3 刻み以下なら描画の次の刻み）に行う。もう一度描く前には必ず読む（`step` も `flush_render` も、読み出し → 描画の順）。
-- stamp・epoch・sequence・フレームの数は deferred と同じ（取得の刻みの時刻）。画像の渡しが 5 刻み後から 4 刻み後になる（20 Hz）。lockstep の要求の応答の中で見える画像の刻みも 1 つ早くなる。
-- リセット: 同期だけして描いていない画像は、deferred の読み出していない画像と同じく捨てて `render_discarded` / `reset_dropped` に数える。`flush_render` は、描いたものを先に読み、それから同期だけしたものを描いて読む。カメラの周期が 1 刻み（`camera_hz` = 物理の周期）だと両方がある（最後の刻みに描いたものと、同期したもの）: `SiteJointBackend.flush_render` は 1 回目の読み出しの画像を、2 回目で `frames` が上書きされる前に渡す（`take`）。`SiteSimulator.flush_render` を直接呼んで `take` を渡さないときは、1 回目の画像を `render_discarded` に数える。シーンを作るときの最初の描画と `render_now`（リセットの画像）は、3 つをその場で行う（リセットの後とシーンを作るときは残りがない。途中で呼ぶと、残りを読んでから今の画像で上書きするので `render_discarded` に数える）。
-- 周期 1・2 刻みでの flush とリセット（cad_backhoe・cad_dozer・cad_truck、本物の描画と読み出し）は `tests/test_site_split_render.py` で確かめる（`--camera-hz 100` の lockstep のリセットは Docker の `test_backhoe_split_camera_every_tick_lockstep_reset`）。`flush_render` は、描いたものを先に読んでから、同期だけしたものを描いて読む。[ros2_measurements.ja.md](ros2_measurements.ja.md) §16.7.3 の計測（周期 5 刻み、20 Hz）では `flush_render` で 2 回読むことはない。
-- 制限: 画面の viewer なし（deferred と同じ）、ラスタライザーだけ（レイトレーサーは拒否）。1 回の `SiteSimulator.step(ticks)` を 1 つの「刻み」として数える（ブリッジ・`SiteJointBackend` は 1 刻みずつ呼ぶ）。
-- タイマーの意味: split では、vis に節点の同期（deferred では描画に入っていた）が入る。`render_draw` はその分小さい。合計で比べること。
-
-**計測のまとめ**（cad_backhoe、ego 640×360 20 Hz）
-
-- 画像は deferred と全フレームがビット単位で同じです。
-- realtime の overrun は、深度なしで刻みの 4.9〜8.3% から 0〜0.03% に減りました。深度ありでは 19〜21% から 0.3〜1.5% に減り、残りはほぼ読み出しの刻みです（§16.7.4 の分け方をする前の値）。
-- lockstep の RTF は、split のほうが同じか少し低い値です（中央どうしで最大 −12%）。
-- 条件・表・コマンドは [ros2_measurements.ja.md](ros2_measurements.ja.md) §16.7.3 にあります。
-
-**判断**
-
-- realtime では split が全条件で良い（overrun は深度なしで 0〜1、深度ありで 19〜21% → 0.03〜2.9%（§16.7.4）、publish まで 15 ms 短い）。画像は deferred と同じ（ビット単位）。
-- lockstep では split が同じか少し遅い（中央どうしで −0〜−12%）。したがって「どの場合も良い」とは言えない。
-- 既定: ブリッジの `auto` は、cad_backhoe・cad_dozer・cad_truck では **realtime なら split、lockstep なら deferred**（`SITE_RENDER_MODES` をモードで分ける）。画像・stamp は同じなので、学習の記録（lockstep）は変わらない。Genesis 1.5.0 の内部（`RasterizerContext.update`）への依存は realtime の既定の経路に入る（Genesis の版を上げるときは `tests/test_site_split_render.py` の凍結の試験で確かめる）。
-- 未計測: cad_dozer・cad_truck、カメラ 2 台以上、640×360 以外の解像度、ネイティブの Linux、CycloneDDS、周期 2〜3 刻み（50・33.3 Hz）の realtime（読み出しは描画の次の刻み。周期 1・2 刻みはホストの試験で順番と flush・リセットだけ確かめた）。ブリッジの `camera_hz` は物理の周期を割り切る値だけ（30 Hz は拒否）。`SiteConfig` を直接使うときは周期を `physics_hz // camera_hz` 刻みに切り捨てる（30 Hz は 3 刻み = 33.3 Hz）。
-
-#### 16.7.4 深度の読み出しを 1 刻み前に分ける
-
-§16.7.3 で残る深度ありの realtime の overrun（読み出しの刻み）を減らすため、split は深度カメラがあるとき読み出しを 2 つに分ける。読み出しの前の刻み（20 Hz で k + 3）に色と深度の blit と深度の読み出し（`deferred_readback.prefetch_depth`）を行い、k + 4 は色だけを読む。画像・stamp・枚数は変わらない（`tests/test_site_split_render.py`、deferred とビット単位で同じ。深度を読んだ直後の flush とリセットも確かめた）。深度なしと `deferred` は変わらない。
-
-- realtime の overrun（深度あり、split）: 運動学的な型 0.03〜0.24%、動力学的な型 1.2〜2.9%。深度の欠けは 0。
-- 読み出しの時間の多くは GPU からの転送（`glReadPixels`）です。GPU を待つ時間は 1 フレーム 0.2〜0.7 ms です。
-- lockstep で split が少し遅い理由の一部は、GL のコンテキストの持ち替えが 1 フレームに 2 回（深度ありは 3 回、deferred は 1 回）あることです。lockstep の既定は deferred です。
-- 条件・表・コマンドは [ros2_measurements.ja.md](ros2_measurements.ja.md) §16.7.4 にあります。
+- `split` は、描画の仕事を別々の刻みに分けます。realtime で刻みが間に合わなくなるのを防ぎます。
+- realtime で深度を使うときは、`--render-mode deferred` を避けてください。
+- 刻みの割り振り、制限、深度の読み出しは [ros2_sensors.ja.md](ros2_sensors.ja.md) §16.7.3 と §16.7.4 にあります。
 
 ## 17. LiDAR と、cad_backhoe・cad_dozer・cad_truck のセンサー
 
-点群の形、時刻の約束、frame の名前は連携先（実機側）と合意するまで暫定です。
+`--lidars roof` で、点群を `/<m>/sensors/lidar/roof`（`sensor_msgs/PointCloud2`）に出します。対象は cad_wl、cad_backhoe、cad_backhoe20、cad_dozer、cad_truck です。イメージは `coaria:ros2-mio` を使います。
 
-### 17.1 動かし方
-
-```bash
-# ホイールローダー、lockstep、屋根の LiDAR（coaria_io_msgs が要るので ros2-mio）
-scripts/ros2_machine_io.sh shell                       # この中で:
-python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_wl --mode ros2_lockstep \
-    --lidars roof --lidar-hz 10 --lidar-pattern generic16 --publish-tf-static
-# cad_backhoe: カメラと LiDAR（render_mode auto は realtime なら split、lockstep なら deferred）
-... --model cad_backhoe --joint-converter sample_skid_drive --cameras ego --lidars roof
-```
-
-- `--lidars`: `LIDAR_MOUNTS` の名前（`roof`。cad_wl だけ 2 台目の `rear` もあり、`--lidars roof,rear`）。対象は cad_wl・cad_backhoe・cad_backhoe20・cad_dozer・cad_truck（手元の機械モデルは対象外）。
-- `--lidar-hz`: 物理の周期を割り切り、10 以下（3D LiDAR のスキャン周期は最大 10 Hz。既定 10）。`--lidar-pattern`: `generic16`（16 ch、−15〜15°、水平 1024、0.5〜100 m、既定）か `generic32`（32 ch、−22.5〜22.5°）。
-- `--frontend cpp` は LiDAR を拒否する（exit 2）。複数台（fleet）は対象外。
-
-### 17.2 トピック
-
-| 名前 | 型 | QoS |
-|---|---|---|
-| `/<m>/sensors/lidar/<name>` | `sensor_msgs/PointCloud2`（x y z intensity の float32、16 バイト/点、height 1、並びなし、`frame_id = lidar_<name>`。`--lidar-fields xyzirt` で ring・time を足して 22 バイト/点） | realtime: best effort、keep last 1。lockstep: reliable、depth = 2 × 最大の step の点群の数 |
-| `/<m>/sensors/lidar/<name>/frame_info` | `coaria_io_msgs/SensorFrameInfo`（epoch ごとの sequence） | 同上 |
-| `/<m>/sensors/sync` | `coaria_io_msgs/SensorSync` | lockstep。累計に `lidar_<name>` が入る（カメラがなくても出す） |
-
-- stamp は**スキャンを撃った刻みのシミュレーション時刻**（取得時刻）。点は LiDAR の座標系（REP-103）。intensity は入射角と距離だけのモデル（0〜1、材料のラベルは使わない）。
-- 取付（`coaria.robots.lidar_mounts`、どれも公開のモデルの寸法から決めた仮の値で、実機の取付ではない）: 各機種の `roof` はキャブの屋根の 0.15 m 上で水平。cad_wl の `rear` は後フレームの後端、base link（後車軸の中心）から (-1.9, 0, 1.25)、水平。フードの後端（x -1.7、高さ 1.16）の後ろ、カウンターウェイトの上面（0.6）から 0.65 m の仮想の台の上（地面から 2.05 m）。公開のメッシュに縦のレイを当てて決めた。2 台の LiDAR の例として、例のリマップ表 `wl_example_names` では `roof` を `/wl/top_lidar/cloud`、`rear` を `/wl/back_lidar/cloud` に付け替える（opt-in、名前は一般的な例で暫定。docs/machine_io.md §7.3）。frame は `lidar_roof`・`lidar_rear` のまま。2 台はそれぞれの worker（lockstep は物理のスレッドで続けて）でスキャンし、同期の印には `lidar_roof`・`lidar_rear` が別々に入る。
-- `--publish-tf-static`: ホイールローダーは `rear_body` → `lidar_roof`（cad_wl は約（1.05, 0, 3.57）。cad_wl の `rear` は `rear_body` → `lidar_rear`（-1.9, 0, 2.05））、cad_backhoe は `swing_link` → `lidar_roof`（0.35, 0.40, 1.94）、cad_dozer・cad_truck は `base_link` → `lidar_roof`。カメラと同じ 1 通のメッセージに入る。cad_backhoe の `swing_link` を `base_link` につなぐには `joint_states` と URDF が要る。
-- `bridge_status` に LiDAR の数（published、skipped、drain/reset の dropped、stale）と `lidar_fields`。
-- **`--lidar-fields xyzi|xyzirt`**（暫定。既定 `xyzi` は 16 バイト/点）: `xyzirt` は Velodyne 風に x y z intensity（float32、オフセット 0 / 4 / 8 / 12 はそのまま）の後ろに `ring`（UINT16、オフセット 16、パターンのチャンネル番号 0〜channels−1、仰角の低い順）と `time`（FLOAT32、オフセット 18、`header.stamp` = スキャンの始まりからの秒）を足し、詰めて `point_step` 22。`time` = 方位の番号 k（+x から反時計回り）/ n_azimuth × (1 / lidar_hz)。**スキャン全体は 1 つの姿勢で撃つ**ので、`time` は名目の値で、回転中の機械の動き（モーションスキュー）は点に入っていない（デスキューしても何も変わらない）。読み手は `sc.pointcloud2_points` / `sc.pointcloud2_ring_time`（どちらの形も検査する）。連携先（実機側）と合意するまで暫定（方位の向き・時刻の起点・詰め方を含む）。
-- **`--lidar-objects off|scene|all`**（opt-in、Genesis だけ。既定 `off` は地形だけ）: `scene` は剛体の粒（体積の等しい球）と、ホイールローダーの `--scenario truck_loading` ではトラック（車台・キャブ・荷台と、荷台の積荷の高さ場）、`all` はそれに自分の機械のリンクを足す。機械とトラックは、描画と同じ表示用（visual）の三角形メッシュで当てる（下）。LiDAR の刻みに物理のスレッドで姿勢のスナップショットを取り、地形と物体の近いほうを返す。実機と同じく自分の機械が写って地面の一部を隠し、rmin（0.5 m）より近い物体はビームをふさぐ。姿勢は描くためだけで Observation には入らない。`bridge_status` に `lidar_objects` と `lidar_objects_ms_mean`。Mock は拒否する。
-- **機械とトラックのメッシュ**（`--lidar-objects scene|all` のとき）: 自分の機械のリンクとトラックを、描画と同じ表示用（visual）の三角形メッシュで当てる（collision のないシリンダー・ロッドも写る、バケットの中が空く、車輪が丸い）。光線の計算は numba（`[sim]` に `numba==0.68.1` として書いてある。`coaria:ros2-genesis` などのイメージは `[sim]` を入れる）。numba が import できないときは NumPy で計算し、警告を 1 回出す。NumPy では 1 スキャン 85〜485 ms かかり、10 Hz に収まらない（[lidar_viz.ja.md](lidar_viz.ja.md) §5.3）。`COARIA_LIDAR_MESH_KERNEL=numpy` で NumPy を強制できる。`bridge_status` に `lidar_mesh_kernel`（`--lidar-objects` が `off` 以外のとき）。
-
-### 17.3 いつ・どこで撃つか
-
-- `tick % (physics_hz / lidar_hz) == 0` の刻みで撃つ。レイの行進は numba のカーネルで計算する。numba がないときに使う NumPy の実装と、距離は同じになる（`terrain/raycast.py`）。
-- lockstep: スキャンは**物理のスレッドでその刻みのうちに**行う（`LidarWorker(inline=True)`、別スレッドなし）。1 枚も落とさない。点群はその刻みの `step` で渡るので、step の最後の刻みのスキャンもその step の同期の印に入る。リセット・停止の tail に LiDAR の点群は残らない（`lidar_tail_published` は 0）。
-- realtime: 別スレッド。物理のスレッドは高さのコピーと姿勢を渡すだけ（1 回 0.07〜0.15 ms）。ワーカーが忙しければその刻みを飛ばして数える（`lidar_skipped`）。物理は待たない。
-- リセット・停止: 実行中のスキャン（realtime）を待って、その epoch のまま出してから同期の印を出す。リセットの直後の t = 0 のスキャンは撃たない。
-- `bridge_status` / `lidar_stats` の `lidar_capture_ms_mean`（物理のスレッドの LiDAR の刻み 1 回。lockstep はスキャンを含む）と `lidar_scan_ms_mean`（スキャン 1 回の wall 時間）。
-- モデル: 地形の面は、セル中心の高さの双線形補間（表示のメッシュと同じ面）。グリッドの側面は中身の詰まった壁として当たる。当たらずにグリッドを出たレイは、外の平らな地面（`ground_level`）で返る（幻の壁はできない）。`rmin` より近くで遮られたビームは点を返さない。intensity = clip(cos(入射角), 0, 1) × min(1, (10 m / r)²)。距離の雑音は既定で 0（決定的）。`noise_std` と `rng` を渡すと正規雑音を足す。取り付けの `rpy_deg` は R = Rz·Ry·Rx（URDF・カメラと同じ）。
-
-**見えないもの**（既知の制約）: 既定（`--lidar-objects off`）では機械自身とほかの機械、トラックの荷台と積荷、剛体の粒、オーバーハング。地形のグリッドの外は平らな地面（`ground_level`）だけ。`scene` / `all` ではトラック・積荷・粒・自分の機械が写る。機械とトラックは描画と同じ三角形、粒は球、積荷は高さ場。ほかの機械・オーバーハング・粒子は見えない。Genesis の `Raycaster` は T0 の地形に当たらないので使っていない。
-
-### 17.4 cad_backhoe・cad_dozer・cad_truck のカメラ・`joint_states`・リセット
-
-- カメラ: `--cameras ego` など（`SiteSimulator` のプリセット）。これらの建機には別プロセスの描画ワーカーがないので、描画は物理のスレッド。ブリッジの `auto`（既定）はこれらの建機では realtime なら `split`（vis・描画・読み出しを別の刻みに分ける、§16.7.3）、lockstep なら `deferred`（読み出しを次のカメラの刻みに回す）。画像・stamp は同じ。`--render-mode deferred` / `split` で固定できる。`sync` は lockstep だけ。`/tf_static` は ego だけ（`swing_link` または `base_link` → `camera_ego_optical`）。
-- `joint_states`: 作業の関節だけ（cad_backhoe は `swing_joint`・`boom_joint`・`arm_joint`・`bucket_joint`）。走行は `feedback` の `<drive>_velocity`。シミュレーションの真の関節角で、実機のセンサーの代わりではない。`--no-joint-states` で止める。
-- リセット: `/<m>/reset` が届く。epoch + 1、`/clock` 0、前の epoch の画像・点群は出ない。リセットは t = 0 の画像を 1 枚描く。
-- 運動学的な型の機械に LiDAR だけを載せても Genesis のシーンは作らない（接続 0.0 s。カメラがあると 6.9 s）。
-
-### 17.5 テスト
-
-| ファイル | 場所 | 内容 |
-|---|---|---|
-| `tests/test_lidar_raycast.py`・`test_lidar_model.py`・`test_lidar_worker.py` | ホスト | 総当たりとの比較、側面・rmin・グリッドの外の平面（幻の壁がないこと）、パターン、取り付け、ワーカーの待ち・飛ばし・リセット、inline（lockstep）のスキャン |
-| `tests/test_lidar_backends.py`・`test_site_camera_drain.py` | ホスト（Genesis） | ホイールローダー・cad_backhoe・cad_dozer・cad_truck の LiDAR の口、これらの建機のカメラの受け渡し、リセット、inline とスレッドの lockstep の点群がビット単位で同じこと。物体: cad_backhoe が自分のブーム・バケットを、cad_wl が上げたバケットとトラックを見ること（メッシュ）、メッシュの姿勢が描画する Genesis のリンクと一致すること |
-| `tests/test_ros2_lidar.py`・`test_ros2_lidar_buffers.py` | `coaria:ros2-mio`（Mock） | トピック・QoS・同期の印・tail・リセット・`cpp` の拒否・PointCloud2 の形（既定 16 バイト、`xyzirt` の 22 バイトと ring・time） |
-| `tests/test_lidar_objects.py` | ホスト | 物体（`--lidar-objects`）: レイと箱・球・枠付きの高さ場、粗い選別と総当たりの一致、地形との近いほう、物体なしでビット単位で同じ、rmin、URDF の関節からのリンクの姿勢 |
-| `tests/test_ros2_lidar_genesis.py` | `coaria:ros2-mio`（Genesis） | cad_wl の lockstep で全スキャン（stamp の間隔、sequence、同期の数）、平面の当てはめ、`/tf_static`、リセット。realtime の最新優先。`xyzirt` の ring・time が点の向きと合うこと。`--lidar-objects all` の積込みの配置でトラックが写ること（`off` では写らない） |
-| `tests/test_ros2_topic_map_genesis.py` | `coaria:ros2-mio`（Genesis） | cad_wl の LiDAR 2 台（`roof`・`rear`）と `cad_wl_multi_sensor` をリマップ表 `wl_example_names` の下で。両方の点群が例の表の先の名前で届き、stamp は取得時刻、frame_id が別々、平地の高さが取付と合うこと、`/tf_static` の `lidar_rear` |
-| `tests/test_ros2_site_sensors_genesis.py` | `coaria:ros2-mio`（Genesis） | cad_backhoe（動力学的な型・運動学的な型）のカメラ・LiDAR・`joint_states`・`/tf_static`・リセット。cad_dozer・cad_truck の LiDAR だけでシーンを作らないこと。これらの建機のセンサーセット: 全センサーの数・GNSS とエンコーダーの誤差・/tf_static に自己変換がないこと・reset で epoch ごとに数え直すこと |
-
-e2e のテストのカメラは llvmpipe（`--wsl-gpu` なし）で動かした。
-
-### 17.6 計測（各 3 回、目安）
-
-- LiDAR（generic16）ありの cad_backhoe は、realtime で RTF 1.000、overrun 0〜1。
-- lockstep の RTF は、LiDAR なしより運動学的な型で 20〜21%、動力学的な型で 8〜9% 下がりました。
-- `--lidar-objects all` は、ブリッジを通しては測っていません。直接経路の値は [lidar_viz.ja.md](lidar_viz.ja.md) §5.3 にあります。
-- 条件・表・コマンドは [ros2_measurements.ja.md](ros2_measurements.ja.md) §17.6 にあります。
+- 点群の形、時刻の約束、frame の名前は連携先（実機側）と合意するまで暫定です。
+- 既定では地形だけが写ります。`--lidar-objects scene` で粒と積込みのトラックが、`--lidar-objects all` でさらに自分の機械が写ります。
+- オプション、トピック、取付、スキャンの時刻は [ros2_sensors.ja.md](ros2_sensors.ja.md) §17 にあります。
+- cad_backhoe・cad_backhoe20・cad_dozer・cad_truck の `joint_states` は、LiDAR に関係なく出ます: 作業の関節だけ（cad_backhoe は `swing_joint`・`boom_joint`・`arm_joint`・`bucket_joint`）。走行は `feedback` の `<drive>_velocity`。シミュレーションの真の関節角で、実機のセンサーの代わりではない。`--no-joint-states` で止める。
 
 ## 18. 深度画像
 
-カメラごとに任意で、既定ではなにも変わらない（トピックも、描画の呼び方も）。
+`--depth-cameras ego` で、カメラの深度画像（`32FC1`、m、光軸方向の距離）を `/<m>/sensors/camera/<cam>/depth` に出します。`--cameras` にある名前だけを選べます。何も写らない画素は +inf です。
 
-### 18.1 動かし方
-
-```bash
-python3 -m coaria.adapters.ros2.bridge --backend genesis --mode ros2_lockstep \
-    --cameras ego --depth-cameras ego --camera-res 640x360
-```
-
-| オプション | 既定 | 意味 |
-|---|---|---|
-| `--depth-cameras` | なし | カンマ区切り。`--cameras` の部分集合（そうでなければ終了コード 2）。Mock は合成（1 m + tick × 0.01 m、上の 4 分の 1 の行は +inf） |
-
-- ホイールローダー（`--render-mode auto` = 描画のワーカー、`sync`）と cad_backhoe・cad_dozer・cad_truck（`auto` = realtime は split、lockstep は deferred の読み戻し、`sync`）の両方。
-- ラスタライザーで supersample 1 のときだけ（`fast`、`balanced`）。レイトレーサーと supersample の上書きは拒否する（fail closed）。
-
-### 18.2 トピックと値
-
-| 名前 | 型 | QoS |
-|---|---|---|
-| `/<m>/sensors/camera/<cam>/depth` | `sensor_msgs/Image`（32FC1、step = 4 × 幅、little endian） | 同じカメラの `image_raw` と同じ |
-
-- header は同じカメラの `image_raw` と同じ（stamp = **取得時刻**、frame_id = `camera_<cam>_optical`）。`camera_info`・`frame_info`（epoch、sequence）は 1 枚に 1 回で、深度と色で共通。`sensors/sync` の数も色の枚数のまま（深度の枚数は同じ）。
-- 値: m、**光軸方向の距離（z、REP-118）**。光線の長さではない（光線の長さ = z × |K⁻¹[u+0.5, v+0.5, 1]|）。何も描かれていない画素（遠方の面 600 m まで何もない）は **+inf**。NaN は使わない。近い面は 0.1 m。景色（`scenery`）があるときは遠くの景色の面に当たるので、+inf がほとんど出ないこともある。
-- 高さ場の LiDAR と違い、描いたものはすべて写る（機械自身・バケット・トラック・岩・景色）。
-- カメラモデル（雑音・ぼけ・周辺減光・JPEG）は通さない。深度センサーの雑音・欠けも模していない（下流で足す）。
-
-### 18.3 受け渡し
-
-- 色と同じ描画の、同じ読み戻しで読む（Genesis 1.5.0 では描き足しはなく、深度バッファの blit と `glReadPixels` と線形化が増える）。deferred では深度も次のカメラの刻みで読む。
-- Backend の `drain_frames()` に、色の `SensorFrame` の直後に同じ名前・stamp・frame_id の深度（encoding `32FC1`）を入れる。`observe().sensors` には入れない。ブリッジの `CameraOut` が色の項目に付け、色の直後に `depth` を publish する。数: `bridge_status` の `depth_published`、`depth_missing`（色に深度が付かない）、`depth_orphaned`（色が落ちて深度だけ来た）、`depth_convert_ms_mean`、`depth_publish_ms_mean`。lockstep で `depth_missing` か `depth_orphaned` が出たら ERROR。
-- コピー（ゼロコピーではない）: Genesis の深度 → 新しい float32 の配列（`depth_from_render`、必ずコピー）→（ホイールローダーの描画のワーカー: 共有メモリ → `poll()` の新しい配列）→ `Image.data`（1 回）→ rclpy のシリアライズ。
-
-### 18.4 テスト
-
-| ファイル | 場所 | 内容 |
-|---|---|---|
-| `tests/test_depth_camera.py` | ホストとコンテナ | 変換（float32 のコピー、+inf、NaN なし、バッファを使い回されても変わらない）、拒否、`BridgeConfig` の検査、`CameraOut` の組み合わせ（落ち・欠けの数）、Mock の受け渡し、`CameraPipeline` / `CameraFrames`（偽のカメラ）、32FC1 のメッセージの往復 |
-| `tests/test_ros2_sensors.py`（深度の 7 件） | `coaria:ros2-mio`（Mock） | lockstep の 1 tick × 100 と 100 tick × 1 で 21 枚を失わない、header が `image_raw`・`camera_info` と同じ、値、realtime。drain から深度か色を落とす Mock で、lockstep は `bridge_status` が ERROR（`depth_missing` / `depth_orphaned` > 0）、realtime は数えるだけで ERROR にしない |
-| `tests/test_genesis_depth_camera.py` | ホスト（Genesis） | cad_wl の sync / deferred / async で同じ深度（ビット単位、10 枚中 10 枚）、色の直後、別の配列。T0 の高さ場への光線の計算（`tests/depth_geometry.py`）との一致。cad_backhoe の sync と deferred（5 枚中 5 枚）と幾何 |
-| `tests/test_ros2_sensors_genesis.py`（深度の 1 件） | `coaria:ros2-mio`（Genesis、`--wsl-gpu`） | cad_wl 平地、lockstep、async のワーカー: header・`camera_info`・`frame_info` が同じ、高さ場との一致、直接経路と同じ深度（10 枚中 10 枚） |
-| `tests/test_ros2_site_sensors_genesis.py`（深度の 1 件） | 同上 | cad_backhoe 運動学的な型、deferred: header が同じ、高さ場との一致 |
-
-幾何の検査: カメラの姿勢と地形はテストの側でシミュレータから読む（出してはいない）。地形に当たる画素のうち、|深度 − 光線の計算| ≤ 0.15 m + 3% の割合（`match`）と、それより遠い割合（`behind`、地形の向こうが見えている）を数える。機械・岩は手前に写るので `nearer` になる。
-
-幾何の検査の結果（Docker なしとコンテナで各 1 回）: cad_backhoe の ego で `match` 0.92・`behind` 0。
-
-### 18.5 計測（各 3 回、同じセッション、目安）
-
-- cad_backhoe 運動学的な型（`deferred`）の lockstep の RTF は、深度で平均 24% 下がりました。
-- **realtime で深度を使うときは `--render-mode deferred` を避けてください**。overrun が刻みの 18.8〜19.5% になります。既定の `split` では 0.03〜2.9% です（§16.7.4）。lockstep では深度は欠けません。
-- 条件・表・コマンドは [ros2_measurements.ja.md](ros2_measurements.ja.md) §18.5 にあります。
-
-### 18.6 未確認
-
-- 深度の読み戻しの内訳（GPU の待ち、D3D12 の変換、numba の線形化、コピー）。ネイティブの Linux。100 Hz の指令。2 台のカメラ。CycloneDDS。
-- 深度センサーの模型（雑音・欠け・最小距離）、supersample・レイトレーサー、`observe().sensors`・`genesis_fleet`・C++ の前段での深度、`compressedDepth`。
+- 値の約束、受け渡し、使えない組み合わせは [ros2_sensors.ja.md](ros2_sensors.ja.md) §18 にあります。
 
 ## 19. 標準のメッセージで動かすサンプル
 
@@ -1211,20 +765,7 @@ python3 -m coaria.adapters.ros2.samples.simple_teleop --model cad_dozer
 
 ### 19.4 テストと確かめたこと
 
-- ホスト: `tests/test_simple_teleop_mapping.py`（ROS も Genesis も使わない）。中継ノードが backend と同じ関節のスキーマを作ること、機種ごとの対応、チャンネルごとのタイムアウト、切り詰め（切り詰めた値はブリッジの範囲の確認を通る）、使えない入力、sequence、compose のファイルの分離を確かめます。
-- Docker（`coaria:ros2-genesis`、CPU、Fast DDS）: `scripts/ros2_simple_teleop.sh test` で、ホストのテストと `tests/test_ros2_simple_teleop.py` を実行します。cad_wl、cad_backhoe、cad_backhoe20、cad_dozer、cad_truck のそれぞれで（ブリッジは同じプロセス、`ros2_realtime`、運動モデルはブリッジの既定の dynamic）、テストのノードが `Twist` と `JointState` だけを 10 Hz で出します。
-
-| 機種 | `cmd_vel` 0.8 m/s を 3 秒 → 走行の速さ | 最後のメッセージから 1.5 秒後 | `joint_cmd` を 2 秒 | タイムアウトのあと（1 秒あけて） |
-|---|---|---|---|---|
-| cad_wl | 0.800 m/s | −0.002 m/s | `boom_joint` 0.2 rad/s: 0.000 → 0.399 rad | 0.480 → 0.480 rad |
-| cad_backhoe | 0.800 m/s | 0.000 m/s | `swing_joint` 0.3: 0.000 → 0.594 | 0.720 → 0.720 |
-| cad_backhoe20 | 0.800 m/s | 0.000 m/s | `swing_joint` 0.3: 0.000 → 0.591 | 0.720 → 0.720 |
-| cad_dozer | 0.800 m/s | 0.000 m/s | `blade_lift_joint` 0.1: −0.300 → −0.103 | −0.060 → −0.060 |
-| cad_truck | 0.800 m/s | 0.000 m/s | `bed_joint` −0.15: 0.000 → −0.297 | −0.360 → −0.360 |
-
-- 走行の速さは、車輪か履帯のエンコーダの速さの平均 × 半径です。拒否された指令は、どの実行でも 0 でした。cad_backhoe に 100 m/s の `Twist` を出すと、拒否されずに範囲の上限で使われました（`test_teleop_clamps_instead_of_being_rejected`）。
-- 関節は、最後のメッセージのあとも少し動きます（ここでは 0.04〜0.13 rad）。タイムアウトの最大 0.5 秒と、メッセージと指令が届くまでの時間の分です。
-- 起動用のスクリプトを通しても確かめました（`up` のあと、`shell` のサービスから本物の `ros2 topic pub -t 40 -r 10` を出し、同じネットワークのノードで feedback を読む）。どの機種も `linear.x 0.8, angular.z 0.1` で走り（左の履帯・車輪が右より遅い）、出すのを止めて 1.5 秒後に止まり、`joint_cmd` で関節が動きました。この実行の cad_wl のブリッジは、4787 tick で overrun 10、resync 1（step の最大 183 ms）。ほかの機種は 0 でした。いくつかの実行（cad_backhoe、cad_backhoe20、cad_truck）では、ブリッジが最初のころの指令を 1 つだけ期限切れとして拒否しました（`seq 2`）。中継ノードはそれをログに出し、その後の指令はすべて受け付けられました。この 3 機種で中継ノードの起動を 83 回繰り返した確認では、拒否は 0 件でした。原因は分かっていません。
+5 機種（cad_wl、cad_backhoe、cad_backhoe20、cad_dozer、cad_truck）で、`Twist` と `JointState` だけで動き、止めると止まることを確かめました。テストは `scripts/ros2_simple_teleop.sh test` で動かします。結果の表は [ros2_internals.ja.md](ros2_internals.ja.md) §19.4 にあります。
 
 ### 19.5 Genesis のビューアでシミュレーションを見る（`--viewer`）
 
@@ -1310,8 +851,8 @@ python3 -m coaria.adapters.ros2.scene_bridge --config my_scene.toml --cameras eg
 
 | 名前 | 型 | 内容 |
 |---|---|---|
-| `/<名前>/sensors/camera/ego/image_raw`、`camera_info`、`frame_info` | §15 と同じ | 機械のカメラ |
-| `/<名前>/sensors/lidar/<取付位置>`、`/<名前>/sensors/lidar/<取付位置>/frame_info` | §17 と同じ | LiDAR |
+| `/<名前>/sensors/camera/ego/image_raw`、`camera_info`、`frame_info` | ros2_sensors.ja.md §15.2 と同じ | 機械のカメラ |
+| `/<名前>/sensors/lidar/<取付位置>`、`/<名前>/sensors/lidar/<取付位置>/frame_info` | ros2_sensors.ja.md §17.2 と同じ | LiDAR |
 | `/<名前>/sensors/<種類>/<センサー>` | [machine_io.ja.md](machine_io.ja.md) §7 と同じ | センサーセットの GNSS、IMU、エンコーダ、速度 |
 | `/<名前>/machine_io/info` | `coaria_io_msgs/msg/MachineIoInfo` | どのセンサーセットを付けたか |
 | `/<名前>/machine_io/status` | `diagnostic_msgs/msg/DiagnosticStatus` | センサーセットの状態。センサーごとの、とった数と落とした数。送った数は合計だけ |
@@ -1328,7 +869,7 @@ python3 -m coaria.adapters.ros2.scene_bridge --config my_scene.toml --cameras eg
 **画像のオプション**
 
 - `--depth-cameras ego_digger_1`: `--cameras` のうち選んだものは、深度画像 `/<名前>/sensors/camera/ego/depth` も送ります（32FC1、§18）。ヘッダーは元の画像と同じです。
-- `--camera-transport jpeg | png | zstd | h264 | hevc`: `image_raw` の代わりに、圧縮した画像を送ります。全部のカメラに効きます。トピックと `--camera-*` のオプションは §15.8 と同じです。realtime では、全機械の画像を専用のスレッドで圧縮します。圧縮がフィードバックを待たせることはありません。そのため、リセット前の最後の画像が `/sim/reset` の答えのあとに届くことがあります。どちらの画像かは `frame_info` の `epoch` で分かります。
+- `--camera-transport jpeg | png | zstd | h264 | hevc`: `image_raw` の代わりに、圧縮した画像を送ります。全部のカメラに効きます。トピックと `--camera-*` のオプションは ros2_sensors.ja.md §15.8 と同じです。realtime では、全機械の画像を専用のスレッドで圧縮します。圧縮がフィードバックを待たせることはありません。そのため、リセット前の最後の画像が `/sim/reset` の答えのあとに届くことがあります。どちらの画像かは `frame_info` の `epoch` で分かります。
 
 ### 20.4 変換器、トピック名、ビューア
 

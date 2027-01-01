@@ -166,7 +166,7 @@ ROS は `sensor_msgs/CameraInfo` でカメラを表します。3x3 の行列 K�
 
 - COARIA の ROS ブリッジは、`pinhole_K`（正方形の画素、中心は画像の中心）の K と、係数がすべて 0 の `plumb_bob` を出します。
 - `--quality camera` の歪み（どちらのレンダラーでも）は、出力の各画素を元の位置へ写し、四隅が内側に収まるように拡大し、赤と青を別々にずらします。これを正確に表す `plumb_bob` の係数はありません。
-- そのためブリッジ（`--renderer`、`--render-quality`）は、カメラについて `camera` とレイトレーサを拒みます（終了コード 2。古い名前の `photo`／`raytrace` も同じ）。ブリッジにはランダム化の設定がありません。Python の API では、バックエンドの `camera_intrinsics()` が `render_randomize` を拒みます（安全側で止める）。`fast` と `balanced` は通ります。`balanced` は色を変えますが、画素を動かしません。詳しくは [ros2.ja.md](ros2.ja.md) の 15 章にあります。
+- そのためブリッジ（`--renderer`、`--render-quality`）は、カメラについて `camera` とレイトレーサを拒みます（終了コード 2。古い名前の `photo`／`raytrace` も同じ）。ブリッジにはランダム化の設定がありません。Python の API では、バックエンドの `camera_intrinsics()` が `render_randomize` を拒みます（安全側で止める）。`fast` と `balanced` は通ります。`balanced` は色を変えますが、画素を動かしません。詳しくは [ros2_sensors.ja.md](ros2_sensors.ja.md) の 15 章にあります。
 
 ## 6. COARIA にあるもの
 
@@ -200,7 +200,7 @@ ROS は `sensor_msgs/CameraInfo` でカメラを表します。3x3 の行列 K�
 
 - `deferred` は「読み出しを後にする」（deferred readback）という意味です。名前の似た別のグラフィックスの技法、ディファードシェーディング（deferred shading）ではありません。
 - レイトレーサのカメラと、後処理に深度が要るカメラ（ラスタライザの `camera`）は、いつもすぐ読みます。
-- ROS ブリッジには別の `--render-mode` があり、値も別です（`auto`、`sync`、`deferred`、`split`）。既定は `auto` です（[ros2.ja.md](ros2.ja.md) の 15 章）。ブリッジの旧値 `async` は `auto` の非推奨の別名です（スクリプトの `--render async` とは別）。
+- ROS ブリッジには別の `--render-mode` があり、値も別です（`auto`、`sync`、`deferred`、`split`）。既定は `auto` です（[ros2_sensors.ja.md](ros2_sensors.ja.md) の 15 章）。ブリッジの旧値 `async` は `auto` の非推奨の別名です（スクリプトの `--render async` とは別）。
 - Python API の既定は `sync` です（`render_mode`）。`deferred` が既定なのはスクリプトだけで、`--viewer` を付けたときは `sync` を使います（`run_fleet.py` には `--viewer` がありません。[manual.ja.md](manual.ja.md) の 5.3 節）。
 
 ### 6.3 レイトレーサに要るもの（CUDA、OptiX、WSL2）
