@@ -774,7 +774,7 @@ python3 -m coaria.adapters.ros2.samples.simple_teleop --model cad_dozer
 - 中継ノードは 20 Hz（`--rate`）で送ります。タイマーは steady clock です。時刻は最新の feedback の時刻（シミュレーションの時刻）です。有効期限はシミュレーションの時間で 0.3 秒（`--ttl`）。sequence は、自分の前の値と feedback の `last_sequence` の両方より大きくします（中継ノードを起動し直しても拒否されません）。
 - チャンネルごとに、最後のメッセージから 0.5 秒（`--timeout`、中継ノードの monotonic clock）で 0 に戻します。なので `ros2 topic pub` を止めると、走行が止まり、関節はその場で保持します。入力がないときも 0 を送り続けます。
 - 範囲の外の値: ブリッジは拒否します（§16.3。切り詰めません）。中継ノードは、代わりに変換の範囲に切り詰め、警告をログに出します（多くて 2 秒に 1 回）。大きすぎる値の `ros2 topic pub` でも、上限の速さで動きます。
-- 中継ノードは、時刻の領域が `sim` で、スキーマの id が合う feedback が来て、さらにそれより新しい feedback が来るまで、何も送りません（最初の 1 つは、ブリッジの起動時に残された古い時刻の feedback のことがあるためです）。feedback が 1 秒来ないときも送りません。
+- 中継ノードは、時刻の領域が `sim` で、スキーマの id が合う feedback が来て、さらにそれより新しい feedback が来るまで、何も送りません（最初の 1 つは、ブリッジの起動時に残された古い時刻の feedback のことがあるためです）。最新の feedback を受け取ってから有効期限の半分（既定で 0.15 秒）を過ぎた間も、指令が届いたときに期限切れになりうるので送りません。次の feedback が来ると、また送ります。1 秒来ないときは、警告をログに出します。
 - realtime だけです。lockstep では、クライアントが `step` サービスで進めます（§6）。
 - ブリッジが返す拒否（`commands_rejected`、`last_reject_reason`）は、中継ノードがログに出します。
 - `ros2 topic echo /<ns>/feedback` は、メッセージの間に「A message was lost!!!」と出すことがあります。feedback は tick ごと（100 Hz）に keep last 1 で出すため（§3）、CLI が読み飛ばします。中継ノードは最新の 1 つだけを使うので、影響はありません。
