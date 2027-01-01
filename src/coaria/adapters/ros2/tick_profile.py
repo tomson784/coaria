@@ -1,6 +1,6 @@
 """Per-tick timing of the realtime physics loop and the backend's own timers (ROS-free).
 
-Measurement only (lane R3 A0 / A3, docs/ros2.md §16.7.2): nothing here changes what the bridge
+Measurement only (lane R3 A0 / A3, docs/ros2_internals.md §16.7.2): nothing here changes what the bridge
 or the backend does.
 
 - `backend_timing(backend)`: a function returning the backend's cumulative wall-clock timers

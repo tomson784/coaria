@@ -350,8 +350,8 @@ class MockMachineBackend:
     def _flat_ground_cloud(self):
         """(M, 4) float32 x y z intensity in the LiDAR frame: rays of the pattern that hit z = 0
         within [rmin, rmax] from a level sensor MOCK_LIDAR_HEIGHT above it. Intensity as the
-        LiDAR sensor model (docs/ros2.md §17.3): clip(cos(incidence), 0, 1) * min(1, (10 m / r)^2). lidar_fields
-        "xyzirt": (M, 6) with ring and time (`lidar_model.ring_time`)."""
+        LiDAR sensor model (docs/ros2_sensors.md §17.3):
+        clip(cos(incidence), 0, 1) * min(1, (10 m / r)^2). lidar_fields "xyzirt": (M, 6) with ring and time (`lidar_model.ring_time`)."""
         import numpy as np  # only with synthetic LiDAR
 
         from coaria.rendering.lidar_model import INTENSITY_REF_RANGE, lidar_pattern, ring_time

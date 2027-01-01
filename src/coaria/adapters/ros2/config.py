@@ -249,7 +249,7 @@ class BridgeConfig:
     # truck_loading) | "all" (+ the machine's own links; on cad_truck also its bed load). The
     # machine's links and the truck are seen as their visual triangle meshes (numba from the sim extra, else NumPy with one warning: slow scans)
     lidar_objects: str = "off"
-    # measurement only (docs/ros2.md §16.7.2), opt-in: the backend's timers per tick in
+    # measurement only (docs/ros2_internals.md §16.7.2), opt-in: the backend's timers per tick in
     # bridge_status / tick_profile_stats() and, in realtime, the per-tick lateness profile
     # (coaria.adapters.ros2.tick_profile). Off: no extra keys and no profiling per tick
     tick_profile: bool = False

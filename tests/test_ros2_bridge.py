@@ -544,7 +544,7 @@ def test_status_ready_running_stopped(tick_profile):
                                  for s in st), timeout=5.0)
             keys = {kv.key for kv in st[-1].values}
             assert {"ticks", "overruns", "window_rtf", "step_ms_max", "connect_s"} <= keys
-            # measurement only, opt-in (docs/ros2.md §16.7.2): realtime lateness and parts
+            # measurement only, opt-in (docs/ros2_internals.md §16.7.2): realtime lateness and parts
             if tick_profile:
                 assert TICK_PROFILE_KEYS <= keys
             else:

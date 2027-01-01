@@ -261,7 +261,7 @@ def test_standard_republish_decodes(transport, in_transport, decoders):
 @pytest.mark.skipif(not REPUBLISH, reason="ros2 CLI / image_transport plugins not installed")
 def test_standard_republish_realtime_best_effort():
     """Realtime publishes best effort; republish subscribes reliable by default (incompatible
-    QoS, nothing received) and needs the documented override (docs/ros2.md §15.8.2)."""
+    QoS, nothing received) and needs the documented override (docs/ros2_sensors.md §15.8.2)."""
     _republish_check("jpeg", "compressed", "", BridgeMode.REALTIME)
 
 
@@ -327,7 +327,7 @@ def _republish_check(transport, in_transport, decoders, mode):
         # did not match the pixels (2026-12-17: 2 frames off here in 3 of 3 runs; in a
         # 20-step burst most frames were missing and the rest far off), while at a steady
         # 20 Hz (realtime) they paired (one run): pairing is asserted for the software
-        # decoders only (docs/ros2.md §15.8.2)
+        # decoders only (docs/ros2_sensors.md §15.8.2)
         return
     # the Mock frames change R by 5 per frame; both decoders decode the same bitstream
     # the same frame decoded here from the bridge's topic (matched by stamp)

@@ -111,8 +111,8 @@ def find_frontend(env=None) -> Path:
     for prefix in env.get("AMENT_PREFIX_PATH", "").split(os.pathsep):
         if prefix and (Path(prefix) / EXE_REL).is_file():
             return Path(prefix) / EXE_REL
-    raise FrontendError("coaria_bridge_cpp not found (built in the ROS images, docs/ros2.md "
-                        "§13); use the default --frontend python")
+    raise FrontendError("coaria_bridge_cpp not found (built in the ROS images, "
+                        "docs/ros2_internals.md §13); use the default --frontend python")
 
 
 # The wheel loader behind a joint converter has not been compared with the rclpy bridge on

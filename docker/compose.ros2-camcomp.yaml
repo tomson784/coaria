@@ -1,4 +1,4 @@
-# Camera transports (docs/ros2.md §15.8): overlay of
+# Camera transports (docs/ros2_sensors.md §15.8): overlay of
 # docker/compose.ros2-mio.yaml that runs the image coaria:ros2-camcomp (= coaria:ros2-mio + the
 # image_transport plugins and ffmpeg_image_transport_msgs, docker/Dockerfile.ros2-camcomp).
 # Same mounts, SIM domain 42, no network. Add docker/compose.ros2-mio.wsl.yaml for the WSL GPU

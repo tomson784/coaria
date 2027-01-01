@@ -57,8 +57,8 @@ client subscribes and counts it) and the DEPTH_FIELDS columns (only in files wri
 `--camera-quality` / `--camera-encoder`) is passed to the bridge, and the client subscribes to
 that topic instead of image_raw (counted under the same columns; put the transport in --note).
 
-Timing columns (TIMING_FIELDS, appended after the other columns, docs/ros2.md
-§16.7.2; measurement only): step_wall_ms_* is the wall time of one command step as this script
+Timing columns (TIMING_FIELDS, appended after the other columns,
+docs/ros2_internals.md §16.7.2; measurement only): step_wall_ms_* is the wall time of one command step as this script
 sees it (direct: command + step + drain in this process; lockstep: request to response at the
 client), mean / p50 / p99 over the timed commands. bridge_cost_ms_* (lockstep rows, when the same
 rep ran direct): lockstep minus direct step_wall_ms (mean; p99 is the difference of the p99s, not
@@ -127,7 +127,7 @@ SENSOR_FIELDS = ["cameras", "camera_res", "profile", "image", "frames", "camera_
 # depth runs: appended after SENSOR_FIELDS, only with --depth-cameras
 DEPTH_FIELDS = ["depth_cameras", "depth_frames", "depth_published", "depth_missing",
                 "depth_convert_ms_mean", "depth_publish_ms_mean", "depth_rx"]
-# timing (docs/ros2.md §16.7.2): appended last (older files may lack these columns)
+# timing (docs/ros2_internals.md §16.7.2): appended last (older files may lack these columns)
 TIMING_FIELDS = ["step_wall_ms_mean", "step_wall_ms_p50", "step_wall_ms_p99",
                  "bridge_cost_ms_mean", "bridge_cost_ms_p99", "late_ms_p99", "late_ms_max",
                  "late_own", "late_render", "be_vis_ms_tick", "be_render_ms_tick",
@@ -1004,7 +1004,7 @@ def main() -> int:
     fields = FIELDS + SENSOR_FIELDS if sensors else FIELDS
     if a.depth_cameras:
         fields = fields + DEPTH_FIELDS
-    fields = fields + TIMING_FIELDS  # timing last (docs/ros2.md §16.7.2)
+    fields = fields + TIMING_FIELDS  # timing last (docs/ros2_internals.md §16.7.2)
     if a.append:
         fields = check_append_header(Path(a.out), fields)
     if a.client == "direct":
