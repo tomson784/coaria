@@ -587,7 +587,7 @@ scripts/ros2_docker.sh rtf-genesis --modes realtime --reps 3 --ticks 3000 --tick
 ### 12.10 lockstep の先回り: 次の刻みの地形の分を往復の間に回す
 
 - 仕組み:
-  - `GenesisWheelLoaderBackend.prepare_next_tick()`: 次の刻みの地形の処理（バケットの位置、掘削と盛り、バケットへの外力）を先に済ませる。次の `step` は、指令を当ててから、その刻みの地形の処理を飛ばす。車輪の支えの箱と岩は、今までどおり `step` の中で指令の後に動く。
+  - `GenesisWheelLoaderBackend.prepare_next_tick()`: 次の刻みの地形の処理（バケットの位置、掘削と盛り、バケットへの外力）を先に済ませる。次の `step` は、指令を当ててから、その刻みの地形の処理を飛ばす。車輪の支えの箱と岩は、`step` の中で指令の後に動く。
   - lockstep のブリッジと C++ 前段の物理ホストは、`step` に答えた後に、これを呼ぶ。応答の送信と、クライアントが次の要求を作って送る間に、物理の側が地形の分を進める。
   - 既定で有効。`--no-lockstep-prepare`（`BridgeConfig.lockstep_prepare=False`）で止める。realtime では使わない。
   - どちらのホストも、コマンドラインから起動したとき（`freeze_gc=True`）だけ、Backend の接続の後に 1 回 GC を回してから `gc.freeze()` する（凍らせないと、3000 回の `step` の中で約 100 ms の世代 2 の GC が 1 回ある。direct にはない）。プロセス全体に効くので、ライブラリとしての利用では凍らせず、凍らせたブリッジは `stop()` で `gc.unfreeze()` する（ほかが先に凍らせていたときはそのまま）。
@@ -689,7 +689,7 @@ python3 -m coaria.adapters.ros2.bridge --frontend cpp --mode ros2_lockstep \
 
 - `--frontend cpp` は `cad_backhoe`・`cad_backhoe20`・`cad_dozer`・`cad_truck`（`--motion kinematic|dynamic`）と、ホイールローダー以外の機械パッケージ（`--machine-file`）の `--joint-converter` を受ける。ホストは rclpy のブリッジと同じ `ConvertingBackend` を作る。ホイールローダーの `--joint-converter`（`identity`・`sample_wl_drive`）は、C++ 前段で rclpy と比べていないので拒否する（終了コード 2。`ShmHost` はバックエンドを作る前に拒否する）。
 - 指令と feedback の長さはスキーマから取る（最大 16 チャンネル、名前は頭に書く）。これらの建機のスキーマは 6〜10 チャンネルで、枠の形は変えていない。
-- `joint_states`: rclpy のブリッジと同じ規則。これらの建機は作業の関節（URDF の名前）の位置と速度。ホストがバックエンドの `joint_state_indices()`（`SiteJointBackend` に足した。`joint_state(obs)` が読む feedback の値の位置）を共有メモリの頭に一度だけ書き、前段は毎回 feedback の値からそのまま詰める（Python を呼ばない）。`joint_state()` はあるが `joint_state_indices()` がないバックエンドは、始める前に拒否する。`joint_state` のない建機は出さない（rclpy と同じ）。
+- `joint_states`: rclpy のブリッジと同じ規則。これらの建機は作業の関節（URDF の名前）の位置と速度。ホストがバックエンドの `joint_state_indices()`（`SiteJointBackend` が持つ。`joint_state(obs)` が読む feedback の値の位置）を共有メモリの頭に一度だけ書き、前段は毎回 feedback の値からそのまま詰める（Python を呼ばない）。`joint_state()` はあるが `joint_state_indices()` がないバックエンドは、始める前に拒否する。`joint_state` のない建機は出さない（rclpy と同じ）。
 - 共有メモリの頭の版は 2。版 1 の頭の項目はそのままの位置にあり、その後ろに `joint_states` の表（数、名前、位置と速度の添え字）がある。feedback・指令・要求・返事の区画の位置と大きさは版 1 と同じ。ホストは、表が空でないとき（cad_backhoe・cad_dozer・cad_truck）は版 2、表が空のとき（ホイールローダー）は版 1 を書く（`shm.header_version`）。前段は、版 1 を表が 0 個のときだけ受ける。それ以外の版の違い（版 1 の前段に版 2 の頭、版 1 で表が空でない、未知の版）は、つながずに止まる（前段の終了コード 3、ホストは終了コード 1）。ホイールローダーは表が空（0 個）で、`Feedback.joints` から articulation・boom・bucket を出す。
 - 拒否: カメラ・LiDAR・`--machine-io-profile`・`--tick-profile`、それに `--sensor-suite`は C++ 前段では終了コード 2。ホスト（`ShmHost`）もこれらを設定に持つときは拒否する。
 - 計測用の C++ のクライアント: `--ns <名前空間> --site <w0>:<上限>,<w1>:<上限>` で `scripts/bench_site_signals.py` と同じ試験の信号を送る（名前は 4 つ）。1 回の step の wall 時間（`step_wall_ms_mean/p50/p99`、Python のクライアントと同じ定義）も出す。ベンチはこれらの建機で `--client-impl cpp` を受け付ける。C++ のクライアントには準備運転がないので、ベンチは `--client-impl cpp` と `--warmup-commands` 1 以上の組を拒否する（直接だけ準備運転をした `bridge_cost_ms_*` になり、現場の信号の位相もずれるため）。
@@ -1335,7 +1335,7 @@ docker compose -f docker/compose.ros2-mio.yaml -f docker/compose.ros2-mio.wsl.ya
 | cad_truck 運動学的な型 | 2 | 0.61〜0.63 / 0.79〜0.83 | 1.08〜1.14 / 1.41〜1.48 | **0.45〜0.53** / 0.58〜0.69 | 31.9〜32.9 → 17.5〜18.5（42〜47%） |
 | cad_truck 動力学的な型 | 2 | 3.27（3 回目） / 3.87 | 3.76 / 4.56 | **0.49**（3 回目だけ） / 0.69 | 6.12 → 5.32（13%、3 回目） |
 
-- **ブリッジの費用は機械・運動学的な型か動力学的な型か・1 回の刻みの数によらず、1 回の step あたり約 0.44〜0.63 ms**（平均の差、乱れた cad_truck 動力学的な型を除く全回）。運動学的な型の低下（33〜51%）が大きいのは、直接の 1 刻みが約 0.3〜0.5 ms と軽く、同じ 0.5 ms の割合が大きいため。動力学的な型（1 刻み約 1.6〜2.4 ms）では 9〜14%。§16.7 の割合（運動学的な型 34〜43%、動力学的な型 9〜18%）と合う。
+- **ブリッジの費用は機械・運動学的な型か動力学的な型か・1 回の刻みの数によらず、1 回の step あたり約 0.44〜0.63 ms**（平均の差、乱れた cad_truck 動力学的な型を除く全回）。運動学的な型の低下（33〜51%）が大きいのは、直接の 1 刻みが約 0.3〜0.5 ms と軽く、同じ 0.5 ms の割合が大きいため。動力学的な型（1 刻み約 1.6〜2.4 ms）では 9〜14%。§16.7 の割合（運動学的な型 34〜43%、動力学的な cad_backhoe・cad_dozer 9〜12%）と合う。
 - カメラありの lockstep では費用が増える: cad_backhoe 運動学的な型 0.90〜0.95 ms、動力学的な型 1.0〜2.8 ms、cad_wl 0.85〜1.04 ms（画像の変換と publish を含む。A の CSV）。
 - cad_truck 動力学的な型は、直接の 2 回目で全部の部分（タイマーの全項目）が約 1.6〜1.8 倍遅く、接続も 14 s と長かった。lockstep の 1 回目も全部の部分が約 1.2 倍遅かった（RTF 4.42、ほかの 2 回は 5.19〜5.32）。ほかの負荷と推定（確かめていない）。この 2 行は CSV の `note` の末尾を `-disturbed` にして、**表と範囲から除いた**。lockstep の 2 回目は乱れていないが、そのブリッジの費用の列（−2.0 ms）は乱れた直接の 2 回目を引いたものなので使わない（lockstep の 1 回目の費用 +1.3 ms も同じく使わない）。表の cad_truck 動力学的な型は両方とも乱れのない 3 回目だけ。
 
@@ -1400,7 +1400,7 @@ docker compose -f docker/compose.ros2-mio.yaml -f docker/compose.ros2-mio.wsl.ya
 | 動力学的な型 + 深度 | 686〜696（20.2〜20.5%）→ **40〜52**（1.2〜1.5%） | 4.8〜5.6 / 9.1〜12.6 → 0.1〜0.4 / 3.4〜6.7 | 64 → 48 |
 
 - 全条件で RTF 1.000、resync 0、画像の上書き・キューのあふれ 0、深度の欠け 0。publish の数はブリッジの一生の刻みの数で決まる（ほぼ全部 678。運動学的な型 + 深度の split の 2 回目だけ 3423 刻みで 684）。
-- 深度ありで残る overrun は、ほぼ読み出しの刻み（overrun の刻みの内訳で読み出しが 6.2〜9.7 ms）。深度の blit と `glReadPixels` が 1 刻みに収まりきらない。この表の深度ありの split は、深度の読み出しを 1 刻み前に分けない形で測った値。深度を分ける形（今のコード）の値は §16.7.4。
+- 深度ありで残る overrun は、ほぼ読み出しの刻み（overrun の刻みの内訳で読み出しが 6.2〜9.7 ms）。深度の blit と `glReadPixels` が 1 刻みに収まりきらない。この表の深度ありの split は、深度の読み出しを 1 刻み前に分けない形で測った値。深度を分ける形の値は §16.7.4。
 
 **B. lockstep（pace なし）の RTF**（3 回の範囲）
 
@@ -1412,7 +1412,7 @@ docker compose -f docker/compose.ros2-mio.yaml -f docker/compose.ros2-mio.wsl.ya
 | 動力学的な型 + 深度 | 2.16〜2.23 | 2.12〜2.13 | 約 −3% |
 
 - split の lockstep は少し遅い（深度ありの運動学的な型で約 −12%、中央どうし）。カメラのタイマーの和（vis + render_draw + readback の 1 刻みあたり）は、運動学的な型で deferred 1.04〜1.10 → split 1.07〜1.10 ms、動力学的な型で 1.13〜1.14 → 1.20〜1.25 ms、運動学的な型 + 深度で 1.38〜1.45 → 1.65〜1.72 ms、動力学的な型 + 深度で 1.56〜1.60 → 1.68 ms。lockstep の刻みは 1〜2 ms と短いので、k+4 でも描いてから数 ms しか経たず、読み出しが待つと推定した（確かめていない）。GL のコンテキストを 1 つのカメラの周期に 1 回でなく 2 回（描画と読み出し）掴むことも差の候補（分けて計っていない）。
-- lockstep で画像が失われないこと、stamp・sequence が同じことは `tests/test_ros2_site_sensors_genesis.py`（split の 2 件と、周期 1 刻みの lockstep のリセットの 1 件を追加）で確かめた。
+- lockstep で画像が失われないこと、stamp・sequence が同じことは `tests/test_ros2_site_sensors_genesis.py`（split の 2 件と、周期 1 刻みの lockstep のリセットの 1 件）で確かめた。
 
 **判断**
 
@@ -1576,10 +1576,10 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --mode ros2_lockstep \
 | ファイル | 場所 | 内容 |
 |---|---|---|
 | `tests/test_depth_camera.py` | ホストとコンテナ | 変換（float32 のコピー、+inf、NaN なし、バッファを使い回されても変わらない）、拒否、`BridgeConfig` の検査、`CameraOut` の組み合わせ（落ち・欠けの数）、Mock の受け渡し、`CameraPipeline` / `CameraFrames`（偽のカメラ）、32FC1 のメッセージの往復 |
-| `tests/test_ros2_sensors.py`（追加 7 件） | `coaria:ros2-mio`（Mock） | lockstep の 1 tick × 100 と 100 tick × 1 で 21 枚を失わない、header が `image_raw`・`camera_info` と同じ、値、realtime。drain から深度か色を落とす Mock で、lockstep は `bridge_status` が ERROR（`depth_missing` / `depth_orphaned` > 0）、realtime は数えるだけで ERROR にしない |
+| `tests/test_ros2_sensors.py`（深度の 7 件） | `coaria:ros2-mio`（Mock） | lockstep の 1 tick × 100 と 100 tick × 1 で 21 枚を失わない、header が `image_raw`・`camera_info` と同じ、値、realtime。drain から深度か色を落とす Mock で、lockstep は `bridge_status` が ERROR（`depth_missing` / `depth_orphaned` > 0）、realtime は数えるだけで ERROR にしない |
 | `tests/test_genesis_depth_camera.py` | ホスト（Genesis） | cad_wl の sync / deferred / async で同じ深度（ビット単位、10 枚中 10 枚）、色の直後、別の配列。T0 の高さ場への光線の計算（`tests/depth_geometry.py`）との一致。cad_backhoe の sync と deferred（5 枚中 5 枚）と幾何 |
-| `tests/test_ros2_sensors_genesis.py`（追加 1 件） | `coaria:ros2-mio`（Genesis、`--wsl-gpu`） | cad_wl 平地、lockstep、async のワーカー: header・`camera_info`・`frame_info` が同じ、高さ場との一致、直接経路と同じ深度（10 枚中 10 枚） |
-| `tests/test_ros2_site_sensors_genesis.py`（追加 1 件） | 同上 | cad_backhoe 運動学的な型、deferred: header が同じ、高さ場との一致 |
+| `tests/test_ros2_sensors_genesis.py`（深度の 1 件） | `coaria:ros2-mio`（Genesis、`--wsl-gpu`） | cad_wl 平地、lockstep、async のワーカー: header・`camera_info`・`frame_info` が同じ、高さ場との一致、直接経路と同じ深度（10 枚中 10 枚） |
+| `tests/test_ros2_site_sensors_genesis.py`（深度の 1 件） | 同上 | cad_backhoe 運動学的な型、deferred: header が同じ、高さ場との一致 |
 
 幾何の検査: カメラの姿勢と地形はテストの側でシミュレータから読む（出してはいない）。地形に当たる画素のうち、|深度 − 光線の計算| ≤ 0.15 m + 3% の割合（`match`）と、それより遠い割合（`behind`、地形の向こうが見えている）を数える。機械・岩は手前に写るので `nearer` になる。
 
@@ -1609,7 +1609,7 @@ docker compose -f docker/compose.ros2-mio.yaml -f docker/compose.ros2-mio.wsl.ya
 | | 取得から publish まで p50（realtime） | 59.3〜59.8 ms | 63.4〜63.6 ms | +4 ms |
 
 - 深度の 32FC1 への変換は 1 枚 0.12〜0.16 ms、`publish()` は 0.19〜0.26 ms（executor のスレッド。CSV の `depth_convert_ms_mean` / `depth_publish_ms_mean`、cad_backhoe の lockstep と realtime の 6 行）。同じ CSV の色（`camera_convert_ms_mean` / `camera_publish_ms_mean`）は、深度なしの 6 行で 0.084〜0.095 / 0.184〜0.201 ms、深度ありの 6 行で 0.080〜0.098 / 0.194〜0.239 ms（深度で色の分は変わらない）。lockstep では深度の欠けはなかった（`depth_missing` 0）。realtime の受信は best effort（色の画像と同じ程度の落ち）。
-- **cad_backhoe**: これらの建機はワーカーがなく、deferred の読み戻し（`collect`）も物理のスレッドなので、深度の blit・`glReadPixels`（WSL の D3D12）・線形化がそのまま物理のスレッドに乗る。realtime の overrun は深度なしでもこの CSV の 3 回で 4.3〜6.3%（145〜213 / 約 3390 tick。§17.6 の別の回では 4〜8%）あり、深度で 18.8〜19.5% になる。**これらの建機の realtime で深度を使うのは、`--render-mode deferred` では勧めない**（realtime の既定の `split` では深度ありの overrun は 0.3〜1.5%、§16.7.3・§16.7.4）（lockstep は失わない）。
+- **cad_backhoe**: これらの建機はワーカーがなく、deferred の読み戻し（`collect`）も物理のスレッドなので、深度の blit・`glReadPixels`（WSL の D3D12）・線形化がそのまま物理のスレッドに乗る。realtime の overrun は深度なしでもこの CSV の 3 回で 4.3〜6.3%（145〜213 / 約 3390 tick。§17.6 の別の回では 4〜8%）あり、深度で 18.8〜19.5% になる。**これらの建機の realtime で深度を使うのは、`--render-mode deferred` では勧めない**（realtime の既定の `split` では深度ありの overrun は、運動学的な型で 0.03〜0.24%、動力学的な型で 1.2〜2.9%、§16.7.4）（lockstep は失わない）。
 - Docker なし（同じ GPU、1 回、200 枚）の cad_backhoe 運動学的な型の ego 640×360: deferred の `collect` 0.71 → 2.08 ms（+1.37 ms。うち `depth_from_render` 0.13 ms。`bridge_status` の `depth_convert_ms_mean` はブリッジの側の `Image` への変換で、別のもの）、1 枚の間の wall 7.50 → 9.05 ms。sync の `render` 3.36 → 4.60 ms。コンテナ（上の +3.9 ms）より小さい。残りの内訳（深度の blit・`glReadPixels`・numba の線形化）は分けていない。
 
 ### 18.6 未確認

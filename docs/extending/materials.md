@@ -35,9 +35,11 @@ All current material values are assumed. They are not values measured on real ma
 | `fill_resistance` | N/m³ | Resistance per amount held in the bucket | — |
 | `color` | RGB 0–1 | Display color | (0.55, 0.42, 0.3) |
 | `display_stone_diameter` | m | (min, max). **Display-only stones** on the surface and in the payload (unrelated to the rigid pool) | `None` |
-| `porosity` | — | Packing porosity (conversion to the bulk volume of one rigid rock of coarse_rock) | 0.4 |
+| `porosity` | — | Packing porosity. Only its range is checked; it does not affect the motion. The volume of a rigid grain comes from the `porosity` of `grain` (chapter 4) | 0.4 |
 | `grain` | — | `GrainSpec` of the rigid grain pool (chapter 4). `None` means no pool (T0 only) | `None` |
 | `firm` | — | `FirmSoil`: the soil before it is dug (`swell`, `angle_deg`, `cohesion`; [algorithms.md](../algorithms.md) §1.12). `None` means piles are always loose. Only `soil` has it | `None` |
+| `strength` | — | `SoilStrength`: friction angles and cohesion for the digging resistance `wedge` and the load of a tipped bed (chapter 3). `None`: derived from the angle of repose | `None` |
+| `grip` | — | `GripValues`: friction of tires and tracks for `--ground-grip soil` (chapter 3). `None`: the option is refused for this material | `None` |
 
 Current materials:
 
@@ -101,7 +103,7 @@ The T0 terrain turns the height field into a volume ledger. The unit of the ledg
 | `strength` | Digging resistance `wedge`, sliding of the load of a tipped bed (`terrain/bed_flow.py`) | Size of the resistance; tilt at which the load starts to slide, and its speed. `None`: derived from the angle of repose |
 | `firm` | Firm soil: piles (`--pile-soil firm`), ground (`--dig-area`) | Swell when dug, steepest face, cohesion for the resistance `wedge` |
 | `grip` | `--ground-grip soil` (`terrain/grip.py`) | Friction of tires and tracks on firm ground and on loose soil (`GripValues`). `None`: the option is refused for this material |
-| `grain`, `porosity` | `GrainPool` in `backends/parts/grain_pool.py` (chapter 4) | Whether a rigid grain pool is created; grain shape, size, density, friction, cohesion; volume of one grain |
+| `grain` | `GrainPool` in `backends/parts/grain_pool.py` (chapter 4) | Whether a rigid grain pool is created; grain shape, size, density, friction, cohesion; volume of one grain |
 
 - The passive earth pressure uses the angle of repose in place of the internal friction angle. The model `simple` contains no cohesion. The model `wedge` uses the friction angles and the cohesion of `strength`, and in firm soil the cohesion of `firm`. The bonds between rigid grains are separate (chapter 4).
 - The backend caps the reaction force (`GenesisWLConfig.max_terrain_force`, default 250 kN, assumed).
@@ -198,7 +200,7 @@ PYTHONPATH=src python scripts/run_dig.py --machine cad_wl --material gravel_20_4
 | Bulk density in the loosened state | Fill a container and weigh it (for example, the method of the unit-weight test for aggregates) | `density` |
 | Angle of repose | Measure the slope of a stockpile, or build a pile by pouring from a funnel | `repose_angle_deg` |
 | Grain size distribution | Sieving | `grain.diameter`, `display_stone_diameter` (display-only stones) |
-| Porosity | From solid density and bulk density | `porosity` |
+| Porosity | From solid density and bulk density | `grain.porosity` |
 | Load per pass | Truck scale, wheel-loader payload scale | Compare with the bucket capacity and the heaped-load results |
 | Digging resistance | Logs of real-machine cylinder pressure and blade position and depth (P8) | `cut_resistance`, `fill_resistance` |
 | Water content | Mass before and after drying | Not part of the current model. Only record it |

@@ -601,7 +601,7 @@ The arguments are the same as in the demo manifest (`[methods.*]` in `configs/de
 | 10 | **0.50**<br><sub>p99 107 ms, overrun 100%</sub> | ×0.51 | 97.7 |
 
 - At 10, the MPM step (`granular_ms`) almost doubled, and the RTF dropped to about half.
-- **3 was slower than 5** (particles 53.4 ms and 49.5 ms). These are one run each, from different sweeps. The reason was not checked (not verified).
+- **3 was slower than 5** (particles 53.4 ms and 49.5 ms). These are one run each, from different sweeps. At grid 10, a request of 3 is raised to 5 ([granular_entities.md](granular_entities.md) §6.2), so this is probably the spread of two runs with the same setting; the value these runs used is not in the record, so this was not verified.
 
 **MPM for fleet** (optional. `run_fleet.py --models cad --motion kinematic --device gpu`, cell 0.2, kinematic. With MPM the pool becomes 0, so the compared row also uses `--grains 0`):
 
@@ -832,7 +832,7 @@ Mean per control step (50 ms) [ms].
 - Which kernel reduces the physics time with numba (§4.8).
 - Why the spread of the repeats is larger with cameras, and the relation between the GPU memory at start and the two `render_ms` values (§5).
 - Why fleet with 2 cameras is faster than with 1 camera and also has a shorter rendering time (§4.1 (d)).
-- Why MPM substeps 3 for `cad_backhoe` is slower than the default 5 (§4.6).
+- Whether the `cad_backhoe` run that requested 3 MPM substeps actually ran with 5 (§4.6).
 - The breakdown of why the kinematic variant is faster than the dynamic variant for `cad_wl` MPM, and which time column the MPM step falls into for dynamic `run_site.py` machines and fleet (§4.6).
 - Why the physics time for the fleet limit increases more than proportionally to the limit (§4.4).
 - Why one worker frame with `async-drop --realtime` is longer than without `--realtime` (§4.2).
@@ -952,7 +952,7 @@ The current values that [ros2.md](ros2.md) gives for the ROS 2 bridge (SIM), col
 
 - Only the C++ frontend with `cad_wl` and the dynamic `cad_backhoe` meet the target of 10% or less (`cad_wl` 100 Hz with one rep at 10.0%; ros2.md §12.10.1). The default rclpy bridge does not. The `cad_wl` rows are 3 runs each in one session.
 - The bridge costs about 0.44 to 0.63 ms per `step` call regardless of the machine (ros2.md §16.7.2). The kinematic `cad_backhoe`, `cad_dozer` and `cad_truck` have light ticks, so this fixed cost is a large share. More ticks per `step` call lower the cost per tick, but the command rate is to be agreed with the real-machine integrator and is not changed for speed (ros2.md §16.7.2).
-- Sensors in lockstep (ratio to the same machine without that sensor): LiDAR generic16 −20 to −21% for kinematic `cad_backhoe`, −8 to −9% for dynamic `cad_backhoe`; `--lidar-objects all` a further −27 to −30% (`cad_backhoe` kinematic) (ros2.md §17.6). Depth −24% for kinematic `cad_backhoe` (ros2.md §18.5).
+- Sensors in lockstep (ratio to the same machine without that sensor): LiDAR generic16 −20 to −21% for kinematic `cad_backhoe`, −8 to −9% for dynamic `cad_backhoe` (ros2.md §17.6). Depth −24% for kinematic `cad_backhoe` (ros2.md §18.5).
 
 ### 9.2 realtime (paced at RTF 1)
 

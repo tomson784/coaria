@@ -2,7 +2,7 @@
 
 English | [日本語](granular_entities.ja.md)
 
-- Status: **experimental** (opt-in). The default stays the T0 height field. Measurements are in §4.
+- Status: **experimental** (opt-in). The default is the T0 height field with the rigid grain pool. Measurements are in §4.
 - Material parameters (Sand E, ν and friction angle, liquid viscosity, etc.) are **not calibrated**. They are not values checked against a real machine or experiments.
 - Genesis also has SPH (`SPH.Liquid`) and FEM (`FEM.Elastic`) solvers, but COARIA does not use them.
 - T0 and MPM were checked with `cad_wl` (§4, §4.1). PBD is not measured with cad_wl (it is not recorded or shown in the demos; the code path is kept).
@@ -46,7 +46,7 @@ In wheel loader digging (`scripts/run_dig.py`), part of the soil can be moved by
 
 | Variant | Flag | What it represents | Device | Role |
 |---|---|---|---|---|
-| T0 | `--granular t0` (default) | The same height field as before | CPU / GPU | Default |
+| T0 | `--granular t0` (default) | Height field and rigid grain pool (`--grains 0`: no grains) | CPU / GPU | Default |
 | MPM | `--granular mpm` | Local soil around the dig (Drucker-Prager sand, `MPM.Sand`, not calibrated) | GPU only | Main experiment |
 | PBD | `--granular pbd` | **A material that behaves as a liquid** (look and behavior of muddy water / slurry, `PBD.Liquid`). Not soil | GPU only | For comparison (not shown in the demos; only the code path) |
 
@@ -58,7 +58,7 @@ All of these use Genesis. Run Genesis one run at a time (on WSL2, `LD_LIBRARY_PA
 
 ```bash
 # Baseline for comparison: the same small pile with T0 (CPU)
-PYTHONPATH=src python scripts/run_dig.py --granular-scene small_pile --device cpu
+PYTHONPATH=src python scripts/run_dig.py --granular-scene small_pile --grains 0 --device cpu
 
 # MPM (GPU required). The whole small pile becomes particles
 LD_LIBRARY_PATH=/usr/lib/wsl/lib PYTHONPATH=src python scripts/run_dig.py \
@@ -242,7 +242,7 @@ How it works:
 ```bash
 # Baseline for comparison: the same scene with T0
 PYTHONPATH=src python scripts/run_site.py --machine cad_dozer --motion kinematic --granular-scene small_windrow \
-    --cameras side,closeup
+    --grains 0 --cameras side,closeup
 # MPM (GPU required)
 LD_LIBRARY_PATH=/usr/lib/wsl/lib PYTHONPATH=src python scripts/run_site.py --machine cad_dozer --motion kinematic \
     --granular mpm --granular-scene small_windrow --device gpu --cameras side,closeup
@@ -253,7 +253,7 @@ Flags: `--granular {t0,mpm}`, `--granular-scene`, `--particle-budget`, `--granul
 
 ### 6.2 Comparison with the same cameras (T0 and MPM)
 
-**One run each** (variation not measured), no ROS. All rows of the table and figures 4 to 9 are one set of runs, and the values are those of the CSV. The excavator and cad_dozer MPM rows are runs from before the excavator collision plates and the cad_dozer moldboard proxy had their current shapes (the contents with the current excavator plates are in its row; the current cad_dozer proxy is in §6.1). genesis-world 1.5.0. Physics 100 Hz, control 20 Hz. Cameras: **two, side and closeup, 640×360, 20 Hz, synchronous rendering** (only the "no cameras" rows have no rendering). MPM uses psize 0.05, grid density 10, substeps 5. RTF is sim time / wall clock over the whole run. GPU memory is the per-second maximum from `nvidia-smi` and includes other processes (baseline 1247 MB). The T0 rows are not in particle mode, so `scene.step()` is not called and physics is 0.
+**One run each** (variation not measured), no ROS. All rows of the table and figures 4 to 9 are one set of runs, and the values are those of the CSV. The excavator and cad_dozer MPM rows are runs from before the excavator collision plates and the cad_dozer moldboard proxy had their current shapes (the contents with the current excavator plates are in its row; the current cad_dozer proxy is in §6.1). genesis-world 1.5.0. Physics 100 Hz, control 20 Hz. Cameras: **two, side and closeup, 640×360, 20 Hz, synchronous rendering** (only the "no cameras" rows have no rendering). MPM uses psize 0.05, grid density 10, substeps 5. RTF is sim time / wall clock over the whole run. GPU memory is the per-second maximum from `nvidia-smi` and includes other processes (baseline 1247 MB). The T0 rows have no rigid grain pool (`--grains 0`) and are not in particle mode, so `scene.step()` is not called and physics is 0.
 
 The table is [docs/bench/site_granular_compare.csv](bench/site_granular_compare.csv), and the figures are made by `scripts/docs_figures/site_granular.py` (`csv` for the table, no argument for the figures; it does not import Genesis). Videos are in `outputs/videos/site_granular/<machine>/<machine>_<variant>/` (`site_grid.mp4`, `site_side.mp4`, `site_closeup.mp4`; not committed).
 
@@ -320,7 +320,7 @@ Reproduce (one run each; Genesis one run at a time):
 ```bash
 CAM="--cameras side,closeup --res 640x360 --camera-hz 20 --render sync"
 OUT=outputs/videos/site_granular/<machine>
-run_site.py --machine <machine> --motion kinematic --granular-scene <scene> --device cpu $CAM --out $OUT --tag t0_cpu     # T0 (GPU: --device gpu --tag t0_gpu)
+run_site.py --machine <machine> --motion kinematic --granular-scene <scene> --grains 0 --device cpu $CAM --out $OUT --tag t0_cpu     # T0 (GPU: --device gpu --tag t0_gpu)
 run_site.py --machine <machine> --motion kinematic --granular mpm --granular-scene <scene> --device gpu $CAM --out $OUT --tag mpm
 run_site.py --machine <machine> --motion kinematic --granular mpm --granular-scene <scene> --device gpu --out $OUT --tag mpm_nocam
 scripts/docs_figures/site_granular.py csv && scripts/docs_figures/site_granular.py
@@ -437,8 +437,8 @@ Not checked: the excavator truck A amount is about 28 to 53% of T0, and the caus
 
 ### 8.1 What changes
 
-- `psize` can be not only an integer fraction of the T0 cell (0.1 m) but also **an integer multiple (0.2, 0.3 m)**. Odd values such as 0.15 or 0.25 are errors at startup (`lattice_ratio`).
-- One particle covers k×k cells (k = psize / 0.1). T0 → particles places floor(V / psize³) particles per k×k block (aligned with the grid), and particles → T0 distributes each particle over the cells it covers by area overlap (so a single cell does not get a 0.8 to 2.7 m column).
+- `psize` can be not only an integer fraction of the T0 cell (0.1 m) but also **an integer multiple (0.2, 0.3 m)**. The default cell of the fleet is 0.2 m, so psize 0.3 needs `--cell 0.1` there. Odd values such as 0.15 or 0.25 are errors at startup (`lattice_ratio`).
+- One particle covers k×k cells (k = psize / cell size). T0 → particles places floor(V / psize³) particles per k×k block (aligned with the grid), and particles → T0 distributes each particle over the cells it covers by area overlap (so a single cell does not get a 0.8 to 2.7 m column).
 - The amount cut in one tick may not reach one particle (0.008 m³ at 0.2 m). That remainder is returned to the cut cell and cut again in the next tick. It is not pushed forward and lost, and the ledger is exact every tick. The cut amount and the cutting force in the telemetry are net values with the returned amount subtracted.
 - Automatic values (for psize 0.1 or smaller, the same as before):
 
@@ -481,7 +481,7 @@ fleet (`run_fleet.py --models cad --motion kinematic`, the default 6 cycles and 
 | psize 0.2 | 2.5 / 5 | 968 | 3.98 m³ | 8.464 m³ | 0.15 mm | 0.26 |
 | psize 0.3 | 1.67 / 5 | 286 | 3.97 m³ | 8.463 m³ | 0.065 mm | 0.26 |
 
-- The rows of the fleet table are runs from before the loader's bucket plates had their present shape. All runs of this section are from before `isotropic` was the default of the slope relaxation (`--relaxation`).
+- The rows of the fleet table are runs from before the loader's bucket plates had their present shape. The cell size of their terrain is not in the record. All runs of this section are from before `isotropic` was the default of the slope relaxation (`--relaxation`).
 - Ledger errors were 0 in all runs (max relative error 1.3e-15). The proxy body tracking error was 0.15 mm or less, and `proxy_jumps` was empty. GPU memory 2.1 to 2.2 GB (`gpu_mem_mb` in report.json; the per-second maximum from nvidia-smi was 2.4 to 2.5 GB).
 - Alone (cad_wl, table above: 170 and 49; note below: 169 and 49), the particle count is below the limit and slots are not reused. In fleet they are reused (968 and 286 particles created, limits 512 and 152).
 - With large particles the particle count drops to 1/70 to 1/230, but the fleet RTF does not change (most of the time is rendering and the rigid bodies of the machines and trucks).

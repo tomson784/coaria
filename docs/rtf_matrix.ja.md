@@ -601,7 +601,7 @@
 | 10 | **0.50**<br><sub>p99 107 ms・超過 100%</sub> | ×0.51 | 97.7 |
 
 - 10 では MPM の step（`granular_ms`）がほぼ 2 倍になり、RTF も約半分になりました。
-- **3 は 5 より遅い値でした**（粒子 53.4 ms と 49.5 ms）。1 回ずつで、掃引も違います。理由は確かめていません（未確認）。
+- **3 は 5 より遅い値でした**（粒子 53.4 ms と 49.5 ms）。1 回ずつで、掃引も違います。格子 10 では、3 を指定しても 5 に上げて計算します（[granular_entities.ja.md](granular_entities.ja.md) §6.2）。同じ設定の 2 回の差とみられますが、この実行で使った値は記録になく、確かめていません。
 
 **fleet の MPM**（任意。`run_fleet.py --models cad --motion kinematic --device gpu`、セル 0.2、運動学的な型。MPM ではプールが 0 になるので、比べる行も `--grains 0`）:
 
@@ -832,7 +832,7 @@ NumPy の行は、5 つの環境変数 `COARIA_TERRAIN_KERNEL`、`COARIA_WHEEL_S
 - numba で物理の時間が減るのが、どのカーネルによるか（§4.8）。
 - カメラ付きで繰り返しの幅が大きい理由と、開始時の GPU メモリと `render_ms` の 2 つの値の関係（§5）。
 - fleet の 2 台が 1 台より速く、描画の時間も短い理由（§4.1 (d)）。
-- `cad_backhoe` の MPM のサブステップ 3 が既定の 5 より遅い理由（§4.6）。
+- `cad_backhoe` の MPM でサブステップ 3 を指定した実行が、実際には 5 で計算されていたか（§4.6）。
 - `cad_wl` の MPM で運動学的な型が動力学的な型より速い内訳、動力学的な型の `run_site.py` の建機と fleet で MPM の step がどの時間の列に入るか（§4.6）。
 - fleet の上限で物理の時間が上限に比例するより大きく増える理由（§4.4）。
 - `async-drop --realtime` でワーカーの 1 フレームが `--realtime` なしより長い理由（§4.2）。
@@ -952,7 +952,7 @@ python scripts/rtf_sweep.py collect --priority optional --out-root OUT2 --csv OU
 
 - 10% 以下の目標を満たすのは、`cad_wl` の C++ 前段と動力学的な `cad_backhoe` だけです（`cad_wl` の 100 Hz は 1 回が 10.0%。ros2.ja.md §12.10.1）。既定の rclpy のブリッジは満たしません。`cad_wl` の行は、1 回のセッションでの各 3 回です。
 - ブリッジの費用は、機械によらず `step` の呼び出し 1 回あたり約 0.44〜0.63 ms です（ros2.ja.md §16.7.2）。運動学的な型の `cad_backhoe`・`cad_dozer`・`cad_truck` は 1 刻みが軽いので、この固定の費用の割合が大きくなります。`step` 1 回の刻みの数を増やすと 1 刻みあたりの費用は下がりますが、指令の周期は連携先（実機側）と決めるもので、速さのためには変えません（ros2.ja.md §16.7.2）。
-- lockstep でのセンサーの分（同じ機械のそのセンサーなしとの比）: LiDAR generic16 は、運動学的な型の `cad_backhoe` で −20〜−21%、動力学的な `cad_backhoe` で −8〜−9%。`--lidar-objects all` はさらに −27〜−30%（運動学的な型の `cad_backhoe`）（ros2.ja.md §17.6）。depth は運動学的な型の `cad_backhoe` で −24%（ros2.ja.md §18.5）。
+- lockstep でのセンサーの分（同じ機械のそのセンサーなしとの比）: LiDAR generic16 は、運動学的な型の `cad_backhoe` で −20〜−21%、動力学的な `cad_backhoe` で −8〜−9%（ros2.ja.md §17.6）。depth は運動学的な型の `cad_backhoe` で −24%（ros2.ja.md §18.5）。
 
 ### 9.2 realtime（RTF 1 で進める）
 
