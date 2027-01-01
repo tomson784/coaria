@@ -44,6 +44,8 @@ except ImportError as e:
 
 pytest.importorskip("yaml")
 
+from ros2_first_call import step_ready
+
 from coaria.backends.mock_machine import MockMachineBackend
 from coaria.core.contracts import ClockDomain, Stamp
 from coaria.machine_io import MachineIoBackend, load_bound, make_controller
@@ -267,7 +269,7 @@ def test_controller_lockstep_joins_a_bridge_that_has_stepped():
         pr = Probe()
         try:
             cli = pr.node.create_client(Step, "/wheel_loader/step")
-            assert cli.wait_for_service(timeout_sec=10.0)
+            assert step_ready(cli)
             for _ in range(8):
                 fut = cli.call_async(Step.Request(ticks=5))
                 wait_for(fut.done, 10.0, "probe step")

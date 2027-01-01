@@ -32,6 +32,8 @@ try:  # marker skip, not a module-level skip (launch_testing plugin, see test_ro
 except ImportError as e:
     MISSING = str(e)
 
+from ros2_first_call import step_ready
+
 from coaria.robots.lidar_mounts import LIDAR_MOUNTS
 
 
@@ -128,7 +130,7 @@ def test_cad_wl_two_lidars_under_example_names():
                 wait_for(lambda topic=topic: n.count_publishers(topic) >= 1, 10.0, topic)
 
             def step(ticks):
-                assert step_cli.wait_for_service(timeout_sec=30.0)
+                assert step_ready(step_cli, 30.0)
                 fut = step_cli.call_async(Step.Request(ticks=ticks))
                 wait_for(fut.done, 120.0, "step")
                 r = fut.result()

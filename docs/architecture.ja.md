@@ -578,6 +578,7 @@ flowchart TD
 | `sensor_convert.py` | カメラ・LiDAR のメッセージの変換 | 配置の関数はなし。メッセージは遅延 import |
 | `topic_map.py`、`tick_profile.py` | トピック名の付け替え（`--topic-map`、opt-in）、実時間ループの刻みごとの時間の計測 | なし |
 | `shm.py`、`shm_host.py` | C++ のフロントエンド（`--frontend cpp`、`ros2/coaria_bridge_cpp`、実験）との共有メモリと、物理のホスト | なし |
+| `first_call.py` | `wait_step_answers`: lockstep のクライアントが、最初の step の前に、0 刻みの要求を応答が来るまで繰り返す | なし |
 | `mapping.py` | Core の型と `coaria_msgs` の変換 | あり |
 | `host.py` | `BridgeHost`: 2 つのブリッジの共通の部分（rclpy のノードと executor のスレッド、物理のスレッド、指令、feedback、`/clock`、step とリセット、失敗の扱い）。`Channel`: 機械 1 台の指令と feedback | あり |
 | `bridge.py` | `SimBridge` ノード（機械 1 台の `BridgeHost` に、センサーと機械 I/O を足したもの）。`python3 -m coaria.adapters.ros2.bridge` | あり |

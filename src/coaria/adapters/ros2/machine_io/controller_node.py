@@ -51,6 +51,7 @@ from coaria.machine_io.controllers import make_controller
 from coaria.machine_io.intent_book import IntentBook
 
 from ..config import DomainError
+from ..first_call import wait_step_answers
 from ..mapping import command_to_msg, msg_to_command, msg_to_feedback
 from ..qos import LOCKSTEP_COMMAND_QOS, MAX_IO_STEP_TICKS, REALTIME_COMMAND_QOS, SYNC_QOS
 from . import convert
@@ -58,6 +59,7 @@ from .node import INTENT_QOS, IoClientNode
 from .safe import safe_subscribe
 
 MAX_STEP_FAILURES_IN_ROW = 100
+STEP_TIMEOUT_S = 30.0
 
 
 class ControllerNode(IoClientNode):
@@ -233,9 +235,14 @@ class ControllerNode(IoClientNode):
             return all(self.received.get(n, 0) - br.get(n, 0)
                        >= s[2].get(n, 0) - bs_counts.get(n, 0) for n in self.sensor_specs)
 
-    def _call_step(self, req: Step.Request, timeout_s: float = 30.0) -> Step.Response | None:
+    def _give_up(self, why: str) -> None:
+        if not self._stop.is_set():
+            self.lockstep_error = why
+            self.node.get_logger().error(f"lockstep: {why}, stopping")
+
+    def _call_step(self, req: Step.Request) -> Step.Response | None:
         fut = self._step_cli.call_async(req)
-        end = time.monotonic() + timeout_s
+        end = time.monotonic() + STEP_TIMEOUT_S
         while not fut.done():
             if self._stop.is_set() or time.monotonic() > end:
                 return None
@@ -256,6 +263,11 @@ class ControllerNode(IoClientNode):
         while not self._step_cli.wait_for_service(timeout_sec=0.5):
             if self._stop.is_set():
                 return
+        if not wait_step_answers(
+                self._step_cli, lambda fut, s: self.executor.spin_until_future_complete(
+                    fut, timeout_sec=s), STEP_TIMEOUT_S, self._stop.is_set):
+            self._give_up(f"no answer from the step service within {STEP_TIMEOUT_S:g} s")
+            return
         # before the first step: contract confirmed, latched sync marker (baseline) received,
         # and every sensor subscription matched (messages of a step are not lost to discovery)
         if not self._spin_until(lambda: self.ready and self.feedback is not None
@@ -276,6 +288,7 @@ class ControllerNode(IoClientNode):
             base = self._baseline()
             res = self._call_step(req)
             if res is None:
+                self._give_up(f"step not answered within {STEP_TIMEOUT_S:g} s")
                 return
             self.steps += 1
             if not res.success:

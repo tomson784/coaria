@@ -565,6 +565,7 @@ def client(mode: str, ticks: int, tpc: int, startup_s: float, client_wait: str =
 
     from coaria.adapters.ros2.bridge import FEEDBACK_QOS, REALTIME_COMMAND_QOS
     from coaria.adapters.ros2.config import check_sim_domain
+    from coaria.adapters.ros2.first_call import wait_step_answers
     from coaria.adapters.ros2.mapping import command_to_msg
     from coaria.core.contracts import ClockDomain, Stamp
     from coaria.core.machine import WHEEL_LOADER_SCHEMA as S
@@ -627,6 +628,10 @@ def client(mode: str, ticks: int, tpc: int, startup_s: float, client_wait: str =
             if time.monotonic() > end:
                 raise SystemExit("no feedback from the bridge")
             idle(0.01)
+        if not wait_step_answers(
+                cli, lambda fut, dt: ex.spin_until_future_complete(fut, timeout_sec=dt)
+                if spin_main else time.sleep(0.001), startup_s):
+            raise SystemExit("step service does not answer")
         if not feedback_topic:
             # the step responses carry the feedback: stop receiving the topic copy
             node.destroy_subscription(sub)

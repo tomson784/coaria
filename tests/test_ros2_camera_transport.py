@@ -37,6 +37,8 @@ np = pytest.importorskip("numpy")
 pytest.importorskip("cv2")
 pytest.importorskip("av")
 
+from ros2_first_call import step_ready
+
 from coaria.adapters.ros2 import camera_encode as ce
 
 pytestmark = pytest.mark.skipif(bool(MISSING), reason=f"ROS 2 camera transport deps: {MISSING}")
@@ -105,6 +107,7 @@ class Client:
 
     def call(self, cli, req, timeout=20.0):
         assert cli.wait_for_service(timeout_sec=10.0)
+        assert cli is not self.step_cli or step_ready(cli, 10.0)
         fut = cli.call_async(req)
         wait_for(fut.done, timeout, "service response")
         return fut.result()

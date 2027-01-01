@@ -221,6 +221,22 @@ RMW_IMPLEMENTATION=rmw_cyclonedds_cpp python3 -m coaria.adapters.ros2.bridge
 - ブリッジのコールバックは、すべて 1 つのスレッド（single-threaded の executor）で動きます。`wait` の待ちはスレッドを止めません。`step` のコールバックはコルーチンで、future を待ちます。指令のコールバックか、時間切れのタイマー（steady clock）が future を終えます。待っている間も指令を受け取ります。
 - feedback・`/clock`・`joint_states` の topic を、`step` の応答を送った**後**に publish します。順番は刻みの順のままです。次の `step` を取り出す前に出します。
   - そのため、応答を受け取った直後に `/feedback`（depth 1）や `/clock` を読むと、前の刻みの値のことがあります。最新の状態は応答の feedback を使ってください。
+- Fast DDS（ROS 2 の既定の通信）では、ブリッジがクライアントを見つける前に送った要求は消えて、応答は来ません。`wait_for_service` で待っても、これは防げません。
+  - 自作のクライアントでは、先に `ticks=0` の要求を送り、応答が来るまで繰り返してください。ブリッジはこの要求を断り（`success=false`）、物理は進みません。`src/coaria/adapters/ros2/first_call.py` の `wait_step_answers` が、`step` と `/sim/step` についてこれをします。tracker と controller のノードも使っています。
+  - 物理を進める要求は、繰り返さないでください。応答が遅れただけのときは、2 回進んでしまいます。
+  - `reset` と `/sim/reset` の最初の要求も、同じように消えることがあります。`step` の応答が来た後でも同じです。時間の上限をつけて応答を待ち、来なければ送り直してください。応答が遅れただけのときは 2 回リセットされ、epoch は 2 増えます。
+
+```python
+from coaria_msgs.srv import Step
+
+from coaria.adapters.ros2.first_call import wait_step_answers
+
+# node は自作のノード。executor に追加しておく
+cli = node.create_client(Step, "/wheel_loader/step")
+# executor をこのスレッドで回す場合。別のスレッドで回しているときは lambda fut, s: time.sleep(0.001) を渡す
+if not wait_step_answers(cli, lambda fut, s: executor.spin_until_future_complete(fut, timeout_sec=s), 30.0):
+    raise RuntimeError("step サービスの応答がない")
+```
 
 ![上: 容量 8 の CommandFifo に指令がたまり、満杯のときは拒否され、step で全部適用される。下: step の処理の順番](images/ros2/fifo_lockstep.png)
 
@@ -886,7 +902,7 @@ python3 -m coaria.adapters.ros2.scene_bridge --config configs/sim/free_scene.tom
 ### 20.5 モード
 
 - realtime: 機械ごとに、いちばん新しい指令を使います。物理は ROS を待ちません。
-- lockstep: `/sim/step` に `ticks` を渡します。1 台に 1 つずつ、指令も一緒に渡せます（`machines[i]` と `commands[i]`）。答えには全機械のフィードバックが入ります。`wait_machines` と `wait_sequences` を渡すと、何台かのトピックの指令が届くのを待ってから進みます。渡した指令が拒否されたときと、待ち時間が切れたときは、場面は進みません。待っている間にブリッジが止まるか失敗すると、`success=false` と理由を返します。
+- lockstep: `/sim/step` に `ticks` を渡します。1 台に 1 つずつ、指令も一緒に渡せます（`machines[i]` と `commands[i]`）。答えには全機械のフィードバックが入ります。`wait_machines` と `wait_sequences` を渡すと、何台かのトピックの指令が届くのを待ってから進みます。渡した指令が拒否されたときと、待ち時間が切れたときは、場面は進みません。待っている間にブリッジが止まるか失敗すると、`success=false` と理由を返します。自作のクライアントの最初の要求については、§6 を見てください。
 - `/sim/reset` は、地形、山、全機械を初めの状態に戻します。時刻は 0 に戻り、epoch は 1 増えます。
 - シミュレーションのエラーは場面全体を止めます。`bridge_status` が ERROR になり、プロセスは 1 で終わります。
 

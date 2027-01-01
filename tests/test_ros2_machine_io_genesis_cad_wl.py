@@ -37,6 +37,8 @@ except ImportError as e:
 pytest.importorskip("numpy")
 pytest.importorskip("yaml")
 
+from ros2_first_call import step_ready
+
 from coaria.adapters.ros2.backend import make_backend
 from coaria.core.contracts import ClockDomain, Stamp
 from coaria.machine_io import MachineIoBackend, load_bound
@@ -189,7 +191,7 @@ def test_cad_wl_bridge_lockstep_sensor_stamps(be):
         th = threading.Thread(target=ex.spin, daemon=True)
         th.start()
         try:
-            assert cli.wait_for_service(timeout_sec=10.0)
+            assert step_ready(cli)
 
             def step(ticks, command=None):
                 req = Step.Request(ticks=ticks)

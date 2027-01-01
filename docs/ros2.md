@@ -221,6 +221,22 @@ Figure checking expiry and epoch behavior with Mock.
 - All callbacks of the bridge run in one thread (a single-threaded executor). The `wait` does not block the thread. The `step` callback is a coroutine and awaits a future. Either the command callback or the timeout timer (steady clock) completes the future. Commands are received while waiting.
 - The feedback, `/clock` and `joint_states` topics are published **after** sending the `step` response. The order stays in tick order. They are published before the next `step` is taken out.
   - So if you read `/feedback` (depth 1) or `/clock` right after receiving the response, it can be the value of the previous tick. Use the feedback in the response for the latest state.
+- With Fast DDS (the default of ROS 2), a request sent before the bridge has discovered the client is lost, and no answer ever comes. `wait_for_service` does not exclude this.
+  - A client of your own therefore first sends a request with `ticks=0` and repeats it until an answer comes. The bridge refuses it (`success=false`) and nothing steps. `wait_step_answers` in `src/coaria/adapters/ros2/first_call.py` does this for `step` and `/sim/step`; tracker and the controller node use it.
+  - Do not repeat a request that steps: if only its answer is late, the simulation steps twice.
+  - The first request to `reset` or `/sim/reset` can be lost in the same way, also after `step` has answered. Wait for the answer with a time limit and send the reset again if none comes. If only the answer was late, the simulation is reset twice and the epoch increases by two.
+
+```python
+from coaria_msgs.srv import Step
+
+from coaria.adapters.ros2.first_call import wait_step_answers
+
+# node: your node, already added to executor
+cli = node.create_client(Step, "/wheel_loader/step")
+# the executor runs in this thread; if another thread spins it, pass lambda fut, s: time.sleep(0.001)
+if not wait_step_answers(cli, lambda fut, s: executor.spin_until_future_complete(fut, timeout_sec=s), 30.0):
+    raise RuntimeError("the step service does not answer")
+```
 
 ![Top: commands pile up in a CommandFifo of capacity 8; when it is full they are rejected, and step applies all of them. Bottom: the processing order of step](images/ros2/fifo_lockstep.png)
 
@@ -886,7 +902,7 @@ python3 -m coaria.adapters.ros2.scene_bridge --config configs/sim/free_scene.tom
 ### 20.5 Modes
 
 - realtime: the latest command of every machine wins. The physics does not wait for ROS.
-- lockstep: `/sim/step` takes `ticks` and, if wanted, one command per machine (`machines[i]`, `commands[i]`). The answer has the feedback of every machine. With `wait_machines` and `wait_sequences` it first waits for the topic commands of several machines. If a command of the request is refused, or the wait times out, the scene does not step. If the bridge stops or fails during the wait, the request is answered with `success=false` and the reason.
+- lockstep: `/sim/step` takes `ticks` and, if wanted, one command per machine (`machines[i]`, `commands[i]`). The answer has the feedback of every machine. With `wait_machines` and `wait_sequences` it first waits for the topic commands of several machines. If a command of the request is refused, or the wait times out, the scene does not step. If the bridge stops or fails during the wait, the request is answered with `success=false` and the reason. The first request of a client of your own: §6.
 - `/sim/reset` puts the terrain, the piles and every machine back to the start. The time goes back to 0 and the epoch increases by one.
 - An error of the simulation stops the whole scene: `bridge_status` turns ERROR and the process ends with 1.
 

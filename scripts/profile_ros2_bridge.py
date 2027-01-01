@@ -254,6 +254,7 @@ def run_client(a: argparse.Namespace) -> dict:
 
     from coaria.adapters.ros2.bridge import FEEDBACK_QOS
     from coaria.adapters.ros2.config import check_sim_domain
+    from coaria.adapters.ros2.first_call import wait_step_answers
     from coaria.adapters.ros2.mapping import command_to_msg
     from coaria.core.contracts import ClockDomain, Stamp
     from coaria.core.machine import WHEEL_LOADER_SCHEMA as S
@@ -278,6 +279,10 @@ def run_client(a: argparse.Namespace) -> dict:
         pass
     while state["fb"] is None:
         ex.spin_once(timeout_sec=0.01) if spin_main else time.sleep(0.01)
+    if not wait_step_answers(
+            cli, lambda fut, s: ex.spin_until_future_complete(fut, timeout_sec=s)
+            if spin_main else time.sleep(0.001), 30.0):
+        raise SystemExit("step service does not answer")
     if a.client_fb == "drop":  # the step responses carry the feedback
         node.destroy_subscription(sub)
     fb = fb0 = state["fb"]
@@ -435,6 +440,8 @@ def run_bridge(a: argparse.Namespace) -> dict:
         raise RuntimeError(f"client failed: {cl.stderr[-3000:]} bridge: {failed}")
     if a.timeline:
         res = json.loads(tl_file.read_text())
+        for marks_of in (entry, exit_, *marks.values()):  # without the client's 0-tick requests
+            del marks_of[:-n_cmd]
     else:
         res = json.loads(cl.stdout.strip().splitlines()[-1])
     out = {"calls": n_cmd, "rtf": round(res["ticks"] * TICK_NS / 1e9 / res["wall_s"], 3),

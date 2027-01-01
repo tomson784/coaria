@@ -32,6 +32,8 @@ except ImportError as e:
 
 np = pytest.importorskip("numpy")
 
+from ros2_first_call import request_seen, step_ready
+
 from coaria.backends.mock_machine import MOCK_LIDAR_HEIGHT, MockMachineBackend
 
 pytestmark = pytest.mark.skipif(bool(MISSING), reason="ROS 2 (rclpy + coaria_msgs with Reset + "
@@ -115,6 +117,7 @@ class Client:
 
     def call(self, cli, req, timeout=20.0):
         assert cli.wait_for_service(timeout_sec=10.0)
+        assert cli is not self.step_cli or step_ready(cli, 10.0)
         fut = cli.call_async(req)
         wait_for(fut.done, timeout, "service response")
         return fut.result()
@@ -339,6 +342,7 @@ def test_realtime_latest_wins_and_reset():
             assert all(s == t // SCAN_NS - 1 for _, t, s in ms)
             wait_for(lambda: cl.latest() is not None and cl.latest().stamp_ns > 300_000_000,
                      5.0, "feedback")
+            wait_for(lambda: request_seen(br.node, cl.node, cl.reset_cli), 5.0, "client seen")
             e0 = cl.latest().epoch
             r = cl.reset(seed=1)
             assert r.success, r.message

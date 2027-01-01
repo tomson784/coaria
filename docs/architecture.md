@@ -578,6 +578,7 @@ flowchart TD
 | `sensor_convert.py` | Camera and LiDAR message conversions | No for the layout helpers; messages lazily imported |
 | `topic_map.py`, `tick_profile.py` | Topic renaming (`--topic-map`, opt-in), per-tick timing of the realtime loop | No |
 | `shm.py`, `shm_host.py` | Shared memory with the C++ front-end (`--frontend cpp`, `ros2/coaria_bridge_cpp`, experimental) and the physics host | No |
+| `first_call.py` | `wait_step_answers`: a lockstep client repeats a request of 0 ticks until the bridge answers, before its first step | No |
 | `mapping.py` | Conversion between core types and `coaria_msgs` | Yes |
 | `host.py` | `BridgeHost`: the common part of the two bridges (rclpy node and executor thread, physics thread, commands, feedback, `/clock`, step and reset, failures). `Channel`: the commands and the feedback of one machine | Yes |
 | `bridge.py` | `SimBridge` node (a `BridgeHost` with one machine, its sensors and machine I/O). `python3 -m coaria.adapters.ros2.bridge` | Yes |

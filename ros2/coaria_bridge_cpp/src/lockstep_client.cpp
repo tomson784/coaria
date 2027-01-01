@@ -118,6 +118,20 @@ int main(int argc, char ** argv)
       return 1;
     }
   }
+  // requests of 0 ticks (refused, nothing steps) until one is answered: a request sent before the
+  // bridge has discovered this client is lost (coaria/adapters/ros2/first_call.py)
+  for (bool answered = false; !answered; ) {
+    if (std::chrono::steady_clock::now() > end) {
+      std::fprintf(stderr, "step service does not answer\n");
+      return 1;
+    }
+    auto fut = cli->async_send_request(std::make_shared<Step::Request>());
+    answered = ex.spin_until_future_complete(fut, std::chrono::milliseconds(500)) ==
+      rclcpp::FutureReturnCode::SUCCESS;
+    if (!answered) {
+      cli->remove_pending_request(fut);
+    }
+  }
   while (!first) {
     ex.spin_once(std::chrono::milliseconds(10));
     if (std::chrono::steady_clock::now() > end) {
