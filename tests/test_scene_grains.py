@@ -156,3 +156,48 @@ def test_a_grain_at_rest_over_a_bed_joins_the_load(tmp_path):
     scene.step(200)
     assert scene.grain_summary()["stats"]["to_vessel"] == 3
     assert scene.ground_truth()["t"]["payload_volume"] == pytest.approx(taken, abs=1e-9)
+
+
+def _count_wrench_calls(monkeypatch, solver) -> list:
+    calls, apply = [], solver.apply_links_external_wrench
+    monkeypatch.setattr(solver, "apply_links_external_wrench",
+                        lambda **k: (calls.append(np.array(k["force"])), apply(**k))[1])
+    return calls
+
+
+def test_reactions_go_together_with_the_motion_of_one_by_one(monkeypatch, tmp_path):
+    """Two tools in the soil that also release grains: bit for bit the motion of a call per tool in
+    its own turn. A tick that raises leaves nothing for the next episode."""
+    pytest.importorskip("genesis")
+    from coaria.backends import site_physical
+    from coaria.backends.parts import link_wrenches, loader_dynamics
+    scene = _scene(tmp_path, LOADER, DOZER, grain_cohesion=0.0)
+    scene.connect()
+    solver = scene._physics.scene.sim.rigid_solver
+    calls, waits, place = _count_wrench_calls(monkeypatch, solver), [], solver.set_qpos
+
+    def set_qpos(*a, **k):  # a write to the state
+        w = getattr(solver, link_wrenches._ATTR, None)
+        waits.append(w is not None and w.any)
+        return place(*a, **k)
+    monkeypatch.setattr(solver, "set_qpos", set_qpos)
+    together = _dig(scene, 60)
+    assert waits and not any(waits)  # handed over before it
+    n_together = len(calls)
+    assert together[-1][3]["spawned"] > 0  # some ticks place grains
+    assert np.abs(calls).max() > 0.0
+
+    m = scene.machines["loader"]
+    m.unit.apply_tool_wrench(np.full(3, 1e6), np.zeros(3))  # as from a tick that raised
+    calls.clear()
+    with monkeypatch.context() as mp:
+        def one(s, links, f, q):
+            s.apply_links_external_wrench(force=f, torque=q, links_idx=links)
+        for part in (site_physical, loader_dynamics):
+            mp.setattr(part, "add_wrenches", one)
+        alone = _dig(scene, 60)
+    for a, b in zip(together, alone, strict=True):
+        for x, y in zip(a[0], b[0], strict=True):
+            np.testing.assert_array_equal(x, y)
+        np.testing.assert_array_equal(a[1], b[1])
+    assert n_together < len(calls) - 50  # ticks in which both tools had a reaction

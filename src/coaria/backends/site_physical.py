@@ -43,6 +43,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
+from coaria.backends.parts.link_wrenches import add_wrenches
 from coaria.backends.parts.scene_reads import (
     body_ang,
     body_pos,
@@ -1195,8 +1196,7 @@ class PhysicalSiteCrawler:
         self.reaction_last = n
         self.reaction_max = max(self.reaction_max, n)
         if n > 0:
-            self.sim.scene.sim.rigid_solver.apply_links_external_wrench(
-                force=f[None], torque=torque[None], links_idx=[self.tool_idx])
+            add_wrenches(self.sim.scene.sim.rigid_solver, [self.tool_idx], f[None], torque[None])
         return f
 
     def _edge_mass(self, edge: np.ndarray, direction: np.ndarray) -> float:
@@ -1224,8 +1224,8 @@ class PhysicalSiteCrawler:
         self.reaction_last = n = float(np.linalg.norm(w.force))
         self.reaction_max = max(self.reaction_max, n)
         if n > 0:
-            self.sim.scene.sim.rigid_solver.apply_links_external_wrench(
-                force=w.force[None], torque=w.torque[None], links_idx=[self.tool_idx])
+            add_wrenches(self.sim.scene.sim.rigid_solver, [self.tool_idx], w.force[None],
+                         w.torque[None])
         return w.force
 
     def command(self, v: float, w: float, w_meas: float, rates: np.ndarray, dt: float) -> None:

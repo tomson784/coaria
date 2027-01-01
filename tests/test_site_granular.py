@@ -169,7 +169,8 @@ def _sim_without_genesis(machine, **kw):
     cfg, pol = build_scenario(machine, **{"motion": "kinematic", **GPU, **kw})
     sim = SiteSimulator(cfg)
     host = sim._host
-    parts, host._physics = host.particles, SimpleNamespace(step=lambda: None,
+    parts, host._physics = host.particles, SimpleNamespace(step=lambda: None, apply_reactions=lambda: None,
+                                                           drop_reactions=lambda: None,
                                                            restart=lambda: None, scene=None,
                                                            grip=None, ground_grip="fixed")
     parts.patch = _np_patch(sim.particle_config.spec)

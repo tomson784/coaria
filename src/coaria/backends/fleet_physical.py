@@ -287,8 +287,7 @@ class PhysicalLoader(LoaderBody):
         n = float(np.linalg.norm(f))
         self.reaction_max = max(self.reaction_max, n)
         if n > 0:
-            self.scene.sim.rigid_solver.apply_links_external_wrench(
-                force=f[None], torque=torque[None], links_idx=[self.d.bucket_link_idx])
+            self.apply_tool_wrench(f, torque)
 
     def support(self, terrain: HeightfieldTerrain) -> None:
         """`LoaderBody.support`, and count the ticks with a wheel on its box."""

@@ -131,7 +131,7 @@ Genesis の公開されているクラス・メソッドを、引数を選んで
 | `scene.sim.rigid_solver.set_qpos(qpos, qs_idx)`、`set_dofs_velocity`、`check_errno` | `GrainPool._set` | 粒を置く・待機させる（全体の番号で一括）。`set_qpos` は直前のステップのエラーを消すので、その前に確かめる |
 | `scene.sim.rigid_solver.set_dofs_velocity`、`get_links_pos / get_links_quat / get_links_vel` | `GrainPool._set`、`GrainPool.update`、`GrainPool.apply_cohesion`、`LoaderBody.support`、`GenesisWheelLoaderBackend._snapshot` | 粒の初速、粒と車輪の位置（一括の読み取り） |
 | `scene.sim.rigid_solver.changelog.track` | `parts/scene_reads.py` | 状態が書き換わったかどうかを知る。機械・車輪・粒のリンクと関節の読み取りは、量ごとに場面全体を 1 回写し、そこから取り出す。写しは状態が変わると捨てる |
-| `scene.sim.rigid_solver.apply_links_external_wrench(force, torque, links_idx)` | `DynamicLoader.apply_tool_wrench`（バケット）、`GrainPool.apply_cohesion`（粒）、`backends/site_physical.py::PhysicalSiteCrawler.reaction`、`backends/fleet_physical.py::PhysicalLoader._reaction` | T0 地形の切削抵抗と積荷の重さを、作業具のリンクに外力として 1 つ与える（動力学的な型の現場・複数台の機械では動きを妨げる向きだけ）。soil の粒どうしの粘着・粘性減衰の力（COARIA が計算。Genesis 1.5.0 の剛体には粘着のパラメータがない） |
+| `scene.sim.rigid_solver.apply_links_external_wrench(force, torque, links_idx)` | `parts/link_wrenches.py`（全機械の作業具の反力をためて、作業具が地形に触れ終わったあとにまとめて渡す。粒の力は別の 1 回）。使う所: `DynamicLoader.apply_tool_wrench`（バケット）、`GrainPool.apply_cohesion`（粒）、`backends/site_physical.py::PhysicalSiteCrawler.reaction`、`backends/fleet_physical.py::PhysicalLoader._reaction` | T0 地形の切削抵抗と積荷の重さを、作業具のリンクに外力として 1 つ与える（動力学的な型の現場・複数台の機械では動きを妨げる向きだけ）。soil の粒どうしの粘着・粘性減衰の力（COARIA が計算。Genesis 1.5.0 の剛体には粘着のパラメータがない） |
 
 ### 2.3 描画
 

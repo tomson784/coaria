@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from coaria.backends.parts.link_wrenches import add_wrenches
 from coaria.backends.parts.loader_kinematics import acting_action, loader_response
 from coaria.backends.parts.scene_reads import (
     body_pos,
@@ -316,8 +317,8 @@ class LoaderBody(ABC):
     def apply_tool_wrench(self, force: np.ndarray, torque: np.ndarray) -> None:
         """World wrench on the bucket link (N, N m about its origin) for the next scene step.
         Independent of the command targets."""
-        self.scene.sim.rigid_solver.apply_links_external_wrench(
-            force=force[None], torque=torque[None], links_idx=[self.d.bucket_link_idx])
+        add_wrenches(self.scene.sim.rigid_solver, [self.d.bucket_link_idx], force[None],
+                     torque[None])
 
     def resist(self, parts: ResistanceParts | None, weight: np.ndarray, pose: BucketPose,
                edge: np.ndarray, dt: float, clamp: float) -> None:

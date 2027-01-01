@@ -84,6 +84,7 @@ from coaria.backends.parts.grain_pool import (  # noqa: F401 - re-exported
     resolve_grain_pool,
     resolve_pool_size,
 )
+from coaria.backends.parts.link_wrenches import apply_wrenches
 from coaria.backends.parts.loader_dynamics import (  # noqa: F401 - re-exported
     ACTION_ARM_FORCE,
     ACTION_ARM_KP,
@@ -1364,6 +1365,8 @@ class GenesisWheelLoaderBackend(SensorHandover):
                 np.cross(centroid - pose.origin, w)
             if not self.kinematic:  # kinematic: computed, not fed back
                 self.unit.apply_tool_wrench(f, torque)
+        if not self.kinematic:
+            apply_wrenches(self.scene.sim.rigid_solver)
         self.gt.last, self.gt.capacity = rep, rep.capacity
         self._note_truth()
         return pose
