@@ -52,31 +52,31 @@ def _spill_pose(x, y, yaw=0.0, z=3.0):
 
 
 def _ref_spill(beds, out, pose):
-    """(taken, missed volumes, near any): 16 vertical fall lines across the edge."""
+    """(taken, missed volume, near any): 16 vertical fall lines across the edge, each of which ends
+    in one bed or on the ground."""
     pts = []
     for k in range(16):
         y = -0.85 + (k + 0.5) / 16 * 1.7  # width / 2 - 0.15 on each side
         pts.append(pose.origin + pose.rotation @ np.array([1.0, y, 0.0]))
-    taken, missed, near_any = 0.0, [], False
-    for T, load, spec in beds:
-        hit, miss = [], 0
-        for p in pts:
+    hits, missed, near_any = [[] for _ in beds], 0.0, False
+    for p in pts:
+        fell, by_a_bed = False, False
+        for hit, (T, _, spec) in zip(hits, beds, strict=True):
             q = np.linalg.solve(T, [*p, 1.0])[:3]
             over = (spec.bed_x[0] + 0.05 <= q[0] <= spec.bed_x[1] - 0.05
                     and spec.bed_y[0] + 0.05 <= q[1] <= spec.bed_y[1] - 0.05
                     and q[2] > spec.floor_z)
             near = abs(q[0]) < spec.bed_x[1] + 1.5 and abs(q[1]) < spec.bed_y[1] + 1.0
-            near_any |= near
-            miss += near and not over
-            if over:
+            by_a_bed |= near
+            if over and not fell:
                 hit.append(q[:2])
+                fell = True
+        near_any |= by_a_bed
+        missed += out / 16 * (by_a_bed and not fell)
+    for hit, (_, load, _) in zip(hits, beds, strict=True):
         if hit:
-            part = (out - taken) * len(hit) / 16
-            load.add_segment(hit[0], hit[-1], part)
-            taken += part
-        if miss:
-            missed.append(out * miss / 16)
-    return taken, missed, near_any
+            load.add_segment(hit[0], hit[-1], out * len(hit) / 16)
+    return out * sum(map(len, hits)) / 16, missed, near_any
 
 
 def _ref_settle(bed, terrain, iterations, rate):
@@ -102,8 +102,8 @@ def _same_load(a, b):
     (("a",), _spill_pose(6.1, 1.0), set(), 1),  # ahead of the bed, near
     (("a",), _spill_pose(6.2, 1.0), set(), 0),  # ahead of the bed, not near
     (("a",), _spill_pose(-6.0, 6.0), set(), 0),
-    (("far", "a", "b"), _spill_pose(2.0, 3.95), {"b"}, 1),  # the one side also near bed a
-    (("a", "b"), _spill_pose(2.0, 2.6), {"a", "b"}, 2),  # across both
+    (("far", "a", "b"), _spill_pose(2.0, 3.95), {"b"}, 0),  # the one side also near bed a
+    (("a", "b"), _spill_pose(2.0, 2.6), {"a", "b"}, 1),  # across both
     (("a", "b", "far"), _spill_pose(-7.5, -8.0, 0.7), {"far"}, 0),
 ])
 def test_spill_goes_to_the_bed_below_the_edge(names, pose, into, misses):
@@ -116,7 +116,7 @@ def test_spill_goes_to_the_bed_below_the_edge(names, pose, into, misses):
     got = spill_into_beds(beds, 0.4, BUCKET, pose, missed.append, grains)
     taken, ref_missed, near = _ref_spill(ref, 0.4, pose)
     assert got == pytest.approx(taken + (0.0 if near else 0.1), abs=1e-14)
-    np.testing.assert_allclose(missed, ref_missed, atol=1e-14)
+    assert sum(missed) == pytest.approx(ref_missed, abs=1e-14)
     assert len(missed) == misses
     assert offered == ([] if near else [(0.4, BUCKET, pose)])
     assert {n for n, b in zip(names, beds, strict=True) if b.load.volume > 0} == into
@@ -125,6 +125,16 @@ def test_spill_goes_to_the_bed_below_the_edge(names, pose, into, misses):
         _same_load(a.load, b.load)
     assert spill_into_beds([_bed(n) for n in names], 0.4, BUCKET, pose, missed.append) \
         == pytest.approx(taken, abs=1e-14)  # without a grain hook
+
+
+@pytest.mark.parametrize("order", [("a", "b"), ("b", "a")])
+def test_a_spill_across_two_beds_is_shared_evenly(order):
+    """In the middle between them: the same for both in any order, what is left was missed once."""
+    beds, missed = [_bed(n) for n in order], []
+    taken = spill_into_beds(beds, 1.0, BUCKET, _spill_pose(2.0, 2.6), missed.append)
+    one, two = (b.load.volume for b in beds)
+    assert one == pytest.approx(two, abs=1e-12) and one > 0
+    assert taken + sum(missed) == pytest.approx(1.0, abs=1e-12) and len(missed) == 1
 
 
 @pytest.mark.parametrize(("z", "joins"), [(0.3, True), (-0.04, True), (-0.06, False)])
@@ -234,7 +244,7 @@ def test_wheel_loader_spill_counts_and_grain_hook(kinematic):
     taken, missed, _ = _ref_spill([_bed()], 0.4, beside)
     assert be._spill_sink(0.4, BUCKET, beside) == pytest.approx(taken, abs=1e-14)
     assert be._spill_sink(0.4, BUCKET, beside) == pytest.approx(taken, abs=1e-14)
-    assert be.gt.truck_side_spill == pytest.approx(2 * missed[0], abs=1e-14) and missed[0] > 0
+    assert be.gt.truck_side_spill == pytest.approx(2 * missed, abs=1e-14) and missed > 0
     assert bed.load.volume == pytest.approx(2 * taken, abs=1e-12) and pool.offered == []
     away = _spill_pose(-6.0, 6.0)
     assert be._spill_sink(0.4, BUCKET, away) == pytest.approx(0.2)
