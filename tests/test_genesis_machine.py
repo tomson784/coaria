@@ -5,6 +5,7 @@ not real-machine data.
 """
 import pytest
 
+np = pytest.importorskip("numpy")
 pytest.importorskip("genesis")
 pytest.importorskip("torch")
 
@@ -177,3 +178,27 @@ def test_action_mode_updates_the_wheel_speed_tap(be):
     finally:
         be.set_control_mode("machine")
         be.reset()
+
+
+def test_the_bucket_reaction_reaches_the_simulation_with_the_prepared_tick(monkeypatch):
+    """Payload and cutting resistance are handed to Genesis by the terrain part, once per tick,
+    also when it runs ahead of the command."""
+    b = GenesisWheelLoaderBackend(GenesisWLConfig(model="cad_wl", control_mode="machine",
+                                                  pile_center=(4.5, 0.0), grain_pool=0))
+    b.connect()
+    try:
+        b.reset()
+        solver, calls = b.scene.sim.rigid_solver, []
+        apply = solver.apply_links_external_wrench
+        monkeypatch.setattr(solver, "apply_links_external_wrench",
+                            lambda **k: (calls.append(np.array(k["force"])), apply(**k))[1])
+        assert b.prepare_next_tick()
+        force = b.gt.last.force
+        assert np.linalg.norm(force) > 0.0
+        assert len(calls) == 1
+        np.testing.assert_allclose(calls[0][b.unit.d.bucket_link_idx], force)
+        assert np.count_nonzero(np.abs(calls[0]).sum(1)) == 1
+        b.step(1)  # with the prepared part
+        assert len(calls) == 1
+    finally:
+        b.disconnect()

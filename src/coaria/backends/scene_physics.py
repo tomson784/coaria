@@ -12,6 +12,7 @@ motion model has no body here."""
 from __future__ import annotations
 
 from coaria.backends.parts.genesis_start import start_genesis
+from coaria.backends.parts.link_wrenches import apply_wrenches, drop_wrenches
 from coaria.terrain.dig_area import dig_rectangle
 from coaria.terrain.grip import scene_grip
 from coaria.terrain.heightfield import MATERIALS
@@ -105,12 +106,22 @@ class ScenePhysics:
     def restart(self) -> None:
         """Every body at its start pose at rest, after the `reset` of the units."""
         self.scene.reset()
+        self.drop_reactions()
         for m in self.members:
             m.restart_body()
         if self.grip is not None:
             self.grip.restart()
 
+    def apply_reactions(self) -> None:
+        """The tool reactions of all machines go to Genesis, once every tool has met the terrain."""
+        apply_wrenches(self.scene.sim.rigid_solver)
+
+    def drop_reactions(self) -> None:
+        """Forget reactions that wait: the bodies start again."""
+        drop_wrenches(self.scene.sim.rigid_solver)
+
     def step(self) -> None:
+        apply_wrenches(self.scene.sim.rigid_solver)  # one that came from outside after the tools
         self.scene.step()
         for m in self.members:
             m.read_body()

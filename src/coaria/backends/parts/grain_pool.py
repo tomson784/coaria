@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
+from coaria.backends.parts.link_wrenches import add_wrenches, apply_wrenches
 from coaria.backends.parts.scene_reads import links_ang, links_pos, links_vel
 from coaria.backends.parts.util import _write_atomic
 from coaria.terrain.grain_cohesion import cohesion_wrench, equivalent_radius
@@ -397,6 +398,7 @@ class GrainPool:
     def _write(self, idx, heavy, pose, dofs, v) -> None:
         """`heavy`: which of the grains `idx` have weight; `pose`: position and quaternion."""
         solver = self.be.scene.sim.rigid_solver
+        apply_wrenches(solver)  # with the poses before this write
         solver.check_errno()  # `set_qpos` clears the errors of the last step
         self.weight.set(idx, heavy)
         solver.set_qpos(pose.reshape(-1), self.qs[idx].reshape(-1))
@@ -424,8 +426,8 @@ class GrainPool:
                                  self.grain.cohesion_range, self.viscous_damping, dt, omega)
         bonded = np.flatnonzero(np.abs(f).sum(1) + np.abs(tau).sum(1) > 0)
         if len(bonded):
-            solver.apply_links_external_wrench(force=f[bonded], torque=tau[bonded],
-                                               links_idx=links[bonded])
+            add_wrenches(solver, links[bonded], f[bonded], tau[bonded])
+            apply_wrenches(solver)
         self.cohesion_wall_s += time.perf_counter() - t0
 
     @property

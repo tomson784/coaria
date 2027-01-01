@@ -86,6 +86,7 @@ class SiteScene(HostedScene):
         self._note_particles()
 
     def _restart_bodies(self) -> None:
+        self._physics.drop_reactions()
         for m in self._dynamic:
             m.unit.restart()
         if self._physics.grip is not None:

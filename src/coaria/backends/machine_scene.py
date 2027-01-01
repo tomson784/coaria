@@ -819,6 +819,8 @@ class MachineScene:
                 self._particles.source(m)
             m.tick(self.dt, now.ns, t)
         t.other_blocked = None
+        if self._physics is not None:
+            self._physics.apply_reactions()
         if self._grains is not None:
             self._grains.source(None)
         if self._particles is not None:

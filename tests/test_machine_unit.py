@@ -79,12 +79,15 @@ def _site(out_dir, machine="cad_backhoe", cls=None, **kw):
 
 
 def _bind(sim, body, log):
-    """`body` as the simulated one of `sim`, whose scene step goes to `log`."""
+    """`body` as the simulated one of `sim`, whose scene step goes to `log`, as does the moment when
+    the tool reactions are handed over."""
     from coaria.backends.scene_physics import ScenePhysics
     sim.unit.phys, sim._built = body, True
     sim._host._physics = physics = object.__new__(ScenePhysics)
     physics.members = (sim._host.member,)
-    physics.scene = SimpleNamespace(step=lambda: log.append(("step", ())))
+    physics.scene = SimpleNamespace(step=lambda: log.append(("step", ())),
+                                    sim=SimpleNamespace(rigid_solver=SimpleNamespace()))
+    physics.apply_reactions = lambda: log.append(("reactions", ()))
 
 
 def _truck_unit(out_dir):
@@ -680,7 +683,7 @@ def test_dynamic_crawler_tick_order(monkeypatch, tmp_path):
     interact, relax = t.interact, t.relax
     monkeypatch.setattr(t, "interact", lambda *a: (log.append(("dig", a)), interact(*a))[1])
     monkeypatch.setattr(t, "relax", lambda **k: (log.append(("relax", ())), relax(**k))[1])
-    tick = ["dig", "reaction", "command", "relax", "update_support", "step", "read"]
+    tick = ["dig", "reaction", "command", "reactions", "relax", "update_support", "step", "read"]
     sim.send(SiteDriveCommand(v=0.5, conveyor_on=True))
     sim.step(1)
     assert [n for n, _ in log] == tick
@@ -734,7 +737,8 @@ def test_dynamic_truck_tick_order(monkeypatch, tmp_path):
     monkeypatch.setattr(t, "relax", lambda **k: (log.append(("relax", ())), relax(**k))[1])
     monkeypatch.setattr(bed, "tick",
                         lambda *a: (log.append(("load", (sim.conveyor.on,))), load(*a))[1])
-    tick = ["command", "load", "relax", "update_payload", "update_support", "step", "read"]
+    tick = ["command", "reactions", "load", "relax", "update_payload", "update_support", "step",
+            "read"]
     sim.send(SiteDriveCommand(v=0.5, yaw_rate=0.1, joint_rates={"vessel": -9.0},
                               conveyor_on=True))
     sim.step(1)
