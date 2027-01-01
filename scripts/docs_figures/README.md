@@ -27,7 +27,7 @@ env -u PYTHONPATH PYTHONPATH=src python scripts/docs_figures/<script>.py [name .
 | Script | Figures made (output) | Type | Run time |
 |---|---|---|---|
 | `algorithms.py` | `docs/images/algorithms/*.png`, `camera_model_variants.jpg` (algorithms.md) | CPU (does not import Genesis) | about 7 s |
-| `ros2.py` | `docs/images/ros2/*.png` (ros2.md), `docs/images/interface/*.png` (interface_contract.md) | CPU. Only `capture` uses Docker (Mock) | about 2.5 s (without `capture`) |
+| `ros2.py` | `docs/images/ros2/*.png` (ros2.md, ros2_measurements.md), `docs/images/interface/*.png` (interface_contract.md) | CPU. Only `capture` uses Docker (Mock) | about 2.5 s (without `capture`) |
 | `architecture.py` | `docs/images/architecture/*.png` (architecture.md) | CPU | about 0.8 s |
 | `demo_motion.py` | `dig_phases_mock.png`, `truck_loading_path.png`, `backhoe_phases.png`, `dozer_push.png` in `docs/images/demo_motion/` (demo_motion.md) | CPU (kinematics; does not build a Genesis scene) | about 16 s |
 | `extending.py` | `materials_effect.png`, `terrain_calls_hooks.png`, `two_layer_commands.png` in `docs/images/extending/` (extending/) | CPU | about 2.6 s |

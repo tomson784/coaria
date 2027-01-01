@@ -232,4 +232,4 @@ VLAのデータ収集や閉ループ評価では、画像の周期を下げて�
 - 並列時のCPU/GPU使用率の内訳は未計測です。
 - `--realtime` で 1 ステップが長くなる理由（クロックの低下か）は未確認です。
 - 読み戻しの非同期化（PBO 等）の効果は未確認です。
-- ROS 2 経由の性能: 今の値の要約は [rtf_matrix.ja.md](rtf_matrix.ja.md) §9、詳しくは [ros2.ja.md](ros2.ja.md) にあります。
+- ROS 2 経由の性能: 今の値の要約は [rtf_matrix.ja.md](rtf_matrix.ja.md) §9、詳しくは [ros2_measurements.ja.md](ros2_measurements.ja.md) にあります。

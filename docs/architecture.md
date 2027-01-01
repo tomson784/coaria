@@ -602,7 +602,7 @@ flowchart TD
 - It runs inside Docker.
   - `coaria:ros2-jazzy` (`docker/Dockerfile.ros2`): ROS 2 only. Runs the Mock.
   - `coaria:ros2-genesis` (`docker/Dockerfile.ros2-genesis`): ROS 2 and Genesis (CPU). On the same `ros:jazzy-ros-base`, a venv with NumPy 2.5.5 is layered with `--system-site-packages`. The ROS messages from apt (built with NumPy 1.26) are used as they are. The reason is in [ros2.md §12.2](ros2.md#122-image-coariaros2-genesis).
-- Usage and measurements are in [ros2.md](ros2.md).
+- Usage is in [ros2.md](ros2.md), measurements are in [ros2_measurements.md](ros2_measurements.md).
 
 ```mermaid
 flowchart LR

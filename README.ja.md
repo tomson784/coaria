@@ -176,7 +176,7 @@ scripts/ros2_docker.sh shell     # コンテナの中の、ROS 2 を読み込ん
 python3 -m coaria.adapters.ros2.bridge --mode ros2_realtime   # シェルの中で
 ```
 
-トピック、Genesis の Backend、lockstep、計測は [docs/ros2.ja.md](docs/ros2.ja.md) にあります。ブリッジは、シミュレーションの ROS domain（既定の `ROS_DOMAIN_ID` は 42、発見の範囲は `LOCALHOST`）でだけ起動します。
+トピック、Genesis の Backend、lockstep は [docs/ros2.ja.md](docs/ros2.ja.md)、計測は [docs/ros2_measurements.ja.md](docs/ros2_measurements.ja.md) にあります。ブリッジは、シミュレーションの ROS domain（既定の `ROS_DOMAIN_ID` は 42、発見の範囲は `LOCALHOST`）でだけ起動します。
 
 ## 仕組み
 
@@ -229,7 +229,7 @@ flowchart LR
 | [docs/references.ja.md](docs/references.ja.md) | 参考文献（アルゴリズムの出典: AGX Terrain、OPERA、標準の方法） |
 | [docs/interface_contract.ja.md](docs/interface_contract.ja.md) | 観測・指令の契約（暫定） |
 | [docs/machine_io.ja.md](docs/machine_io.ja.md) | 機械の入出力のプロファイルとセンサーセット（暫定） |
-| [docs/ros2.ja.md](docs/ros2.ja.md) | ROS 2 アダプタと計測 |
+| [docs/ros2.ja.md](docs/ros2.ja.md)、[docs/ros2_measurements.ja.md](docs/ros2_measurements.ja.md) | ROS 2 アダプタ、その計測の記録 |
 | [docs/ext_topics_bridge.ja.md](docs/ext_topics_bridge.ja.md) | 拡張: 外部トピックブリッジ（SIM 専用） |
 | [docs/rtf_matrix.ja.md](docs/rtf_matrix.ja.md)、[docs/realtime_performance.ja.md](docs/realtime_performance.ja.md) | リアルタイム係数の実測と条件 |
 | [docs/terrain_materials.ja.md](docs/terrain_materials.ja.md) | 土砂・砕石・岩のシミュレーションの仕組み（物理・COARIA 独自の簡易モデル・表示だけの部分、スクリーンショット付き） |

@@ -163,7 +163,7 @@ Cost (RTF, recorded values):
 
 RTF of the kinematic motion model with MPM (GPU) is in rtf_matrix.md §4.6.
 
-ROS 2 bridge (cad_backhoe, cad_dozer, cad_truck, [ros2.md](ros2.md) §16.7): realtime advances in step with the wall clock, so RTF 1.000 means "keeps up without falling behind" and is the upper bound of speed (1.000 in all conditions). The bridge overhead in lockstep is 34 to 43% in the kinematic motion model, and 9 to 12% for cad_backhoe and cad_dozer in the dynamic motion model (cad_truck in the dynamic motion model is a separate measurement, ros2.md §16.7.1). Only cad_backhoe in the dynamic motion model meets the target of 10% or less.
+ROS 2 bridge (cad_backhoe, cad_dozer, cad_truck, [ros2_measurements.md](ros2_measurements.md) §16.7): realtime advances in step with the wall clock, so RTF 1.000 means "keeps up without falling behind" and is the upper bound of speed (1.000 in all conditions). The bridge overhead in lockstep is 34 to 43% in the kinematic motion model, and 9 to 12% for cad_backhoe and cad_dozer in the dynamic motion model (cad_truck in the dynamic motion model is a separate measurement, ros2_measurements.md §16.7.1). Only cad_backhoe in the dynamic motion model meets the target of 10% or less.
 
 ### 2.3 Multi-machine (`run_fleet.py`, `genesis_fleet.py` and `fleet_physical.py`)
 
