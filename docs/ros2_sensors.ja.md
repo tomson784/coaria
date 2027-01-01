@@ -137,7 +137,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_wl --scenar
 | `--camera-gop-s` | 1.0 | `h264` / `hevc`: キーフレームの間隔（秒） |
 | `--camera-timing-log` | なし | 計測だけ（短いベンチ用）: 1 枚ごとの取得・圧縮・publish の時刻（CLOCK_MONOTONIC）をメモリに持ち、停止のときに CSV に書く（最大 200,000 行、2 カメラ 20 Hz で約 1.4 時間分） |
 
-- `docker/Dockerfile.ros2-camcomp` の apt の版は、ビルドした日の ROS の apt リポジトリの版（`-1noble.<日時>` まで）で固定している。ROS の apt リポジトリは最新の版しか置かないので、ROS の同期（sync）の後は版が消えてビルドできなくなる。そのときは `apt-cache policy ros-jazzy-ffmpeg-image-transport-msgs` などで今の版を調べて、版を書き直す（または snapshot のリポジトリを使う）。
+- `docker/Dockerfile.ros2-camcomp` の apt の版は、イメージ `coaria:ros2-genesis` が使う ROS の保管庫（[ros2_internals.ja.md](ros2_internals.ja.md) §12.2）の版に固定している（`-1noble.<日時>` まで）。新しい版を使うときは、`docker/Dockerfile.ros2-genesis` の `ROS_SNAPSHOT` を変え、その保管庫の `dists/noble/main/binary-amd64/Packages.gz` で版を調べて、2 つの Dockerfile の `ros-jazzy-*` の版を書き換え、`coaria:ros2-genesis` から順にイメージを作り直す。
 
 #### 15.8.2 トピック
 

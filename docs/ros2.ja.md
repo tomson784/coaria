@@ -471,7 +471,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --config configs/sim/ba
 - Bridge の中の時間の内訳の、センサーを載せたとき（内訳はセンサーなしで測った）。
 - 剛体粒プールありでは、同じバックエンドを `disconnect` して `connect` し直すと、最初の接続と同じ結果にならない（山の掘削で `curl` の始まりが 0.02 s 遅れる。`grain_pool=0` では一致する）。原因は調べていない。
 - 固定長の配列を持つメッセージ（`sensor_msgs/Imu` など）を NumPy 2 の venv から送ること。
-- apt の依存の固定（スナップショットのリポジトリ）、pip のハッシュの確認。
+- Ubuntu の apt の依存の固定、pip のハッシュの確認。
 
 ## 13. C++ の ROS の前段（実験的）
 
