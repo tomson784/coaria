@@ -372,7 +372,7 @@ python3 -m coaria.adapters.ros2.ext_topics.bridge --machine excavator --front-co
 
 テスト:
 
-- `tests/test_ros2_ext_topics_e2e.py`（コンテナ）: ショベル（path、expiry、速度モードの手順、dig_and_drive）とホイールローダー（dig_and_drive、expiry、右に曲がる path、速度モードの手順）。右折では odom の向きのずれが 0.1 rad 未満であることを確かめます。上限はゆるい目安で、機械の要求ではありません。
+- `tests/test_ros2_ext_topics_e2e.py`（コンテナ）: ショベル（path、expiry、速度モードの手順、dig_and_drive）とホイールローダー（dig_and_drive、expiry、右に曲がる path、速度モードの手順）。右折では odom の向きのずれが 0.18 rad 未満、位置のずれが 1.5 m 未満であることを確かめます。上限はゆるい目安で、機械の要求ではありません。
 - `tests/test_ext_topics_e2e_metrics.py`（ホスト）: 指標の計算。
 
 この結果について言えないこと:

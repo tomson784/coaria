@@ -78,7 +78,7 @@
 
 ### C. 機械パッケージ
 
-ソースツリーの外のディレクトリに、URDF、メッシュ、`coaria_machine.toml`（関節、道具、取付位置、動力学的な型の値、デモの大きさ、変換、センサー構成）を置く。COARIA は `COARIA_MACHINE_PATH` か `--machine-file` でそれを見つけ、B と同じものを組み立てる。手順: [tutorial_own_machine.ja.md](tutorial_own_machine.ja.md)。複数台の場面とデモの一覧は対象外（B を使う）。
+ソースツリーの外のディレクトリに、URDF、メッシュ、`coaria_machine.toml`（関節、道具、取付位置、動力学的な型の値、デモの大きさ、変換、センサー構成）を置く。COARIA は `COARIA_MACHINE_PATH` か `--machine-file` でそれを見つけ、B と同じものを組み立てる。手順: [tutorial_own_machine.ja.md](tutorial_own_machine.ja.md)。何台か一緒に動かすときは、`run_scene.py` と複数台用の ROS 2 ブリッジで使える。複数台のデモ `run_fleet.py` とデモの一覧は対象外（B を使う）。
 
 ---
 
@@ -209,6 +209,8 @@ env -u PYTHONPATH PYTHONPATH=src python scripts/preview_cad_models.py --models m
 ---
 
 ## 5. 機種ごとの登録
+
+はじめに、`robots/registry.py` の `BUILTIN_MACHINES` に名前と種類を足します。ないと、場面と ROS 2 ブリッジは、知らない機械としてエラーにします。
 
 ### 5.1 ホイールローダー（`robots/wheel_loader.py`）
 
@@ -375,6 +377,7 @@ cfg = FleetConfig(excavator="my_backhoe", loader="my_wl", truck="cad_truck", pla
   | 場所 | 中身 |
   |---|---|
   | `robots/cad_models.py` `_models()` | モデルの登録 |
+  | `robots/registry.py` `BUILTIN_MACHINES` | 組み込みの機械の名前と種類（場面と ROS 2 ブリッジも読む） |
   | `robots/wheel_loader.py` `_cad_specs()` | ホイールローダーの仕様（`CAD_MODELS["cad_wl"]` を名前で引いている） |
   | `robots/site_machines.py` `_cad_specs()`、`CAD_SITE_MACHINES` | cad_backhoe・cad_backhoe20・cad_dozer・cad_truck の仕様 |
   | `robots/camera_mounts.py` `EGO_MOUNTS` | ego カメラ |
@@ -385,9 +388,9 @@ cfg = FleetConfig(excavator="my_backhoe", loader="my_wl", truck="cad_truck", pla
   | `scripts/run_fleet.py` `--models` | 複数台の場面の機械の組の選択肢 |
   | `configs/demos/manifest.toml` `[machines]`、`[groups]` | デモの一覧 |
   | `backends/site_joint.py` `JOINT_SITE_MACHINES`、`drive_layout()` | cad_backhoe・cad_backhoe20・cad_dozer・cad_truck の関節レベルの指令（走行の駆動の名前・半径） |
-  | `adapters/ros2/backend.py` `GENESIS_MODELS`、`SITE_JOINT_MODELS`、`adapters/ros2/ext_topics/machines.py` `EXCAVATOR_MODELS` | ROS 2 ブリッジ |
+  | `adapters/ros2/ext_topics/machines.py` `EXCAVATOR_MODELS` | 外部トピックブリッジ（SIM ブリッジのモデルの一覧は `BUILTIN_MACHINES` から決まる） |
 
 - **ダンプの寸法**: 動力学的な型のダンプと複数台のダンプは、`robots/dump_truck.py` の `DumpTruckSpec`（箱と円柱の剛体、表示はメッシュ）を使います。ダンプトラックの機械パッケージは `[bed]` から作ります。`cad_truck` の表示は名前で選んでいます（`backends/scene_assets.py`、`backends/genesis_fleet.py`）。ソースツリーの中で別のダンプを足すには、`TRUCKS` に `DumpTruckSpec` を足し、表示の分岐も直す必要があります。
 - **社外秘のモデル**: リポジトリの外の機械パッケージは、git の差分に出ない。コードで登録するモデル（A・B）には、手元の機械モデル（ホイールローダー）にある「環境変数で明示したときだけ読む」仕組みはない。
 - **機械レベルの指令はホイールローダーだけ**。関節レベルの指令は、ホイールローダー、cad_backhoe・cad_backhoe20・cad_dozer・cad_truck、機械パッケージ（9章）。
-- **機械パッケージは 5 つの種類の機械**（format 1 の 4 つと、format 2 の `custom`）。複数台の場面とデモの一覧は B。
+- **機械パッケージは 5 つの種類の機械**（format 1 の 4 つと、format 2 の `custom`）。複数台のデモ `run_fleet.py` とデモの一覧は B。

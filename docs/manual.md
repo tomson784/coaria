@@ -238,7 +238,7 @@ What each machine supports (from the scripts' options, `adapters/ros2/backend.py
 | `cad_backhoe20` | `run_site.py --machine cad_backhoe20` | Site scene: dig → swing → dump | `dynamic` (default), `kinematic` | Joint-level only | T0, grain pool (no MPM scene) | Yes, joint-level only; `--motion kinematic\|dynamic` |
 | `cad_dozer` | `run_site.py --machine cad_dozer` | Site scene: pushes a windrow with the blade | `dynamic` (default), `kinematic` | Joint-level only | T0, grain pool, MPM | Yes, joint-level only; `--motion kinematic\|dynamic` |
 | `cad_truck` | `run_site.py --machine cad_truck`; `run_truck_loading.py` (default `--truck`); the two dump trucks of `run_fleet.py` | Site scene: conveyor loading → haul → tip; loading target in truck loading; multi-machine | Site scene: `dynamic` (default), `kinematic`. Truck loading: fixed obstacle. Multi-machine: rigid body in both motion models | Joint-level only (bed + 6 wheels) | T0, grain pool, MPM (unloading patch in the site scene only; no `cut`) | Yes, joint-level only; `--motion kinematic\|dynamic`. Also the fixed truck of the wheel loader's `truck_loading` scenario |
-| `fleet_cad` | `run_fleet.py --models cad` (default) | Multi-machine loading (cad_backhoe + cad_wl + 2 × cad_truck) | Excavator and wheel loader: `dynamic` (default), `kinematic`. Dump trucks: rigid bodies | No external command path (built-in `demo` / `idle` policies only) | T0, grain pool, MPM for the excavator and the wheel loader (`--granular-config`) | No (the bridge does not host multi-machine scenes, ros2.md §16.6) |
+| `fleet_cad` | `run_fleet.py --models cad` (default) | Multi-machine loading (cad_backhoe + cad_wl + 2 × cad_truck) | Excavator and wheel loader: `dynamic` (default), `kinematic`. Dump trucks: rigid bodies | No external command path (built-in `demo` / `idle` policies only) | T0, grain pool, MPM for the excavator and the wheel loader (`--granular-config`) | No (`run_fleet.py` only). Several machines on ROS 2: the scene bridge (ros2.md §20) |
 
 ![cad_wl dumping coarse rock](images/wl_cad_wl_coarse_dump.jpg)
 
@@ -386,7 +386,7 @@ In the scripts of §4.1 to §4.4, `--policy idle` gives a scene in which the mac
 - With `kinematic` the pose does not change at all. With `dynamic` the joint PD targets stay at the initial pose, so the machine holds its pose with its own control (the arm does not drop; it may sink slightly by the PD steady-state error). The body only settles on the ground and does not travel. Values from one 10 s run per machine with `--no-scenery` (maximum change from the first row of `log.csv`): the work equipment joints are 0.0011 rad or less for all 5 machine types. The horizontal body position moves about 2 cm backward only for `cad_wl`, as it touches down right after appearing, and stops within about 2 s; for the other machine types it is 0.3 mm or less. The dynamic dump truck sinks about 1.3 cm as its suspension compresses.
 - The phase is always `idle` and never becomes `done`, so it runs for the full `--seconds`. The default of `--seconds` is 30 s.
 - The loader of `run_truck_loading.py` stays at its start position beside the truck; in `run_fleet.py` the two dump trucks are parked at their loading positions from the start and do not depart.
-- Cameras (`--cameras`), `--viewer` and `--realtime` can be used as in the demo (the sensors do not depend on the policy, so they are rendered as usual). `report.json` and `log.csv` are also written, and `policy` in `report.json` becomes `idle`. Demo quantities (loaded amount and so on) stay at 0.
+- Cameras (`--cameras`), `--viewer` and `--realtime` can be used as in the demo (`run_fleet.py` has neither `--viewer` nor `--realtime`; the sensors do not depend on the policy, so they are rendered as usual). `report.json` and `log.csv` are also written, and `policy` in `report.json` becomes `idle`. Demo quantities (loaded amount and so on) stay at 0.
 
 ```bash
 # show a backhoe and look at it (interactive window, real time)
@@ -837,8 +837,8 @@ Each camera adds rendering time. For real time, use no camera or one camera (640
 #### Running in real time
 
 1. Use no camera, or one camera (640x360).
-2. Add `--realtime` (it inserts waits when the simulation is faster than the wall clock). For the wheel loader (`run_dig.py`, `run_truck_loading.py`), also add `--render async-drop` (rendering in a separate process, newest first). `run_site.py` and `run_fleet.py` accept only `sync` and `deferred`.
-3. Check `overrun_fraction` and `max_behind_wall_s` in `report.json` (§9.2).
+2. Add `--realtime` (it inserts waits when the simulation is faster than the wall clock). For the wheel loader (`run_dig.py`, `run_truck_loading.py`), also add `--render async-drop` (rendering in a separate process, newest first). `run_site.py` and `run_scene.py` accept only `sync` and `deferred`. `run_fleet.py` has no `--realtime`; look at `rtf` in its `report.json`.
+3. Check `overrun_fraction` and `max_behind_wall_s` in `report.json` (§9.2; for `run_scene.py`, `rtf_steps` and `step_ms`).
 
 Measured values per number of cameras and resolution are in [rtf_matrix.md](rtf_matrix.md), and the causes of lag in [realtime_performance.md](realtime_performance.md).
 
@@ -955,7 +955,7 @@ PYTHONPATH=src python scripts/run_dig.py --machine cad_wl --cameras side --rende
 
 #### Installation (once only, about 1 hour)
 
-LuisaRender cannot be installed with pip; it is built from source. Genesis has deprecated LuisaRender in favour of Nyx (§14).
+LuisaRender cannot be installed with pip; it is built from source. Genesis has deprecated LuisaRender in favour of Nyx ([rendering_basics.md](rendering_basics.md) §6).
 
 ```bash
 # 0. location (example). Keep it outside the repository
@@ -1181,7 +1181,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/pit_entry.toml
 ```
 
 - Works in both motion models: in `run_scene.py` with any machine, in `run_site.py` with the excavators and the bulldozer. The ROS bridges take it too: that of a scene with any machine, that of one machine with an excavator or the bulldozer ([ros2.md](ros2.md) §16.6 and §20.1).
-- `--dig-ramp` must be 3 or more, and both ramps must fit the length. The pit is there when the run starts, and `pit_m3` of the report counts it.
+- `--dig-ramp` must be 3 or more, and both ramps must fit the length. `run_site.py` takes it only with `--policy idle`, because its built-in motion has no trench to dig there. The pit is there when the run starts, and `pit_m3` of the report counts it.
 - A wall is not an obstacle. A machine that drives against it or over its edge goes over it like over a slope of 24°, an assumed value. A warning appears, and the time is written to `over_wall_s` of the report (instead of `over_pit_s`). A wall beside the machine only tilts it when it comes very near.
 - Lift the blade or the bucket before the ramp. With a low bucket the wheel loader digs into the ramp or the wall in front of it and stops there.
 - A machine cannot start in the pit: the start stops with a message.
@@ -1416,18 +1416,18 @@ ta, tb = sim.trucks                            # FleetTruck: phase, load.volume,
 
 | Field | Meaning |
 |---|---|
-| `scene` | Demo scene of the run: `dig` (`run_dig.py`), `truck_loading` (`run_truck_loading.py`), `site` (`run_site.py`), `fleet` (`run_fleet.py`) |
+| `scene` | Demo scene of the run: `dig` (`run_dig.py`), `truck_loading` (`run_truck_loading.py`), `site` (`run_site.py`), `fleet` (`run_fleet.py`), `free` (`run_scene.py`) |
 | `machine` | The machine of the run (`--machine`; `run_dig.py`, `run_truck_loading.py`, `run_site.py`). `run_dig.py` and `run_truck_loading.py` also write `model` with the same value |
-| `rtf` | Simulation time ÷ real time (1 or more means faster than real time). Build time is not included |
+| `rtf` | Simulation time ÷ real time (1 or more means faster than real time). Build time is not included. Not in `run_scene.py`, which writes `rtf_steps` (simulation time ÷ time of the control steps) |
 | `build_s` | Time to build and compile the scene |
-| `step_wall_ms` | `mean` / `p50` / `p99` / `max` of the processing time of one 50 ms control step |
-| `overrun_fraction` | Fraction of control steps that took longer than 50 ms. The closer to 0, the more usable in real time |
-| `max_behind_wall_s` | Largest lag behind the wall clock in seconds (`run_dig.py`, `run_site.py`; matters with `--realtime`) |
-| `phases` | Start time of each work phase |
-| `timing_s` | Time breakdown (physics, terrain, support, rocks, vis, render) |
+| `step_wall_ms` | `mean` / `p50` / `p99` / `max` of the processing time of one 50 ms control step (`run_dig.py`, `run_truck_loading.py`, `run_site.py`). `run_scene.py` writes `step_ms` (`p50` / `p95` / `max`) |
+| `overrun_fraction` | Fraction of control steps that took longer than 50 ms. The closer to 0, the more usable in real time (`run_dig.py`, `run_truck_loading.py`, `run_site.py`) |
+| `max_behind_wall_s` | Largest lag behind the wall clock in seconds (`run_dig.py`, `run_truck_loading.py`, `run_site.py`; matters with `--realtime`) |
+| `phases` | Start time of each work phase (`run_dig.py`, `run_truck_loading.py`, `run_site.py`). `run_fleet.py` writes `excavator_phases` and `loader_phases` |
+| `timing_s` | Time breakdown. `run_dig.py`, `run_truck_loading.py`: physics, terrain, support, grains, granular, vis, render. The items of the other scripts differ: `machine` (`run_fleet.py`: `machines`, `trucks`), and no support |
 | `render_stats` | Time, delay and skip count of the asynchronous render worker |
 | `quality`, `quality_set`, `randomize_camera`, `camera_model`, `camera_post_s` | Quality preset and image post-processing (`camera_post_s` is the cumulative post-processing time of synchronous rendering) |
-| `volume_rel_error` | Relative error of the volume balance |
+| `volume_rel_error` | Relative error of the volume balance. `run_scene.py` writes `volume_error_max_m3` instead (largest error, m³) |
 | `motion`, `terrain_reaction_fed_back` | Motion model (`dynamic` or `kinematic`) and whether the terrain reaction force was fed back to the machine. The kinematic genesis_wl also writes `proxy` (tracking error of the bucket proxy, pose jumps) |
 | `resistance` | Digging resistance model used (`simple` or `wedge`) |
 | `relaxation` | How slopes collapse (`isotropic` or `axis`) |
@@ -1438,13 +1438,13 @@ ta, tb = sim.trucks                            # FleetTruck: phase, load.volume,
 | `trench` | `run_scene.py --policy trench` (§6.7): name of the `excavator`, `phase` and number of `cycles` at the end, start times of the `phases`, `phase_timeouts`, and `clearance`: how often the motion made way for the truck |
 | `actuators` | Response of the machine to its commands that was used (§4.6); `run_fleet.py`: by machine name, `run_scene.py`: in the entry of each machine |
 | `phase_timeouts` | Phases of the work sequence that ended by timeout (time and phase). Empty means none fired |
-| `machine_contacts` | `run_fleet.py`, `run_truck_loading.py`: contact monitor between the machines' work tools and the dump trucks (report only, [contacts.md](contacts.md) §3). Per pair: `contact_ticks`, `max_depth_m` (depth to which points of the work tool collision shape entered the box of a dump truck part), `worst`, `box_overlap_ticks` (conservative box overlap; not contact). The dynamic variant of multi-machine has `physics` (number of ticks with contact forces that the physics engine produced on the excavator work tool collision shape, and the maximum force) |
+| `machine_contacts` | `run_fleet.py`, `run_truck_loading.py`: contact monitor between the machines' work tools and the dump trucks (report only, [contacts.md](contacts.md) §3). Per pair: `contact_ticks`, `max_depth_m` (depth to which points of the work tool collision shape entered the box of a dump truck part), `worst`, `box_overlap_ticks` (conservative box overlap; not contact). The dynamic variant of multi-machine has `physics` (number of ticks with contact forces that the physics engine produced on the excavator work tool collision shape, and the maximum force). `run_scene.py`: the pairs of machines that came close, checked at 10 Hz, with the smallest distance |
 | `truck_wall_colliders` | `run_truck_loading.py`: whether the 4 walls of the bed were placed as fixed collision shapes (`GenesisWLConfig.truck_walls`; removed with `--no-truck-walls`). The kinematic loader does not hit the walls (the grains and the dynamic loader do) |
 | `timing_s.clash` | Time spent on the contact monitor (one item of the `timing_s` breakdown) |
 | `dynamic_summary.excavator.base_drift_max_m` and others | Dynamic excavator in multi-machine and site: maximum drift of the body from the start pose (m, `base_yaw_drift_max_deg`) and physical contacts of the work tool (`work_contacts`) |
 | `max_load_kg` (`run_dig.py`), `max_payload_m3` / `max_vessel_m3` (`run_site.py`), `truck_load_m3` and others (`run_truck_loading.py`, §4.2) | Loaded amount (not calibrated) |
 | `config` | `file` and `sha256`: the input file (null without one). `particles_sha256`: the particle profile (null without one). `settings`: the content of `config.toml` |
-| `versions` | Package versions |
+| `versions` | Package versions (`run_dig.py`, `run_truck_loading.py`, `run_site.py`) |
 
 ### 9.3 Organizing videos
 
@@ -1506,7 +1506,7 @@ The background color shows the work phase (prepare, approach, crowd, curl, rever
 | physics | Genesis physics step |
 | terrain | Cutting and relaxation of the T0 terrain |
 | support | Wheel support patches |
-| rocks | Rigid grain pool |
+| grains | Rigid grain pool |
 | vis | Update of display meshes |
 | render | Camera rendering |
 | policy/log/other | Policy, logging and the rest |

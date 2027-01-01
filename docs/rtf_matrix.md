@@ -22,7 +22,7 @@ We measured the RTF (simulation time ÷ wall-clock time) while changing the numb
   - [2.2 Scenes and commands](#22-scenes-and-commands)
   - [2.3 Condition axes](#23-condition-axes)
   - [2.4 How to read](#24-how-to-read)
-- [3. RTF with the current default settings](#3-rtf-with-the-current-default-settings)
+- [3. RTF with the default settings at the time of the sweep](#3-rtf-with-the-default-settings-at-the-time-of-the-sweep)
 - [4. Comparison by combination](#4-comparison-by-combination)
   - [4.1 Rendering quality × sync mode × number of cameras and resolution](#41-rendering-quality--sync-mode--number-of-cameras-and-resolution)
   - [4.2 Rendering mode (`sync` / `async` / `async-drop` / `deferred`) and rendering rate](#42-rendering-mode-sync--async--async-drop--deferred-and-rendering-rate)
@@ -51,7 +51,7 @@ We measured the RTF (simulation time ÷ wall-clock time) while changing the numb
 
 ## 1. Conclusions
 
-- **With the current defaults (pool 60, `--render deferred`, fleet cell size 0.2 m), 1 camera at `fast` 640x360 reached RTF ≥ 1 in all 7 measured scenes** (1.34 to 3.59, overrun 0 to 1%. §3). Under the same conditions, `sync` is below 1 only for fleet (0.74).
+- **With the defaults at the time of the sweep (pool 60, `--render deferred`, fleet cell size 0.2 m, kinematic motion model for the `run_site.py` machines and fleet), 1 camera at `fast` 640x360 reached RTF ≥ 1 in all 7 measured scenes** (1.34 to 3.59, overrun 0 to 1%. §3). Under the same conditions, `sync` is below 1 only for fleet (0.74). The default motion model is now dynamic in every script. `deferred` was not measured with it for the `run_site.py` machines and fleet; for `sync` see §4.3.
 
 **RTF ≥ 1 for each camera combination** (`cad_wl` with pool 60, the `run_site.py` machines with `--grains 0`, fleet with cell 0.1. Rendering as written in the table. One run each. Overrun fraction = fraction of steps over 50 ms. §4.1)
 
@@ -132,7 +132,7 @@ Camera combinations: 1 camera = `side`, 2 cameras = `side,front`, 4 cameras = `s
 | Resolution (`--res`) | 640x360 / 1280x720 | | 640x360 |
 | Camera rate (`--camera-hz`) | 20 / 10 Hz | 10 Hz renders only once every 2 steps | 20 Hz |
 | Physics backend (`--device`) | Genesis CPU / GPU | The GPU physics backend is only for `cad_wl` (§4.7). MPM (§4.6) needs the GPU | CPU |
-| Motion model (`--motion`) | kinematic / dynamic | | Dynamic for `cad_wl` and loading, kinematic for the `run_site.py` machines and fleet |
+| Motion model (`--motion`) | kinematic / dynamic | The sweep measured the `run_site.py` machines and fleet with kinematic, their default at that time | Dynamic |
 | Rigid grain pool limit (`--grains`) | 0 / 30 / 60 / 120 / 240 | Upper limit of rigid grains that can be active at once. 0 means no pool | 60 |
 | Soil type (`--material`) | soil / crushed_stone / coarse_rock / soil_dry | soil_dry is soil with cohesion 0 | soil for `cad_wl`, crushed_stone for the others |
 | Height-field cell (`--cell`) | 0.05 / 0.1 / 0.2 / 0.3 m | | 0.1 m, 0.2 m for fleet |
@@ -156,13 +156,13 @@ The `--render` of `run_site.py` and `run_fleet.py` accepts only `sync` and `defe
 - In the 58 optional runs, `cpptools` outside the measurement used a little over 1 core (100 to 119%) in 56 runs (§8.1). This is almost every row, so these rows are not marked.
 - With `deferred` and `async`, images arrive 1 period (1 frame) late. They cannot be compared by RTF alone.
 - The RTF of `async-drop` is higher by the skipped camera periods, so it cannot be compared with the RTF of `sync` / `async` (§4.2).
-- Some rows were measured on purpose under conditions different from the current defaults. The quality, camera count and resolution grid of the `run_site.py` machines uses `--grains 0 --render sync`, and the camera grid of fleet uses `--cell 0.1 --render sync`. This is because the list of conditions is made from the condition CSVs (§8). The 58 optional runs change conditions starting from the defaults (pool 60, cell 0.2 for fleet) (with cameras, `--render sync` except for rows that change the rendering mode). The conditions are written in the heading of each table. The values for the current defaults are in §3.
+- Some rows were measured on purpose under conditions different from the current defaults. The quality, camera count and resolution grid of the `run_site.py` machines uses `--grains 0 --render sync`, and the camera grid of fleet uses `--cell 0.1 --render sync`. This is because the list of conditions is made from the condition CSVs (§8). The 58 optional runs change conditions starting from the defaults (pool 60, cell 0.2 for fleet) (with cameras, `--render sync` except for rows that change the rendering mode). The conditions are written in the heading of each table. The values for the defaults at the time of the sweep are in §3.
 
 ---
 
-## 3. RTF with the current default settings
+## 3. RTF with the default settings at the time of the sweep
 
-Conditions = pool 60, cell 0.1 (0.2 for fleet; "cell" in this document is the T0 grid cell size in m, `--cell`), dynamic for `cad_wl` and loading, kinematic for the `run_site.py` machines and fleet, CPU, numba.
+Conditions = pool 60, cell 0.1 (0.2 for fleet; "cell" in this document is the T0 grid cell size in m, `--cell`), dynamic for `cad_wl` and loading, kinematic for the `run_site.py` machines and fleet, CPU, numba. The default motion model is now dynamic in every script; §4.3 compares the two.
 
 | Scene | No camera | fast1 `sync` | fast1 `deferred` | Active grains (mean / max / fraction at the limit) |
 |---|---|---|---|---|
@@ -247,7 +247,7 @@ Each cell shows the **RTF** (bold), with the step-time p99 and 50 ms overrun fra
 
 - With no camera and no pool, Genesis is not used (only the NumPy kinematic motion model and T0 terrain. `build_s` 0). For this reason the drop when a camera is added looks larger than for `cad_wl`.
 - The work finishes in 17 seconds, so the simulation time is 17 seconds (20 seconds requested).
-- `cad_backhoe` with the current default (pool 60) is 4.61 with no camera and 1.80 with 1 camera `fast` `sync` (§3).
+- `cad_backhoe` with pool 60 (kinematic) is 4.61 with no camera and 1.80 with 1 camera `fast` `sync` (§3).
 - The first run of 1 camera 640x360 `fast` (4.89) is the fastest of the 3 runs (median 4.57, spread 16.4%. §5).
 
 #### (c) `raytrace` (`cad_wl`, 640x360, 8 seconds, pool 60)
@@ -616,9 +616,9 @@ The arguments are the same as in the demo manifest (`[methods.*]` in `configs/de
 - T0 on GPU for fleet (3.36) was ×0.95 of CPU T0 without the pool (3.54 in the 221-run sweep).
 - The physics time of fleet is the update of all machines. Our estimate is that the MPM step is also included there, but this was not checked (not verified).
 
-**MPM × non-default motion model** (optional. No camera, `--device gpu`, region. The compared row is region with the default motion model from the 221-run sweep):
+**MPM × the other motion model** (optional. No camera, `--device gpu`, region. The compared row is region with the motion model of the 221-run sweep):
 
-| Scene | Default motion model | Non-default motion model | Ratio | Physics [ms] (default → non-default) |
+| Scene | Motion model of the sweep | The other motion model | Ratio | Physics [ms] (sweep → other) |
 |---|---|---|---|---|
 | `cad_wl` (dynamic → kinematic) | 1.57 (3 runs 1.546–1.578) | **2.18**<br><sub>p99 32 ms, overrun 0%</sub> | ×1.39 | 16.7 → 18.8 |
 | `cad_backhoe` (kinematic → dynamic, `small_pile`) | 0.98 | **0.66**<br><sub>p99 84 ms, overrun 100%</sub> | ×0.67 | 1.1 → 49.4 |

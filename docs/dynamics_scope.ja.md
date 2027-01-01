@@ -129,7 +129,7 @@
 
 記録された動きの違い（各 1 回）: 掘削の最大の積荷は動力学的な型 6971 kg、運動学的な型 7667 kg。ダンプの積荷は動力学的な型 10735 kg、運動学的な型 14210 kg。運動学的な型では失速しないので、多く積めます。
 
-ROS 2: ホイールローダーは ROS 2 の経路で既定の control_mode "machine" を使い、動力学的な型だけです（`adapters/ros2/backend.py` は `motion` を渡さない）。任意の拡張の外部トピックブリッジ（[ext_topics_bridge.ja.md](ext_topics_bridge.ja.md)）でも、ホイールローダーは Genesis の動力学的な型の machine モードです。モデルは cad_wl です（`ext_topics/machines.py`、同文書 §1）。
+ROS 2: 1 台用のブリッジでは、ホイールローダーは既定の control_mode "machine" を使い、動力学的な型だけです（`adapters/ros2/backend.py` は `motion` を渡さない）。複数台用のブリッジ（[ros2.ja.md](ros2.ja.md) §20）では、関節レベルの指令で、両方の型で動きます。任意の拡張の外部トピックブリッジ（[ext_topics_bridge.ja.md](ext_topics_bridge.ja.md)）でも、ホイールローダーは Genesis の動力学的な型の machine モードです。モデルは cad_wl です（`ext_topics/machines.py`、同文書 §1）。
 
 ### 2.2 cad_backhoe・cad_backhoe20・cad_dozer・cad_truck（`run_site.py`、`genesis_site.py`・`site_physical.py`）
 
@@ -185,7 +185,7 @@ cad_backhoe（ショベル）、cad_wl（ホイールローダー）、ダンプ
 
 | 条件 | 動力学的な型 | 運動学的な型 |
 |---|---|---|
-| `--grains 0 --quality fast --cameras excavator,ego_excavator`（contacts.md §4） | 1.04 | 1.42 |
+| `--grains 0 --quality fast --cameras excavator,ego_excavator`（contacts.md §4） | 1.29 | 1.72 |
 | カメラなし、セル 0.2、粒プール / T0（rtf_matrix.md §4.3、20 s） | 1.39（3 回の中央値 1.38） / 1.75（参考値） | 2.02 / 3.54 |
 | カメラなし、セル 0.1、粒プール / T0（同） | — | 1.81 / 3.07 |
 | カメラ 1 台 overview（fast、`sync`、セル 0.2、rtf_matrix.md §4.3） | 0.56 | 0.74（`deferred` 1.34、§4.2） |
@@ -242,9 +242,9 @@ cad_backhoe（ショベル）、cad_wl（ホイールローダー）、ダンプ
 ### 3.6 センサー
 
 - 上位の制御が受け取る状態（`Observation.state`、`SiteState`、関節のフィードバック）は、どちらの型でもシミュレーションの理想の値です。雑音も遅れもありません。実機で得られない値を含みます。
-- 雑音・遅れ・量子化は、機械の入出力のセンサーセットを使ったときだけです。値は例です（machine_io.md）。取付け位置も実機の取付けではありません。ホイールローダーのセンサーセットは動力学的な型だけです。複数台にはセンサーセットがありません。
+- 雑音・遅れ・量子化は、機械の入出力のセンサーセットを使ったときだけです。値は例です（machine_io.md）。取付け位置も実機の取付けではありません。ホイールローダーのセンサーセットは、1 台用のブリッジでは動力学的な型だけです。`run_scene.py` と複数台用のブリッジでは、両方の型で使えます。`run_fleet.py` にはセンサーセットがありません。
 - IMU の加速度は取付け位置の速度の差分です。Genesis ではリセット後の着地と強いブレーキで大きな突出が出ます（machine_io.md）。運動学的な型の IMU は姿勢の差分で、セルの段で突出が出るかは未確認です。
-- LiDAR は COARIA の光線追跡です。地形は T0 の高さ場（粒子のパッチがあるときは粒子の代理の高さ場を重ねたもの。[granular_entities.ja.md](granular_entities.ja.md) §3.4）への光線追跡です。既定では地形だけを見ます。`lidar_objects` で足す機械・トラックは、表示のメッシュへの光線追跡です（numba の BVH。numba がなければ NumPy）。距離の雑音は既定で 0、動きによる歪み（skew）はありません（`lidar_model.py`）。複数台には LiDAR がありません。
+- LiDAR は COARIA の光線追跡です。地形は T0 の高さ場（粒子のパッチがあるときは粒子の代理の高さ場を重ねたもの。[granular_entities.ja.md](granular_entities.ja.md) §3.4）への光線追跡です。既定では地形だけを見ます。`lidar_objects` で足す機械・トラックは、表示のメッシュへの光線追跡です（numba の BVH。numba がなければ NumPy）。距離の雑音は既定で 0、動きによる歪み（skew）はありません（`lidar_model.py`）。`run_fleet.py` には LiDAR がありません。
 - カメラ画像の後処理（露出、ホワイトバランス、歪み、雑音、JPEG）の範囲は暫定で、実際のカメラに合わせていません。既定の `fast` には後処理がありません。時刻は描画の時刻で、後処理の時間は入れていません（algorithms.md）。
 - 画像と点群は、実際のセンサーのデータと比べていません。場面と見た目はデモのために作ったものです。雨・霧・粉じん・夜間・逆光、人や現場の雑多な物、レンズの汚れは扱いません（`src/` にそれを扱う処理は見当たりません。カメラのモデルにあるのは、空と距離によるかすみ、レンズの歪み、露出などの後処理です。`rendering/camera_model.py`）。この差は、どちらの型を選んでも同じです。
 - 積荷の重さを量るセンサー（荷重の推定）はありません。報告の積荷はシミュレーションの値です。
@@ -284,8 +284,8 @@ cad_backhoe（ショベル）、cad_wl（ホイールローダー）、ダンプ
 | 上位の制御の学習・試行を多く回す | 運動学的な型で筋道を確かめ、動力学的な型で確かめ直す | 運動学的な型は失速せず、反力が効かないので、動力学的な型より多く積めるなど結果が違う（§2.1） |
 | 反力・失速・滑り・積荷の影響を見る | 動力学的な型 | 運動学的な型は反力を返さない。ただし動力学的な型の反力も較正していない |
 | 機械とダンプ・機械どうしの接触を確かめる | 動力学的な型（剛体接触）＋監視。運動学的な型では監視の報告だけ | [contacts.ja.md](contacts.ja.md) |
-| センサーセット（IMU、GNSS、エンコーダ）を使う | ホイールローダーは動力学的な型。cad_backhoe・cad_backhoe20・cad_dozer・cad_truck は両方の型 | ホイールローダーの運動学的な型は `sensor_taps` がない |
-| ROS 2 で動かす | ホイールローダーは動力学的な型だけ。cad_backhoe・cad_backhoe20・cad_dozer・cad_truck は `--motion`（`BridgeConfig.motion`）で選ぶ。複数台は対象外。任意の拡張の外部トピックブリッジ（[ext_topics_bridge.ja.md](ext_topics_bridge.ja.md)）では、ショベルは運動学的な型だけ（反力・油圧・滑りなし）、ホイールローダーは Genesis の動力学的な型（cad_wl、§2.1）で、`--motion` は使わない | `adapters/ros2/backend.py`、ros2.md、`ext_topics/machines.py` |
+| センサーセット（IMU、GNSS、エンコーダ）を使う | 1 台用のブリッジのホイールローダーは動力学的な型。ほかの機械と、`run_scene.py`・複数台用のブリッジの組み込みの機械は、どれも両方の型 | ホイールローダー 1 台の Backend（`GenesisWheelLoaderBackend`）は、運動学的な型に `sensor_taps` がない |
+| ROS 2 で動かす | 1 台用のブリッジ: ホイールローダーは動力学的な型だけ。cad_backhoe・cad_backhoe20・cad_dozer・cad_truck は `--motion`（`BridgeConfig.motion`）で選ぶ。複数台: 複数台用のブリッジ（ros2.ja.md §20）を使い、組み込みの機械はどれも両方の型で動く（機械パッケージは、対応する型だけ）。`run_fleet.py` の場面は使えない。任意の拡張の外部トピックブリッジ（[ext_topics_bridge.ja.md](ext_topics_bridge.ja.md)）では、ショベルは運動学的な型だけ（反力・油圧・滑りなし）、ホイールローダーは Genesis の動力学的な型（cad_wl、§2.1）で、`--motion` は使わない | `adapters/ros2/backend.py`、ros2.md、`ext_topics/machines.py` |
 | RTF を優先する（リアルタイム、カメラを多く付ける） | 運動学的な型、`--grains 0`、`fast`、deferred | §2 の RTF の表。動力学的な型は RTF が下がる |
 | 作業時間・作業量を見積もる | どちらも使わない | 作業時間と量はシナリオの出力で、予測ではない |
 
@@ -296,7 +296,7 @@ cad_backhoe（ショベル）、cad_wl（ホイールローダー）、ダンプ
 - ホイールローダー（action モード）の関節が、掘削の抵抗で止まるか（algorithms.md §7.6 の計測は machine モード）。
 - ローダーの積荷の重さを輪郭の点の平均の位置にかけることが、ピッチを偏らせるか。
 - 運動学的な型の深度カメラ、`lidar_objects="all"` の動作（後者は cad_wl の運動学的な型の CPU の試験が 1 つだけ）。
-- ホイールローダーの運動学的な型を ROS 2 で動かすこと。GPU では MPM との組み合わせだけを 1 回ずつ動かした。粒プール・T0 だけで GPU で動かすことは未確認。
+- ホイールローダーの運動学的な型を GPU で動かすこと。MPM との組み合わせだけを 1 回ずつ動かした。粒プール・T0 だけで GPU で動かすことは未確認。
 - 運動学的な型の IMU のタップが、T0 のセルの段で大きな突出を出すか（cad_backhoe・cad_backhoe20・cad_dozer・cad_truck）。
 - 動力学的な型のクローラーの車体・転輪に粒が当たるか（マスクの表からの推定。文書と試験はダンプについてだけ）。
 - 動力学的な型のクローラーのバケットに止まった粒の重さが、T0 の積荷を通じて外力に入るか（コードからの推定）。

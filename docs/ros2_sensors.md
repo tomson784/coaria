@@ -256,9 +256,9 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_wl --mode r
 ... --model cad_backhoe --joint-converter sample_skid_drive --cameras ego --lidars roof
 ```
 
-- `--lidars`: names in `LIDAR_MOUNTS` (`roof`; only cad_wl also has a second one, `rear`, with `--lidars roof,rear`). Supported: cad_wl, cad_backhoe, cad_backhoe20, cad_dozer, cad_truck (local models are not supported).
+- `--lidars`: names in `LIDAR_MOUNTS` (`roof`; only cad_wl also has a second one, `rear`, with `--lidars roof,rear`). Supported: cad_wl, cad_backhoe, cad_backhoe20, cad_dozer, cad_truck, and machine packages that define `[lidars.<name>]` (local models are not supported).
 - `--lidar-hz`: divides the physics rate and is 10 or less (the scan rate of a 3D LiDAR is at most 10 Hz; default 10). `--lidar-pattern`: `generic16` (16 ch, −15 to 15°, 1024 horizontal, 0.5 to 100 m, default) or `generic32` (32 ch, −22.5 to 22.5°).
-- `--frontend cpp` rejects LiDAR (exit 2). Multiple machines (fleet) are out of scope.
+- `--frontend cpp` rejects LiDAR (exit 2). This bridge hosts one machine; for LiDARs of several machines, use the scene bridge ([ros2.md](ros2.md) §20.3).
 
 ### 17.2 Topics
 
@@ -285,7 +285,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_wl --mode r
 - `lidar_capture_ms_mean` in `bridge_status` / `lidar_stats` (one LiDAR tick in the physics thread; includes the scan in lockstep) and `lidar_scan_ms_mean` (wall time of one scan).
 - Model: the terrain surface is the bilinear interpolation of the cell-centre heights (the same surface as the display mesh), and the grid sides are solid. A ray that leaves the grid without a hit returns from the flat ground plane outside the grid (`ground_level`), so no phantom walls appear. Beams blocked closer than `rmin` return no point. intensity = clip(cos(incidence), 0, 1) × min(1, (10 m / r)²). Range noise is 0 by default (deterministic); `noise_std` with an `rng` adds normal noise. The mount's `rpy_deg` is R = Rz·Ry·Rx (as for URDF and the cameras).
 
-**What is not seen** (known limitations): by default (`--lidar-objects off`), the machine itself and other machines, the truck bed and payload, rigid grains, and overhangs. Outside the terrain grid there is only flat ground (`ground_level`). With `scene` / `all`, the truck, payload, grains and the own machine appear. The machine and truck are the same triangles as rendering, grains are spheres, and the payload is a height field. Other machines, overhangs and particles are not seen. Genesis's `Raycaster` does not hit the T0 terrain, so it is not used.
+**What is not seen** (known limitations): by default (`--lidar-objects off`), the machine itself and other machines, the truck bed and payload, rigid grains, and overhangs. Outside the terrain grid there is only flat ground (`ground_level`). With `scene` / `all`, the truck, payload, grains and the own machine appear. The machine and truck are the same triangles as rendering, grains are spheres, and the payload is a height field. Overhangs and particles are not seen. Other machines are seen only on the scene bridge (ros2.md §20.3). Genesis's `Raycaster` does not hit the T0 terrain, so it is not used.
 
 ### 17.4 Cameras and reset of cad_backhoe, cad_dozer, cad_truck
 

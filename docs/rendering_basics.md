@@ -55,7 +55,7 @@ Several words are mixed up easily. It helps to see them as layers.
 |---|---|---|
 | Rendering method (renderer) | How is the picture computed? | Rasterizer (Genesis default, OpenGL). Ray tracer (Genesis `RayTracer` = LuisaRender). Nyx (experimental). Not used: BatchRenderer (Madrona) |
 | GPU interface below the renderer | Which programming interface runs the work on the GPU? | OpenGL through EGL (rasterizer; on WSL2 through Mesa d3d12, §6.5). CUDA + OptiX (LuisaRender). Vulkan (Nyx, experimental) |
-| Quality settings | How much detail, light and camera imitation? | Two choices: the renderer (`--renderer rasterizer` or `raytracer`) and the look (`--quality fast`, `balanced` or `camera`), plus per-item overrides (`--quality-set`) |
+| Quality settings | How much detail, light and camera imitation? | Two choices: the renderer (`--renderer rasterizer`, `raytracer` or `nyx`) and the look (`--quality fast`, `balanced` or `camera`), plus per-item overrides (`--quality-set`) |
 | Post-processing | What happens to the image after it is drawn? | Camera image post-processing (`CameraModel`): exposure, noise, lens distortion, JPEG and so on |
 
 ```text
@@ -65,6 +65,7 @@ scene (machines, terrain, rocks, background, camera pose)
 renderer ----------------------------------------------+
    | rasterizer (OpenGL via EGL)          <- --renderer rasterizer: fast, balanced, camera
    | ray tracer (LuisaRender, CUDA+OptiX) <- --renderer raytracer: camera
+   | Nyx (path tracer, Vulkan; experimental) <- --renderer nyx: balanced, camera
    v
 raw RGB image
    |
@@ -110,7 +111,7 @@ $$
 
 In plain words: the light leaving point $p$ toward the camera ($L_o$) is the light the point gives off itself ($L_e$, for example the sun or an emissive sky), plus the light arriving from all directions ($L_i$), weighted by how the surface reflects it ($f$) and by the angle ($\cos\theta_i$). Light arriving at $p$ has itself left some other point, so the same equation applies again. This is why ray tracing can show indirect light and soft shadows.
 
-Rendering that follows the physics of light like this is called *physically based rendering*: such renderers "use principles of physics to model the interaction of light and matter" [1]. In COARIA only the ray tracer (`--renderer raytracer`) does this. The rasterizer is not photorealistic with any `--quality`, even with post-processing.
+Rendering that follows the physics of light like this is called *physically based rendering*: such renderers "use principles of physics to model the interaction of light and matter" [1]. In COARIA the ray tracer (`--renderer raytracer`) and Nyx (`--renderer nyx`, experimental) do this. The rasterizer is not photorealistic with any `--quality`, even with post-processing.
 
 ### 4.2 Path tracing, samples per pixel and noise
 
@@ -164,7 +165,7 @@ ROS describes a camera with `sensor_msgs/CameraInfo`: the 3x3 matrix K (fx, fy, 
 
 ### 6.1 Renderer and quality
 
-The settings have two axes: `--renderer` chooses the rendering method, `--quality` the look. The ray tracer has only the `camera` look: `--renderer raytracer` with `fast` or `balanced` is refused, and `--renderer raytracer` without `--quality` means `camera`.
+The settings have two axes: `--renderer` chooses the rendering method, `--quality` the look. The ray tracer has only the `camera` look: `--renderer raytracer` with `fast` or `balanced` is refused, and `--renderer raytracer` without `--quality` means `camera`. Nyx (`--renderer nyx`, experimental) has `balanced` (default) and `camera` ([architecture.md](architecture.md#85-nyx-experimental) §8.5).
 
 | `--renderer` / `--quality` | Renderer | Light | Terrain detail | Internal resolution | Post-processing |
 |---|---|---|---|---|---|
@@ -176,7 +177,7 @@ The settings have two axes: `--renderer` chooses the rendering method, `--qualit
 - Choose with `--renderer <method> --quality <look>`. Change single items with `--quality-set "key=value,..."` (for example `supersample=1`, `camera_model=none`, `sun=default`, `spp=256`). `--no-shadow` turns shadows off in every setting ([manual.md](manual.md) §5.4).
 - Deprecated aliases (0.4.x): the single-word presets `--quality photo` (= `--quality camera`) and `--quality raytrace` (= `--renderer raytracer --quality camera`) ([interface_contract.md](interface_contract.md#names-renamed-in-contract-040)).
 - The light direction is fixed when the scene is built.
-- The rasterizer with `camera` is still the rasterizer. Only the ray tracer traces light.
+- The rasterizer with `camera` is still the rasterizer. Only the ray tracer and Nyx trace light.
 - Comparison images (cad_wl digging soil; `scripts/run_dig.py`, `--motion dynamic`, physics on the CPU, rigid grain pool on): [images/render_quality_presets.jpg](images/render_quality_presets.jpg) (`rasterizer / fast`, `rasterizer / balanced`, `rasterizer / camera`; `side` and `chase` cameras) and [images/raytrace_compare.jpg](images/raytrace_compare.jpg) (`rasterizer / camera` and `raytracer / camera` with spp 16 / 64 / 256 and spp 64 without denoising; `side` camera).
 
 ### 6.2 Render modes: when the image is read
@@ -187,11 +188,11 @@ The render mode (`--render`) does not change the pixels. It changes when the ima
 |---|---|
 | `sync` | Draw and read the image inside `step()`. Physics waits for the GPU |
 | `deferred` (scripts' default) | Draw inside `step()`, read the image at the next camera tick. The image arrives one period late with its acquisition time. The first image of each camera is read at once |
-| `async` | Draw in a separate render process; wait for the previous frame (no loss). Only `run_dig.py` and `run_truck_loading.py` (`run_site.py` and `run_fleet.py` have `sync` / `deferred`) |
+| `async` | Draw in a separate render process; wait for the previous frame (no loss). Only `run_dig.py` and `run_truck_loading.py` (`run_site.py`, `run_fleet.py` and `run_scene.py` have `sync` / `deferred`) |
 | `async-drop` | As `async`, but skip a camera tick while the renderer is busy (newest first). Only `run_dig.py` and `run_truck_loading.py` |
 
 - `deferred` means *deferred readback*. It is not *deferred shading*, a different graphics technique with a similar name.
-- Ray-traced cameras and cameras whose post-processing needs depth (rasterizer `camera`) are always read at once.
+- Ray-traced cameras, Nyx cameras and cameras whose post-processing needs depth (rasterizer `camera`) are always read at once.
 - The ROS bridge has its own `--render-mode` with its own values (`auto`, `sync`, `deferred`, `split`); the default is `auto` ([ros2_sensors.md](ros2_sensors.md) §15). The old bridge value `async` is a deprecated alias of `auto` (not the same as the scripts' `--render async`).
 - The Python API (`render_mode`) defaults to `sync`. Only the scripts default to `deferred`, and they use `sync` when `--viewer` is given (`run_fleet.py` has no `--viewer`; [manual.md](manual.md) §5.3).
 

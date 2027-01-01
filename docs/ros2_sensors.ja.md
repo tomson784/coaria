@@ -256,9 +256,9 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_wl --mode r
 ... --model cad_backhoe --joint-converter sample_skid_drive --cameras ego --lidars roof
 ```
 
-- `--lidars`: `LIDAR_MOUNTS` の名前（`roof`。cad_wl だけ 2 台目の `rear` もあり、`--lidars roof,rear`）。対象は cad_wl・cad_backhoe・cad_backhoe20・cad_dozer・cad_truck（手元の機械モデルは対象外）。
+- `--lidars`: `LIDAR_MOUNTS` の名前（`roof`。cad_wl だけ 2 台目の `rear` もあり、`--lidars roof,rear`）。対象は cad_wl・cad_backhoe・cad_backhoe20・cad_dozer・cad_truck と、`[lidars.<名前>]` を書いた機械パッケージ（手元の機械モデルは対象外）。
 - `--lidar-hz`: 物理の周期を割り切り、10 以下（3D LiDAR のスキャン周期は最大 10 Hz。既定 10）。`--lidar-pattern`: `generic16`（16 ch、−15〜15°、水平 1024、0.5〜100 m、既定）か `generic32`（32 ch、−22.5〜22.5°）。
-- `--frontend cpp` は LiDAR を拒否する（exit 2）。複数台（fleet）は対象外。
+- `--frontend cpp` は LiDAR を拒否する（exit 2）。このブリッジに載るのは 1 台。複数台の LiDAR は、複数台用のブリッジを使う（[ros2.ja.md](ros2.ja.md) §20.3）。
 
 ### 17.2 トピック
 
@@ -285,7 +285,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_wl --mode r
 - `bridge_status` / `lidar_stats` の `lidar_capture_ms_mean`（物理のスレッドの LiDAR の刻み 1 回。lockstep はスキャンを含む）と `lidar_scan_ms_mean`（スキャン 1 回の wall 時間）。
 - モデル: 地形の面は、セル中心の高さの双線形補間（表示のメッシュと同じ面）。グリッドの側面は中身の詰まった壁として当たる。当たらずにグリッドを出たレイは、外の平らな地面（`ground_level`）で返る（幻の壁はできない）。`rmin` より近くで遮られたビームは点を返さない。intensity = clip(cos(入射角), 0, 1) × min(1, (10 m / r)²)。距離の雑音は既定で 0（決定的）。`noise_std` と `rng` を渡すと正規雑音を足す。取り付けの `rpy_deg` は R = Rz·Ry·Rx（URDF・カメラと同じ）。
 
-**見えないもの**（既知の制約）: 既定（`--lidar-objects off`）では機械自身とほかの機械、トラックの荷台と積荷、剛体の粒、オーバーハング。地形のグリッドの外は平らな地面（`ground_level`）だけ。`scene` / `all` ではトラック・積荷・粒・自分の機械が写る。機械とトラックは描画と同じ三角形、粒は球、積荷は高さ場。ほかの機械・オーバーハング・粒子は見えない。Genesis の `Raycaster` は T0 の地形に当たらないので使っていない。
+**見えないもの**（既知の制約）: 既定（`--lidar-objects off`）では機械自身とほかの機械、トラックの荷台と積荷、剛体の粒、オーバーハング。地形のグリッドの外は平らな地面（`ground_level`）だけ。`scene` / `all` ではトラック・積荷・粒・自分の機械が写る。機械とトラックは描画と同じ三角形、粒は球、積荷は高さ場。オーバーハングと粒子は見えない。ほかの機械が見えるのは、複数台用のブリッジだけ（ros2.ja.md §20.3）。Genesis の `Raycaster` は T0 の地形に当たらないので使っていない。
 
 ### 17.4 cad_backhoe・cad_dozer・cad_truck のカメラとリセット
 

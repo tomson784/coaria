@@ -45,12 +45,12 @@
 | 入口 | 書くもの | 動く場所 | いま使える機械 | サンプル | 詳しく |
 |---|---|---|---|---|---|
 | 関節の指令の変換（`--joint-converter`） | Python のクラス。自分の信号のスキーマと、駆動する関節ごと（車輪・履帯を含む）の角速度へ変える `convert` | SIM ブリッジのプロセスの中、Genesis の手前 | cad_wl、cad_backhoe、cad_backhoe20、cad_dozer、cad_truck、機械パッケージ | `src/coaria/joint_io/samples/wheel_loader_drive.py`、`src/coaria/joint_io/samples/skid_steer_drive.py`、`examples/machine_package/sample_excavator/control/sample_converter.py` | [../ros2.ja.md](../ros2.ja.md) §16.3〜16.6 |
-| machine_io のプロファイル（RAW のスキーマ、センサーのセット、`RawCommandSink`） | YAML のファイル。較正の曲線とアクチュエータの応答を持つ RAW の指令のスキーマと、センサーのセット | プロファイル: SIM ブリッジの中（`--machine-io-profile`）。センサーのセット: cad_backhoe、cad_backhoe20、cad_dozer、cad_truck では関節の指令の変換と一緒にも使える | プロファイル: cad_wl、汎用のホイールローダーの例。センサーのセット: cad_wl、cad_backhoe、cad_backhoe20、cad_dozer、cad_truck | `configs/machine_io/profiles/`、`configs/machine_io/suites/` | [../machine_io.ja.md](../machine_io.ja.md) §4、§5、§9、§10 |
+| machine_io のプロファイル（RAW のスキーマ、センサーのセット、`RawCommandSink`） | YAML のファイル。較正の曲線とアクチュエータの応答を持つ RAW の指令のスキーマと、センサーのセット | プロファイル: SIM ブリッジの中（`--machine-io-profile`）。センサーのセット: 関節の指令の変換と一緒にも使える（1 台用のブリッジでは cad_backhoe、cad_backhoe20、cad_dozer、cad_truck と、ホイールローダー以外の機械パッケージ。複数台用のブリッジではどの機械でも） | プロファイル: cad_wl、汎用のホイールローダーの例。センサーのセット: cad_wl、cad_backhoe、cad_backhoe20、cad_dozer、cad_truck、機械パッケージ（`[control] suites`） | `configs/machine_io/profiles/`、`configs/machine_io/suites/` | [../machine_io.ja.md](../machine_io.ja.md) §4、§5、§9、§10 |
 
 選び方:
 
 - **自分の信号が、機械への最終的な指令**（組み込みのシステムが受ける値: レバーのカウント、走行と関節の角速度、CAN の値）で、関節を直接動かしたい: **関節の指令の変換** を書きます。「自分のロボット用のプラグインを書く」にいちばん近い形で、§3 で手順を説明します。
-- **COARIA の駆動モデルを使い、その手前に自分の信号の形を置きたい**（レバーのストローク・ジョイスティックの軸・ペダルの % を較正の曲線で変換、tick ごとのアクチュエータの遅れと応答、CAN の符号化）うえ、センサーのセットも固定したい: **machine_io のプロファイル** を書きます（[../machine_io.ja.md](../machine_io.ja.md) §9）。プロファイルと関節の指令の変換は同時には使えません。cad_backhoe、cad_backhoe20、cad_dozer、cad_truck では、関節の指令の変換にセンサーのセットだけを足せます（`--sensor-suite cad_backhoe_basic/0.1`、[../machine_io.ja.md](../machine_io.ja.md) §4.8）。
+- **COARIA の駆動モデルを使い、その手前に自分の信号の形を置きたい**（レバーのストローク・ジョイスティックの軸・ペダルの % を較正の曲線で変換、tick ごとのアクチュエータの遅れと応答、CAN の符号化）うえ、センサーのセットも固定したい: **machine_io のプロファイル** を書きます（[../machine_io.ja.md](../machine_io.ja.md) §9）。プロファイルと関節の指令の変換は同時には使えません。1 台用のブリッジの cad_backhoe、cad_backhoe20、cad_dozer、cad_truck と、ホイールローダー以外の機械パッケージでは、関節の指令の変換にセンサーのセットだけを足せます（`--sensor-suite cad_backhoe_basic/0.1`、[../machine_io.ja.md](../machine_io.ja.md) §4.8）。
 - **関節の動きに遅れを付けたい**（むだ時間、一次遅れ）: 変換は要りません。`actuators` を設定します（[../manual.ja.md](../manual.ja.md) 4.6節）。変換の後の、関節の指令に効きます。
 - SIM ブリッジのトピックの名前を変えたいだけなら、SIM ブリッジの `--topic-map` で変えられます（表は `configs/machine_io/remaps/`、[../machine_io.ja.md](../machine_io.ja.md) §7.3）。
 - プロファイルの逆向き、つまり機械へ向かう RAW の指令の接続口は `RawCommandSink` です（`coaria.core.machine_io`。`schema` と `write(cmd)`）。COARIA は Protocol だけを決めていて、実装は開発者が書きます（[../machine_io.ja.md](../machine_io.ja.md) §10）。
@@ -98,8 +98,9 @@ Protocol は `coaria.joint_io.JointCommandConverter` です（`src/coaria/joint_
 | 項目 | 意味 |
 |---|---|
 | `model` | 例: `cad_backhoe` |
-| `joint_schema` | `<model>_joints/0.1` のスキーマ（名前、上限は `ChannelSpec.hi`） |
+| `joint_schema` | `<model>_joints/0.1`（種類 `custom` では `/0.2`）のスキーマ（名前、上限は `ChannelSpec.hi`） |
 | `work_joints` | 作業機の関節の名前（`joint_schema` の順） |
+| `joint_modes` | 作業機の関節ごとの駆動方式（種類 `custom`）。空なら、すべて `velocity` |
 | `wheel_joints` | 車輪または履帯の関節の名前（`joint_schema` の順） |
 | `wheel_radius` | m。cad_backhoe、cad_backhoe20、cad_dozer では履帯のローラーの半径、cad_truck、cad_wl では車輪の半径 |
 | `wheel_sides` | 駆動の関節ごとの `"left"` / `"right"`（cad_backhoe、cad_backhoe20、cad_dozer、cad_truck で入る。cad_wl では空） |
@@ -272,7 +273,7 @@ def test_lever_converter():
 - **単位**: SI と、閉じた単位の語彙（§3.2）。各チャンネルの単位を `ChannelSpec` に書きます。関節の側は rad/s です。
 - **符号**: 各チャンネルの正の向きを書き、関節の符号へはっきり変換します。関節の向きは URDF に従います（例: cad_truck の荷台は負の角速度で上がる）。外部のスタックの符号と零点は対応表に書き、コードの奥に隠しません。
 - **範囲**: 変換の前でも後でも、範囲外の値は丸めずに拒否されます。最大の入力を変換しても関節の上限の中に入るよう、範囲を決めます。
-- **周期**: 物理は 100 Hz（10 ms の tick）。変換は指令ごとに 1 回で、指令の周期は開発者が決めます（[../ros2_measurements.ja.md](../ros2_measurements.ja.md) §16.7 の遅れの計測は 50 Hz と 100 Hz で送っています）。tick ごとの動きは machine_io のプロファイルに入れます。
+- **周期**: 物理は 100 Hz（10 ms の tick）。変換は指令ごとに 1 回で、指令の周期は開発者が決めます（[../ros2_measurements.ja.md](../ros2_measurements.ja.md) §16.7 の遅れの計測は 50 Hz と 100 Hz で送っています）。tick ごとの動きは `actuators` に入れます（[../manual.ja.md](../manual.ja.md) 4.6節）。
 - **時刻・epoch・sequence・期限**: どの指令も、`stamp`（応える feedback の時刻。シミュレーターの時刻の領域）、`epoch`（リセットのたびに変わる。古い epoch は拒否）、必ず増える `sequence`、終わりを含まない期限 `valid_until_ns` を持ちます。期限が切れると、シミュレーターは fallback を使います。自分のノードのホスト側のタイマーは、単調な時計を使います。
 - **fallback**: 自分のスキーマの fallback は、変換すると関節のスキーマの fallback（組み込みの機械ではすべて 0。駆動は停止、関節は保持）になるようにします。読み込むときに確かめます。
 - **センサーの時刻**: センサーのメッセージは取得時刻を持ちます。

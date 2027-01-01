@@ -85,7 +85,7 @@
 
 ## スキーマの役割と単位
 
-- `MachineSchema.role`（`SchemaRole`）: `intent`（動きの意図: 車速・ヨーレート・作業装置の角速度）、`target`（`wheel_loader_target/0.1`）、`canonical`（`wheel_loader/0.1`、シミュレーション内部の正規化入力。既定）、`raw`（機械ごとの生指令: レバーのストローク、ジョイスティックの軸、CAN の値、ペダル %、角速度）。役割の既定値は `canonical` で、既存のスキーマの ID は変わらない。
+- `MachineSchema.role`（`SchemaRole`）: `intent`（動きの意図: 車速・ヨーレート・作業装置の角速度）、`target`（`wheel_loader_target/0.1`）、`canonical`（`wheel_loader/0.1`、シミュレーション内部の正規化入力。既定）、`raw`（機械ごとの生指令: レバーのストローク、ジョイスティックの軸、CAN の値、ペダル %、角速度）、`joint`（シミュレーションの機械の関節レベルの指令: `<machine>_joints/0.1`、種類 `custom` の機械パッケージでは `/0.2`）。役割の既定値は `canonical` で、既存のスキーマの ID は変わらない。
 - 単位は閉じた語彙（`UNITS`）から選ぶ: `1`、`permille`、`percent`、`V`、`mA`、`rad`、`rad/s`、`m/s`、`1/m`、`deg`、`mm`、`m`、`bool`、`enum`、`rpm`、`bar`、`N m`、`N`。語彙にない単位は拒否する。
 - スキーマは不変の `SchemaRegistry` に登録する（`SCHEMAS` は Mapping のまま）。
 

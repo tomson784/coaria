@@ -76,7 +76,7 @@ scripts/ros2_simple_teleop.sh down              # stop
   - A machine package (on `COARIA_MACHINE_PATH` or given with `--machine-file`) can also be passed to `--model` ([extending/tutorial_own_machine.md](extending/tutorial_own_machine.md)).
 - This bridge hosts one machine. For several machines on one terrain, use the scene bridge (§20).
 - The rule-based control on the ROS 2 side (M4) is in §7. The setpoint tracking control is in `coaria.control` (no ROS), and the ROS nodes use it.
-- The core (`coaria.core` and others) does not depend on ROS. The ROS part is only `src/coaria/adapters/ros2/`. The list of modules is in [src/coaria/adapters/README.md](../src/coaria/adapters/README.md).
+- The core (`coaria.core` and others) does not depend on ROS. The ROS part is only `src/coaria/adapters/ros2/`. The list of modules is in [architecture.md](architecture.md) §11.2.
 - The ROS 2 parts run inside Docker. In a Python environment without ROS 2, tests that use ROS are skipped.
 - A separate bridge that runs with an external ROS 2 topic set (the external topic bridge, an optional extension) and its samples are in [ext_topics_bridge.md](ext_topics_bridge.md).
 
@@ -342,7 +342,7 @@ The bridge does not start (exit code 2) unless all of the following hold.
 
 ## 10. Tests
 
-The ROS 2 tests run in Docker. The commands are in [testing.md](testing.md) §2; what each file covers is in [ros2_internals.md](ros2_internals.md) §10.
+The ROS 2 tests run in Docker. The commands are in [testing.md](testing.md) §2; what the main files cover is in [ros2_internals.md](ros2_internals.md) §10.
 
 ## 11. Not verified / not implemented
 
@@ -515,7 +515,7 @@ When `--machine-io-profile <id|yaml>` is added to the bridge, `command` / `feedb
 | `--machine-io-profile` | Profile ID (`configs/machine_io/profiles/`) or YAML path |
 | `--sensor-suite` | Sensor suite `<id>/<version>` (default: the one the profile points to). Without a profile, for cad_backhoe, cad_backhoe20, cad_dozer or cad_truck combined with `--joint-converter`, the suite of that machine (for example `cad_backhoe_basic/0.1`) |
 | `--publish-tf-static` | Publish the sensor mounts to `/tf_static` |
-| `--publish-eval-gt` | Publish ground truth for evaluation to `/coaria_eval/<machine>/ground_truth/odom`. The environment variable `COARIA_EVAL_GT=1` is also required (exit code 2 if only one of them is given) |
+| `--publish-eval-gt` | Publish ground truth for evaluation to `/coaria_eval/<machine>/ground_truth/odom`. The environment variable `COARIA_EVAL_GT=1` is also required: without it the bridge exits with code 2. The variable alone has no effect |
 
 - The physics thread only puts sensor values into a bounded queue (at least 2000 entries; from the sensor suite, 4 times the count of a 100-tick step) and does not wait for ROS. On overflow, the oldest are dropped and counted (`sensor_queue_overflow` in `machine_io/status`; ERROR in lockstep). In lockstep, the sensor values of that step are published after the response, following the same ordering rules as feedback, and finally `sensor_sync` (latched, depth 1) is published.
 - In lockstep with a profile, one step is limited to 100 ticks (1 second). More is rejected (`success=false`; call in parts). The depth of the sensor topics is 200.
@@ -620,7 +620,7 @@ class MyConverter:
 - Set the inputs of `schema` (names, units, ranges, neutral, fallback) to match your own signals. Out-of-range values are rejected.
 - The outputs of `schema` stay `info.joint_schema.outputs` (feedback is returned as is).
 - Make the fallback convert to all 0 (checked on load; an error otherwise).
-- The conversion runs once per received command. Per-tick behavior such as delays and filters cannot be put in (that is the scope of the [machine I/O profiles](machine_io.md)).
+- The conversion runs once per received command. Per-tick behavior such as delays and filters cannot be put in; use `actuators` for them ([manual.md](manual.md) §4.6).
 - If a converted value exceeds the joint's limit, that command is rejected.
 
 ### 16.5 What was checked
@@ -652,7 +652,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_truck --mac
 - Joint commands only (`--joint-converter` is required).
 - Limitations:
   - LiDAR and `joint_states` are in §17, cameras in ros2_sensors.md §17.4.
-  - The site scenario stays as it is (`--scenario` has no effect, `--material` only together with `--config` or firm soil, §12.1). Grains are 0 by default.
+  - The site scenario stays as it is (`--scenario` has no effect, `--material` only together with `--config`, firm soil or `--ground-grip soil`, §12.1). Grains are 0 by default.
 - `--dig-area X Y LENGTH WIDTH DEPTH` lets an excavator dig the flat ground ([manual.md](manual.md) §6.7). No topic gives the depth of the soil. `--frontend cpp` refuses the option; the mock ignores it.
 - With `--pit-entry` the machine goes down into that ground. This also works with a bulldozer. `--dig-ramp RATIO` starts with a pit that has a ramp at each end, `--track-support firm` lets tracks press through loose soil. The bridge has no motion of its own that drives into the pit or cuts the ground. The start is fixed: excavators at (0, 0), bulldozers at (-1, 0), looking along +x. Choose an area in front of it, a machine cannot start in the pit. `--frontend cpp` refuses these options too, the mock ignores them.
 - When writing a conversion, copy `src/coaria/joint_io/samples/skid_steer_drive.py`. `MachineInfo.wheel_sides` and `track` give the left/right sides and the spacing.
@@ -704,7 +704,7 @@ How cameras are rendered for cad_backhoe, cad_dozer and cad_truck. The default (
 
 ## 17. LiDAR and the sensors of cad_backhoe, cad_dozer, cad_truck
 
-`--lidars roof` publishes a point cloud on `/<m>/sensors/lidar/roof` (`sensor_msgs/PointCloud2`). It works with cad_wl, cad_backhoe, cad_backhoe20, cad_dozer and cad_truck. Use the image `coaria:ros2-mio`.
+`--lidars roof` publishes a point cloud on `/<m>/sensors/lidar/roof` (`sensor_msgs/PointCloud2`). It works with cad_wl, cad_backhoe, cad_backhoe20, cad_dozer, cad_truck and machine packages that define `[lidars.<name>]`. Use the image `coaria:ros2-mio`.
 
 - The point cloud format, time conventions and frame names are provisional until agreed with the real-machine integrator.
 - By default only the terrain is seen. `--lidar-objects scene` adds the grains and the loading truck; `--lidar-objects all` adds the machine itself as well.
@@ -813,7 +813,7 @@ Checked (WSL2, single runs): the window opened without GL errors, and `ros2 topi
 
 ### 19.6 Not verified
 
-- lockstep (not supported by the relay), `--frontend cpp`, `--converter identity` over ROS (unit tests only), the dynamic motion model of cad_backhoe / cad_dozer / cad_truck with the relay.
+- lockstep (not supported by the relay), `--frontend cpp`, `--converter identity` over ROS (unit tests only).
 - Viewing camera images while teleoperating (`--cameras` can be passed to the bridge; not together with `--viewer`).
 - `--viewer` on native Linux X11, in lockstep, with LiDAR, and with machine packages.
 - Joysticks and other input devices (`joy` → `Twist` is the user's node).

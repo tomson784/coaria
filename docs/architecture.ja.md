@@ -89,7 +89,7 @@ flowchart LR
 | `coaria.backends` | Mock と Genesis の Backend、描画の組み立て、描画ワーカー | NumPy、trimesh。Genesis・numba と、粒子のパッチの torch は遅延 import |
 | `coaria.backends.parts` | Genesis の Backend が共通に使う部品: `util`（小さな補助関数）、`unit`（機械のユニットのプロトコル、§4）、`tool`（道具 1 つと T0 地形のやりとり）、`grain_pool`（剛体粒プール）、`pool_scene`（シーンの中の粒プールと道具の代理）、`grain_sources`（ブレードと傾けた荷台から出る粒）、`scene_draw`（表示用のメッシュ）、`wheel_support`（車輪支持の箱）、`loader_dynamics` / `loader_kinematics`（動力学的な型 / 運動学的な型のホイールローダー）、`truck_body`（ダンプトラックの剛体）、`truck_bed`（荷台の材料の出入り）、`taps`（センサーセットのセンサーが機械で測る量） | NumPy、trimesh。Genesis・numba は遅延 import |
 | `coaria.control` | 目標値の追従（`TargetTracker`: `Action` の4値 → `wheel_loader/0.1` の入力）、短いルール列（`RaiseLowerPolicy`）、作業装置の手順（`FrontSequencer` / `make_sequencer`）、経路の追従（`PurePursuit` / `PathFollowerParams`）。§11.3 | 標準ライブラリのみ |
-| `coaria.adapters` | 外部との接続。ROS 2 の SIM ブリッジと各ノード（`adapters/ros2`、§11.2）。LeRobot のデータセット用の記録（`adapters/lerobot`） | ROS なし: `config`、`scene_config`、`buffers`、`backend`、`convert`、`camera_encode` / `camera_out`、`topic_map`、`tick_profile`、`shm` / `shm_host`。rclpy と `coaria_msgs`: `mapping`、`qos`、`sensor_topics` とノード（`bridge`、`scene_bridge`、`tracker`、`planner`、`machine_io/`、`samples/`、`ext_topics/`） |
+| `coaria.adapters` | 外部との接続。ROS 2 の SIM ブリッジと各ノード（`adapters/ros2`、§11.2）。LeRobot のデータセット用の記録（`adapters/lerobot`） | ROS なし: `config`、`scene_config`、`buffers`、`backend`、`convert`、`camera_encode` / `camera_out`、`topic_map`、`tick_profile`、`shm` / `shm_host`。rclpy と `coaria_msgs`: `mapping`、`qos`、`sensor_topics`、`host` とノード（`bridge`、`scene_bridge`、`tracker`、`planner`、`machine_io/`、`samples/`、`ext_topics/`） |
 | `scripts/` | 実行・計測・校正・動画化の入口 | 各種 |
 
 ### 2.2 依存の向き
@@ -314,7 +314,7 @@ sequenceDiagram
 - 画像の stamp はスナップショットの時刻（取得時刻）です。届くのは1回の描画分あとなので、20 Hz なら 50 ms 古い観測になります。
 - GPU から CPU への読み戻しはワーカーの中で行い、共有メモリ経由でコピーします。ゼロコピーではありません。
 - ワーカーが異常終了すると、次の受信で例外になります。自動の再起動はしません。
-- 同じプロセスで読み戻しだけを遅らせる `--render deferred`（`render_mode="deferred"`、ホイールローダー・現場のシーン・複数台）もあります。`run_dig.py`・`run_truck_loading.py`・`run_site.py`・`run_fleet.py` の既定はこれです（`--viewer` を付けると sync。`run_fleet.py` にビューワーはありません）。設定のオブジェクト（`GenesisWLConfig` など）の既定は sync です。描画は`step()` の呼び出し（制御ステップ、カメラ周期ごと）の中で行い、GPU が描き終わるのを待つ読み戻しを、次のカメラ周期（その間の物理のあと）に行います。フレームの届き方（1 回遅れ、取得時刻の stamp、`flush_render`）は `async` と同じです。
+- 同じプロセスで読み戻しだけを遅らせる `--render deferred`（`render_mode="deferred"`、ホイールローダー・現場のシーン・複数台）もあります。`run_dig.py`・`run_truck_loading.py`・`run_site.py`・`run_fleet.py`・`run_scene.py` の既定はこれです（`--viewer` を付けると sync。`run_fleet.py` にビューワーはありません）。設定のオブジェクト（`GenesisWLConfig` など）の既定は sync です。描画は`step()` の呼び出し（制御ステップ、カメラ周期ごと）の中で行い、GPU が描き終わるのを待つ読み戻しを、次のカメラ周期（その間の物理のあと）に行います。フレームの届き方（1 回遅れ、取得時刻の stamp、`flush_render`）は `async` と同じです。
 - 対話ビューワー（`--viewer`）は、物理ループの中で描きます。
 - ROS 2 の SIM ブリッジは別のプロセスで、スレッドを使います（§11.2）。
 
@@ -492,7 +492,7 @@ Nyx は Genesis のプラグイン（`gs-nyx-plugin`）で、Vulkan の GPU パ�
 | シナリオ | `backends/truck_scenario.py`、`backends/site_scenarios.py` | 配置とカメラ位置（デモ用の値で、現場のデータではない） |
 | `WheelLoaderDriveParams` | `machines/wheel_loader.py` | 駆動モデルの暫定パラメータ |
 | `RenderQuality` | `rendering/quality.py` | 描画の設定（レンダラー × 品質ごとに 1 つ） |
-| `LidarPattern`・`LIDAR_MOUNTS` | `rendering/lidar_model.py`、`robots/lidar_mounts.py` | LiDAR のプリセット（`generic16`・`generic32`）と取り付け（`roof`）。Backend の設定は `lidars`・`lidar_hz`・`lidar_pattern`・`lidar_objects` |
+| `LidarPattern`・`LIDAR_MOUNTS` | `rendering/lidar_model.py`、`robots/lidar_mounts.py` | LiDAR のプリセット（`generic16`・`generic32`）と取り付け（`roof`。cad_wl は `rear` も）。Backend の設定は `lidars`・`lidar_hz`・`lidar_pattern`・`lidar_objects` |
 
 スクリプトの引数は、これらの設定にそのまま対応します。
 
@@ -529,6 +529,7 @@ Nyx は Genesis のプラグイン（`gs-nyx-plugin`）で、Vulkan の GPU パ�
 | `outputs/truck/<機種>_<材料>[_tag]/` | `config.toml`、`report.json`、`log.csv`、`load_<視点>.mp4`、`load_grid.mp4`、`frame_<段階>.png`、`plot_truck.png` | `run_truck_loading.py` |
 | `outputs/site/<機種>[_tag]/` | `config.toml`、`report.json`、`log.csv`、`site_<視点>.mp4`、`site_grid.mp4`、`frame_<段階>.png`、`plot_site.png` | `run_site.py` |
 | `outputs/fleet[/<tag>]/` | `config.toml`、`report.json`、`log.csv`、`fleet_<視点>.mp4`、`fleet_grid.mp4`、`frame_<t>s.png`、`--telemetry` で `telemetry.csv`・`telemetry_meta.json` | `run_fleet.py` |
+| `outputs/scene[/<tag>]/` | `config.toml`、`report.json`、`log.csv`、`scene_<カメラ>.mp4`、静止画 | `run_scene.py` |
 | `outputs/machine_check/<名前>/` | `check.png`（側面図と道具の断面） | `python -m coaria.machines.check` |
 | `outputs/urdf/` | 生成・展開した URDF（サスペンション入り `*_susp.urdf` など） | `WheelLoaderSpec.urdf_path` など |
 | `outputs/<機械の名前>/urdf/`、`outputs/<機械の名前>/proxy/` | シーンの機械ごとの URDF と、作業具の代わりの剛体。`genesis_site` では `outputs/machine/` | `machine_scene`、`genesis_site` |

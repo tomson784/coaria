@@ -53,13 +53,13 @@ COARIA never writes into the package. The prepared URDF and meshes go to `output
 | Way | Effect |
 |---|---|
 | `COARIA_MACHINE_PATH=<entry>[:<entry>...]` | Each entry is a package directory, a directory whose sub-directories are packages, or a `coaria_machine.toml` |
-| `--machine-file <path>` | `scripts/run_site.py`, `run_dig.py`, `run_truck_loading.py`, `calibrate_dig_boom.py`, `calibrate_bucket_kinematics.py` and the ROS 2 bridge (`python -m coaria.adapters.ros2.bridge`): puts one package in front of `COARIA_MACHINE_PATH`, in this process and in the processes it starts (render worker) |
+| `--machine-file <path>` | `scripts/run_site.py`, `run_dig.py`, `run_truck_loading.py`, `run_scene.py`, `calibrate_dig_boom.py`, `calibrate_bucket_kinematics.py` and the ROS 2 bridges (`python -m coaria.adapters.ros2.bridge` and `.scene_bridge`; in a configuration file the key `machine_files`): puts one package in front of `COARIA_MACHINE_PATH`, in this process and in the processes it starts (render worker) |
 | Docker | `COARIA_MACHINE_DIR=<dir>` with `scripts/ros2_simple_teleop.sh` / `scripts/ros2_docker.sh`: mounted read-only at `/machines`, `COARIA_MACHINE_PATH=/machines` in the containers |
 
 Rules:
 
 - Names: lower-case letters, digits and `_`, starting with a letter. Names starting with `cad_` (built-in models) or `local_` (local models) and a name used by two packages are errors.
-- A broken package is an error when a name that is not built in is looked up (the message names the file and the key). The built-in models never read the package path.
+- A broken package is an error when a name that is not built in is looked up (the message names the file and the key). The scripts and ROS 2 bridges that take `--machine-file`, and every start from a configuration file, check all packages on the path at the start, also for a built-in machine. In Python, looking up a built-in name does not read the path, but creating its simulation does.
 
 ---
 
@@ -390,9 +390,9 @@ Outputs: `<joint>_position` and `<joint>_velocity` of every driven joint, then `
 
 ## 14. Limits
 
-- A custom machine (§13) has no built-in demo motion, no grain pool and no MPM particles (T0 only), and needs a `[tool]`. Its articulation has equal front and rear lengths; a prismatic driven joint works in the kinematic variant only; it is not in the multi-machine scene.
+- A custom machine (§13) has no built-in demo motion, no grain pool and no MPM particles (T0 only), and needs a `[tool]`. Its articulation has equal front and rear lengths; a prismatic driven joint works in the kinematic variant only; it is not in the multi-machine demo `run_fleet.py`.
 - A wheel loader has four wheels and one articulation. A dump truck has one rear-hinged bed and skid-steered wheels.
 - The truck-loading demo (`run_truck_loading.py`) places the machines for the built-in `cad_wl` and `cad_truck`; another size may need its own layout.
 - One mesh visual per link (or primitives).
 - No four-bar display linkages (`FourBar`).
-- The multi-machine scene (`run_fleet.py`) and the demo list (`configs/demos/manifest.toml`) do not take packages.
+- The multi-machine demo (`run_fleet.py`) and the demo list (`configs/demos/manifest.toml`) do not take packages. `run_scene.py` and the ROS 2 bridge for several machines do.

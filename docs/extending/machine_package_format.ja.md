@@ -53,13 +53,13 @@ COARIA はパッケージに書き込まない。準備した URDF とメッシ�
 | 方法 | 働き |
 |---|---|
 | `COARIA_MACHINE_PATH=<entry>[:<entry>...]` | 各エントリは、パッケージのディレクトリ、パッケージを並べたディレクトリ、または `coaria_machine.toml` |
-| `--machine-file <path>` | `scripts/run_site.py`、`run_dig.py`、`run_truck_loading.py`、`calibrate_dig_boom.py`、`calibrate_bucket_kinematics.py` と ROS 2 ブリッジ（`python -m coaria.adapters.ros2.bridge`）。1 つのパッケージを `COARIA_MACHINE_PATH` の先頭に加える。このプロセスと、そこから起動するプロセス（描画ワーカー）に効く |
+| `--machine-file <path>` | `scripts/run_site.py`、`run_dig.py`、`run_truck_loading.py`、`run_scene.py`、`calibrate_dig_boom.py`、`calibrate_bucket_kinematics.py` と ROS 2 ブリッジ（`python -m coaria.adapters.ros2.bridge` と `.scene_bridge`。設定ファイルではキー `machine_files`）。1 つのパッケージを `COARIA_MACHINE_PATH` の先頭に加える。このプロセスと、そこから起動するプロセス（描画ワーカー）に効く |
 | Docker | `scripts/ros2_simple_teleop.sh` / `scripts/ros2_docker.sh` に `COARIA_MACHINE_DIR=<dir>` を渡す。`/machines` に読み取り専用でマウントし、コンテナー内で `COARIA_MACHINE_PATH=/machines` にする |
 
 規則:
 
 - 名前: 英小文字・数字・`_`。先頭は英字。`cad_`（組み込みのモデル）や `local_`（ローカルモデル）で始まる名前と、2 つのパッケージが同じ名前を使うことはエラー。
-- 壊れたパッケージは、組み込みでない名前を引いたときにエラーになる（メッセージにファイルとキーが出る）。組み込みのモデルはパッケージのパスを読まない。
+- 壊れたパッケージは、組み込みでない名前を引いたときにエラーになる（メッセージにファイルとキーが出る）。`--machine-file` を受けるスクリプトと ROS 2 ブリッジ、設定ファイルからの起動は、組み込みの機械を使うときも、始めにパスの上のすべてのパッケージを確かめる。Python で組み込みの名前を引くだけならパスを読まないが、その機械のシミュレーションを作るときは読む。
 
 ---
 
@@ -390,9 +390,9 @@ boom = { deadtime_s = 0.2, tau_s = 0.1 }
 
 ## 14. できないこと
 
-- 独自の機械（§13）には、組み込みのデモの動き、粒のプール、MPM の粒子がない（T0 だけ）。`[tool]` が要る。屈折は前後の長さが等しいものだけ。`prismatic` の駆動する関節は運動学的な型でだけ使える。複数機械の場面には入らない。
+- 独自の機械（§13）には、組み込みのデモの動き、粒のプール、MPM の粒子がない（T0 だけ）。`[tool]` が要る。屈折は前後の長さが等しいものだけ。`prismatic` の駆動する関節は運動学的な型でだけ使える。複数台のデモ `run_fleet.py` には入らない。
 - ホイールローダーは車輪 4 つと屈折 1 つ。ダンプトラックは後ろにヒンジのある荷台 1 つと、スキッドステアの車輪。
 - 積み込みのデモ（`run_truck_loading.py`）の配置は、組み込みの `cad_wl` と `cad_truck` に合わせてある。大きさの違う機械には、別の配置が要ることがある。
 - メッシュの visual はリンクごとに 1 つ（またはプリミティブ）。
 - 表示用の 4 節リンク（`FourBar`）はない。
-- 複数機械の場面（`run_fleet.py`）とデモ一覧（`configs/demos/manifest.toml`）はパッケージを受け付けない。
+- 複数台のデモ（`run_fleet.py`）とデモ一覧（`configs/demos/manifest.toml`）はパッケージを受け付けない。`run_scene.py` と複数台用の ROS 2 ブリッジは受け付ける。

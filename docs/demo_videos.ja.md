@@ -118,7 +118,7 @@ env -u PYTHONPATH PYTHONPATH=src python scripts/make_gallery.py                 
 - 構成: 最初に表紙（4 秒）、節ごとに節の見出し（2 秒）、そのあと各項目の切り出し（既定 18 秒、音声なし）。既定は 1920×1080、20 fps（カメラと同じ）、libx264。`--encoder h264_nvenc`、`--fps`、`--res`、`--corner`（重ね書きの隅）を選べる。元の映像は縦横比を保って拡大し、余りは黒で埋める。
 - 切り出す範囲: 項目の `reel_start_s`・`reel_duration_s`（gallery.toml、省略すると GIF の `start_s` と `[reel].duration_s`）。映像が短いときは開始を前にずらし、それでも 10 秒に満たないときは最後のコマを止めて 10 秒にする（YouTube のチャプターは 1 つ 10 秒以上）。
 - 隅の重ね書き（既定は左上、半透明の箱。項目の `reel_box` で項目ごとに `tl`・`tr`・`bl`・`br` か `above` を選べる。`above` は映像を縮めて上に空けた帯に箱を置く。四隅に元の映像の文字や図がある `telemetry_overview` で使う）:
-  1. 題目: 場面と項目の題（gallery.md と同じ）。例「掘削: ホイールローダー cad_wl・剛体粒プール」
+  1. 題目: 場面と項目の題（gallery.ja.md と同じ）。例「掘削: ホイールローダー cad_wl・剛体粒プール」
   2. 条件: 土砂の手法、画質、動力学的か運動学的か（スクリプトの既定の動力学的なら「（既定）」）、撮影したカメラの台数・解像度・周期
   3. その撮影の RTF（report.json の `rtf`）と、計測の環境（`[reel].environment`）、Genesis の計算機（report.json の `device`。例「Genesis は CPU」）、撮影日
   4. 注記「シミュレーション時刻で等倍再生（RTF は計算の速さで、再生速度ではない）」

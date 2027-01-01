@@ -212,7 +212,7 @@ How to read it:
 
 Wheels roll forward for a positive rate.
 
-How to check: in `check.png` the right-hand demo pose uses the demo's start joints (for example boom +0.4 rad on the sample excavator). A boom that is lower there than at the zero pose runs the wrong way. For a dump truck the check tool measures it (§11.3). Fix a wrong sign with `[model] flip = ["<joint>"]`, not by editing the URDF, and run the check again: the axis column changes sign.
+How to check: in `check.png` the demo pose (middle panel) uses the demo's start joints (for example boom +0.4 rad on the sample excavator). A boom that is lower there than at the zero pose runs the wrong way. For a dump truck the check tool measures it (§11.3). Fix a wrong sign with `[model] flip = ["<joint>"]`, not by editing the URDF, and run the check again: the axis column changes sign.
 
 Limits: take them from the cylinder strokes (or the joint stops) of your machine. If your URDF has no usable limits, set them with `[model] limits` (values after `flip`). Wrong limits show up as a machine that reaches poses the real one cannot, or a demo that stops in a phase (`phase_timeouts` in `report.json`).
 
@@ -360,7 +360,7 @@ What to look at:
 - **Wheel bottoms**: all four 0 to +0.05 m. A negative value means the machine starts inside the ground (it jumps at the start); a larger value drops it. Fix `spawn_height`, or the wheel joint origins if the wheels differ from each other.
 - **Wheelbase**: the front wheel centre x (2.60 m here) is your wheelbase. If it is not, the articulation or front axle origin is wrong.
 - **Edge table**: the cutting edge height at the dig approach pose for a few boom angles. Near z = 0 the bucket floor skims the ground. This table has no tyre sag; §10.4 measures the real value.
-- **Figure**: zero pose and the dig approach pose; the edge marker should sit at the ground in the right panel.
+- **Figure**: zero pose and the dig approach pose; the edge marker should sit at the ground in the middle panel.
 
 ### 10.4 Dig boom: measure the front wheel and bucket loads
 
@@ -883,5 +883,5 @@ Limits:
 
 - A custom machine (§12) has no built-in demo motion, no grain pool or MPM particles (T0 only), and needs a `[tool]`. Its articulation has equal front and rear lengths; a prismatic driven joint works in the kinematic variant only.
 - The truck-loading demo's layout fits the built-in `cad_wl` and `cad_truck` (§10.7, §11.5).
-- The multi-machine scene (`run_fleet.py`) and the demo list do not take packages.
+- The multi-machine demo (`run_fleet.py`) and the demo list do not take packages. `run_scene.py` and the ROS 2 bridge for several machines do.
 - All values of the samples are round demo values, not data of a real machine.

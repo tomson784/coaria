@@ -85,7 +85,7 @@ Not fixed until agreed with the real-machine integrator: (1) the input list, uni
 
 ## Schema roles and units
 
-- `MachineSchema.role` (`SchemaRole`): `intent` (motion intent: vehicle speed, yaw rate, angular velocities of the work equipment), `target` (`wheel_loader_target/0.1`), `canonical` (`wheel_loader/0.1`, the normalized input inside the simulation; default), `raw` (per-machine raw commands: lever stroke, joystick axis, CAN value, pedal %, angular velocity). The default role is `canonical`, and the IDs of existing schemas do not change.
+- `MachineSchema.role` (`SchemaRole`): `intent` (motion intent: vehicle speed, yaw rate, angular velocities of the work equipment), `target` (`wheel_loader_target/0.1`), `canonical` (`wheel_loader/0.1`, the normalized input inside the simulation; default), `raw` (per-machine raw commands: lever stroke, joystick axis, CAN value, pedal %, angular velocity), `joint` (joint-level actuator commands of a simulated machine: `<machine>_joints/0.1`, and `/0.2` for a machine package of kind `custom`). The default role is `canonical`, and the IDs of existing schemas do not change.
 - Units are chosen from a closed vocabulary (`UNITS`): `1`, `permille`, `percent`, `V`, `mA`, `rad`, `rad/s`, `m/s`, `1/m`, `deg`, `mm`, `m`, `bool`, `enum`, `rpm`, `bar`, `N m`, `N`. Units not in the vocabulary are rejected.
 - Schemas are registered in the immutable `SchemaRegistry` (`SCHEMAS` stays a Mapping).
 

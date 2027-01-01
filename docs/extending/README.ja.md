@@ -28,9 +28,9 @@
 | 文書 | 内容 |
 |---|---|
 | [tutorial_own_machine.ja.md](tutorial_own_machine.ja.md) | **自分の機械はここから。** ソースツリーの外の機械パッケージ（URDF と `coaria_machine.toml`）。値ごとの測り方と確かめ方、道具の接触、ホイールローダー、ダンプトラック、独自の機構の機械（種類 `custom`: 関節ごとの位置・速度・トルクの駆動、走行の型）、センサー、自分の指令信号、ROS 2。サンプル: `examples/machine_package/sample_excavator`、`sample_wheel_loader`、`sample_dump_truck`、`sample_mucking_loader` |
-| [machine_package_format.ja.md](machine_package_format.ja.md) | `coaria_machine.toml` のすべてのキー、見つけ方（`COARIA_MACHINE_PATH`、`--machine-file`、Docker）、符号、format 1 の制限 |
+| [machine_package_format.ja.md](machine_package_format.ja.md) | `coaria_machine.toml` のすべてのキー、見つけ方（`COARIA_MACHINE_PATH`、`--machine-file`、Docker）、符号、種類 `custom`（format 2）、制限 |
 | [own_machine_models.ja.md](own_machine_models.ja.md) | ソースツリーの中の建機モデル（複数台の場面、サンプルの変更）。`cad_*` はサンプルで、差し替えるか新しい名前で足す。機種ごとの登録、デモの一覧、動力学的な型、複数台、指令、確認、今のコードの制限 |
-| [machines.ja.md](machines.ja.md) | 新しい機械を足す（URDF の生成、運動学的な型を持つ建機、CAD モデルの登録、車輪のサスペンション、指令スキーマと駆動モデル、上位の制御、テスト、デモ、資産の権利） |
+| [machines.ja.md](machines.ja.md) | 新しい機械を足す（運動学的な型を持つ建機、CAD モデルの登録、車輪のサスペンション、指令スキーマと駆動モデル、上位の制御、テスト、デモ、資産の権利） |
 | [materials.ja.md](materials.ja.md) | 土砂・砕石の材料を足す（`Material` の項目、T0 への効き方、剛体粒プール、検証、測るべき値） |
 | [terrain_algorithms.ja.md](terrain_algorithms.ja.md) | 地形のアルゴリズムを足す（バックエンドが使う地形の機能、守る約束、T1 / T2 の進め方、差し替えとテスト） |
 | [policies_and_backends.ja.md](policies_and_backends.ja.md) | 上位の制御とバックエンドを足す（Observation だけを入力にする、`RobotBackend` / `SimulationBackend`、契約テスト） |

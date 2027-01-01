@@ -15,8 +15,9 @@
 ## ROS 2（`ros2/`、docs/ros2.ja.md）
 
 - `config.py`、`buffers.py`、`backend.py`: ROS を使いません（SIM domain の確認、最新優先のスロットと lockstep の FIFO、`coaria.core.interfaces.CommandSimBackend` を作る `make_backend`）。ROS なしでホストでテストします。
+- `first_call.py`: `wait_step_answers`。lockstep のクライアントが、最初の step の前に呼びます（docs/ros2.ja.md §6）。
 - `mapping.py`: `coaria.core.machine` <-> `coaria_msgs`（ビルドしたメッセージが要ります）。
-- `bridge.py`: SIM ブリッジのノード。`python3 -m coaria.adapters.ros2.bridge`。`MockMachineBackend` か Genesis（`--backend genesis`。ビューアーなし、既定は CPU（`--device gpu` も可）、10 ms の tick だけ）を動かします。Genesis のモデル: 公開のホイールローダー cad_wl（機械レベルの指令）、または cad_backhoe / cad_backhoe20 / cad_dozer / cad_truck（関節レベルの指令）。`backend.py` の `GENESIS_MODELS` と `SITE_JOINT_MODELS` を参照してください。カメラ、深度画像、LiDAR は opt-in です。モードは `ros2_realtime` と `ros2_lockstep` です。`bridge_status`（診断）を publish します。バックエンドの失敗はログに書いて報告し、黙って捨てません。どのトピックにも真値（Ground Truth）を出しません。
+- `bridge.py`: SIM ブリッジのノード。`python3 -m coaria.adapters.ros2.bridge`。`MockMachineBackend` か Genesis（`--backend genesis`。既定はビューアーなし（`--viewer` で開く）、CPU（`--device gpu` も可）、10 ms の tick だけ）を動かします。Genesis のモデル: 公開のホイールローダー cad_wl（機械レベルの指令）、または cad_backhoe / cad_backhoe20 / cad_dozer / cad_truck（関節レベルの指令）。`backend.py` の `GENESIS_MODELS` と `SITE_JOINT_MODELS` を参照してください。カメラ、深度画像、LiDAR は opt-in です。モードは `ros2_realtime` と `ros2_lockstep` です。`bridge_status`（診断）を publish します。バックエンドの失敗はログに書いて報告し、黙って捨てません。どのトピックにも真値（Ground Truth）を出しません。
 - `scene_bridge.py`、`scene_config.py`（ROS を使わない）: 複数の機械の場面を載せる SIM ブリッジ。`python3 -m coaria.adapters.ros2.scene_bridge --config FILE`。トピックは機械の名前ごと。場面全体は `/sim/step` と `/sim/reset`（docs/ros2.ja.md §20）。`scene_sensors.py`: 機械ごとのカメラ、LiDAR、センサーセット。
 - `tracker.py`: `TrackerNode`。`python3 -m coaria.adapters.ros2.tracker`。目標（`/<machine>/target`、スキーマ `wheel_loader_target/0.1`）-> `coaria.control.TargetTracker` -> `/<machine>/command`。Realtime（トピックか、同じプロセスの上位の制御）か lockstep（ブリッジの `step` サービスを動かす）。
 - `planner.py`: `PlannerNode`。フィードバックから作った Observation で `dig` か `raise_lower` を動かし、目標を publish します。

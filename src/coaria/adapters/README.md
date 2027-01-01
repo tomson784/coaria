@@ -21,7 +21,7 @@ Adapters connect COARIA to third-party frameworks. Core (`coaria.core`, `machine
 - `first_call.py`: `wait_step_answers`, which a lockstep client calls before its first step (docs/ros2.md §6).
 - `mapping.py`: `coaria.core.machine` <-> `coaria_msgs` (needs the built messages).
 - `bridge.py`: SIM bridge node, `python3 -m coaria.adapters.ros2.bridge`. Hosts
-  `MockMachineBackend` or Genesis (`--backend genesis`: no viewer, CPU by default
+  `MockMachineBackend` or Genesis (`--backend genesis`: no viewer by default (`--viewer` opens one), CPU by default
   (`--device gpu` optional), 10 ms tick only). Genesis models: the public wheel loader
   cad_wl (machine-level commands), or cad_backhoe /
   cad_backhoe20 / cad_dozer / cad_truck (joint-level commands); see
