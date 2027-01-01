@@ -131,6 +131,7 @@ $$
 V_\text{total} = A\sum_{i,j}(h_{ij}-b_{ij}) + V_\text{payload} + V_\text{dynamic} + V_\text{outside}
 $$
 
+- 地面の項（`ground_volume`）は、固い土があるときは、ふくらみの分を足します（[algorithms.ja.md](algorithms.ja.md) §1.12）。
 - `payload_volume`: 道具（バケット）に入っている体積。**スカラー 1 つ**で、バケットの中の形は持ちません（形は表示のときに `fill_polygon` で作る、§7）。
 - `dynamic_volume`: 飛んでいる剛体粒が持っている体積（§4）。
 - `outside_volume`: 格子の外へ `_deposit` された体積（黙って消えないようにする）。
@@ -149,7 +150,7 @@ $$
 1. 道具の外形は、凸の多角形 `profile_xz` を幅 $W$ だけ押し出した角柱です（`BucketGeometry`）。profile の各頂点を幅の両端（±W/2）に置いた点（2 × 頂点数、cad_wl は 19 頂点で 38 点）の AABB に入る列を走査します。
 2. 列ごとに、鉛直線と外形の交差区間 $[t_\text{lo}, t_\text{hi}]$ を、多角形の辺ごとの半平面で切って求めます。幅方向の判定は $|y_b| \le W/2$ で、**ロールは小さいと仮定**しています。
 3. `hit = inside_w & (t_hi > t_lo) & (h > t_lo)` の列は、`new_h = max(t_lo, base)` に下げられます。**外形の上端 $t_\text{hi}$ より上にある材料も、その列ごと全部取り除かれます**（外形の下面より上を全部取る）。
-4. 取り除いた体積 $dV = A\sum \text{removed}$。バケット（`drive` / `attitude`）では、まず `_opening_share` で、開口から入った分と外面が押した分（`displaced`）に分けます。外面が押した分は $dV$ から除きます。`cut_sink`（剛体粒プール、§4）があれば、まずその分を差し引きます。
+4. 取り除いた体積 $dV = A\sum \text{removed}$。バケット（`drive` / `attitude`）では、まず `_opening_share` で、開口から入った分と外面が押した分（`displaced`）に分けます。外面が押した分は $dV$ から除きます。満杯（98 % 以上）のバケットでは分けないので、ここで除く分はありません（[algorithms.ja.md](algorithms.ja.md) §1.5）。`cut_sink`（剛体粒プール、§4）があれば、次にその分を差し引きます。
 5. 残りは $\min(dV, \text{capacity} - V_\text{payload})$ を積載に入れ、それでも残る分は `_push_ahead`（§2.5）に回します。外面が押した分（`displaced`）は `_shove` で押し出します。ブレードが主に下向きに、または長さ方向に動いているとき（`_blade_off_axis`）は、残りを `_push_ahead` ではなく `_shove` で置きます（[algorithms.ja.md §1.5](algorithms.ja.md)）。
 6. 積載が容量の 98 % 以上のとき、外面が押し出している間（`displaced`）、その後バケットが 0.05 m/s 未満のまま（`shove_hold`）の間は、足跡の列を `blocked` にし、その列には緩和の流束を流しません（満杯のバケットが占めている場所に土が流れ込み、毎 tick 削られて押し出される循環を防ぐ）。押し出しによる分は、満杯でなければ `shove_blocked` にも入れ、格子全体の `relax()` でも外します。
 
@@ -240,7 +241,7 @@ T0 高さ場は NumPy の配列で、**Genesis の衝突体ではありません
 | 反力を機体に作用 | **する**（`apply_links_external_wrench`） | 運動学的な型: しない（計算して記録だけ）。動力学的な型: **する**（切削の分は動きを妨げる向きだけ。`site_physical.py:tool_reaction`。ダンプトラックは道具がないのでなし） | 運動学的な型: しない（計算して記録だけ）。動力学的な型: 掘削機とローダーに**する**（site と同じ `tool_reaction`） |
 | 剛体粒 | 全材料で既定 最大 60 個（`grain_pool=0` でなし） | `run_site.py` では全材料で既定 最大 60 個（ライブラリの既定の `SiteConfig.grain_pool` は 0）。粒は地面の Plane と道具の代理に当たる（§4） | 全材料で既定 最大 60 個を 2 つの道具で共有（`grain_pool=0` でなし、粒子のときは 0）。道具は非表示の代理（`ToolProxy`）で粒に当たる。動力学的な型のローダーは代理を使わず、中空のバケット自身が当たる |
 
-- **車輪の支持**（`parts/loader_dynamics.py:LoaderBody.support`。`genesis_wl.py:_update_support` が物理の毎 tick に呼ぶ）: 非表示の固定の箱（2.0 × 0.8 × 1.0 m）が 4 個あります（`wl_scene.py:LoaderMember.add_body`）。車輪ごとに前後 ±0.9 m（9 点）× 横 ±0.25 m（3 点）の高さを取り、横方向の最大を取ってから最小二乗の直線を当て、最も高い列が下に収まるまで持ち上げます（傾きは arctan(±0.9) で制限）。その面を箱の上面にし、山がないとき（h_max ≤ base 平均 + 0.03）は箱を (−120 − 3k, 30, −2) へ退避します。接地と摩擦は Genesis が解きます。`HeightfieldTerrain.support_plane` に同じ処理がありますが、genesis_wl は 4 輪まとめた自前の版を使います。
+- **車輪の支持**（`parts/loader_dynamics.py:LoaderBody.support`。`genesis_wl.py:_update_support` が物理の毎 tick に呼ぶ）: 非表示の固定の箱（2.0 × 0.8 × 1.0 m）が 4 個あります（`wl_scene.py:LoaderMember.add_body`）。車輪ごとに前後 ±0.9 m（9 点）× 横 ±0.25 m（3 点）の高さを取り、横方向の最大を取ってから最小二乗の直線を当て、最も高い列が下に収まるまで持ち上げます（傾きは arctan(±0.9) で制限）。その面を箱の上面にし、山がないとき（h_max ≤ `ground_level` + 0.03 m）は箱を (−120 − 3k, 30, −2) へ退避します。接地と摩擦は Genesis が解きます。計算は 4 輪まとめて `parts/wheel_support.py:wheel_support_poses` で行います（[algorithms.ja.md](algorithms.ja.md) §3）。
 - **反力の作用**（`simple`、`genesis_wl.py:_terrain_tick`）: |F| が 250 kN を超えたら全体を同じ比率で縮め、切削の分は刃先に、重さは profile の頂点の平均（面積の重心ではない）に置いて、力とトルクをバケットのリンクに加えます。
 - **共有の地形**（fleet）: 1 つの高さ場を掘削機とローダーで共有し、`_ToolSlot` が道具ごとに payload・フィルタ・blocked と押し出しの状態（sweep_dir・shove_hold・shove_blocked・blade_v）を入れ替えます（ほかの道具の shove_blocked は `other_blocked` として全体の relax が外します）（`parts/tool.py:_ToolSlot.swap_in/swap_out`）。
 
@@ -392,7 +393,7 @@ soil・crushed_stone は剛体の密度を嵩密度 / (1 − porosity) にする
 
 **表示用の石**（`display_stone_diameter` を持つ coarse_rock のときだけ、`wl_visuals.py`、表示だけ。剛体粒プールの有無とは別）
 - 地表の岩 `_terrain_rocks`: 0.2 m 格子にジッタを付けた候補点のうち、h − base 平均 > 0.06 m の点に 12 頂点の岩を置きます。描き直しは 0.2 s に 1 回まで。山の形に追従するだけで、掘っても岩が「取れる」わけではありません。
-- 積載の岩 `_draw_payload`: 積荷の山の上面のうち、壁に接しない自由な面に最大 300 個（自由な面 1 m² あたり 30 個まで）。山は積載の断面（`HeightfieldTerrain.fill_polygon`。重力に垂直な自由表面を二分法で求め、あふれる分は三角形の盛り上がり）から作ります。積荷自体は、この山のメッシュ（`parts/scene_draw.py:payload_heap`、`scene_assets.heap_mesh`）を 0.96 倍に縮めた表示です。
+- 積載の岩 `_draw_payload`: 積荷の山の上面のうち、壁に接しない自由な面に最大 300 個（自由な面 1 m² あたり 30 個まで）。山は積載の断面（`HeightfieldTerrain.fill_polygon`。重力に垂直な自由表面を二分法で求め、あふれる分は丸い山）から作ります。積荷自体は、この山のメッシュ（`parts/scene_draw.py:payload_heap`、`scene_assets.heap_mesh`）を 0.96 倍に縮めた表示です。
 - 剛体粒（GrainPool）は Genesis のエンティティとしてそのまま描かれます。soil・crushed_stone には表示用の石がないので、土塊・砕石の剛体粒は着地して高さ場に戻ると、なめらかな面の中に急に消えて見えます。crushed_stone の 6〜10 cm の粒は、実際の C-40 の骨材より大きい代表の粒です。
 
 **更新の頻度**: genesis_wl は revision が変わり、かつカメラの tick（camera_hz 20）のとき（viewer やカメラがないときは terrain_hz）。site は camera_hz のとき。非同期描画では高さを SHM で送り、revision が変わったときだけ送ります（`genesis_wl._snapshot`）。

@@ -26,7 +26,7 @@ Recommended reading order for each goal.
 - **Run the demos**: Quick start in [../README.md](../README.md#quick-start) → §2 (environment and installation), §4 (scenarios and scripts), §5 (cameras and rendering) and §9 (output files and how to read them) of [manual.md](manual.md) → [demo_videos.md](demo_videos.md) → [terrain_materials.md](terrain_materials.md)
 - **Decide between the kinematic variant and the dynamic variant**: [dynamics_scope.md](dynamics_scope.md) → [contacts.md](contacts.md)
 - **Extend the terrain or backends**: [architecture.md](architecture.md) → [interface_contract.md](interface_contract.md) → [algorithms.md](algorithms.md) → [extending/README.md](extending/README.md)
-- **Connect over ROS 2**: [interface_contract.md](interface_contract.md) → [machine_io.md](machine_io.md) → [ros2.md](ros2.md) (start with its quick start, then read §1–§3; §12 and later are per-feature descriptions and measurement records; §19 drives a machine with standard-message topics)
+- **Connect over ROS 2**: [interface_contract.md](interface_contract.md) → [machine_io.md](machine_io.md) → [ros2.md](ros2.md) (start with its quick start, then read §1–§3; §12 and later are per-feature descriptions; §19 drives a machine with standard-message topics)
 - **Bring in your own machine**: [extending/tutorial_own_machine.md](extending/tutorial_own_machine.md) (machine packages with the samples in `examples/machine_package`) → [extending/machine_package_format.md](extending/machine_package_format.md)
 - **Write the control I/O for your own machine**: [interface_contract.md](interface_contract.md) → [extending/control_io.md](extending/control_io.md) → §16 of [ros2.md](ros2.md) → [machine_io.md](machine_io.md)
 
@@ -81,6 +81,7 @@ Recommended reading order for each goal.
 |---|---|
 | [realtime_performance.md](realtime_performance.md) | Approach to real-time performance: criteria, how to measure, rendering modes, settings by use (no numbers) |
 | [rtf_matrix.md](rtf_matrix.md) | RTF list per combination of conditions (camera, resolution, sync / async, rendering quality, scene) and methods (motion model, pool, soil type, cell, MPM, backend, numba), and the current values of the ROS 2 bridge (§9) |
+| [ros2_measurements.md](ros2_measurements.md) | Measurement records of the latency and RTF of the ROS 2 bridge (conditions, commands, tables). Same section numbers as ros2.md |
 | [demo_videos.md](demo_videos.md) | Recording plan for the demo videos (manifest). What to record and when to re-record (videos are not tracked in git) |
 | [bench/](bench/) | Raw benchmark tables (CSV). The measurement approach is in [../benchmarks/README.md](../benchmarks/README.md) |
 | [media/gallery/README.md](media/gallery/README.md) | The GIFs used by the gallery |

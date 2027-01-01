@@ -2,7 +2,7 @@
 
 [English](granular_entities.md) | 日本語
 
-- 状態: **実験**（opt-in）。既定は T0 の高さ場のまま変わりません。計測は §4 にあります。
+- 状態: **実験**（opt-in）。既定は T0 の高さ場と剛体粒プールです。計測は §4 にあります。
 - 材料のパラメータ（Sand の E・ν・摩擦角、液体の粘性など）は**校正していません**。実機や実験と照合した値ではありません。
 - Genesis には SPH（`SPH.Liquid`）と FEM（`FEM.Elastic`）のソルバーもありますが、COARIA では使いません。
 - `cad_wl` で T0 と MPM を確かめました（§4、§4.1）。PBD は cad_wl では計測していません（デモでは記録・表示しません。コードの経路は残しています）。
@@ -46,7 +46,7 @@
 
 | 版 | フラグ | 何を表すか | 装置 | 位置づけ |
 |---|---|---|---|---|
-| T0 | `--granular t0`（既定） | 今までと同じ高さ場 | CPU / GPU | 既定 |
+| T0 | `--granular t0`（既定） | 高さ場と剛体粒プール（粒なしは `--grains 0`） | CPU / GPU | 既定 |
 | MPM | `--granular mpm` | 掘削のまわりの局所の土（Drucker-Prager の砂、`MPM.Sand`、未校正） | GPU のみ | 主な実験 |
 | PBD | `--granular pbd` | **液体として振る舞う材料**（泥水・スラリーの見た目と挙動、`PBD.Liquid`）。土ではない | GPU のみ | 比較用（デモには出さない。コードの経路だけ） |
 
@@ -58,7 +58,7 @@
 
 ```bash
 # 比較の基準: 同じ小さな山を T0 で（CPU）
-PYTHONPATH=src python scripts/run_dig.py --granular-scene small_pile --device cpu
+PYTHONPATH=src python scripts/run_dig.py --granular-scene small_pile --grains 0 --device cpu
 
 # MPM（GPU 必須）。小さな山の全体が粒子になる
 LD_LIBRARY_PATH=/usr/lib/wsl/lib PYTHONPATH=src python scripts/run_dig.py \
@@ -242,7 +242,7 @@ Genesis の粒子のソルバーだけを確かめる小さな計測（probe）�
 ```bash
 # 比較の基準: 同じ場面を T0 で
 PYTHONPATH=src python scripts/run_site.py --machine cad_dozer --motion kinematic --granular-scene small_windrow \
-    --cameras side,closeup
+    --grains 0 --cameras side,closeup
 # MPM（GPU 必須）
 LD_LIBRARY_PATH=/usr/lib/wsl/lib PYTHONPATH=src python scripts/run_site.py --machine cad_dozer --motion kinematic \
     --granular mpm --granular-scene small_windrow --device gpu --cameras side,closeup
@@ -253,7 +253,7 @@ LD_LIBRARY_PATH=/usr/lib/wsl/lib PYTHONPATH=src python scripts/run_site.py --mac
 
 ### 6.2 同じカメラでの比較（T0 と MPM）
 
-**各 1 回**（ばらつきは未計測）、ROS なし。表のすべての行と図 4〜9 は同じ一組の実行で、値は CSV のとおりです。MPM の行のバックホウと cad_dozer は、バックホウの衝突の板・cad_dozer の排土板の代わりの形が今の形になる前の実行です（バックホウの今の板での中身は行の中、cad_dozer の今の代理は §6.1）。genesis-world 1.5.0。物理 100 Hz、制御 20 Hz。カメラは **side と closeup の 2 台、640×360、20 Hz、同期の描画**（「カメラなし」の行だけ描画なし）。MPM は psize 0.05、格子密度 10、substeps 5。RTF は実行全体の sim 時間 / 壁時計。GPU メモリは `nvidia-smi` の 1 秒ごとの最大で、ほかのプロセスの分（基準 1247 MB）を含みます。T0 の行は粒子モードではないので `scene.step()` を呼ばず、物理は 0 です。
+**各 1 回**（ばらつきは未計測）、ROS なし。表のすべての行と図 4〜9 は同じ一組の実行で、値は CSV のとおりです。MPM の行のバックホウと cad_dozer は、バックホウの衝突の板・cad_dozer の排土板の代わりの形が今の形になる前の実行です（バックホウの今の板での中身は行の中、cad_dozer の今の代理は §6.1）。genesis-world 1.5.0。物理 100 Hz、制御 20 Hz。カメラは **side と closeup の 2 台、640×360、20 Hz、同期の描画**（「カメラなし」の行だけ描画なし）。MPM は psize 0.05、格子密度 10、substeps 5。RTF は実行全体の sim 時間 / 壁時計。GPU メモリは `nvidia-smi` の 1 秒ごとの最大で、ほかのプロセスの分（基準 1247 MB）を含みます。T0 の行は剛体粒プールなし（`--grains 0`）で、粒子モードでもないので `scene.step()` を呼ばず、物理は 0 です。
 
 表は [docs/bench/site_granular_compare.csv](bench/site_granular_compare.csv)、図は `scripts/docs_figures/site_granular.py` が作ります（`csv` で表、引数なしで図。Genesis は import しない）。動画は `outputs/videos/site_granular/<機種>/<機種>_<版>/`（`site_grid.mp4`、`site_side.mp4`、`site_closeup.mp4`。コミットしない）。
 
@@ -320,7 +320,7 @@ LD_LIBRARY_PATH=/usr/lib/wsl/lib PYTHONPATH=src python scripts/run_site.py --mac
 ```bash
 CAM="--cameras side,closeup --res 640x360 --camera-hz 20 --render sync"
 OUT=outputs/videos/site_granular/<機種>
-run_site.py --machine <機種> --motion kinematic --granular-scene <場面> --device cpu $CAM --out $OUT --tag t0_cpu     # T0（GPU は --device gpu --tag t0_gpu）
+run_site.py --machine <機種> --motion kinematic --granular-scene <場面> --grains 0 --device cpu $CAM --out $OUT --tag t0_cpu     # T0（GPU は --device gpu --tag t0_gpu）
 run_site.py --machine <機種> --motion kinematic --granular mpm --granular-scene <場面> --device gpu $CAM --out $OUT --tag mpm
 run_site.py --machine <機種> --motion kinematic --granular mpm --granular-scene <場面> --device gpu --out $OUT --tag mpm_nocam
 scripts/docs_figures/site_granular.py csv && scripts/docs_figures/site_granular.py
@@ -437,8 +437,8 @@ fleet（`run_fleet.py --models cad --motion kinematic`、バックホウ 2 サ�
 
 ### 8.1 何が変わるか
 
-- `psize` は T0 の升（0.1 m）の整数分の 1 だけでなく、**整数倍（0.2・0.3 m）**も使えます。0.15・0.25 のような半端な値は起動時のエラーです（`lattice_ratio`）。
-- 粒子 1 個が k×k 升（k = psize / 0.1）を覆います。T0 → 粒子は k×k のブロック（格子に揃えたもの）ごとに floor(V / psize³) 個を置き、粒子 → T0 は粒子が覆う升に面積の重なりで分けて積みます（1 升に 0.8〜2.7 m の柱が立たない）。
+- `psize` は T0 の升（0.1 m）の整数分の 1 だけでなく、**整数倍（0.2・0.3 m）**も使えます。fleet の升の既定は 0.2 m なので、psize 0.3 には `--cell 0.1` が要ります。0.15・0.25 のような半端な値は起動時のエラーです（`lattice_ratio`）。
+- 粒子 1 個が k×k 升（k = psize / 升の大きさ）を覆います。T0 → 粒子は k×k のブロック（格子に揃えたもの）ごとに floor(V / psize³) 個を置き、粒子 → T0 は粒子が覆う升に面積の重なりで分けて積みます（1 升に 0.8〜2.7 m の柱が立たない）。
 - 1 tick に削る量が粒子 1 個（0.2 m で 0.008 m³）に届かないことがあります。その端数は削った升に戻し、次の tick にまた削ります。前へ押し出して失うことはなく、台帳は毎 tick 正確です。テレメトリの削った量と切削の力は、戻した分を引いた正味の値です。
 - 自動の値（psize 0.1 以下では今までと同じ）:
 
@@ -481,7 +481,7 @@ fleet（`run_fleet.py --models cad --motion kinematic`、既定の 6 サイク�
 | psize 0.2 | 2.5 / 5 | 968 | 3.98 m³ | 8.464 m³ | 0.15 mm | 0.26 |
 | psize 0.3 | 1.67 / 5 | 286 | 3.97 m³ | 8.463 m³ | 0.065 mm | 0.26 |
 
-- fleet の表の行は、ローダーのバケットの衝突の板が今の形になる前の実行です。この節の実行はどれも、地面の斜面のならし方の既定（`--relaxation`）が `isotropic` になる前のものです。
+- fleet の表の行は、ローダーのバケットの衝突の板が今の形になる前の実行です。地形の升の大きさは記録にありません。この節の実行はどれも、地面の斜面のならし方の既定（`--relaxation`）が `isotropic` になる前のものです。
 - 台帳の誤差はすべて 0 件（最大相対誤差 1.3e-15）。代理物体の追従誤差は 0.15 mm 以下、`proxy_jumps` は空。GPU メモリ 2.1〜2.2 GB（report.json の `gpu_mem_mb`。nvidia-smi の 1 秒ごとの最大は 2.4〜2.5 GB）。
 - 単体（cad_wl、上の表で 170・49 個、下の注で 169・49 個）では粒子の数が上限より少なくスロットを使い回しません。fleet では使い回します（作った粒子 968・286 個、上限 512・152 個）。
 - 大きな粒子では粒子の数が 1/70〜1/230 になりますが、fleet の RTF は変わりません（時間の大部分は描画と機械・トラックの剛体）。

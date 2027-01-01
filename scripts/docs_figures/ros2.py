@@ -1,4 +1,4 @@
-"""Figures for docs/ros2.md and docs/interface_contract.md.
+"""Figures for docs/ros2.md, docs/ros2_measurements.md and docs/interface_contract.md.
 
 Run from the repository root (host .venv, CPU only, no ROS, no Genesis):
 

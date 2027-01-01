@@ -601,7 +601,7 @@
 | 10 | **0.50**<br><sub>p99 107 ms・超過 100%</sub> | ×0.51 | 97.7 |
 
 - 10 では MPM の step（`granular_ms`）がほぼ 2 倍になり、RTF も約半分になりました。
-- **3 は 5 より遅い値でした**（粒子 53.4 ms と 49.5 ms）。1 回ずつで、掃引も違います。理由は確かめていません（未確認）。
+- **3 は 5 より遅い値でした**（粒子 53.4 ms と 49.5 ms）。1 回ずつで、掃引も違います。格子 10 では、3 を指定しても 5 に上げて計算します（[granular_entities.ja.md](granular_entities.ja.md) §6.2）。同じ設定の 2 回の差とみられますが、この実行で使った値は記録になく、確かめていません。
 
 **fleet の MPM**（任意。`run_fleet.py --models cad --motion kinematic --device gpu`、セル 0.2、運動学的な型。MPM ではプールが 0 になるので、比べる行も `--grains 0`）:
 
@@ -832,7 +832,7 @@ NumPy の行は、5 つの環境変数 `COARIA_TERRAIN_KERNEL`、`COARIA_WHEEL_S
 - numba で物理の時間が減るのが、どのカーネルによるか（§4.8）。
 - カメラ付きで繰り返しの幅が大きい理由と、開始時の GPU メモリと `render_ms` の 2 つの値の関係（§5）。
 - fleet の 2 台が 1 台より速く、描画の時間も短い理由（§4.1 (d)）。
-- `cad_backhoe` の MPM のサブステップ 3 が既定の 5 より遅い理由（§4.6）。
+- `cad_backhoe` の MPM でサブステップ 3 を指定した実行が、実際には 5 で計算されていたか（§4.6）。
 - `cad_wl` の MPM で運動学的な型が動力学的な型より速い内訳、動力学的な型の `run_site.py` の建機と fleet で MPM の step がどの時間の列に入るか（§4.6）。
 - fleet の上限で物理の時間が上限に比例するより大きく増える理由（§4.4）。
 - `async-drop --realtime` でワーカーの 1 フレームが `--realtime` なしより長い理由（§4.2）。
@@ -936,11 +936,11 @@ python scripts/rtf_sweep.py collect --priority optional --out-root OUT2 --csv OU
 
 ## 9. ROS 2 ブリッジ
 
-[ros2.ja.md](ros2.ja.md) が ROS 2 ブリッジ（SIM）について今の値としている値を、1 か所にまとめたものです。上の掃引の値ではありません。同じ PC（§2.1）の Docker の中で、`scripts/bench_ros2_genesis_rtf.py` と `scripts/bench_ros2_bridge.py` を使って別に測りました（多くは各条件 3 回、Fast DDS、物理は CPU）。条件・コマンド・生データは各行の ros2.ja.md の節にあります。**Bridge による低下** = 1 − lockstep の RTF / 同じ組の direct の RTF（目標は 10% 以下）。
+[ros2_measurements.ja.md](ros2_measurements.ja.md) の計測の記録から、ROS 2 ブリッジ（SIM）の今の値を、1 か所にまとめたものです。上の掃引の値ではありません。同じ PC（§2.1）の Docker の中で、`scripts/bench_ros2_genesis_rtf.py` と `scripts/bench_ros2_bridge.py` を使って別に測りました（多くは各条件 3 回、Fast DDS、物理は CPU）。条件・コマンド・生データは各行に書いた節にあります（節の番号は [ros2.ja.md](ros2.ja.md) と同じ）。**Bridge による低下** = 1 − lockstep の RTF / 同じ組の direct の RTF（目標は 10% 以下）。
 
 ### 9.1 lockstep での Bridge による低下
 
-| 機械と条件 | ブリッジ | 指令 100 Hz | 指令 50 Hz | ros2.ja.md の詳細 |
+| 機械と条件 | ブリッジ | 指令 100 Hz | 指令 50 Hz | ros2_measurements.ja.md の詳細 |
 |---|---|---|---|---|
 | `cad_wl`、センサーなし、剛体粒プール（既定） | rclpy（既定） | 19.7% | 10.9% | §15.7（S0） |
 | `cad_wl`、センサーなし、高さ場だけ（`--grains 0`） | rclpy | 22.0〜23.6% | 12.2〜13.5% | §12.10.1、§15.7（R0） |
@@ -950,15 +950,15 @@ python scripts/rtf_sweep.py collect --priority optional --out-root OUT2 --csv OU
 | `cad_backhoe` / `cad_dozer`、動力学的な型、センサーなし | rclpy | — | **9%** / 12% | §16.7 |
 | `cad_backhoe` / `cad_dozer`、運動学的な型、センサーなし | C++ 前段＋C++ のクライアント | — | 22〜24% / 31〜33% | §13.7 |
 
-- 10% 以下の目標を満たすのは、`cad_wl` の C++ 前段と動力学的な `cad_backhoe` だけです（`cad_wl` の 100 Hz は 1 回が 10.0%。ros2.ja.md §12.10.1）。既定の rclpy のブリッジは満たしません。`cad_wl` の行は、1 回のセッションでの各 3 回です。
-- ブリッジの費用は、機械によらず `step` の呼び出し 1 回あたり約 0.44〜0.63 ms です（ros2.ja.md §16.7.2）。運動学的な型の `cad_backhoe`・`cad_dozer`・`cad_truck` は 1 刻みが軽いので、この固定の費用の割合が大きくなります。`step` 1 回の刻みの数を増やすと 1 刻みあたりの費用は下がりますが、指令の周期は連携先（実機側）と決めるもので、速さのためには変えません（ros2.ja.md §16.7.2）。
-- lockstep でのセンサーの分（同じ機械のそのセンサーなしとの比）: LiDAR generic16 は、運動学的な型の `cad_backhoe` で −20〜−21%、動力学的な `cad_backhoe` で −8〜−9%。`--lidar-objects all` はさらに −27〜−30%（運動学的な型の `cad_backhoe`）（ros2.ja.md §17.6）。depth は運動学的な型の `cad_backhoe` で −24%（ros2.ja.md §18.5）。
+- 10% 以下の目標を満たすのは、`cad_wl` の C++ 前段と動力学的な `cad_backhoe` だけです（`cad_wl` の 100 Hz は 1 回が 10.0%。ros2_measurements.ja.md §12.10.1）。既定の rclpy のブリッジは満たしません。`cad_wl` の行は、1 回のセッションでの各 3 回です。
+- ブリッジの費用は、機械によらず `step` の呼び出し 1 回あたり約 0.44〜0.63 ms です（ros2_measurements.ja.md §16.7.2）。運動学的な型の `cad_backhoe`・`cad_dozer`・`cad_truck` は 1 刻みが軽いので、この固定の費用の割合が大きくなります。`step` 1 回の刻みの数を増やすと 1 刻みあたりの費用は下がりますが、指令の周期は連携先（実機側）と決めるもので、速さのためには変えません（ros2.ja.md §16.7.2）。
+- lockstep でのセンサーの分（同じ機械のそのセンサーなしとの比）: LiDAR generic16 は、運動学的な型の `cad_backhoe` で −20〜−21%、動力学的な `cad_backhoe` で −8〜−9%（ros2_measurements.ja.md §17.6）。depth は運動学的な型の `cad_backhoe` で −24%（ros2_measurements.ja.md §18.5）。
 
 ### 9.2 realtime（RTF 1 で進める）
 
-- ros2.ja.md §12.6・§15.7・§16.7 の realtime の実行（センサーあり・なしの `cad_wl`、`cad_backhoe`・`cad_dozer`・`cad_truck` の運動学的・動力学的）では、RTF 1.000 を保ちました。見るべきは超過です（下）。
-- カメラ付きの `cad_backhoe`・`cad_dozer`・`cad_truck`: realtime の既定の `split` では、depth なしでは超過はほぼなくなり（1 回あたり 0〜1 回）、depth ありでは刻みの 0.03〜2.9% です（運動学的 / 動力学的の `cad_backhoe`）。`--render-mode deferred` では刻みの約 2〜10%、depth ありで約 19% です（ros2.ja.md §16.7、§16.7.2、§16.7.3、§16.7.4、§18.5）。
-- 指令から、それを受け付けた feedback までの遅れ: single の executor で、`cad_backhoe`・`cad_dozer`・`cad_truck`・`cad_wl` の p99 は 15 ms 以下（物理の 10 ms の刻み 1 回分の待ちを含む）。「P99 5 ms 以内」の暫定目標は満たしていません（ros2.ja.md §12.5、§16.7）。
+- ros2_measurements.ja.md §12.6・§15.7・§16.7 の realtime の実行（センサーあり・なしの `cad_wl`、`cad_backhoe`・`cad_dozer`・`cad_truck` の運動学的・動力学的）では、RTF 1.000 を保ちました。見るべきは超過です（下）。
+- カメラ付きの `cad_backhoe`・`cad_dozer`・`cad_truck`: realtime の既定の `split` では、depth なしでは超過はほぼなくなり（1 回あたり 0〜1 回）、depth ありでは刻みの 0.03〜2.9% です（運動学的 / 動力学的の `cad_backhoe`）。`--render-mode deferred` では刻みの約 2〜10%、depth ありで約 19% です（ros2_measurements.ja.md §16.7、§16.7.2、§16.7.3、§16.7.4、§18.5）。
+- 指令から、それを受け付けた feedback までの遅れ: single の executor で、`cad_backhoe`・`cad_dozer`・`cad_truck`・`cad_wl` の p99 は 15 ms 以下（物理の 10 ms の刻み 1 回分の待ちを含む）。「P99 5 ms 以内」の暫定目標は満たしていません（ros2_measurements.ja.md §12.5、§16.7）。
 
 ### 9.3 勧める設定
 
@@ -973,4 +973,4 @@ python scripts/rtf_sweep.py collect --priority optional --out-root OUT2 --csv OU
 
 ### 9.4 計測していないもの
 
-- CycloneDDS（`cad_wl` の遅れと realtime の計測を除く。ros2.ja.md §12.5、§12.6）、ネイティブ Linux、センサー付き・realtime での C++ 前段、tracker を通した lockstep の RTF、カメラ 2 台（ros2.ja.md §12.7、§13.5、§15.7、§18.6）。
+- CycloneDDS（`cad_wl` の遅れと realtime の計測を除く。ros2_measurements.ja.md §12.5、§12.6）、ネイティブ Linux、センサー付き・realtime での C++ 前段、tracker を通した lockstep の RTF、カメラ 2 台（ros2.ja.md §12.7、§13.5、§18.6、ros2_measurements.ja.md §15.7）。

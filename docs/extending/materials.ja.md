@@ -35,9 +35,11 @@
 | `fill_resistance` | N/m³ | バケットに入っている量あたりの抵抗 | — |
 | `color` | RGB 0〜1 | 表示の色 | (0.55, 0.42, 0.3) |
 | `display_stone_diameter` | m | (最小, 最大)。地表と積荷の**表示用の石**（剛体プールとは無関係） | `None` |
-| `porosity` | — | 堆積の間隙率（coarse_rock の剛体の岩 1 個のかさ体積の換算） | 0.4 |
+| `porosity` | — | 堆積の間隙率。値の範囲を確かめるだけで、動きには効かない。剛体粒の体積は `grain` の `porosity`（4章）で決まる | 0.4 |
 | `grain` | — | 剛体粒プールの `GrainSpec`（4章）。`None` ならプールなし（T0 だけ） | `None` |
 | `firm` | — | `FirmSoil`。掘る前の土（`swell`、`angle_deg`、`cohesion`。[algorithms.ja.md](../algorithms.ja.md) §1.12）。`None` なら山はいつもゆるい土。`soil` だけにある | `None` |
+| `strength` | — | `SoilStrength`。掘削の抵抗 `wedge` と、傾けた荷台の積荷に使う摩擦角と粘着力（3章）。`None` なら安息角から決める | `None` |
+| `grip` | — | `GripValues`。`--ground-grip soil` で使う、タイヤと履帯の摩擦（3章）。`None` なら、この材料ではオプションを拒否する | `None` |
 
 いまある材料:
 
@@ -101,7 +103,7 @@ T0 地形は、高さ場を体積の台帳にします。台帳の単位はか�
 | `strength` | 掘削の抵抗 `wedge`、傾けた荷台の積荷の滑り（`terrain/bed_flow.py`） | 抵抗の大きさ、荷が滑り始める傾きと速さ。`None` なら安息角から決める |
 | `firm` | 固い土の山（`--pile-soil firm`）と地面（`--dig-area`） | 掘ったときのふくらみ、面の最大の角度、抵抗 `wedge` の粘着力 |
 | `grip` | `--ground-grip soil`（`terrain/grip.py`） | 固い地面とゆるい土での、タイヤと履帯の摩擦（`GripValues`）。`None` なら、この材料ではオプションを拒否する |
-| `grain`、`porosity` | `backends/parts/grain_pool.py` の `GrainPool`（4章） | 剛体粒プールを作るかどうか、粒の形・大きさ・密度・摩擦・粘着、粒 1 個の体積 |
+| `grain` | `backends/parts/grain_pool.py` の `GrainPool`（4章） | 剛体粒プールを作るかどうか、粒の形・大きさ・密度・摩擦・粘着、粒 1 個の体積 |
 
 - 受働土圧は、安息角を内部摩擦角の代わりに使っています。モデル `simple` に粘着力は入っていません。モデル `wedge` は `strength` の摩擦角と粘着力を使い、固い土では `firm` の粘着力を使います。剛体粒どうしの結合は、これとは別です（4章）。
 - 反力はバックエンドで上限をかけます（`GenesisWLConfig.max_terrain_force`、既定 250 kN、仮）。
@@ -198,7 +200,7 @@ PYTHONPATH=src python scripts/run_dig.py --machine cad_wl --material gravel_20_4
 | ほぐした状態のかさ密度 | 容器に入れて量る（骨材の単位容積質量の試験の方法など） | `density` |
 | 安息角 | ストックパイルの斜面を測る、漏斗から落として山を作る | `repose_angle_deg` |
 | 粒度 | ふるい分け | `grain.diameter`、`display_stone_diameter`（表示用の石） |
-| 間隙率 | 固体の密度とかさ密度から | `porosity` |
+| 間隙率 | 固体の密度とかさ密度から | `grain.porosity` |
 | 1回の積込み量 | トラックスケール、ホイールローダーの荷重計 | バケットの容量・山盛りの結果を比べる |
 | 掘削の抵抗 | 実機のシリンダ圧と、刃の位置・深さのログ（P8） | `cut_resistance`、`fill_resistance` |
 | 含水比 | 乾燥前後の質量 | いまのモデルには入らない。記録だけする |

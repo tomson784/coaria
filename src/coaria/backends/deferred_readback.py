@@ -21,7 +21,8 @@ the renderer kept from the draw (`Renderer._latest_znear` / `_latest_zfar`, set 
 the colour and depth blits and the depth `glReadPixels` now, the colour `glReadPixels` at the
 `collect_all` (the colour already resolved into the same single-sample framebuffer, nothing draws
 into it in between: the camera is never drawn again before its image was collected). On WSL2 the
-two reads of one 640x360 camera took about 5-6 ms on one paced step (docs/ros2.md §16.7.4).
+two reads of one 640x360 camera took about 5-6 ms on one paced step (docs/ros2_measurements.md
+§16.7.4).
 
 Depends on Genesis 1.5.0 internals: `Renderer._read_main_framebuffer(scene, flags)` (the scene
 is only read for depth), `Renderer.render`, `Camera._rasterizer` with `_offscreen`,

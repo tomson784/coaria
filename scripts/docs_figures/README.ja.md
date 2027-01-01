@@ -27,7 +27,7 @@ env -u PYTHONPATH PYTHONPATH=src python scripts/docs_figures/<スクリプト>.p
 | スクリプト | 作る図（出力先） | 種類 | 実行時間 |
 |---|---|---|---|
 | `algorithms.py` | `docs/images/algorithms/*.png`、`camera_model_variants.jpg`（algorithms.md） | CPU（Genesis を読み込まない） | 約 7 s |
-| `ros2.py` | `docs/images/ros2/*.png`（ros2.md）、`docs/images/interface/*.png`（interface_contract.md） | CPU。`capture` だけ Docker（Mock） | 約 2.5 s（`capture` なし） |
+| `ros2.py` | `docs/images/ros2/*.png`（ros2.md、ros2_measurements.md）、`docs/images/interface/*.png`（interface_contract.md） | CPU。`capture` だけ Docker（Mock） | 約 2.5 s（`capture` なし） |
 | `architecture.py` | `docs/images/architecture/*.png`（architecture.md） | CPU | 約 0.8 s |
 | `demo_motion.py` | `docs/images/demo_motion/` の `dig_phases_mock.png`、`truck_loading_path.png`、`backhoe_phases.png`、`dozer_push.png`（demo_motion.md） | CPU（運動学の計算だけ。Genesis のシーンを作らない） | 約 16 s |
 | `extending.py` | `docs/images/extending/` の `materials_effect.png`、`terrain_calls_hooks.png`、`two_layer_commands.png`（extending/） | CPU | 約 2.6 s |

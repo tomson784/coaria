@@ -232,4 +232,4 @@ RTF per rendering quality in the current scenes is in [rtf_matrix.md](rtf_matrix
 - The breakdown of CPU/GPU usage during parallel runs is not measured.
 - Why one step becomes longer with `--realtime` (whether it is a clock drop) is not verified.
 - The effect of asynchronous readback (PBO etc.) is not verified.
-- Performance over ROS 2: the current values are summarized in [rtf_matrix.md](rtf_matrix.md) §9, with the details in [ros2.md](ros2.md).
+- Performance over ROS 2: the current values are summarized in [rtf_matrix.md](rtf_matrix.md) §9, with the details in [ros2_measurements.md](ros2_measurements.md).

@@ -33,7 +33,7 @@ The document that explains, with screenshots, how soil, crushed stone and rock a
 
 Location: `src/coaria/terrain/heightfield.py` (NumPy. The inner loops of relaxation, the column cut of cutting, capacity and `fill_polygon` also run as numba kernels; they use the same operation order as NumPy, so heights and volumes match bit for bit. `COARIA_TERRAIN_KERNEL=numpy` selects NumPy).
 
-T0 is a model for "the task can be completed". It represents scooping, carrying and dumping while conserving volume exactly. It does not handle internal soil stress or particle contacts. T1 (local particles) exists only as the rigid grain pool (§2); T2 (local MPM) is not implemented.
+T0 is a model for "the task can be completed". It represents scooping, carrying and dumping while conserving volume exactly. It does not handle internal soil stress or particle contacts. T1 (local particles) exists only as the rigid grain pool (§2); T2 (local MPM) is an experimental opt-in ([granular_entities.md](granular_entities.md)).
 
 - Sources: the structure that uses the height field as the soil ledger and turns only the soil that a tool moves into dynamic soil (the grains of §2, the particle mode of [granular_entities.md](granular_entities.md)) is based on AGX Terrain [1][2] and OPERA's OperaSim-PhysX [3][5][6]. The COARIA height field is 2D only, and it does not have the voxels, compaction, active-zone failure wedge or aggregate-body reaction force of [1] (§12). The cutting in §1.3 is a simplification based on [1][2]. The ledger equation and the capacity, pushing and spill of §1.4 to §1.7 are COARIA's own approximations. The list of references is in [references.md](references.md).
 
@@ -47,7 +47,7 @@ $$
 
 | Term | Meaning |
 |---|---|
-| $A\sum(h-b)$ | Material on the ground (`ground_volume`) |
+| $A\sum(h-b)$ | Material on the ground (`ground_volume`). With firm soil, its swell is added (§1.12) |
 | $V_\text{payload}$ | Load in the tool (scalar, `payload_volume`) |
 | $V_\text{dynamic}$ | Amount held by the particle layer (rigid grains) (`dynamic_volume`) |
 | $V_\text{outside}$ | Amount placed outside the grid (`outside_volume`; not silently deleted) |
@@ -94,7 +94,7 @@ $$
 \Delta V_\text{cut} = A \sum_\text{hits} (h - h')
 $$
 
-4. The cut amount is distributed in this order: `cut_sink` (rocks) → free space in the load → pushing (§1.6).
+4. For a bucket, the part that the outer faces pushed is taken out of the cut amount first (§1.5; not when the bucket is full). The rest is distributed in this order: `cut_sink` (rocks) → free space in the load → pushing (§1.6).
 
 $$
 V_\text{take} = \min\!\big(\Delta V_\text{cut},\ \max(C - V_\text{payload}, 0)\big)
@@ -146,7 +146,7 @@ Figure: the capacity of the cad_wl bucket computed with `bucket_capacity` while 
 
 **Which face the material entered through (`_opening_share`)**: for buckets (`drive` and `attitude`), the volume of a cut column is split into "the part that entered through the opening" and "the part pushed by an outer face (bottom, back, top plate, side plates)". Only the former enters the bucket (goes to `cut_sink` and the load). The latter is pushed out by `_shove` as `StepReport.displaced` (included in `pushed`). It is placed ahead of and beside the frontmost point of the bucket in the horizontal direction of motion (`sweep_dir` when slow). When the bucket moves mainly vertically (horizontal component less than 0.3 of the speed), it is placed around the bucket. The shape uses the same angle-of-repose water-filling computation as `_push_ahead`. The surplus when the bucket is full is placed in front of the cutting edge (`_push_ahead`). If the pushed part were also placed in front of the cutting edge, a wheel loader pulling backward would place it on its own track and take it in again on the next forward run.
 
-A full bucket takes nothing in, so no split is made (all cut material goes to `_push_ahead`). Whether the bucket is full is judged against the larger of the capacity in the current pose and the capacity of the full outline (`struck_capacity`). This keeps a bucket with only a few liters left in the tilted pose after dumping from being treated as full. If a full bucket were split, the outer-face part would spread sideways while the wheel loader of the dynamic motion model stops in the pile and sways sideways; the approach path of the next dig would become higher and the load would decrease.
+A full bucket takes nothing in, so no split is made (everything that goes neither to the rigid grain pool nor into the remaining room goes to `_push_ahead`). Whether the bucket is full is judged against the larger of the capacity in the current pose and the capacity of the full outline (`struck_capacity`). This keeps a bucket with only a few liters left in the tilted pose after dumping from being treated as full. If a full bucket were split, the outer-face part would spread sideways while the wheel loader of the dynamic motion model stops in the pile and sways sideways; the approach path of the next dig would become higher and the load would decrease.
 
 - Part inside the outline: the material is at rest, so seen from the bucket it moves at $-v$. A ray is cast from the midpoint of that part in the $+v$ direction (bucket frame); the first face through which it leaves the outline is the face through which the material entered (each edge of the outline, and the side plates at width $\pm W/2$).
 - Part above the outline (because T0 takes whole columns): it rests on the face that closes that column from above. If that face is the opening, it falls inside; if it is the top plate or the back, it is pushed out.
@@ -161,7 +161,7 @@ A full bucket takes nothing in, so no split is made (all cut material goes to `_
 
 In [1][2], the soil of the failure wedge in front of a full tool becomes particles and moves. COARIA does not use particles and approximates this by redistributing the height field. This is COARIA's own approximation.
 
-- Push direction $f$: for `attitude`, the horizontal component of the tool x axis. For `drive` / `push`, if the horizontal speed is 0.05 m/s or more, the direction of motion.
+- Push direction $f$: for `attitude`, the horizontal component of the tool x axis. For `drive` / `push`, if the horizontal speed is above 0.05 m/s, the direction of motion.
 - Distance from the cutting-edge segment ($s$ is forward, $w$ is the lateral distance outward from the tool end, $k_s$ is `side_spill_cost`):
 
 $$
@@ -176,7 +176,7 @@ A \sum_i \max(L - c_i, 0) = V,\qquad L_k = \frac{V/A + \sum_{i\le k} c_i}{k}
 $$
 
   choose the smallest $k$ with $L_k \le c_{k+1}$. The rounding error is corrected by a ratio at the end.
-- Where nothing is placed: cells occupied by the tool, 0.3 m or more behind the cutting edge, and distances of `reach` (3 m) or more.
+- Where nothing is placed: cells occupied by the tool, 0.3 m or more behind the cutting edge, and distances of `reach` (3 m) or more. From the cutting edge to 0.3 m behind it, material is placed only outside the tool width.
 - The coefficients (0.25 for the crescent, $k_s = 10$ for the blade) are provisional values chosen by appearance.
 
 ![Result of the same straight cut with the attitude, drive and push modes](images/algorithms/tool_modes.png)
@@ -250,7 +250,7 @@ $$
 F_\text{cut} = -\big(c_\text{cut}\,W\,\bar d + c_\text{fill}\,V_\text{payload}\big)\frac{v}{\sqrt{|v|^2 + 0.05^2}}
 $$
 
-- Passive earth pressure (a full, buried tool). $\bar H$ is the height of material in front of the cutting edge (up to the height of the opening, low-passed):
+- Passive earth pressure (a full, buried tool; for a `push` tool, every tick). $\bar H$ is the height of material in front of the cutting edge (up to the height of the opening, low-passed):
 
 $$
 F_p = \tfrac12 K_p\,\rho\,g\,\bar H^2 W,\qquad K_p = \frac{1+\sin\varphi}{1-\sin\varphi}

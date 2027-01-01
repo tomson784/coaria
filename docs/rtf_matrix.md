@@ -601,7 +601,7 @@ The arguments are the same as in the demo manifest (`[methods.*]` in `configs/de
 | 10 | **0.50**<br><sub>p99 107 ms, overrun 100%</sub> | ×0.51 | 97.7 |
 
 - At 10, the MPM step (`granular_ms`) almost doubled, and the RTF dropped to about half.
-- **3 was slower than 5** (particles 53.4 ms and 49.5 ms). These are one run each, from different sweeps. The reason was not checked (not verified).
+- **3 was slower than 5** (particles 53.4 ms and 49.5 ms). These are one run each, from different sweeps. At grid 10, a request of 3 is raised to 5 ([granular_entities.md](granular_entities.md) §6.2), so this is probably the spread of two runs with the same setting; the value these runs used is not in the record, so this was not verified.
 
 **MPM for fleet** (optional. `run_fleet.py --models cad --motion kinematic --device gpu`, cell 0.2, kinematic. With MPM the pool becomes 0, so the compared row also uses `--grains 0`):
 
@@ -832,7 +832,7 @@ Mean per control step (50 ms) [ms].
 - Which kernel reduces the physics time with numba (§4.8).
 - Why the spread of the repeats is larger with cameras, and the relation between the GPU memory at start and the two `render_ms` values (§5).
 - Why fleet with 2 cameras is faster than with 1 camera and also has a shorter rendering time (§4.1 (d)).
-- Why MPM substeps 3 for `cad_backhoe` is slower than the default 5 (§4.6).
+- Whether the `cad_backhoe` run that requested 3 MPM substeps actually ran with 5 (§4.6).
 - The breakdown of why the kinematic variant is faster than the dynamic variant for `cad_wl` MPM, and which time column the MPM step falls into for dynamic `run_site.py` machines and fleet (§4.6).
 - Why the physics time for the fleet limit increases more than proportionally to the limit (§4.4).
 - Why one worker frame with `async-drop --realtime` is longer than without `--realtime` (§4.2).
@@ -936,11 +936,11 @@ python scripts/rtf_sweep.py collect --priority optional --out-root OUT2 --csv OU
 
 ## 9. ROS 2 bridge
 
-The current values that [ros2.md](ros2.md) gives for the ROS 2 bridge (SIM), collected in one place. They are not from the sweeps above: they were measured separately in Docker on the same PC (§2.1) with `scripts/bench_ros2_genesis_rtf.py` and `scripts/bench_ros2_bridge.py`, mostly 3 runs per condition, Fast DDS, physics on the CPU. The conditions, commands and raw data are in the ros2.md section given in each row. **Bridge overhead** = 1 − lockstep RTF / direct RTF of the same pair (target 10% or less).
+The current values of the ROS 2 bridge (SIM), collected in one place from the measurement records in [ros2_measurements.md](ros2_measurements.md). They are not from the sweeps above: they were measured separately in Docker on the same PC (§2.1) with `scripts/bench_ros2_genesis_rtf.py` and `scripts/bench_ros2_bridge.py`, mostly 3 runs per condition, Fast DDS, physics on the CPU. The conditions, commands and raw data are in the section given in each row (same section numbers as [ros2.md](ros2.md)). **Bridge overhead** = 1 − lockstep RTF / direct RTF of the same pair (target 10% or less).
 
 ### 9.1 Bridge overhead in lockstep
 
-| Machine and condition | Bridge | 100 Hz commands | 50 Hz commands | Details in ros2.md |
+| Machine and condition | Bridge | 100 Hz commands | 50 Hz commands | Details in ros2_measurements.md |
 |---|---|---|---|---|
 | `cad_wl`, no sensors, rigid grain pool (default) | rclpy (default) | 19.7% | 10.9% | §15.7 (S0) |
 | `cad_wl`, no sensors, height field only (`--grains 0`) | rclpy | 22.0–23.6% | 12.2–13.5% | §12.10.1, §15.7 (R0) |
@@ -950,15 +950,15 @@ The current values that [ros2.md](ros2.md) gives for the ROS 2 bridge (SIM), col
 | `cad_backhoe` / `cad_dozer`, dynamic, no sensors | rclpy | — | **9%** / 12% | §16.7 |
 | `cad_backhoe` / `cad_dozer`, kinematic, no sensors | C++ frontend + C++ client | — | 22–24% / 31–33% | §13.7 |
 
-- Only the C++ frontend with `cad_wl` and the dynamic `cad_backhoe` meet the target of 10% or less (`cad_wl` 100 Hz with one rep at 10.0%; ros2.md §12.10.1). The default rclpy bridge does not. The `cad_wl` rows are 3 runs each in one session.
-- The bridge costs about 0.44 to 0.63 ms per `step` call regardless of the machine (ros2.md §16.7.2). The kinematic `cad_backhoe`, `cad_dozer` and `cad_truck` have light ticks, so this fixed cost is a large share. More ticks per `step` call lower the cost per tick, but the command rate is to be agreed with the real-machine integrator and is not changed for speed (ros2.md §16.7.2).
-- Sensors in lockstep (ratio to the same machine without that sensor): LiDAR generic16 −20 to −21% for kinematic `cad_backhoe`, −8 to −9% for dynamic `cad_backhoe`; `--lidar-objects all` a further −27 to −30% (`cad_backhoe` kinematic) (ros2.md §17.6). Depth −24% for kinematic `cad_backhoe` (ros2.md §18.5).
+- Only the C++ frontend with `cad_wl` and the dynamic `cad_backhoe` meet the target of 10% or less (`cad_wl` 100 Hz with one rep at 10.0%; ros2_measurements.md §12.10.1). The default rclpy bridge does not. The `cad_wl` rows are 3 runs each in one session.
+- The bridge costs about 0.44 to 0.63 ms per `step` call regardless of the machine (ros2_measurements.md §16.7.2). The kinematic `cad_backhoe`, `cad_dozer` and `cad_truck` have light ticks, so this fixed cost is a large share. More ticks per `step` call lower the cost per tick, but the command rate is to be agreed with the real-machine integrator and is not changed for speed (ros2.md §16.7.2).
+- Sensors in lockstep (ratio to the same machine without that sensor): LiDAR generic16 −20 to −21% for kinematic `cad_backhoe`, −8 to −9% for dynamic `cad_backhoe` (ros2_measurements.md §17.6). Depth −24% for kinematic `cad_backhoe` (ros2_measurements.md §18.5).
 
 ### 9.2 realtime (paced at RTF 1)
 
-- RTF 1.000 was kept in the realtime runs of ros2.md §12.6, §15.7 and §16.7 (`cad_wl` with and without sensors, `cad_backhoe`, `cad_dozer` and `cad_truck`, kinematic and dynamic). Overruns are the measure to watch (below).
-- `cad_backhoe`, `cad_dozer` and `cad_truck` with a camera: with the realtime default `split`, overruns almost disappear without depth (0 to 1 per run) and are 0.03 to 2.9% of ticks with depth (kinematic / dynamic `cad_backhoe`). With `--render-mode deferred` they are about 2 to 10% of ticks, and about 19% with depth (ros2.md §16.7, §16.7.2, §16.7.3, §16.7.4, §18.5).
-- Latency from command to accepted feedback: p99 15 ms or less for `cad_backhoe`, `cad_dozer`, `cad_truck` and `cad_wl` with the single executor (including the wait for one 10 ms physics tick). The provisional target "P99 within 5 ms" is not met (ros2.md §12.5, §16.7).
+- RTF 1.000 was kept in the realtime runs of ros2_measurements.md §12.6, §15.7 and §16.7 (`cad_wl` with and without sensors, `cad_backhoe`, `cad_dozer` and `cad_truck`, kinematic and dynamic). Overruns are the measure to watch (below).
+- `cad_backhoe`, `cad_dozer` and `cad_truck` with a camera: with the realtime default `split`, overruns almost disappear without depth (0 to 1 per run) and are 0.03 to 2.9% of ticks with depth (kinematic / dynamic `cad_backhoe`). With `--render-mode deferred` they are about 2 to 10% of ticks, and about 19% with depth (ros2_measurements.md §16.7, §16.7.2, §16.7.3, §16.7.4, §18.5).
+- Latency from command to accepted feedback: p99 15 ms or less for `cad_backhoe`, `cad_dozer`, `cad_truck` and `cad_wl` with the single executor (including the wait for one 10 ms physics tick). The provisional target "P99 within 5 ms" is not met (ros2_measurements.md §12.5, §16.7).
 
 ### 9.3 Recommended settings
 
@@ -973,4 +973,4 @@ The current values that [ros2.md](ros2.md) gives for the ROS 2 bridge (SIM), col
 
 ### 9.4 Not measured
 
-- CycloneDDS (except the `cad_wl` latency and realtime runs, ros2.md §12.5, §12.6), native Linux, the C++ frontend with sensors and in realtime, lockstep RTF through the tracker, two cameras (ros2.md §12.7, §13.5, §15.7, §18.6).
+- CycloneDDS (except the `cad_wl` latency and realtime runs, ros2_measurements.md §12.5, §12.6), native Linux, the C++ frontend with sensors and in realtime, lockstep RTF through the tracker, two cameras (ros2.md §12.7, §13.5, §18.6; ros2_measurements.md §15.7).

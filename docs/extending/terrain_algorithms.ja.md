@@ -62,7 +62,7 @@ assert isinstance(my_terrain, TerrainModel)  # members exist (signatures are not
 | `payload_volume` | 道具の中の体積（m³） |
 | `dynamic_volume` | 粒子の層が持っている体積（T1。持ち主の層が増減する） |
 | `outside_volume` | 格子の外に出た体積（消さずに記録する） |
-| `ground_volume()` | `cell² × Σ(height − base)` |
+| `ground_volume()` | `cell² × Σ(height − base)`。固い土があるときは、ふくらみの分を足す（[algorithms.ja.md](../algorithms.ja.md) §1.12） |
 | `total_volume()` | `ground + payload + dynamic + outside` |
 | `revision` | `height` が変わるたびに増える番号 |
 

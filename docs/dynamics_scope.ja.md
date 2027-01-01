@@ -163,7 +163,7 @@ ROS 2: ホイールローダーは ROS 2 の経路で既定の control_mode "mac
 
 運動学的な型の MPM（GPU）の RTF は rtf_matrix.md §4.6 にあります。
 
-ROS 2 ブリッジ（cad_backhoe・cad_dozer・cad_truck、[ros2.ja.md](ros2.ja.md) §16.7）: realtime は壁時計に合わせて進めるので、RTF 1.000 は「遅れずについていける」という意味で、速さの上限です（全条件で 1.000）。lockstep のブリッジによる低下は、運動学的な型で 34〜43%、動力学的な型の cad_backhoe・cad_dozer で 9〜12% です（cad_truck の動力学的な型は別の計測、ros2.md §16.7.1）。目標の 10% 以下を満たすのは cad_backhoe の動力学的な型だけです。
+ROS 2 ブリッジ（cad_backhoe・cad_dozer・cad_truck、[ros2_measurements.ja.md](ros2_measurements.ja.md) §16.7）: realtime は壁時計に合わせて進めるので、RTF 1.000 は「遅れずについていける」という意味で、速さの上限です（全条件で 1.000）。lockstep のブリッジによる低下は、運動学的な型で 34〜43%、動力学的な型の cad_backhoe・cad_dozer で 9〜12% です（cad_truck の動力学的な型は別の計測、ros2_measurements.ja.md §16.7.1）。目標の 10% 以下を満たすのは cad_backhoe の動力学的な型だけです。
 
 ### 2.3 複数台（`run_fleet.py`、`genesis_fleet.py`・`fleet_physical.py`）
 

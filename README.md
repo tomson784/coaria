@@ -208,7 +208,7 @@ scripts/ros2_docker.sh shell     # shell with ROS 2 sourced, inside the containe
 python3 -m coaria.adapters.ros2.bridge --mode ros2_realtime   # inside the shell
 ```
 
-Topics, Genesis backends, lockstep and benchmarks: [docs/ros2.md](docs/ros2.md). The bridge
+Topics, Genesis backends and lockstep: [docs/ros2.md](docs/ros2.md); benchmarks: [docs/ros2_measurements.md](docs/ros2_measurements.md). The bridge
 starts only in the simulation ROS domain (`ROS_DOMAIN_ID` 42 by default, discovery `LOCALHOST`).
 
 ## Architecture
@@ -266,7 +266,7 @@ order for running the demos, bringing in your own machine, extending the terrain
 | [docs/references.md](docs/references.md) | References: algorithm sources (AGX Terrain, OPERA, standard methods) |
 | [docs/interface_contract.md](docs/interface_contract.md) | Observation and command contract (provisional) |
 | [docs/machine_io.md](docs/machine_io.md) | Machine I/O profiles and sensor suites (provisional) |
-| [docs/ros2.md](docs/ros2.md) | ROS 2 adapter, measurements |
+| [docs/ros2.md](docs/ros2.md), [docs/ros2_measurements.md](docs/ros2_measurements.md) | ROS 2 adapter, its measurement records |
 | [docs/ext_topics_bridge.md](docs/ext_topics_bridge.md) | Extension: external topic bridge (SIM only) |
 | [docs/rtf_matrix.md](docs/rtf_matrix.md), [docs/realtime_performance.md](docs/realtime_performance.md) | Real-time factor measurements and conditions |
 | [docs/terrain_materials.md](docs/terrain_materials.md) | How soil, crushed stone and rock are simulated: which parts are physics, COARIA's own simple models, or display only (screenshots) |

@@ -62,7 +62,7 @@ assert isinstance(my_terrain, TerrainModel)  # members exist (signatures are not
 | `payload_volume` | Volume inside the tool (m³) |
 | `dynamic_volume` | Volume held by the particle layer (T1; the owning layer increases and decreases it) |
 | `outside_volume` | Volume that left the grid (recorded, not deleted) |
-| `ground_volume()` | `cell² × Σ(height − base)` |
+| `ground_volume()` | `cell² × Σ(height − base)`; with firm soil, its swell is added ([algorithms.md](../algorithms.md) §1.12) |
 | `total_volume()` | `ground + payload + dynamic + outside` |
 | `revision` | A number that increases every time `height` changes |
 
