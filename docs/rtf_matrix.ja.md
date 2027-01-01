@@ -601,7 +601,7 @@
 | 10 | **0.50**<br><sub>p99 107 ms・超過 100%</sub> | ×0.51 | 97.7 |
 
 - 10 では MPM の step（`granular_ms`）がほぼ 2 倍になり、RTF も約半分になりました。
-- **3 は 5 より遅い値でした**（粒子 53.4 ms と 49.5 ms）。1 回ずつで、掃引も違います。格子 10 では、3 を指定しても 5 に上げて計算します（[granular_entities.ja.md](granular_entities.ja.md) §6.2）。同じ設定の 2 回の差とみられますが、この実行で使った値は記録になく、確かめていません。
+- **3 は 5 より遅い値でした**（粒子 53.4 ms と 49.5 ms）。1 回ずつで、掃引も違います。格子 10 では、3 を指定しても 5 に上げて計算します（[granular_entities.ja.md](granular_entities.ja.md) §2.2）。同じ設定の 2 回の差とみられますが、この実行で使った値は記録になく、確かめていません。
 
 **fleet の MPM**（任意。`run_fleet.py --models cad --motion kinematic --device gpu`、セル 0.2、運動学的な型。MPM ではプールが 0 になるので、比べる行も `--grains 0`）:
 
