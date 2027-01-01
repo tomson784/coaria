@@ -4,7 +4,7 @@ English | [日本語](algorithms.ja.md)
 
 This document summarizes the simulation and policy algorithms of COARIA, with equations and file locations. The structure and data flow are in [architecture.md](architecture.md).
 
-The document that explains, with screenshots, how soil, crushed stone and rock are computed and rendered (what is physics, what is a COARIA model, and what is display only) is [terrain_materials.md](terrain_materials.md).
+The document that explains, with screenshots, how soil, crushed stone and rock are computed and rendered (what is physics, what is a COARIA model, and what is display only) is [terrain_materials.md](terrain_materials.md). It also holds the full description of the rigid grain pool (T1).
 
 - How this was checked: written by reading the source.
 - Sources are cited by their number `[n]` in [references.md](references.md) (§1, §2 and §12). §12 summarizes the relation to each source and the simplifications.
@@ -96,7 +96,7 @@ $$
 \Delta V_\text{cut} = A \sum_\text{hits} (h - h')
 $$
 
-4. For a bucket, the part that the outer faces pushed is taken out of the cut amount first (§1.5; not when the bucket is full). The rest is distributed in this order: `cut_sink` (rocks) → free space in the load → pushing (§1.6).
+4. For a bucket, the part that the outer faces pushed is taken out of the cut amount first (§1.5; not when the bucket is full). The rest is distributed in this order: `cut_sink` (rigid grains, §2) → free space in the load → pushing (§1.6).
 
 $$
 V_\text{take} = \min\!\big(\Delta V_\text{cut},\ \max(C - V_\text{payload}, 0)\big)
@@ -199,7 +199,7 @@ V_\text{spill} = \min\!\big(V_\text{payload} - C,\ r_\text{spill}\,\Delta t\big)
 $$
 
 - Dumping uses the same mechanism (tilting the bucket back lowers $C$).
-- The part not taken by `spill_sink` (rocks, truck bed) falls from the cutting-edge segment ($\pm\max(W/2 - 0.2, 0)$ m across the width; for a `side_pour` bucket that tilts sideways by more than about 0.1 rad, a segment along the lower side plate) and accumulates on the ground as an angle-of-repose heap (`_deposit_heap`). The new surface is $\max(h,\ L - d\tan\varphi)$, where $d$ is the horizontal distance from the segment (up to 3 m) and $L$ is solved so that the added volume is exactly the spilled amount (the same water-filling solution as the pushing in §1.6). Small amounts per tick add up to a ridge-shaped or cone-shaped heap under the cutting edge.
+- The part not taken by `spill_sink` (rigid grains, truck bed) falls from the cutting-edge segment ($\pm\max(W/2 - 0.2, 0)$ m across the width; for a `side_pour` bucket that tilts sideways by more than about 0.1 rad, a segment along the lower side plate) and accumulates on the ground as an angle-of-repose heap (`_deposit_heap`). The new surface is $\max(h,\ L - d\tan\varphi)$, where $d$ is the horizontal distance from the segment (up to 3 m) and $L$ is solved so that the added volume is exactly the spilled amount (the same water-filling solution as the pushing in §1.6). Small amounts per tick add up to a ridge-shaped or cone-shaped heap under the cutting edge.
   - Dropping 2 m³ in 0.04 m³ steps on flat ground (coarse_rock, with local relaxation) gives a flat top (within 2 cm) of 0.48 m² and a height of 0.70 m (one computation). `tests/test_payload_heap.py` checks that the flat part is less than 1 m² and that the slope does not exceed the angle of repose. The ledger is exact.
 
 - The time series of spill and dump is in the top panel (purple line) of the figure in §1.1.
@@ -352,36 +352,11 @@ Source: COARIA's own approximation. 1.5 m, 0.45, 2 and 0.3 m are assumed values 
 
 ## 2. Rigid grain pool (T1)
 
-Location: `GrainPool` in `src/coaria/backends/parts/grain_pool.py`. **Default for all materials that have `Material.grain` (`GrainSpec`)**. `grain_pool=0` (`--grains 0`) gives T0 only; in particle mode it is automatically 0. Below, "rock" means a rigid grain (soil clods for soil, angular grains for crushed_stone, rocks for coarse_rock).
+Location: `GrainPool` in `src/coaria/backends/parts/grain_pool.py`. The full description, with the equations, the values per material, the rules for creating and returning grains, and the differences between the scenes, is in [terrain_materials.md §4](terrain_materials.md#4-rigid-grain-pool-t1-default-for-all-materials).
+
+Part of the soil that a tool cuts, spills or dumps becomes rigid bodies of Genesis (for every material with a `GrainSpec`; 60 grains by default, 0 in `run_scene.py`). They fall, roll and hit each other and the bucket. Grains that land or come to rest go back to the height field, or to the load of the truck bed they are in. Grains that stay in the bucket go back to its load. The volume they hold is $V_\text{dynamic}$ in §1.1, so the ledger stays exact. Genesis has no cohesion between rigid bodies, so COARIA adds cohesion and damping forces between soil grains (`terrain/grain_cohesion.py`). `--grains 0` turns the pool off.
 
 - Sources: the flow of turning part of the soil cut near the cutting edge into grains and returning them to the height field once they land or come to rest is based on the dynamic mass method of AGX Terrain [1][2] and the rigid grains of OperaSim-PhysX [6] (rigid grains are created when the bucket touches the terrain, and grains that have stopped are returned to the height field; [4][5]). Differences: COARIA's grains are representative grains, and most of the cut amount stays in the height-field ledger. The number of grains, spawn rate, return thresholds and cohesion equation are COARIA's own values. There is no active zone or aggregate body as in [1].
-- A fixed number of rigid convex grains (default 60) are held as Genesis rigid bodies. Diameter, density, friction and shape come from the material's `GrainSpec` (soil 6–12 cm, 1600 kg/m³, 0.8, clod; crushed_stone 6–10 cm, 2833 kg/m³, 0.9; coarse_rock 10–20 cm, 2650 kg/m³, 0.9). Unused grains are parked: they float off screen without weight and touch nothing, so the contact solver has no work with them.
-- Bulk volume represented by one grain: for soil and crushed_stone, the convex hull volume $V_\text{hull} r^3 / (1 - n_g)$ (rigid body mass = ledger mass). For coarse_rock, the following approximation:
-
-$$
-V_\text{rock} = \frac{\tfrac43\pi r^3 \times 0.55}{1 - n}
-$$
-
-  $n$ is the porosity. The amount held by grains is added to $V_\text{dynamic}$, so the ledger is conserved.
-- Cohesive forces and viscous damping are added between soil grains (`terrain/grain_cohesion.py`, every physics tick, because Genesis rigid bodies have no cohesion parameter). With gap $g$ = center distance − sum of the radii of equal-volume spheres and weight $w = \mathrm{clip}(1 - g/\ell, 0, 1)$: attraction $w \min(c\,\pi R^{*2}, 5 g m^*)$, damping of relative velocity $w\,\gamma\,m^*\,\Delta v$, and damping of relative angular velocity $w\,\gamma\,I^*\,\Delta\omega$ (scaled per grain so that the sum of damping rates × dt ≤ 0.5). The forces come in opposite pairs, so momentum is conserved. The values ($c$ = 4000 Pa, $\ell$ = 0.02 m, $\gamma$ = 10 1/s) were chosen by appearance and are not calibrated.
-- When there is a truck, grains that stopped or landed inside the bed box go into the bed payload (`VesselLoad`) (grains that passed through, and grains still moving after 12 s, go to the ground).
-- Where grains are created:
-  - Cutting (`cut_sink`): per tick, up to the integer count accumulated from `grain_spawn_rate / physics_hz` (default 60 grains/s), and up to `grain_cut_fraction` (50 %) of the cut amount. When the bucket already holds `grain_bucket_max` (default 12) rigid grains, none are created (that amount stays in the height-field load). They are created behind the cutting edge, inside the opening, with a velocity that rolls them into the bucket.
-  - Spill and dump (`spill_sink`): up to 4 per tick, outward from the low side of the opening.
-- Return conditions (checked at `terrain_hz`):
-
-  | Condition | Returned to |
-  |---|---|
-  | Landed on the height field ($z - 0.3r < h$, on soil, moving down), at rest for 0.6 s or more, fell below the ground, or older than 12 s | Height field (placed within a radius of 0.25 m) |
-  | Stayed in the bucket continuously for `grain_settle_time` (default 0.8 s). Or, in the bucket with relative speed below 0.5 m/s, and (older than 4 s or fewer than 10 free slots in the pool), and older than 1 s (`grain_settle_mask`) | Load |
-
-  The `grain_settle_time` condition exists because rocks in a moving bucket push each other and rarely fall below 0.5 m/s relative speed; with only the latter condition they would not return to the load until the pool filled up. A rock returned to the load disappears at that moment and is included in the payload display.
-
-- So that rocks can enter, the bucket collision shape is a set of plate boxes along the cross-section (`bucket_plates_xml`). If the simulator used a convex hull, the opening would be closed.
-- The contact kernel between rocks and the wheel support boxes is warmed up at build time. Without this, the first contact stalled the control step for a long time.
-- Parked rocks are not drawn in images (`hide_parked_grains`, display only).
-- Most of the rocks visible on the pile surface and in the bucket are display-only instances without physics (12 vertices, `RockInstancer`). Most of the load comes from the ledger (height field and scalar load).
-  - The rocks on the pile surface (`terrain_rocks` of `WLVisuals`) are re-placed when the terrain revision changes (at most once per 0.2 s). The last cut within the 0.2 s is also re-placed on the next render (`_rocks_due`).
 
 ## 3. Wheel support
 

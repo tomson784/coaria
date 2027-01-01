@@ -202,7 +202,7 @@ T0 高さ場は NumPy の配列で、**Genesis の衝突体ではありません
 
 ## 4. 剛体粒プール（T1、全材料の既定）
 
-`backends/parts/grain_pool.py:GrainPool`。**genesis_wl で、`Material.grain` を持つ全材料のときに既定で**作られます（`resolve_grain_pool`）。`grain_pool=0`（`--grains 0`）で T0 だけ、粒子モードでは自動で 0、粒子モードとプールの明示の併用はエラーです。非同期の描画ワーカーも、表示のために同じプールを作ります（`wl_render_worker.py`。解決済みの cfg を受け取る）。
+`backends/parts/grain_pool.py:GrainPool`。数の決まった、剛体の凸の粒です。コードの名前にある「rock」は、どの材料の粒も指します。**genesis_wl で、`Material.grain` を持つ全材料のときに既定で**作られます（`resolve_grain_pool`）。`grain_pool=0`（`--grains 0`）で T0 だけ、粒子モードでは自動で 0、粒子モードとプールの明示の併用はエラーです。非同期の描画ワーカーも、表示のために同じプールを作ります（`wl_render_worker.py`。解決済みの cfg を受け取る）。
 
 **形と大きさ**（材料ごとの値は §1 の表）
 - `scene_assets.grain_mesh(shape, 100 + k)` で凸包を 6 種類作ります。`angular` は `rock_mesh`（ゆがめた icosphere）、`clod` は `clod_mesh`（ゆがみと平たさが小さい丸い土塊）。
@@ -232,11 +232,11 @@ soil・crushed_stone は剛体の密度を嵩密度 / (1 − porosity) にする
 **消え方**（`update`、terrain_hz = 20 Hz）
 - **地面に戻す**: `landed`（中心 z − 0.3r が高さ場より下、そこに山がある、バケットの外、vz < 0.5）、`rest`（速さ 0.2 m/s 未満が 0.6 s 以上、バケットの外）、`lost`（z < −1 または 12 s 超）。**粒はその場で消え**、体積を半径 0.25 m で高さ場に `deposit` します。
 - **荷台に戻す**: トラックがあるとき、荷台の箱の中（床より上）で止まった・着地した粒は `VesselLoad.add` へ（`_grain_to_bed`。突き抜けた粒と 12 s を過ぎてまだ動いている粒は地面へ）。荷台の中に剛体粒を残すことはしません。
-- **積載に戻す**: `settle`（バケットの中、相対速度 < 0.5 m/s、「4 s 超 または 空きが 10 個未満」、かつ 1 s 超。または `grain_settle_time` 0.8 s 以上バケットの中）。
-- 戻した粒は退避位置（x = −130〜−116.7 m、y = −8〜−6.6 m（60 個のとき））へ移し、待機中は `EntityVisibility` でカメラ画像に描きません（Genesis 1.5 の内部の API を使う回避策）。
+- **積載に戻す**: `settle`（バケットの中、相対速度 < 0.5 m/s、「4 s 超 または 空きが 10 個未満」、かつ 1 s 超。または `grain_settle_time` 0.8 s 以上バケットの中）。最後の条件は、動くバケットの中の粒が互いに押し合い、相対速度が 0.5 m/s を下回ることが少ないためにあります。これがないと、プールの空きがほとんどなくなるまで積載に戻りません。戻った粒はその瞬間に消え、そのあとは積荷の表示に含まれます。
+- 戻した粒は退避位置（x = −130〜−116.7 m、y = −8〜−6.6 m（60 個のとき））へ移します。そこでは重さなしで浮かび、何にも触れないので、接触の計算は増えません。待機中はカメラ画像に描きません（`hide_parked_grains`。Genesis 1.5 の内部の API を使う回避策の `EntityVisibility` による）。
 - `stats`: `spawned`、`to_ground`、`to_vessel`、`to_payload` と、すり抜け・引っかかりを見るための `lost_fell`（z < −1）・`lost_age`（12 s 超）。
 
-**衝突**: 粒どうし、中空バケット（外形の辺ごとの板 + 側板、厚さ 0.05 m、`wheel_loader.bucket_plates_xml`）、車体、支持の箱、地面の Plane、トラックの箱との間を Genesis が解きます。**高さ場とは衝突しません**。山の上に落ちた粒は「着地した」という判定で高さ場に吸収されます。
+**衝突**: 粒どうし、中空バケット（外形の辺ごとの板 + 側板、厚さ 0.05 m、`wheel_loader.bucket_plates_xml`）、車体、支持の箱、地面の Plane、トラックの箱との間を Genesis が解きます。**高さ場とは衝突しません**。山の上に落ちた粒は「着地した」という判定で高さ場に吸収されます。バケットを板で作るのは、凸包にすると開口が閉じるためです。粒の接触のカーネルは、ビルドのときにコンパイルします。しないと、最初の接触で制御ステップが止まります。
 
 **fleet（複数台、`genesis_fleet.py`）**
 - 既定・opt-out・材料ごとの粒・粘着は genesis_wl と同じ（`resolve_pool_size`）。どちらかの道具が粒子（tool `cut`）ならプールは全体で 0。
@@ -334,7 +334,7 @@ soil・crushed_stone は剛体の密度を嵩密度 / (1 − porosity) にする
 - 頂点色 `rendering/shading.py:terrain_colors`: 材料の色 × (0.78 + 0.3·dh/pile_height + noise·amp)。品質 `balanced` と `camera` では、ノイズ、傾斜、凹部、掘り跡の効果を加えます（[algorithms.ja.md](algorithms.ja.md) §8.3）。dh < 0.05 m では床の色に溶かします。
 
 **表示用の石**（`display_stone_diameter` を持つ coarse_rock のときだけ、`wl_visuals.py`、表示だけ。剛体粒プールの有無とは別）
-- 地表の岩 `_terrain_rocks`: 0.2 m 格子にジッタを付けた候補点のうち、h − base 平均 > 0.06 m の点に 12 頂点の岩を置きます。描き直しは 0.2 s に 1 回まで。山の形に追従するだけで、掘っても岩が「取れる」わけではありません。
+- 地表の岩 `_terrain_rocks`: 0.2 m 格子にジッタを付けた候補点のうち、h − base 平均 > 0.06 m の点に 12 頂点の岩を置きます。描き直しは 0.2 s に 1 回までで、その間に入った最後の切削も、次の更新で描きます（`_rocks_due`）。山の形に追従するだけで、掘っても岩が「取れる」わけではありません。
 - 積載の岩 `_draw_payload`: 積荷の山の上面のうち、壁に接しない自由な面に最大 300 個（自由な面 1 m² あたり 30 個まで）。山は積載の断面（`HeightfieldTerrain.fill_polygon`。重力に垂直な自由表面を二分法で求め、あふれる分は丸い山）から作ります。積荷自体は、この山のメッシュ（`parts/scene_draw.py:payload_heap`、`scene_assets.heap_mesh`）を 0.96 倍に縮めた表示です。
 - 剛体粒（GrainPool）は Genesis のエンティティとしてそのまま描かれます。soil・crushed_stone には表示用の石がないので、土塊・砕石の剛体粒は着地して高さ場に戻ると、なめらかな面の中に急に消えて見えます。crushed_stone の 6〜10 cm の粒は、実際の C-40 の骨材より大きい代表の粒です。
 
