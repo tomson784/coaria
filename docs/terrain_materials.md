@@ -4,13 +4,14 @@ English | [日本語](terrain_materials.ja.md)
 
 This document explains how digging, hauling and loading of stockpiled material (soil, crushed stone, rock) are computed behind the screen. It shows, with screenshots and code locations, which parts of what you see are physics, which parts are COARIA's own simple models, and which parts are display only.
 
-- Scope: all explanations were written by reading the code (`file:function`). Existing documents ([algorithms.md](algorithms.md), [architecture.md](architecture.md)) were consulted, but where they disagree the code takes priority.
+- This page gives the overview. The equations and exact rules of the height field and the truck beds are in [algorithms.md](algorithms.md) §1, and those of the wheel support in §3 there. The rigid grain pool is described in full here (§4).
+- Scope: all explanations were written by reading the code (`file:function`). Where this page and other documents disagree, the code takes priority.
 - Unless stated otherwise, numbers are code defaults. Many values are **provisional** (not checked against a real machine or experiments).
 - Performance numbers were not measured for this document. When existing measurements ([realtime_performance.md](realtime_performance.md)) are quoted, the conditions are given and they are marked as "measured values".
 - Text in the figures is in English.
 - Each figure caption states **what it shows** (Genesis physics / COARIA model / display only) and how it was made (command, one run). How to remake them is in [§11](#11-how-the-figures-are-made).
 
-Symbols: $\Delta$ is the cell edge (default 0.1 m), $A=\Delta^2$ is the cell area, $\varphi$ is the angle of repose, $\rho$ is the loose bulk density, $W$ is the tool (bucket, blade) width, $g = 9.81\ \mathrm{m/s^2}$.
+Symbols: $\Delta$ is the cell edge (default 0.1 m), $\varphi$ is the angle of repose, $\rho$ is the loose bulk density, $W$ is the tool (bucket, blade) width, $g = 9.81\ \mathrm{m/s^2}$.
 
 ## Contents
 
@@ -125,19 +126,10 @@ Piles are made with `add_pile` (a truncated cone, or a ridge stretched in y; `he
 
 ### 2.2 Volume ledger
 
-The ledger is kept as volume (the module docstring of `heightfield.py`, `total_volume`).
+The ledger is kept as volume (loose bulk volume, m³). Its total is the sum of the soil on the ground, the load of the tool, the airborne rigid grains (§4) and what was placed outside the grid. Every step below only moves volume between these four, or to a truck bed, which has a ledger of its own (§6). Together with the beds the total does not change, except for what a conveyor feeds (§5). The equation and the checks are in [algorithms.md](algorithms.md) §1.1.
 
-$$
-V_\text{total} = A\sum_{i,j}(h_{ij}-b_{ij}) + V_\text{payload} + V_\text{dynamic} + V_\text{outside}
-$$
-
-- The ground term (`ground_volume`) also counts the swell of firm soil, if there is any ([algorithms.md](algorithms.md) §1.12).
-- `payload_volume`: the volume in the tool (bucket). **A single scalar**; the shape inside the bucket is not held (the shape is made at display time by `fill_polygon`, §7).
-- `dynamic_volume`: the volume held by airborne rigid grains (§4).
-- `outside_volume`: the volume `_deposit`ed outside the grid (so that it does not disappear silently).
-- Invariants (`terrain/protocol.py:ledger_errors`): conservation within a relative error of 1e-9, h ≥ base, finite values, payload and outside ≥ 0, dynamic ≥ −1e-9.
-- Mass is volume × `density` (`payload_mass`). It is not made to match the mass of the coarse_rock rigid rocks (it matches for the soil and crushed_stone rigid grains, §4).
-- The bed payload (§6) is a separate ledger. Conveyor feed is counted in `fed_volume` as an inflow from outside the ledger (§5).
+- The load of a tool is **a single scalar**. The shape inside the bucket is not held; it is made for display (§7).
+- The bed payload (§6) is a separate ledger, and the feed of the conveyor (§5) comes in from outside.
 
 ![Flow of the volume ledger](images/terrain_materials/ledger_flow.png)
 
@@ -145,16 +137,7 @@ $$
 
 ### 2.3 Cutting (`HeightfieldTerrain.interact`)
 
-Called once per physics tick (10 ms) for each tool.
-
-1. The tool outline is a prism made by extruding the convex polygon `profile_xz` by the width $W$ (`BucketGeometry`). The columns inside the AABB of the points made by placing each profile vertex at both ends of the width (±W/2) (2 × vertex count; 38 points for cad_wl, which has 19 vertices) are scanned.
-2. For each column, the interval $[t_\text{lo}, t_\text{hi}]$ where the vertical line crosses the outline is found by clipping with the half-plane of each polygon edge. The width test is $|y_b| \le W/2$, and **roll is assumed to be small**.
-3. Columns with `hit = inside_w & (t_hi > t_lo) & (h > t_lo)` are lowered to `new_h = max(t_lo, base)`. **Material above the top of the outline $t_\text{hi}$ is also removed with the whole column** (everything above the bottom face of the outline is taken).
-4. Removed volume $dV = A\sum \text{removed}$. For buckets (`drive` / `attitude`), `_opening_share` first splits it into the part that entered through the opening and the part pushed by the outer faces (`displaced`); the latter is taken out of $dV$. A full bucket (98 % or more) is not split, so nothing is taken out here ([algorithms.md](algorithms.md) §1.5). If there is a `cut_sink` (rigid grain pool, §4), its share is subtracted next.
-5. Of the rest, $\min(dV, \text{capacity} - V_\text{payload})$ goes to the load, and what still remains goes to `_push_ahead` (§2.5). The part pushed by the outer faces (`displaced`) is pushed aside by `_shove`. When the blade moves mainly downward or along its length (`_blade_off_axis`), the remainder is placed by `_shove` instead of `_push_ahead` ([algorithms.md §1.5](algorithms.md)).
-6. If the load is 98 % of capacity or more, while the outer faces are pushing material aside (`displaced`), and while the bucket then stays below 0.05 m/s (`shove_hold`), the footprint columns are marked `blocked`, and no relaxation flux flows into them (this prevents a cycle where soil flows into the space occupied by a full bucket and is cut and pushed every tick). When the bucket is not full, the part caused by pushing is also put in `shove_blocked`, which the global `relax()` excludes too.
-
-The tool velocity is the difference of the cutting-edge position ÷ dt (`parts/tool.py:tool_pose`, called by `genesis_wl.py:_update_bucket_state`, `site_unit.py:SiteUnit.track_tool`, `parts/loader_kinematics.py:KinematicLoader.tick` and `fleet_physical.py:PhysicalLoader.tick`).
+Once per physics tick (10 ms) for each tool, the cells that overlap the outline of the tool are cut down to its bottom face. **The soil above the top of the outline is removed with the whole column as well.** The removed volume goes to the rigid grains (§4), then to the load, up to the capacity (§2.4). The rest is pushed ahead (§2.5). What the outer faces of a bucket push (bottom, back, top plate, side plates) does not enter it and is pushed aside. The steps are in [algorithms.md](algorithms.md) §1.3, and the rule for the faces is in §1.5 there.
 
 ![What happens in one interact call](images/terrain_materials/column_cut.png)
 
@@ -162,51 +145,19 @@ The tool velocity is the difference of the cutting-edge position ÷ dt (`parts/t
 
 ### 2.4 Capacity and tool modes (`bucket_capacity`, `_driving_into_opening`)
 
-- **struck**: the outline projected onto the world vertical, cut off below the lower of the cutting edge and lip heights; that area × $W$.
-- **heap**: $W \cdot \text{span}^2/4 \cdot \tan\varphi \cdot \text{heap\_factor}$ (span is the length of the free surface). free = struck + heap.
-- **confined**: the area cut off below the terrain height 0.25 m in front of the opening (median of 5 points across the width, `front_level`) × $W$. When buried in the pile, max(free, confined) is used and nothing spills (`buried`).
-- Tool modes (`BucketGeometry.mode`):
-  - `attitude` (wheel loader): as in the formulas above.
-  - `drive` (excavator): when moving toward the opening at 0.05 m/s or more and within 60° of the opening normal, the capacity is at least struck.
-  - `push` (dozer): capacity 0. Everything cut is pushed.
-  - Common to `drive` / `attitude`: only what enters through the opening goes into the bucket; what the outer faces (bottom, back, top plate, side plates) push is pushed aside (`displaced`, [algorithms.md §1.5](algorithms.md)).
-
-| Tool | W | struck capacity (profile area × W) | mode |
-|---|---|---|---|
-| cad_wl | 2.75 m | 3.99 m³ | attitude |
-| cad_backhoe | 0.36 m | 0.149 m³ | drive |
-| cad_dozer | 3.36 m | 1.27 m³ | push (side_spill_cost 10) |
-
-The tool definitions are in `robots/wheel_loader.py:MODELS` and `robots/site_machines.py:_cad_specs`. For plots of capacity versus attitude, see [capacity_vs_pitch.png and tool_modes.png in algorithms.md](algorithms.md) (they are not remade here to avoid duplication).
+The capacity is what the bucket can hold in its current pose: the part below the overflow height plus a heap at the angle of repose. While the pile in front closes the opening, the bucket holds more and does not spill. What a tool does with the soil depends on its mode: `attitude` (wheel loader) holds what the pose allows, `drive` (excavator) fills up to its inner volume (struck capacity) while it digs, and `push` (bulldozer blade) holds nothing and pushes everything. The equations, the inner volumes of the tools and the figures of capacity and modes are in [algorithms.md](algorithms.md) §1.2, §1.4 and §1.5.
 
 ### 2.5 Pushing (`_push_ahead`)
 
-Volume $V$ cut beyond capacity is piled in front of the cutting edge in the shape of the angle of repose.
-
-- Using the distance $d$ from the cutting-edge line segment (multiplied by `side_spill_cost` in the lateral direction), $c = h + \tan\varphi \cdot d$ is formed.
-- The "water level" $L$ is solved exactly so that $\sum \max(L - c, 0)\,A = V$, and the new height is $\max(h, L - \tan\varphi \cdot d)$.
-- The reach is 3 m (+ W/2), and nothing is placed inside the footprint. Besides ahead of the cutting edge (s > 0), material is also placed to the sides of the tool (outside the width, w > 0) up to 0.3 m behind the cutting edge (`(s_ > -0.3) & ((s_ > 0) | (w_ > 0))`). In push mode, $0.25\,W u^2$ is added to $d$ to make a crescent that is higher in the middle. Except in attitude mode, the push direction is set to the travel direction only when the horizontal speed exceeds 0.05 m/s.
-- Rounding error is corrected by the need/tot ratio to keep the ledger exact.
-
-The "pushed" cells in the plan view of Figure 2-3 are this result.
+Soil that does not fit is placed in front of and beside the tool as a heap at the angle of repose. Its level is solved so that exactly the pushed volume is added. In front of a blade the heap is a crescent that is highest in the middle. The equations are in [algorithms.md](algorithms.md) §1.6. The "pushed" cells in the plan view of Figure 2-3 are this result.
 
 ### 2.6 Spilling (second half of `interact`)
 
-When not buried and $V_\text{payload} > \text{capacity}$, $\min(\text{excess}, 4\ \mathrm{m^3/s}\cdot dt)$ is let out. It is first passed to `spill_sink` (truck bed, rigid grains), and the rest is placed on the terrain as a heap at the angle of repose (`_deposit_heap`). The source segment runs along the cutting edge, $\max(W/2 - 0.2, 0)$ to each side of the center. When a bucket with `side_pour` is tilted sideways (vertical component of the bucket y axis above 0.1), the segment runs along the lower side plate instead. Dumping uses the same mechanism: tilting the load lowers the capacity, and that amount spills.
+When the load exceeds the capacity and the bucket is not buried, the excess flows out at up to 4 m³/s. Dumping uses the same mechanism: tilting the bucket lowers the capacity. The soil goes to a truck bed below or to rigid grains first, and the rest forms a heap on the terrain ([algorithms.md](algorithms.md) §1.7).
 
 ### 2.7 Angle-of-repose relaxation (`relax`, `relax_local`)
 
-The part of the height step between 4-neighbor cells that exceeds $\tan\varphi\cdot\Delta$ is moved gradually to the lower side. This is `--relaxation axis`. The default `isotropic` compares the length of the whole gradient instead, so the slope is the same in every direction ([algorithms.md](algorithms.md) §1.8).
-
-$$
-\text{flux} = \operatorname{sign}(\Delta h)\cdot\max(|\Delta h| - \tan\varphi\,\Delta,\ 0)\cdot\text{rate}
-$$
-
-- The x direction is processed, then the y direction. The flux is limited to half of $(h - b)$ on the outflow side, and nothing is dug below base. Mass is conserved.
-- When `window` is given, flux moves only inside it, and `blocked` columns do not exchange.
-- How it is called:
-  - **Local** (`relax_local`): in ticks with cutting, pushing or spilling, within ±3 m of the cutting edge, up to 12 iterations, rate 0.4, stopping when the height-step excess is below 5 mm (`parts/tool.py:tool_step`, called in the tick of every machine with a tool).
-  - **Global** (`relax`): 2 iterations over the whole grid, rate 0.25. At 20 Hz (genesis_wl at `terrain_hz`, site and fleet every `physics_hz // 20` ticks). The result is the same as computing all grid cells, but only the range that can move is computed (grids of 2048 cells or more). It finds pairs of neighboring cells whose height step exceeds the angle of repose, or cells lower than `base` (including NaN), and relaxes only non-overlapping windows grown from them by the number of sweeps (2 iterations × 2 axes = 4). One sweep spreads the effect by only one cell, so outside the windows the result is the same as the all-cell computation. Heights are bit for bit the same as the all-cell computation; only the returned moved amount may differ in the last digit because the summation order changes (relative about 1e-16).
+Where the slope between neighboring cells is steeper than the angle of repose, part of the excess moves to the lower cell. The volume is conserved. It runs around the cutting edge after every tick in which a tool moved soil (`relax_local`), and over the whole grid at 20 Hz (`relax`). `--relaxation` selects how the slope is measured: the default `isotropic` gives the same angle in every direction, while `axis` lets slopes at 45° to the grid stay steeper (Figure 2-4). The equations, the rates and a comparison of the two are in [algorithms.md](algorithms.md) §1.8.
 
 ![Converged shape of angle-of-repose relaxation](images/terrain_materials/relax_materials.png)
 
@@ -214,14 +165,12 @@ $$
 
 ### 2.8 Reaction force (`_reaction`)
 
-A provisional force is produced from the cutting-edge velocity $\mathbf v$ and the cutting depth $d_f$ after a low-pass filter (τ = 0.1 s, depth limit 1.5 m). These are the formulas of the model `simple`; the model `wedge` is in [algorithms.md](algorithms.md) §1.9.
+The force on the tool is the resistance of the soil plus the weight of the load. In the model `simple` the resistance has two terms (Figure 2-5):
 
-- Cutting resistance (when $d_f > 10^{-4}$):
-  $\mathbf F_\text{cut} = -(c_\text{cut} W d_f + c_\text{fill} V_\text{payload})\,\mathbf v/\sqrt{|\mathbf v|^2 + 0.05^2}$
-- Passive earth pressure (Rankine; when a full, buried bucket is pushed into the pile, and every tick in push mode (dozer)): $0.5\,K_p\,\rho g H_s^2 W$, opposite to the horizontal motion. $H_s$ is the front height − the cutting-edge height, limited to 0 to the opening height and filtered with τ 0.1 s. $K_p$ treats the angle of repose as the internal friction angle.
-- Load weight: $F_z \mathrel{-}= V_\text{payload}\rho g$.
+- the cutting resistance, with a part that grows with the cutting depth `d_f` and a part that grows with the load (the fill term)
+- the passive earth pressure, only for a full bucket buried in the pile and for a blade. It grows with `Hs`, how far the soil in front stands above the cutting edge.
 
-Where this force goes is in §3 (**only the dynamic motion model applies it to the machine**).
+`d_f` and `Hs` are smoothed over 0.1 s. The model `wedge` replaces both terms with a soil wedge in front of the tool. The equations of `simple` ($\bar d$ and $\bar H$ there are `d_f` and `Hs`) and the choice between the two models are in [algorithms.md](algorithms.md) §1.9. All values are provisional. Where this force goes is in §3 (**only the dynamic motion model applies it to the machine**).
 
 ![Terms of the simple reaction force](images/terrain_materials/reaction_terms.png)
 
@@ -241,17 +190,13 @@ The T0 height field is a NumPy array and **not a Genesis collider**. The mechani
 | Reaction force applied to the machine | **Yes** (`apply_links_external_wrench`) | Kinematic motion model: no (computed and logged only). Dynamic motion model: **yes** (the cutting part only against the motion, `site_physical.py:tool_reaction`; none for the dump truck, which has no tool) | Kinematic motion model: no (computed and logged only). Dynamic motion model: **yes**, on the excavator and the loader (the same `tool_reaction` as site) |
 | Rigid grains | Default for all materials, up to 60 (none with `grain_pool=0`) | Default in `run_site.py` for all materials, up to 60 (the library default `SiteConfig.grain_pool` is 0). Grains hit the ground Plane and the tool proxies (§4) | Default for all materials, up to 60 shared by the two tools (none with `grain_pool=0`, 0 with particles). The tools hit the grains through hidden proxies (`ToolProxy`). In the dynamic motion model the loader has no proxy; its own hollow bucket hits them |
 
-- **Wheel support** (`parts/loader_dynamics.py:LoaderBody.support`, called by `genesis_wl.py:_update_support` every physics tick): there are 4 hidden fixed boxes (2.0 × 0.8 × 1.0 m) (`wl_scene.py:LoaderMember.add_body`). For each wheel, heights are sampled at ±0.9 m fore-aft (9 points) × ±0.25 m lateral (3 points); the lateral maximum is taken, a least-squares line is fitted, and it is raised until the highest column fits below it (the slope is limited by arctan(±0.9)). That plane becomes the top face of the box; when there is no pile (h_max ≤ `ground_level` + 0.03 m), the box is moved away to (−120 − 3k, 30, −2). Ground contact and friction are solved by Genesis. All 4 wheels are computed together in `parts/wheel_support.py:wheel_support_poses` ([algorithms.md](algorithms.md) §3).
-- **Applying the reaction force** (`simple`, `genesis_wl.py:_terrain_tick`): if |F| exceeds 250 kN, the whole force is scaled down by the same ratio; the cutting part is placed at the cutting edge and the weight at the mean of the profile vertices (not the area centroid), and the force and torque are applied to the bucket link.
+- **Wheel support**: one hidden fixed box per wheel follows the height field under it, and Genesis solves the contact between the wheel and the box. Where there is no pile, the box is moved away and the wheel stands on the ground ([algorithms.md](algorithms.md) §3).
+- **Applying the reaction force** (genesis_wl): the force and its torque are applied to the bucket link. The cutting part acts at the cutting edge, the weight near the middle of the bucket. With `wedge`, which the default `auto` selects here, the limit of 250 kN holds for the resistance only, and the weight is added in full. With `simple` it holds for the total ([algorithms.md](algorithms.md) §1.9).
 - **Shared terrain** (fleet): one height field is shared by the excavator and the loader, and `_ToolSlot` swaps the payload, filters, blocked and pushing state (sweep_dir, shove_hold, shove_blocked, blade_v) per tool (the shove_blocked of the other tool is excluded by the global relax as `other_blocked`) (`parts/tool.py:_ToolSlot.swap_in/swap_out`).
-
-![Support boxes under the wheels](images/algorithms/wheel_support_boxes.jpg)
-
-*Figure 3-1 (existing Genesis screen, reproduced from [algorithms.md](algorithms.md)): hidden boxes moved under each wheel to fit the height field (4 boxes, shown for the screenshot). **In genesis_wl, these boxes are the only way the pile acts as a Genesis collider**.*
 
 ![Display-only background and the pile that holds the ledger](images/terrain_materials/scenery_vs_ledger.jpg)
 
-*Figure 3-2 (Genesis screen, cad_wl, soil, CAD plant, overview camera, balanced, two runs, both at t = 6.25 s): top is scenery=True, bottom is scenery=False. The quarry walls, background piles and plant are **display-only meshes**; removing them leaves only the Genesis checkered Plane and the T0 pile in front. In both runs the ground collider is another Plane, which is never drawn. Only the T0 pile in front holds a ledger as the digging target. The inset at the bottom right is the red-framed part magnified 2.2 times (`terrain_materials_shots.py scenery`). In genesis_wl the background field is not a collider (only fleet's `add_quarry_collision` makes it the ground for collision).*
+*Figure 3-1 (Genesis screen, cad_wl, soil, CAD plant, overview camera, balanced, two runs, both at t = 6.25 s): top is scenery=True, bottom is scenery=False. The quarry walls, background piles and plant are **display-only meshes**; removing them leaves only the Genesis checkered Plane and the T0 pile in front. In both runs the ground collider is another Plane, which is never drawn. Only the T0 pile in front holds a ledger as the digging target. The inset at the bottom right is the red-framed part magnified 2.2 times (`terrain_materials_shots.py scenery`). In genesis_wl the background field is not a collider (only fleet's `add_quarry_collision` makes it the ground for collision).*
 
 ---
 
@@ -341,8 +286,6 @@ The conveyor (`backends/parts/conveyor.py`) is in the cad_truck scenario (`site_
 - All are one debug mesh of `RockInstancer`, **neither rigid bodies nor part of the ledger**. They are drawn only when `conveyor_on`.
 - The conveyor body and the tail pile (`stockpile`, radius 4 m, height 2.4 m) are also display only, and the pile does not shrink.
 
-**Tipping from the tilted bed**: the payload of a tipped bed slides to the rear on the floor and leaves under the tailgate, which hangs plumb (`terrain/bed_flow.py`, [algorithms.md](algorithms.md) §1.11). The tilt at which it starts and its speed depend on the friction angles of the material. What leaves flies off the rear edge at the speed it slides at, is deposited where it lands, spread over the bed width, and `relax_local` (±3 m, 6 iterations) is applied.
-
 ![Conveyor close-up](images/terrain_materials/conveyor_closeup.jpg)
 
 *Figure 5-1 (Genesis screen, cad_truck, fast, one run): top is a camera looking at the belt (load + 3 s, t = 18 s); bottom is a camera looking at the landing point and the bed (load + 12 s, t ≈ 27 s, bed 3.0 m³). **Rocks on the belt and in the falling stream are display only** (`ConveyorFlow`, neither rigid bodies nor part of the ledger). On the ledger, a scalar flow of 0.25 m³/s is simply added to the bed (VesselLoad) at the parabola's landing point. The conical heap in the bed is the VesselLoad height field (`terrain_materials_shots.py conveyor`).*
@@ -357,18 +300,17 @@ The conveyor (`backends/parts/conveyor.py`) is in the cad_truck scenario (`site_
 
 `terrain/vessel.py:VesselLoad` is a `HeightfieldTerrain` held in the bed frame (cell 0.1 m, base = floor height).
 
-- **The walls are represented only by the grid boundary**. Relaxation flows only inside the grid, so relaxation does not move payload outside (when wall heights are given, only the part capped at the rim goes outside; see "Rim handling" below).
-- Adding: `add` (radius 0.25 m), `add_segment` (12 points on a line segment, radius 0.15 m).
-- Centroid `centroid`: height-weighted x, y, and z = floor + 0.5·Σd²/Σd.
-- Relaxation: genesis_wl 3 iterations at rate 0.3 every terrain_hz; fleet 2 iterations at rate 0.3 every 5 ticks; site dump truck and `MachineScene` 2 iterations at rate 0.3 every tick. All of these are for a level bed (tilt of at most 0.02 rad); in a tipped bed the flow under "Tipping" below also handles the slopes.
-- How material enters the bed: the spill hooks (`genesis_wl._spill_sink`, `FleetScene._spill`, `MachineScene._spill`; all call `parts/truck_bed.py:spill_into_beds`) divide the cutting-edge line into 16 points across the width and send the fraction of points above the bed directly to the bed. What misses near the bed is counted in `side_spill` (falls to the ground; `MachineScene` does not count it).
-- Tipping (site dump truck and `MachineScene`, `parts/truck_bed.py:pour_tipped`, `terrain/bed_flow.py:BedFlow`): the load slides to the rear on the floor and falls onto the terrain through the gap under the tailgate. The equations are in [algorithms.md](algorithms.md) §1.11.
+The equations and settings are in [algorithms.md](algorithms.md) §1.11.
+
+- **The walls are the border of the grid**, so relaxation does not move payload outside. What stands above the walls at the rim falls over them ("Rim handling" below).
+- Loading: what spills from a bucket over the bed goes into it (`parts/truck_bed.py:spill_into_beds`). What misses near the bed falls to the ground and is counted in `side_spill` (`MachineScene` does not count it).
+- Tipping (site dump truck and `MachineScene`): the payload slides to the rear on the floor and leaves through the gap under the tailgate, which hangs plumb. The tilt at which it starts and its speed depend on the friction angles of the material. It flies off the rear edge at the speed it slides at and is placed where it lands (`parts/truck_bed.py:pour_tipped`, `terrain/bed_flow.py:BedFlow`).
 - Coupling to physics:
   - dynamic trucks of the fleet, `run_site.py` and `MachineScene`: `PhysicalSiteTruck.update_payload` sets the payload mass, center of mass and inertia on the Genesis `payload` link of the tipping bed (when the mass changes by 50 kg or more or the center of mass moves by 5 cm or more).
   - genesis_wl truck: fixed boxes (the bed side walls are not colliders). The payload mass has no effect.
 - Rendering: a **top-surface-only mesh** `grid_mesh(h + 0.02, mask dh > 0.01)` placed at the bed pose (no side faces).
 
-**Rim handling (note)**: for the trucks of genesis_wl, the fleet, `genesis_site` and `MachineScene`, wall heights are passed to `VesselLoad` (`DumpTruckSpec.wall_heights`; side walls `side_height` (0.72 m for cad_truck)). After relaxation, rim cells are capped at "top of the wall + distance to the inner wall face × angle-of-repose slope", and the excess is placed as a cone on the ground outside the wall (`VesselLoad.spill_over_rim`, `genesis_wl._settle_truck_load`; the ledger is exact from bed → terrain, and the amount is `truck_rim_overflow`). Inner cells away from the rim have no cap, so the top may remain higher than the side walls.
+**Rim handling (note)**: the rim cells of the bed are capped at the height of the wall (0.72 m at the sides of cad_truck) plus a small rise at the angle of repose. The excess is placed as a cone on the ground outside the wall and counted in `truck_rim_overflow`; no volume is lost. Cells away from the rim have no cap, so the top may remain higher than the side walls.
 
 ![Shape of the bed payload](images/terrain_materials/vessel_heap.png)
 
@@ -389,7 +331,7 @@ Rendering affects neither the ledger nor physics. However, `scene_assets.py` has
 **Terrain mesh** (`wl_visuals._terrain_meshes`, `scene_view.SceneView.pose_scene`)
 - `scene_assets.TerrainTiles`: divided into tiles of 32 × 32 cells (3.2 m), and only tiles whose heights changed by more than 1e-4 m are rebuilt. Edge vertices are shared with neighboring tiles (no gaps). There is no LOD.
 - `scene_assets.grid_mesh`: each quad is split into two triangles, and only quads touching a `mask` vertex are kept. The caller (`parts/scene_draw.py:terrain_tile_meshes`, used by `wl_visuals._terrain_meshes`, `SceneView` and `genesis_fleet._render`) gives mask = dh > 0.005 m and z + 0.02 m (to avoid z-fighting with the floor). Ground that can be dug (`--dig-area`) is always drawn, at the height of the floor while it is not dug, and the floor has a hole there (`scene_assets.floor_hole`).
-- Vertex color `rendering/shading.py:terrain_colors`: material color × (0.78 + 0.3·dh/pile_height + noise·amp). With `terrain_detail` (quality `balanced` or `camera`, either renderer), fractal noise, darkening by slope, shading in hollows and a color for change from the initial height (dig marks) are added. Where dh < 0.05 m, it blends into the floor color.
+- Vertex color `rendering/shading.py:terrain_colors`: material color × (0.78 + 0.3·dh/pile_height + noise·amp). The quality `balanced` and `camera` add noise, slope, hollow and dig-mark effects ([algorithms.md](algorithms.md) §8.3). Where dh < 0.05 m, it blends into the floor color.
 
 **Display stones** (only for coarse_rock, which has `display_stone_diameter`; `wl_visuals.py`; display only; separate from whether there is a rigid grain pool)
 - Ground-surface rocks `_terrain_rocks`: among candidate points on a 0.2 m grid with jitter, 12-vertex rocks are placed at points with h − base mean > 0.06 m. Redrawn at most once every 0.2 s. They only follow the pile shape; digging does not "take" rocks.
@@ -398,7 +340,7 @@ Rendering affects neither the ledger nor physics. However, `scene_assets.py` has
 
 **Update frequency**: genesis_wl updates when the revision changes and on a camera tick (camera_hz 20) (terrain_hz when there is no viewer or camera). site updates at camera_hz. With asynchronous rendering, heights are sent over SHM, and only when the revision changes (`genesis_wl._snapshot`).
 
-**Ray tracer** (`backends/raytrace_mirror.py:RayTraceMirror`, created by `render_setup.make_mirror` for `--renderer raytracer`): one LuisaRender deformable per debug mesh; colors use a palette texture (512²) of 64³ colors, one color per face; updates rewrite only vertices and uv. Hiding uses degenerate triangles at z = −5000. Ray-traced screens are slow, so no new ones were taken (see the existing [raytrace_compare.jpg](images/raytrace_compare.jpg)).
+**Ray tracer** (`--renderer raytracer`, `backends/raytrace_mirror.py:RayTraceMirror`): the same debug meshes are copied to the ray tracer, and updates rewrite only their vertices and colors ([algorithms.md](algorithms.md) §8.6). An example is in [raytrace_compare.jpg](images/raytrace_compare.jpg).
 
 ![Display update range and colors](images/terrain_materials/tiles_dirty.png)
 
@@ -462,10 +404,6 @@ Source: `genesis_wl.py:GenesisWheelLoaderBackend.step`, `machine_scene.py:Machin
 - All performance figures are quotes of existing measurements (§8).
 - Reaction force, angle of repose, density, etc. have not been checked against experiments or a real machine.
 
-![Cross-section of one interact call (reproduced)](images/terrain_materials/column_cut.png)
-
-*Figure 9-1 (Figure 2-3 reproduced, COARIA model): a figure that shows clearly the limit of representing one height per column. Material above the outline is also removed with the whole column, and no overhang remains.*
-
 ---
 
 ## 10. Code locations
@@ -493,51 +431,8 @@ Source: `genesis_wl.py:GenesisWheelLoaderBackend.step`, `machine_scene.py:Machin
 | Ray tracer | `backends/raytrace_mirror.py:RayTraceMirror`, `render_setup.py:make_mirror` |
 | Rates | `genesis_wl.py:GenesisWheelLoaderBackend.step`, `genesis_site.py:SiteSimulator.step`, `genesis_fleet.py:FleetSimulator.step` |
 
-![How the material representation is chosen (reproduced)](images/terrain_materials/material_layers.png)
-
-*Figure 10-1 (Figure 0-1 reproduced, schematic): which layer each function in the table above belongs to.*
-
 ---
 
 ## 11. How the figures are made
 
-Run from the repository root.
-
-```bash
-# CPU figures (does not import Genesis; this is checked at the end)
-env -u PYTHONPATH PYTHONPATH=src python scripts/docs_figures/terrain_materials.py \
-    [layers ledger_flow params column_cut relax reaction grain_pool conveyor tiles rates]
-# conveyor makes both conveyor_ballistics.png and vessel_heap.png
-
-# Genesis screens (Genesis CPU backend, one at a time; first check that no other Genesis job is running)
-env -u PYTHONPATH PYTHONPATH=src python scripts/docs_figures/terrain_materials_shots.py \
-    {materials|rocks|grid|conveyor|vessel|scenery|all} [--compose-only]
-```
-
-| Figure | Command name | Kind | What it shows |
-|---|---|---|---|
-| material_layers.png | `layers` | Schematic | Decision flow |
-| ledger_flow.png | `ledger_flow` | Schematic | Ledger flow |
-| materials_params.png | `params` | CPU | Parameters |
-| column_cut.png | `column_cut` | CPU (one `interact` call) | COARIA model |
-| relax_materials.png | `relax` | CPU (`relax`) | COARIA model |
-| reaction_terms.png | `reaction` | CPU (`_reaction`) | COARIA model |
-| rock_pool_sizes.png | `grain_pool` | CPU (formulas) | Rigid grain size, mass and soil bonding (no Genesis) |
-| conveyor_ballistics.png, vessel_heap.png | `conveyor` | CPU (`SiteSimulator` headless, about 67 s of simulation) | COARIA model + positions of display rocks |
-| tiles_dirty.png | `tiles` | CPU | Display only |
-| rates_timeline.png | `rates` | Schematic (from defaults) | Rates |
-| materials_side_by_side.jpg | `materials` | Genesis (3 runs) | Display and ledger |
-| coarse_rock_closeup.jpg, rocks_marked.jpg | `rocks` | Genesis (1 run) | Distinguishing rigid bodies from display |
-| heightfield_grid.jpg | `grid` | Genesis (1 run) | Height-field cells |
-| conveyor_closeup.jpg | `conveyor` | Genesis (1 run) | Display-only rocks |
-| vessel_heap.jpg | `vessel` | Genesis (1 run) | Bed payload |
-| scenery_vs_ledger.jpg | `scenery` | Genesis (2 runs) | Display-only background |
-
-- All Genesis screens use the rasterizer, synchronous rendering and the Genesis CPU backend, and only public models (cad_wl, cad_truck and the CAD plant, from `assets/models`).
-- Overlaid marks (magenta spheres, cell columns, outline prisms) are debug meshes: they are drawn, the camera is rendered again for the same tick, and they are removed immediately (`terrain_materials_shots.py:rerender`). They are not colliders and do not change the simulation.
-- Candidate frames are saved in `outputs/docs_shots/tm_*/` (not tracked by git), and `--compose-only` remakes only the images without running Genesis.
-- All times are simulation times. Performance was not measured.
-
-![Example of overlaying marks on the same tick](images/terrain_materials/rocks_marked.jpg)
-
-*Figure 11-1 (Figure 0-2 reproduced): the overlaid marks are debug meshes placed only when the same tick is rendered again. You can check that the left and right images are the same except for the marks.*
+The commands that remake the figures, and a table of which command makes which figure, are in [scripts/docs_figures/README.md](../scripts/docs_figures/README.md#figures-of-terrain_materialsmd).

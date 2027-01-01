@@ -18,6 +18,7 @@ env -u PYTHONPATH PYTHONPATH=src python scripts/docs_figures/<script>.py [name .
 <!-- toc:start -->
 - [List](#list)
 - [List of names](#list-of-names)
+- [Figures of terrain_materials.md](#figures-of-terrain_materialsmd)
 - [One run or not](#one-run-or-not)
 - [Note](#note)
 <!-- toc:end -->
@@ -32,7 +33,7 @@ env -u PYTHONPATH PYTHONPATH=src python scripts/docs_figures/<script>.py [name .
 | `demo_motion.py` | `dig_phases_mock.png`, `truck_loading_path.png`, `backhoe_phases.png`, `dozer_push.png` in `docs/images/demo_motion/` (demo_motion.md) | CPU (kinematics; does not build a Genesis scene) | about 16 s |
 | `extending.py` | `materials_effect.png`, `terrain_calls_hooks.png`, `two_layer_commands.png` in `docs/images/extending/` (extending/) | CPU | about 2.6 s |
 | `terrain_materials.py` | `docs/images/terrain_materials/*.png` (terrain_materials.md) | CPU (does not import Genesis) | about 10.6 s |
-| `terrain_materials_shots.py` | `docs/images/terrain_materials/*.jpg` (terrain_materials.md) | GPU (Genesis 1.5, rasterizer, one at a time) | not measured |
+| `terrain_materials_shots.py` | `docs/images/terrain_materials/*.jpg` (terrain_materials.md) | Genesis 1.5 (CPU backend, rasterizer, one at a time) | not measured |
 | `genesis_shots.py` | JPEGs of the Genesis view (algorithms/, demo_motion/, extending/ and `fleet_gantt.png`) | GPU (Genesis 1.5, rasterizer) | not measured (includes Genesis initialization) |
 | `render_compare.py` | `docs/images/render_quality_presets.jpg`, `raytrace_compare.jpg` (manual.md 5.4 and 5.5) | GPU (Genesis; runs `run_dig.py` with cad_wl 3 times + 5 times, one at a time. The ray tracer (`--renderer raytracer`) needs OptiX. `--compose-only` only arranges saved frames) | not measured |
 | `granular.py` | `docs/images/granular/granular_*.png/jpg`, `docs/bench/granular_compare.csv` (granular_entities.md §4.1), and with `coarse_sheet`, `docs/images/granular/coarse_cad_wl_closeup_p*.jpg` | CPU (only reads the run results in `outputs/videos/granular/` and `outputs/docs_shots/granular_coarse_p*/`) | not measured |
@@ -55,6 +56,34 @@ The graphviz schematic diagrams use `/usr/bin/dot`. Run times are from one run e
   - `fleet_gantt` reads `outputs/docs_shots/fleet/report.json`, which `fleet` leaves. Run `fleet` first.
   - With `--compose-only`, only the images are remade from saved candidate frames, without running Genesis.
 - `ext_topics.py`: `fig_topics`, `fig_joint_map`, `fig_steering`, `fig_ttl`, `fig_odom`
+
+## Figures of terrain_materials.md
+
+The CPU figures do not import Genesis; the script checks this at the end. For the Genesis screens, first check that no other Genesis job is running.
+
+| Figure | Command name | Kind | What it shows |
+|---|---|---|---|
+| material_layers.png | `layers` | Schematic | Decision flow |
+| ledger_flow.png | `ledger_flow` | Schematic | Ledger flow |
+| materials_params.png | `params` | CPU | Parameters |
+| column_cut.png | `column_cut` | CPU (one `interact` call) | COARIA model |
+| relax_materials.png | `relax` | CPU (`relax`) | COARIA model |
+| reaction_terms.png | `reaction` | CPU (`_reaction`) | COARIA model |
+| rock_pool_sizes.png | `grain_pool` | CPU (formulas) | Rigid grain size, mass and soil bonding (no Genesis) |
+| conveyor_ballistics.png, vessel_heap.png | `conveyor` | CPU (`SiteSimulator` headless, about 67 s of simulation) | COARIA model + positions of display rocks |
+| tiles_dirty.png | `tiles` | CPU | Display only |
+| rates_timeline.png | `rates` | Schematic (from defaults) | Rates |
+| materials_side_by_side.jpg | `materials` | Genesis (3 runs) | Display and ledger |
+| coarse_rock_closeup.jpg, rocks_marked.jpg | `rocks` | Genesis (1 run) | Distinguishing rigid bodies from display |
+| heightfield_grid.jpg | `grid` | Genesis (1 run) | Height-field cells |
+| conveyor_closeup.jpg | `conveyor` | Genesis (1 run) | Display-only rocks |
+| vessel_heap.jpg | `vessel` | Genesis (1 run) | Bed payload |
+| scenery_vs_ledger.jpg | `scenery` | Genesis (2 runs) | Display-only background |
+
+- All Genesis screens use the rasterizer, synchronous rendering and the Genesis CPU backend, and only public models (cad_wl, cad_truck and the CAD plant, from `assets/models`).
+- Overlaid marks (magenta spheres, cell columns, outline prisms) are debug meshes: they are drawn, the camera is rendered again for the same tick, and they are removed immediately (`terrain_materials_shots.py:rerender`). They are not colliders and do not change the simulation.
+- Candidate frames are saved in `outputs/docs_shots/tm_*/` (not tracked by git), and `--compose-only` remakes only the images without running Genesis.
+- All times are simulation times. Performance was not measured.
 
 ## One run or not
 
