@@ -93,37 +93,38 @@ def spill_into_beds(beds: Iterable, out: float, geom: BucketGeometry, pose: Buck
                     ) -> float:
     """Part of the spill `out` (m3) of a tool that does not fall on the terrain (the return value
     of a terrain spill hook): where the fall line (straight down from the cutting edge, sampled
-    across the bucket width) lies over a bed it joins that bed's load.
+    across the bucket width) lies over a bed it joins that bed's load; every sample counts once.
 
-    `count_missed(volume)` is called per bed for the part that passes beside it, also when
-    another bed takes that part. `grains`: spill hook of a grain pool, offered the whole spill
+    `count_missed(volume)` is called for the part that falls near a bed and into none.
+    `grains`: spill hook of a grain pool, offered the whole spill
     when no bed is near."""
     e = tool_edge(geom, pose.origin, pose.rotation)
     half = pose.rotation @ np.array([0.0, geom.width / 2 - SPILL_EDGE_INSET, 0.0])
     s = (np.arange(SPILL_SAMPLES) + 0.5) / SPILL_SAMPLES
     pts = (e - half)[None] + s[:, None] * (2 * half)[None]
     taken = 0.0
-    near_any = False
+    free = np.ones(SPILL_SAMPLES, bool)  # fall lines over no bed so far
+    near = np.zeros(SPILL_SAMPLES, bool)
     for bed in beds:
         Tinv = np.linalg.inv(bed.T)
         loc = pts @ Tinv[:3, :3].T + Tinv[:3, 3]
         load = bed.load
-        inside = np.array([load.inside(q, margin=BED_MARGIN) for q in loc]) \
+        inside = free & np.array([load.inside(q, margin=BED_MARGIN) for q in loc]) \
             & (loc[:, 2] > load.floor)
         if inside.any():
-            part = (out - taken) * float(inside.mean())
+            part = out * float(inside.mean())
             idx = np.flatnonzero(inside)
             load.add_segment(loc[idx[0], :2], loc[idx[-1], :2], part)
             taken += part
-        near = (loc[:, 0] > load.box_x[0] - NEAR_BED[0]) \
+            free &= ~inside
+        near |= (loc[:, 0] > load.box_x[0] - NEAR_BED[0]) \
             & (loc[:, 0] < load.box_x[1] + NEAR_BED[0]) \
             & (loc[:, 1] > load.box_y[0] - NEAR_BED[1]) \
             & (loc[:, 1] < load.box_y[1] + NEAR_BED[1])
-        near_any |= bool(near.any())
-        miss = near & ~inside
-        if miss.any():
-            count_missed(out * float(miss.mean()))
-    if grains is not None and not near_any:
+    miss = near & free
+    if miss.any():
+        count_missed(out * float(miss.mean()))
+    if grains is not None and not near.any():
         taken += grains(out - taken, geom, pose)
     return taken
 
