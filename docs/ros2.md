@@ -687,7 +687,7 @@ python3 -m coaria.adapters.ros2.bridge --frontend cpp --mode ros2_lockstep \
 
 ### 13.7 cad_backhoe, cad_dozer, cad_truck (joint command schema)
 
-- `--frontend cpp` accepts the `--joint-converter` of `cad_backhoe`, `cad_backhoe20`, `cad_dozer` and `cad_truck` (`--motion kinematic|dynamic`). The host builds the same `ConvertingBackend` as the rclpy bridge. The wheel loader's `--joint-converter` (`identity`, `sample_wl_drive`) has not been compared with rclpy on the C++ frontend, so it is rejected (exit code 2; `ShmHost` rejects it before building the backend).
+- `--frontend cpp` accepts the `--joint-converter` of `cad_backhoe`, `cad_backhoe20`, `cad_dozer`, `cad_truck` (`--motion kinematic|dynamic`) and machine packages other than wheel loaders (`--machine-file`). The host builds the same `ConvertingBackend` as the rclpy bridge. The wheel loader's `--joint-converter` (`identity`, `sample_wl_drive`) has not been compared with rclpy on the C++ frontend, so it is rejected (exit code 2; `ShmHost` rejects it before building the backend).
 - The lengths of commands and feedback are taken from the schema (up to 16 channels; names are written in the header). The schemas of these machines have 6 to 10 channels, and the slot layout is not changed.
 - `joint_states`: the same rules as the rclpy bridge. For these machines, the positions and velocities of the work joints (URDF names). The host writes the backend's `joint_state_indices()` (added to `SiteJointBackend`; the positions of the feedback values that `joint_state(obs)` reads) once into the shared memory header, and the frontend packs them directly from the feedback values each time (without calling Python). A backend that has `joint_state()` but not `joint_state_indices()` is rejected before starting. Machines without `joint_state` do not publish it (same as rclpy).
 - The shared memory header version is 2. The version 1 header items are at the same positions, followed by a `joint_states` table (count, names, indices of position and velocity). The positions and sizes of the feedback, command, request and reply areas are the same as in version 1. The host writes version 2 when the table is not empty (cad_backhoe, cad_dozer and cad_truck) and version 1 when it is empty (wheel loader) (`shm.header_version`). The frontend accepts version 1 only with a table of 0 entries. Any other version mismatch (version 2 header with a version 1 frontend, version 1 with a non-empty table, unknown version) stops without connecting (frontend exit code 3, host exit code 1). The wheel loader has an empty table (0 entries) and publishes articulation, boom and bucket from `Feedback.joints`.
@@ -1113,7 +1113,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_wl \
   --joint-converter my_package.my_converter:MyConverter
 ```
 
-- Genesis backend only. Cannot be used together with `--machine-io-profile`. For cad_backhoe, cad_dozer and cad_truck it can also be used with `--frontend cpp` (experimental) (§13.7; sensors and `--sensor-suite` are rejected with the C++ frontend; the wheel loader's `--joint-converter` is rejected with the C++ frontend).
+- Genesis backend only. Cannot be used together with `--machine-io-profile`. For cad_backhoe, cad_backhoe20, cad_dozer, cad_truck and machine packages other than wheel loaders it can also be used with `--frontend cpp` (experimental) (§13.7; sensors and `--sensor-suite` are rejected with the C++ frontend; the wheel loader's `--joint-converter` is rejected with the C++ frontend).
 - The restrictions for public models (`cad_wl`) are the same as §12.1.
 
 ### 16.2 topic
@@ -1201,7 +1201,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_truck --mac
 
 ### 16.7 Latency and RTF of cad_backhoe, cad_dozer, cad_truck (3 runs per condition, rough guide)
 
-`scripts/bench_ros2_bridge.py` (latency) and `scripts/bench_ros2_genesis_rtf.py` (RTF) accept `--model cad_backhoe | cad_dozer | cad_truck`, `--motion`, `--joint-converter sample_skid_drive`, and sensors (`--cameras`, `--lidars`). The method is the same as for the wheel loader (latency: from publishing a command to the feedback that accepted that sequence, on the client's monotonic clock; RTF: realtime uses the feedback stamps, lockstep has no pace).
+`scripts/bench_ros2_bridge.py` (latency) and `scripts/bench_ros2_genesis_rtf.py` (RTF) accept `--model cad_backhoe | cad_backhoe20 | cad_dozer | cad_truck`, `--motion`, `--joint-converter sample_skid_drive`, and sensors (`--cameras`, `--lidars`). The method is the same as for the wheel loader (latency: from publishing a command to the feedback that accepted that sequence, on the client's monotonic clock; RTF: realtime uses the feedback stamps, lockstep has no pace).
 
 - Test signals (fixed, untuned signals; `scripts/bench_site_signals.py`): travel 0 (stays in place), the first work joint at 0.25 times its limit with the sign flipped every 100 commands, the second every 50 commands.
 - Environment: `coaria:ros2-mio` with the WSL GPU overlay, physics on CPU, Fast DDS, one executor, flat ground. Every run was done in its own new container, with the order shuffled within each rep. Raw data: `docs/bench/ros2_bridge_latency_site.csv`, `docs/bench/ros2_bridge_genesis_rtf_site.csv`.

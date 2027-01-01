@@ -116,25 +116,25 @@ ROS 2 のテストはコンテナの中で実行します。引数にテスト�
 
 ## 7. 結果
 
-- [manual.ja.md](manual.ja.md) §2.1 のシミュレーターの環境（GPU あり、OptiX なし、ホストに ROS 2 なし）で `pytest -q`: 成功 2521、スキップ 229、失敗 0。ファイルを 4 つに分けて同時に実行し、約 8 分。スキップのほとんどは rclpy が要る ROS 2 のテストです。これらは Docker イメージで実行します（§2）。
+- [manual.ja.md](manual.ja.md) §2.1 のシミュレーターの環境（GPU あり、OptiX なし、ホストに ROS 2 なし）で、テストのファイルごとに別のプロセスで、3 つずつ同時に実行（描画のワーカーのプロセスを使うファイルは 1 つずつ）: 成功 3588、スキップ 245、失敗 0、約 19 分。スキップのほとんどは rclpy が要る ROS 2 のテストです。これらは Docker イメージで実行します（§2）。
 - CI（`.github/workflows/ci.yml`）は、`main` への push と `main` への pull request のたびに、`lint`、`core`、`test` のジョブを実行します。CI には GPU、Genesis、ROS 2 がありません。
 - Docker イメージの中の ROS 2 のテスト（WSL2、Docker Desktop。ソースはマウント）。「ROS 2 の一式」は、外部トピックブリッジのファイルを除くすべての `tests/test_ros2_*.py` と、`test_target_tracking.py`、`test_truck_loading.py`、`test_camera_info_pinhole.py`、`test_ego_camera.py`、`test_gt_isolation.py`、`test_machine_contract.py` です。
 
 | コマンド | ファイル | 結果 | 時間 |
 |---|---|---|---|
-| `scripts/ros2_docker.sh test`（Mock） | `test_ros2_config`、`_bridge`、`_tracking`、`_convert`、`_cpp_frontend`、`test_target_tracking` | 成功 150、スキップ 18 | 54 秒 |
-| `scripts/ros2_machine_io.sh test` | 既定 | 成功 36 | 28 秒 |
-| `scripts/ros2_machine_io.sh test-genesis` | 既定 | 成功 4 | 25 秒 |
-| `scripts/ros2_machine_io.sh test-genesis` | ROS 2 の一式 | 成功 436、スキップ 14、xfail 1 | 9 分 1 秒 |
-| camcomp のイメージ（§2） | `test_ros2_camera_transport.py` | 成功 13 | 13 秒 |
-| `scripts/ros2_ext_topics.sh test` | 既定 | 成功 56 | 53 秒 |
-| `scripts/ros2_ext_topics.sh test` | `test_ext_topics_mapping`、`test_ros2_ext_topics_bridge`、`_samples`、`_e2e` | 成功 75 | 6 分 3 秒 |
-| `scripts/ros2_simple_teleop.sh test` | 既定 | 成功 27 | 77 秒 |
-| `scripts/ros2_docker.sh test-genesis` | ROS 2 の一式 | 成功 331、スキップ 119、xfail 1 | 3 分 46 秒 |
+| `scripts/ros2_docker.sh test`（Mock） | `test_ros2_config`、`_bridge`、`_tracking`、`_convert`、`_cpp_frontend`、`test_target_tracking` | 成功 163、スキップ 18 | 59 秒 |
+| `scripts/ros2_machine_io.sh test` | 既定 | 成功 35 | 29 秒 |
+| `scripts/ros2_machine_io.sh test-genesis` | 既定 | 成功 4 | 32 秒 |
+| `scripts/ros2_machine_io.sh test-genesis` | ROS 2 の一式 | 成功 562、スキップ 15、xfail 1 | 12 分 29 秒 |
+| camcomp のイメージ（§2） | `test_ros2_camera_transport.py` | 成功 13 | 10 秒 |
+| `scripts/ros2_ext_topics.sh test` | 既定 | 成功 56 | 64 秒 |
+| `scripts/ros2_ext_topics.sh test` | `test_ext_topics_mapping`、`test_ros2_ext_topics_bridge`、`_samples`、`_e2e` | 成功 75 | 6 分 25 秒 |
+| `scripts/ros2_simple_teleop.sh test` | 既定 | 成功 27 | 92 秒 |
+| `scripts/ros2_docker.sh test-genesis` | ROS 2 の一式 | 成功 445、スキップ 132、xfail 1 | 4 分 24 秒 |
 
 - Mock のイメージのスキップ 18 件は、このイメージに Genesis が無い（5 件）、trimesh が無い（2 件）、`assets/models` をマウントしていない（10 件）ためと、手元の機械モデルを入れたコンテナだけのテスト 1 件です。この 1 件以外の 17 件は、機械 I/O のイメージ（ROS 2 の一式）で実行しています。
-- 機械 I/O のイメージのスキップ 14 件は、カメラ転送のテスト 13 件（camcomp のイメージで実行）と、手元の機械モデルを入れたコンテナだけのテスト 1 件（実行していません）です。xfail の 1 件は失敗が期待どおりのものです。調整していないトラック積み込みのサンプルが荷台を外します（`test_ros2_truck_loading_genesis.py`）。
-- Genesis のイメージのスキップ 119 件は、ほとんどが `coaria_io_msgs` が無いためです。
+- 機械 I/O のイメージのスキップ 15 件は、カメラ転送のテスト 13 件と圧縮した画像のテスト 1 件（`test_ros2_scene_options.py`）（どちらも camcomp のイメージで実行）と、手元の機械モデルを入れたコンテナだけのテスト 1 件（実行していません）です。xfail の 1 件は失敗が期待どおりのものです。調整していないトラック積み込みのサンプルが荷台を外します（`test_ros2_truck_loading_genesis.py`）。
+- Genesis のイメージのスキップ 132 件は、ほとんどが `coaria_io_msgs` が無いためです。
 
 ## 8. 確かめていないこと
 

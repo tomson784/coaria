@@ -224,7 +224,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_backhoe --m
 - トピックは `/<machine>` の下です（ここでは `/backhoe`）。`command`（`coaria_msgs/MachineCommand`、`schema_id` = 自分のスキーマの id。例: `my_lever/0.1`）、`feedback`（`coaria_msgs/MachineFeedback`: 関節と駆動のエンコーダの値。`applied_inputs` は自分の単位）、`joint_states`（[../ros2.ja.md](../ros2.ja.md) §16.2）。
 - 自分のノードは、最新の `feedback` から `stamp_ns`、`clock_domain`、`epoch` を取り、`valid_until_ns` を決め（例: `stamp_ns` + 100 ms）、指令ごとに `sequence` を増やし、`names` と `values` を入れます（`names` が空なら、`values` はスキーマの順ですべて）。`coaria.adapters.ros2.mapping.command_to_msg` で `MachineCommand` をメッセージに変えられます。
 - cad_backhoe、cad_backhoe20、cad_dozer、cad_truck は、既定では動力学的な型です。`--motion kinematic` で運動学的な型を選べます。ホイールローダーは `dynamic` だけです。ホイールローダーでは、`--model cad_wl` に `sample_wl_drive` か自分の変換を使います。
-- `--joint-converter` には `--backend genesis` が要り、`--machine-io-profile` とは一緒に使えません。`--frontend cpp`（実験的）では、cad_backhoe、cad_backhoe20、cad_dozer、cad_truck だけで受け付けます（[../ros2.ja.md](../ros2.ja.md) §16.1）。
+- `--joint-converter` には `--backend genesis` が要り、`--machine-io-profile` とは一緒に使えません。`--frontend cpp`（実験的）では、cad_backhoe、cad_backhoe20、cad_dozer、cad_truck と、ホイールローダー以外の機械パッケージで受け付けます（[../ros2.ja.md](../ros2.ja.md) §16.1）。
 
 ### 3.7 単体テストを書く
 

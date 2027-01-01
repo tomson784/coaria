@@ -687,7 +687,7 @@ python3 -m coaria.adapters.ros2.bridge --frontend cpp --mode ros2_lockstep \
 
 ### 13.7 cad_backhoe・cad_dozer・cad_truck（関節の指令のスキーマ）
 
-- `--frontend cpp` は `cad_backhoe`・`cad_backhoe20`・`cad_dozer`・`cad_truck`（`--motion kinematic|dynamic`）の `--joint-converter` を受ける。ホストは rclpy のブリッジと同じ `ConvertingBackend` を作る。ホイールローダーの `--joint-converter`（`identity`・`sample_wl_drive`）は、C++ 前段で rclpy と比べていないので拒否する（終了コード 2。`ShmHost` はバックエンドを作る前に拒否する）。
+- `--frontend cpp` は `cad_backhoe`・`cad_backhoe20`・`cad_dozer`・`cad_truck`（`--motion kinematic|dynamic`）と、ホイールローダー以外の機械パッケージ（`--machine-file`）の `--joint-converter` を受ける。ホストは rclpy のブリッジと同じ `ConvertingBackend` を作る。ホイールローダーの `--joint-converter`（`identity`・`sample_wl_drive`）は、C++ 前段で rclpy と比べていないので拒否する（終了コード 2。`ShmHost` はバックエンドを作る前に拒否する）。
 - 指令と feedback の長さはスキーマから取る（最大 16 チャンネル、名前は頭に書く）。これらの建機のスキーマは 6〜10 チャンネルで、枠の形は変えていない。
 - `joint_states`: rclpy のブリッジと同じ規則。これらの建機は作業の関節（URDF の名前）の位置と速度。ホストがバックエンドの `joint_state_indices()`（`SiteJointBackend` に足した。`joint_state(obs)` が読む feedback の値の位置）を共有メモリの頭に一度だけ書き、前段は毎回 feedback の値からそのまま詰める（Python を呼ばない）。`joint_state()` はあるが `joint_state_indices()` がないバックエンドは、始める前に拒否する。`joint_state` のない建機は出さない（rclpy と同じ）。
 - 共有メモリの頭の版は 2。版 1 の頭の項目はそのままの位置にあり、その後ろに `joint_states` の表（数、名前、位置と速度の添え字）がある。feedback・指令・要求・返事の区画の位置と大きさは版 1 と同じ。ホストは、表が空でないとき（cad_backhoe・cad_dozer・cad_truck）は版 2、表が空のとき（ホイールローダー）は版 1 を書く（`shm.header_version`）。前段は、版 1 を表が 0 個のときだけ受ける。それ以外の版の違い（版 1 の前段に版 2 の頭、版 1 で表が空でない、未知の版）は、つながずに止まる（前段の終了コード 3、ホストは終了コード 1）。ホイールローダーは表が空（0 個）で、`Feedback.joints` から articulation・boom・bucket を出す。
@@ -1113,7 +1113,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_wl \
   --joint-converter my_package.my_converter:MyConverter
 ```
 
-- Genesis のバックエンドだけ。`--machine-io-profile` とは同時に使えない。cad_backhoe・cad_dozer・cad_truck では `--frontend cpp`（実験的）でも使える（§13.7。センサー・`--sensor-suite` は C++ 前段では拒否。ホイールローダーの `--joint-converter` は C++ 前段では拒否）。
+- Genesis のバックエンドだけ。`--machine-io-profile` とは同時に使えない。cad_backhoe・cad_backhoe20・cad_dozer・cad_truck と、ホイールローダー以外の機械パッケージでは `--frontend cpp`（実験的）でも使える（§13.7。センサー・`--sensor-suite` は C++ 前段では拒否。ホイールローダーの `--joint-converter` は C++ 前段では拒否）。
 - 公開モデル（`cad_wl`）の制限は §12.1 と同じ。
 
 ### 16.2 topic
@@ -1201,7 +1201,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_truck --mac
 
 ### 16.7 cad_backhoe・cad_dozer・cad_truck の遅れと RTF（各条件 3 回、目安）
 
-`scripts/bench_ros2_bridge.py`（遅れ）と `scripts/bench_ros2_genesis_rtf.py`（RTF）は、`--model cad_backhoe | cad_dozer | cad_truck`、`--motion`、`--joint-converter sample_skid_drive`、センサー（`--cameras`・`--lidars`）を受け付ける。計り方はホイールローダーと同じ（遅れ: 指令の publish から、その sequence を受け付けた feedback まで、クライアントの monotonic 時計。RTF: realtime は feedback の stamp、lockstep は pace なし）。
+`scripts/bench_ros2_bridge.py`（遅れ）と `scripts/bench_ros2_genesis_rtf.py`（RTF）は、`--model cad_backhoe | cad_backhoe20 | cad_dozer | cad_truck`、`--motion`、`--joint-converter sample_skid_drive`、センサー（`--cameras`・`--lidars`）を受け付ける。計り方はホイールローダーと同じ（遅れ: 指令の publish から、その sequence を受け付けた feedback まで、クライアントの monotonic 時計。RTF: realtime は feedback の stamp、lockstep は pace なし）。
 
 - 試験の信号（調整していない固定の信号。`scripts/bench_site_signals.py`）: 走行 0（その場に止まる）、1 番目の作業の関節を上限の 0.25 倍で 100 指令ごとに符号を反転、2 番目を 50 指令ごと。
 - 環境: `coaria:ros2-mio` と WSL の GPU のオーバーレイ、物理は CPU、Fast DDS、1 本の executor、平地。どの実行も 1 回ずつ新しいコンテナで、各 rep の中で順番を混ぜて実行した。生データ: `docs/bench/ros2_bridge_latency_site.csv`、`docs/bench/ros2_bridge_genesis_rtf_site.csv`。
