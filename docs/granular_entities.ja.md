@@ -168,7 +168,7 @@ Genesis の粒子のソルバーだけを確かめる小さな計測（probe）�
 
 ### 4.1 同じカメラでの比較（T0 と MPM、cad_wl）
 
-比べやすいように、**どの実行もカメラ 2 台（side・closeup、640×360、20 Hz、同期の描画）** と同じ小さな山（`small_pile`、材料 `soil`）にそろえました。**各 1 回**、ROS なし。MPM.Sand と T0 の GPU の行は、cad_wl のバケットの板を内側の外形に置く前の実行です。T0 の CPU の行は今のコードの実行です。表は [docs/bench/granular_compare.csv](bench/granular_compare.csv)、図は `scripts/docs_figures/granular.py` が作ります（`csv` で出力から表を作り、引数なしで図を描く。Genesis は import しない）。動画は `outputs/videos/granular/<版>/<機種>_soil/`（`dig_side.mp4`、`dig_closeup.mp4`、`dig_grid.mp4`。コミットしない）。
+比べやすいように、**どの実行もカメラ 2 台（side・closeup、640×360、20 Hz、同期の描画）** と同じ小さな山（`small_pile`、材料 `soil`）にそろえました。**各 1 回**、ROS なし。MPM.Sand と T0 の GPU の行は、cad_wl のバケットの板を内側の外形に置く前の実行です。T0 の CPU の行は今のバケットの板での実行です。どの行も、`--relaxation` の既定が `isotropic` に、`--resistance` の既定が `auto` になる前の実行です。表は [docs/bench/granular_compare.csv](bench/granular_compare.csv)、図は `scripts/docs_figures/granular.py` が作ります（`csv` で出力から表を作り、引数なしで図を描く。Genesis は import しない）。動画は `outputs/videos/granular/<版>/<機種>_soil/`（`dig_side.mp4`、`dig_closeup.mp4`、`dig_grid.mp4`。コミットしない）。
 
 | 版 | 機種 | 装置 | RTF | 制御周期の壁時計 平均 / p99（ms） | 物理（ms/tick） | 粒子の数 | 運搬中の中身（t = 8 s） | 最大 | 台帳の最大相対誤差 | GPU メモリ最大 / 基準 | プロセスの RSS 最大 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -179,7 +179,7 @@ Genesis の粒子のソルバーだけを確かめる小さな計測（probe）�
 - 「運搬中の中身」と「最大」は、T0 の積荷の台帳と、バケットが持っている粒子（外形の中と開口の上の盛り上がり、§3.1）の質量の和（特権の `GroundTruth`、上位の制御の入力ではない）。比べるときは最大どうし・運搬中どうしで比べる。MPM は解放のあと（後退の途中）T0 の積荷に移るので、t = 8 s の値は T0 の積荷。
 - GPU メモリは `nvidia-smi` の 1 秒ごとの最大で、ほかのプロセスの約 1.28 GB（基準）を含む。RSS は 1 秒ごとに見た `python` という名前のプロセスのうち最大のもので、ほかの Python プロセスを拾った可能性がある（目安）。
 - 台帳: どの実行も制御周期ごとの検査が通り、粒子の喪失（`outside_volume`）は 0。
-- CSV（`docs/bench/granular_compare.csv`）と図 1〜3 は、cad_wl のバケットの板を内側の外形に置く前の実行です。T0 の CPU の行は今のコードの実行（剛体粒プールあり。[docs/bench/granular_cad_wl.csv](bench/granular_cad_wl.csv) の `t0_cpu_2cam`）で、CSV と図には入っていません。
+- CSV（`docs/bench/granular_compare.csv`）と図 1〜3 は、cad_wl のバケットの板を内側の外形に置く前の実行です。T0 の CPU の行は今のバケットの板での実行（剛体粒プールあり。[docs/bench/granular_cad_wl.csv](bench/granular_cad_wl.csv) の `t0_cpu_2cam`）で、CSV と図には入っていません。
 - CSV の `converted_cum_m3` は 2 回の有効化（`connect` と `reset`）の合計で、1 回分は `converted_last_m3`（3.15 m³）。`activations` に回数を入れた。
 
 ![RTF と 1 tick あたりの時間](images/granular/granular_rtf.png)
@@ -405,6 +405,7 @@ fleet（`run_fleet.py --models cad --motion kinematic`、バックホウ 2 サ�
 - 台帳の誤差はどの実行も 0 件（最大相対誤差 3.7e-15 以下）、NaN 0、`proxy_jumps` は空。fleet の GPU メモリ（nvidia-smi、ほかのプロセスを含む）は 2.3〜2.5 GB。
 - ローダー: 掘削中にバケットの粒子は最大 3.95〜3.99 m³ になり、山から離れたとき T0 の積荷に変わり、トラック B の積荷は T0 とほぼ同じ（99.4〜99.8%）でした。
 - 最初の表の cad_backhoe の行は、今の歯の板の値です（`run_site.py --machine cad_backhoe --motion kinematic --granular mpm --granular-scene small_pile --granular-scheme cut --quality fast --cameras ego,side`、1 回）。fleet の「バックホウだけ `cut`」と「2 台とも `cut`」の行は、バックホウの衝突の板が今の形になる前の実行です。
+- fleet の表の行は、ローダーのバケットの衝突の板が今の形になる前の実行です。この節の実行はどれも、地面の斜面のならし方の既定（`--relaxation`）が `isotropic` になる前のものです。
 - バックホウ: 掘削の終わりから巻き込みの始め（t≈5.6〜6.4 s）に、粒子がバケットの口から流れ落ちます（別の実行の ego カメラの映像で確認。表の実行の映像は未確認）。トラック A に届いたのは T0 の 28〜53% です。デモの動きは見せるためのもので、粒子向けには調整しません。**fleet のバックホウの運搬量は T0 で評価してください。**
 - 2 台とも `cut` で代理物体がずれないようにするための、CPIC の法線のリセットは §7.5 にあります。
 - 時間の大部分は MPM の物理です。カメラなしで、ローダーだけ `cut` の RTF は 0.97（T0 のみ 2.79）でした。
@@ -425,6 +426,7 @@ fleet（`run_fleet.py --models cad --motion kinematic`、バックホウ 2 サ�
 | 2 台とも `cut` | 20 / 10 | 0.0336 m³ | 9.374 m³ | 0.87 mm | 0.38 |
 | ローダーだけ `cut` | 10 / 5 | （T0）0.0632 m³ | 9.456 m³ | 0.048 mm | 0.97 |
 
+- 表の行は、ローダーのバケットの衝突の板が今の形になる前の実行です。「2 台とも `cut`」の行は、バックホウの衝突の板が今の形になる前の実行でもあります（§7.4）。この節の実行はどれも、地面の斜面のならし方の既定（`--relaxation`）が `isotropic` になる前のものです。
 - 5.4 s までの診断（同じ場面、tick ごと）では、代理物体の追従誤差はバックホウ 0.02 mm、ローダー 0.05 mm（格子 10）・0.87 mm（格子 20）。
 - 台帳の誤差はどの実行も 0 件、`proxy_jumps` は空。
 - 2 台とも `cut` は格子 20 でも使えます。ローダーだけ `cut` は RTF が一番高い組み合わせです。
@@ -479,6 +481,7 @@ fleet（`run_fleet.py --models cad --motion kinematic`、既定の 6 サイク�
 | psize 0.2 | 2.5 / 5 | 968 | 3.98 m³ | 8.464 m³ | 0.15 mm | 0.26 |
 | psize 0.3 | 1.67 / 5 | 286 | 3.97 m³ | 8.463 m³ | 0.065 mm | 0.26 |
 
+- fleet の表の行は、ローダーのバケットの衝突の板が今の形になる前の実行です。この節の実行はどれも、地面の斜面のならし方の既定（`--relaxation`）が `isotropic` になる前のものです。
 - 台帳の誤差はすべて 0 件（最大相対誤差 1.3e-15）。代理物体の追従誤差は 0.15 mm 以下、`proxy_jumps` は空。GPU メモリ 2.1〜2.2 GB（report.json の `gpu_mem_mb`。nvidia-smi の 1 秒ごとの最大は 2.4〜2.5 GB）。
 - 単体（cad_wl、上の表で 170・49 個、下の注で 169・49 個）では粒子の数が上限より少なくスロットを使い回しません。fleet では使い回します（作った粒子 968・286 個、上限 512・152 個）。
 - 大きな粒子では粒子の数が 1/70〜1/230 になりますが、fleet の RTF は変わりません（時間の大部分は描画と機械・トラックの剛体）。

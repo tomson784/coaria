@@ -12,7 +12,10 @@ def _np(x):
 
 
 def test_imu_finite_difference_matches_genesis_acceleration():
-    pytest.importorskip("genesis")
+    gs = pytest.importorskip("genesis")
+    if getattr(gs, "_initialized", False) and gs.backend != gs.cpu:
+        pytest.skip("Genesis runs on the GPU in this process (one device per process): run this "
+                    "file alone")
     from coaria.backends.genesis_wl import GenesisWheelLoaderBackend, GenesisWLConfig
     from coaria.machine_io import MachineIoBackend, load_bound
     from coaria.machine_io.sensors.models import cross, quat_conj, rotate

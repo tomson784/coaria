@@ -5,36 +5,38 @@ import threading
 
 import pytest
 
+# Skip by marker, not by a module-level pytest.skip (see tests/test_ros2_genesis.py).
 try:
+    import numpy as np
+    import trimesh  # noqa: F401
+    import yaml
     from coaria_io_msgs.msg import MachineIoInfo, SensorFrameInfo, SensorSync
     from coaria_msgs.srv import SceneReset, SceneStep  # noqa: F401 - the bridge needs both
+    from diagnostic_msgs.msg import DiagnosticStatus
+    from sensor_msgs.msg import CompressedImage, Image, Imu
+    from test_ros2_scene_bridge import sim_domain, until  # noqa: F401 - a fixture
+    from test_ros2_scene_sensors import CAMERAS, SUITE, Receiver, scene
+
+    from coaria.adapters.ros2 import camera_encode as ce
+    from coaria.adapters.ros2.bridge import (
+        CAMERA_RT_QOS,
+        INFO_QOS,
+        SENSOR_QOS,
+        STATUS_QOS,
+        SYNC_QOS,
+    )
+    from coaria.adapters.ros2.config import BridgeMode
+    from coaria.adapters.ros2.scene_bridge import SceneBridge
+    from coaria.adapters.ros2.scene_config import SceneBridgeConfig
+    from coaria.adapters.ros2.sensor_convert import depth_array, image_array
+    from coaria.adapters.ros2.topic_map import scene_topics
+    from coaria.joint_io import ConvertingScene
+    MISSING = ""
 except ImportError as e:
-    pytest.skip(f"ROS 2 (rclpy + coaria_msgs + coaria_io_msgs) not available: {e}",
-                allow_module_level=True)
-np = pytest.importorskip("numpy")
-pytest.importorskip("trimesh")
-yaml = pytest.importorskip("yaml")
+    MISSING = str(e)
 
-from diagnostic_msgs.msg import DiagnosticStatus
-from sensor_msgs.msg import CompressedImage, Image, Imu
-from test_ros2_scene_bridge import sim_domain, until  # noqa: F401 - a fixture
-from test_ros2_scene_sensors import CAMERAS, SUITE, Receiver, scene
-
-from coaria.adapters.ros2 import camera_encode as ce
-from coaria.adapters.ros2.bridge import (
-    CAMERA_RT_QOS,
-    INFO_QOS,
-    SENSOR_QOS,
-    STATUS_QOS,
-    SYNC_QOS,
-)
-from coaria.adapters.ros2.config import BridgeMode
-from coaria.adapters.ros2.scene_bridge import SceneBridge
-from coaria.adapters.ros2.scene_config import SceneBridgeConfig
-from coaria.adapters.ros2.sensor_convert import depth_array, image_array
-from coaria.adapters.ros2.topic_map import scene_topics
-from coaria.joint_io import ConvertingScene
-
+pytestmark = pytest.mark.skipif(bool(MISSING), reason="ROS 2 (rclpy + coaria_msgs + "
+                                f"coaria_io_msgs) not available: {MISSING}")
 CAM = "/c/sensors/camera/ego"
 
 

@@ -64,15 +64,14 @@ def test_derived_lists_follow_the_registry():
     assert B.SITE_JOINT_MODELS == R.list_machines(R.SITE_KINDS)
     assert B.BRIDGE_TRUCKS == R.list_machines(R.DUMP_TRUCK) == ("cad_truck",)
     assert X.WHEEL_LOADER_MODELS == B.GENESIS_MODELS
-    # scripts/bench_site_signals.py runs without coaria, so it keeps its own copy: its wheel
-    # loaders match, its site models are a subset (cad_backhoe20 is not in it)
+    # scripts/bench_site_signals.py runs without coaria, so it keeps its own copy
     sys.path.insert(0, str(ROOT / "scripts"))
     try:
         import bench_site_signals as bs
     finally:
         sys.path.remove(str(ROOT / "scripts"))
     assert bs.WHEEL_LOADERS == R.list_machines(R.WHEEL_LOADER)
-    assert set(bs.SITE_MODELS) <= set(R.list_machines(R.SITE_KINDS))
+    assert set(bs.SITE_MODELS) == set(R.list_machines(R.SITE_KINDS))
 
 
 @pytest.mark.skipif(not HAS_NUMPY, reason="the real tables need NumPy")

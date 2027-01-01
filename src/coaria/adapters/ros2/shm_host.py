@@ -677,6 +677,8 @@ def run(cfg: BridgeConfig, spin_us: float = 0.0) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from coaria.machines.package import add_machine_file_option, apply_machine_files
+
     from .backend import (
         BACKENDS,
         BRIDGE_TRUCKS,
@@ -703,7 +705,9 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--model", default=None,
                    help=f"public wheel loader model {GENESIS_MODELS} (default "
                         f"cad_wl), or a site machine "
-                        f"{SITE_JOINT_MODELS} with --joint-converter")
+                        f"{SITE_JOINT_MODELS} with --joint-converter, or a machine package on "
+                        "COARIA_MACHINE_PATH / --machine-file")
+    add_machine_file_option(g)
     g.add_argument("--joint-converter", default="",
                    help="joint-level commands (as the rclpy bridge; site machines: "
                         "'sample_skid_drive'). joint_states: the work joints")
@@ -735,8 +739,14 @@ def main(argv: list[str] | None = None) -> int:
                    help="lockstep: do not run the backend's command-independent part of the "
                         "next tick while waiting for the next request")
     keep_short_options(p)
-    a = p.parse_args(argv)
+    a, rest = p.parse_known_args(argv)
+    if rest:  # options of the rclpy bridge that this front-end does not have
+        names = [r.split("=", 1)[0] for r in rest if r.startswith("--")] or rest
+        print("coaria sim bridge refused to start: --frontend cpp has no "
+              f"{', '.join(dict.fromkeys(names))}", file=sys.stderr)
+        return 2
     check_renamed(p, a)
+    apply_machine_files(p, a)  # before the config checks (package names, converter)
     ignore_old_motion_flag(a)  # --site-motion / --site-dynamics: site machines only
     try:
         cfg = _config(a)

@@ -232,7 +232,8 @@ def _site_models_available() -> bool:
         from coaria.robots.cad_models import CAD_MODELS
     except ImportError:  # numpy / trimesh missing (Core-only venv)
         return False
-    return all(CAD_MODELS[m].available() for m in ("cad_backhoe", "cad_dozer", "cad_truck"))
+    return all(CAD_MODELS[m].available() for m in ("cad_backhoe", "cad_backhoe20", "cad_dozer",
+                                                    "cad_truck"))
 
 
 @pytest.mark.skipif(not _site_models_available(), reason="assets/models (site machines) absent")
@@ -249,6 +250,7 @@ def test_bench_site_machine_signal():
     import bench_site_signals as bs  # scripts/ put on sys.path by the bench module
     assert bs.default_namespace("cad_wl") == "wheel_loader"
     assert bs.default_namespace("cad_backhoe") == "backhoe"
+    assert bs.default_namespace("cad_backhoe20") == "backhoe"
     wl = argparse.Namespace(model="cad_wl", grains=None, cameras="", machine_io_profile="",
                             machine="wheel_loader")
     assert bench.site_args(wl) == [] and bench.sensor_args(wl) == []
@@ -262,6 +264,8 @@ def test_bench_site_machine_signal():
                                        "--lidar-pattern", "generic16"]
     for model, work in (("cad_backhoe", ["swing_joint", "boom_joint", "arm_joint",
                                          "bucket_joint"]),
+                        ("cad_backhoe20", ["swing_joint", "boom_joint", "arm_joint",
+                                           "bucket_joint"]),
                         ("cad_dozer", ["blade_lift_joint", "blade_tilt_joint"]),
                         ("cad_truck", ["bed_joint"])):
         s = bs.site_command_schema(model)
@@ -578,9 +582,10 @@ def test_bridge_config_motion_for_every_machine():
     # the new key keeps the refusal of kinematic (above)
     for name, v in (("site_motion", "kinematic"), ("site_motion", "dynamic"),
                     ("site_dynamics", "physical"), ("site_dynamics", "kinematic")):
-        with pytest.warns(DeprecationWarning, match=f"'{name}' is deprecated, use 'motion'"), \
-                pytest.warns(UserWarning, match=f"{name} is ignored for the wheel loader"):
+        with pytest.warns(UserWarning, match=f"{name} is ignored for the wheel loader") as rec:
             wl = BridgeConfig(backend="genesis", model="cad_wl", **{name: v})
+        assert any(w.category is DeprecationWarning
+                   and f"'{name}' is deprecated, use 'motion'" in str(w.message) for w in rec)
         assert wl.motion is None
     # `model` given by position: a site machine keeps the old key's value
     from coaria.adapters.ros2.config import BridgeMode
@@ -642,10 +647,11 @@ def test_make_backend_motion_reaches_the_site_machine(monkeypatch):
 
     monkeypatch.setattr(backend_mod, "resolve_motion", stop)
     for name, v in (("site_motion", "kinematic"), ("site_dynamics", "physical")):
-        with pytest.warns(DeprecationWarning, match=f"'{name}' is deprecated"), \
-                pytest.warns(UserWarning, match=f"{name} is ignored for the wheel loader"), \
+        with pytest.warns(UserWarning, match=f"{name} is ignored for the wheel loader") as rec, \
                 pytest.raises(Stop):
             make_backend("genesis", 10_000_000, model="cad_wl", **{name: v})
+        assert any(w.category is DeprecationWarning
+                   and f"'{name}' is deprecated" in str(w.message) for w in rec)
     assert got == [None, None]
 
 
@@ -670,6 +676,30 @@ def test_host_cli_actuators(monkeypatch):
     rc, cfg = _host_cli(monkeypatch, SITE_ARGV + ["--actuators", "0.1,0.2"])
     assert rc == 0 and cfg.actuators.channels["default"].tau_s == 0.2
     assert _host_cli(monkeypatch, SITE_ARGV)[1].actuators is None
+
+
+def test_host_cli_machine_file(monkeypatch):
+    """--machine-file reaches the C++ front-end's host as it does the rclpy bridge."""
+    monkeypatch.setenv("COARIA_MACHINE_PATH", "")  # restored afterwards
+    root = Path(__file__).resolve().parents[1]
+    argv = ["--backend", "genesis", "--model", "sample_excavator", "--joint-converter", "package"]
+    rc, cfg = _host_cli(monkeypatch, [*argv, "--machine-file", str(root / "no_such")])
+    assert rc == 2 and cfg is None
+    pytest.importorskip("numpy")  # the check of the name reads the built-in models
+    path = str(root / "examples/machine_package/sample_excavator")
+    rc, cfg = _host_cli(monkeypatch, [*argv, "--machine-file", path])
+    assert rc == 0 and cfg.model == "sample_excavator"
+
+
+@pytest.mark.parametrize("extra, names", [
+    (["--dig-area", "0", "1", "2", "3", "1"], "--dig-area"),
+    (["--publish-tf-static", "--lidar-hz=5"], "--publish-tf-static, --lidar-hz"),
+    (["--render-mode", "sync"], "--render-mode"),
+    (["--track-support", "firm"], "--track-support")])
+def test_host_cli_names_the_options_it_does_not_have(monkeypatch, capsys, extra, names):
+    rc, cfg = _host_cli(monkeypatch, SITE_ARGV + extra)
+    assert rc == 2 and cfg is None
+    assert f"--frontend cpp has no {names}\n" in capsys.readouterr().err
 
 
 def test_host_cli_motion_and_its_old_spellings(monkeypatch, capsys):

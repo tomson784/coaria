@@ -1,7 +1,7 @@
 """Site-machine helpers shared by the ROS 2 bridge benchmarks (bench_ros2_bridge.py,
 bench_ros2_genesis_rtf.py).
 
-The site machines (cad_backhoe, cad_dozer, cad_truck) take joint-level commands behind the
+The site machines (`SITE_MODELS`) take joint-level commands behind the
 `sample_skid_drive` converter (`sample_skid_drive/0.1`: vehicle_speed, yaw_rate,
 `<work joint>_rate`). The benchmarks send a small FIXED periodic test signal (not a tuned
 motion): travel held at 0 (the machine stays where it is, as the wheel loader's brake-held
@@ -14,7 +14,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-SITE_MODELS = ("cad_backhoe", "cad_dozer", "cad_truck")
+SITE_MODELS = ("cad_backhoe", "cad_backhoe20", "cad_dozer", "cad_truck")
 WHEEL_LOADERS = ("cad_wl",)  # the bridge hosts these with motion "dynamic" only
 SITE_MOTIONS = ("kinematic", "dynamic")  # motion models (was "physical")
 SITE_DYNAMICS = SITE_MOTIONS  # deprecated name
@@ -28,8 +28,8 @@ def is_site(model: str) -> bool:
 
 def default_namespace(model: str) -> str:
     """Bridge topic namespace: `wheel_loader` (unchanged) or the site machine's short name
-    (`backhoe`, `dozer`, `truck`, as in docs/ros2.md §16.6)."""
-    return model.removeprefix("cad_") if is_site(model) else "wheel_loader"
+    (`backhoe` for both backhoes, `dozer`, `truck`, as in docs/ros2.md §16.6)."""
+    return model.removeprefix("cad_").removesuffix("20") if is_site(model) else "wheel_loader"
 
 
 def site_command_schema(model: str, converter: str = "sample_skid_drive"):

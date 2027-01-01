@@ -495,7 +495,10 @@ ax.legend(fontsize=7)
 ax = axs[1, 1]
 shade(ax)
 ax.plot(d["t"], d["force_N"] / 1e3)
-ax.set_title("Tool resistance from T0 [kN]\n(computed, not applied to the machine)")
+ax.set_title("Tool resistance from T0 [kN]\n"
+             + ("(no tool)" if spec.kind == "dump_truck" else
+                "(model value; acts on the machine, limited)" if physical else
+                "(computed, not applied to the machine)"))
 ax.set_xlabel("sim time [s]")
 ax = axs[1, 2]
 shade(ax)

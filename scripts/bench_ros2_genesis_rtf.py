@@ -37,7 +37,7 @@ script are stepped untimed after connect (direct and lockstep alike; the timed r
 the script from there, so the final angles stay comparable). Removes one-off first-step costs
 (first render, lazy allocations) from the timed window.
 
-Site machines (`--model cad_backhoe | cad_dozer | cad_truck`): the
+Site machines (`--model cad_backhoe | cad_backhoe20 | cad_dozer | cad_truck`): the
 same three modes with the site machine behind `--joint-converter sample_skid_drive` (direct:
 `ConvertingBackend` in this process; bridge: `--joint-converter`, `--motion`) and the
 fixed test signal of scripts/bench_site_signals.py instead of `lever_values` (travel held at

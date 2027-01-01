@@ -203,6 +203,9 @@ class PhysicalSiteTruck:
         self.bed = tipping_bed(sim.cfg.machine)
         self.truck = DumpTruck("site_truck", truck_spec(sim.cfg.machine), sim.cfg.start)
         self.q_target = 0.0
+        self._reset_stats()
+
+    def _reset_stats(self) -> None:
         self.tau_max = 0.0  # largest |bed control torque| seen (N m)
         self.tau_last = 0.0
         self.saturated_ticks = 0
@@ -268,6 +271,7 @@ class PhysicalSiteTruck:
         self.entity.control_dofs_position(np.zeros(1), self.bed_dof)
         self._sent = 0.0  # the bed target the simulation holds
         self.truck.drive(0.0, 0.0)
+        self._reset_stats()
 
     # -- every tick
     def command(self, v: float, w: float, bed_rate: float, dt: float) -> None:

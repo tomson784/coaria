@@ -168,7 +168,7 @@ Small measurements (probes) that check only the Genesis particle solvers are in 
 
 ### 4.1 Comparison with the same cameras (T0 and MPM, cad_wl)
 
-To make comparison easier, **every run uses two cameras (side and closeup, 640×360, 20 Hz, synchronous rendering)** and the same small pile (`small_pile`, material `soil`). **One run each**, no ROS. The MPM.Sand and T0 GPU rows are runs from before the cad_wl bucket plates were put on the inner outline. The T0 CPU row is a run of the current code. The table is [docs/bench/granular_compare.csv](bench/granular_compare.csv), and the figures are made by `scripts/docs_figures/granular.py` (`csv` builds the table from the outputs; with no argument it draws the figures; it does not import Genesis). Videos are in `outputs/videos/granular/<variant>/<machine>_soil/` (`dig_side.mp4`, `dig_closeup.mp4`, `dig_grid.mp4`; not committed).
+To make comparison easier, **every run uses two cameras (side and closeup, 640×360, 20 Hz, synchronous rendering)** and the same small pile (`small_pile`, material `soil`). **One run each**, no ROS. The MPM.Sand and T0 GPU rows are runs from before the cad_wl bucket plates were put on the inner outline. The T0 CPU row is a run with the current bucket plates. Every row is from before `isotropic` was the default of `--relaxation` and `auto` the default of `--resistance`. The table is [docs/bench/granular_compare.csv](bench/granular_compare.csv), and the figures are made by `scripts/docs_figures/granular.py` (`csv` builds the table from the outputs; with no argument it draws the figures; it does not import Genesis). Videos are in `outputs/videos/granular/<variant>/<machine>_soil/` (`dig_side.mp4`, `dig_closeup.mp4`, `dig_grid.mp4`; not committed).
 
 | Variant | Machine | Device | RTF | Control-period wall clock mean / p99 (ms) | Physics (ms/tick) | Particles | Contents while hauling (t = 8 s) | Max | Max ledger relative error | Max GPU memory / baseline | Max process RSS |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -179,7 +179,7 @@ To make comparison easier, **every run uses two cameras (side and closeup, 640×
 - "Contents while hauling" and "Max" are the sum of the T0 payload ledger and the mass of the particles held by the bucket (inside the outline and heaped above the opening, §3.1) (privileged `GroundTruth`, not a policy input). Compare max with max and hauling with hauling. MPM moves to the T0 payload after release (during the reverse), so the value at t = 8 s is the T0 payload.
 - GPU memory is the per-second maximum from `nvidia-smi` and includes about 1.28 GB used by other processes (baseline). RSS is the largest of the processes named `python` sampled every second, and may have picked up another Python process (rough guide).
 - Ledger: in every run the per-control-period check passed, and particle loss (`outside_volume`) was 0.
-- The CSV (`docs/bench/granular_compare.csv`) and figures 1 to 3 are runs from before the cad_wl bucket plates were put on the inner outline. The T0 CPU row is a run of the current code (including the rigid grain pool; `t0_cpu_2cam` in [docs/bench/granular_cad_wl.csv](bench/granular_cad_wl.csv)) and is not in the CSV or the figures.
+- The CSV (`docs/bench/granular_compare.csv`) and figures 1 to 3 are runs from before the cad_wl bucket plates were put on the inner outline. The T0 CPU row is a run with the current bucket plates (including the rigid grain pool; `t0_cpu_2cam` in [docs/bench/granular_cad_wl.csv](bench/granular_cad_wl.csv)) and is not in the CSV or the figures.
 - `converted_cum_m3` in the CSV is the sum of two activations (`connect` and `reset`); one activation is `converted_last_m3` (3.15 m³). The count is in `activations`.
 
 ![RTF and time per tick](images/granular/granular_rtf.png)
@@ -405,6 +405,7 @@ fleet (`run_fleet.py --models cad --motion kinematic`, excavator 2 cycles, loade
 - Ledger errors were 0 in every run (max relative error 3.7e-15 or less), NaN 0, and `proxy_jumps` empty. The fleet GPU memory (nvidia-smi, including other processes) was 2.3 to 2.5 GB.
 - Loader: during digging the particles in the bucket reached a maximum of 3.95 to 3.99 m³, turned into the T0 payload when the bucket left the pile, and the truck B payload was almost the same as T0 (99.4 to 99.8%).
 - The cad_backhoe row of the first table uses the current teeth plates (`run_site.py --machine cad_backhoe --motion kinematic --granular mpm --granular-scene small_pile --granular-scheme cut --quality fast --cameras ego,side`, one run). The fleet "Excavator only `cut`" and "Both machines `cut`" rows are runs from before the excavator collision plates had their current shape.
+- The rows of the fleet table are runs from before the loader's bucket plates had their present shape. All runs of this section are from before `isotropic` was the default of the slope relaxation (`--relaxation`).
 - Excavator: from the end of digging to the start of the curl (t≈5.6 to 6.4 s), particles flow out of the bucket mouth (confirmed in the ego camera video of a separate run; the video of the table's runs is not checked). What reached truck A was 28 to 53% of T0. The demo motion is a showcase and is not tuned for particles. **Evaluate the fleet excavator hauled amount with T0.**
 - The CPIC normal reset that keeps the proxy bodies from drifting with both machines on `cut` is in §7.5.
 - Most of the time is MPM physics. Without cameras, the RTF with only the loader on `cut` was 0.97 (T0 only 2.79).
@@ -425,6 +426,7 @@ Not checked: reproducibility (RTF variation; the amounts were the same over 2 ru
 | Both machines `cut` | 20 / 10 | 0.0336 m³ | 9.374 m³ | 0.87 mm | 0.38 |
 | Loader only `cut` | 10 / 5 | (T0) 0.0632 m³ | 9.456 m³ | 0.048 mm | 0.97 |
 
+- The rows of the table are runs from before the loader's bucket plates had their present shape. The "Both machines `cut`" rows are also from before the excavator collision plates had their present shape (§7.4). All runs of this section are from before `isotropic` was the default of the slope relaxation (`--relaxation`).
 - In a diagnostic up to 5.4 s (same scene, every tick), the proxy body tracking error was 0.02 mm for the excavator and 0.05 mm (grid 10) / 0.87 mm (grid 20) for the loader.
 - Ledger errors were 0 in every run, and `proxy_jumps` was empty.
 - Both machines on `cut` can also be used with grid 20. Loader-only `cut` is the combination with the highest RTF.
@@ -479,6 +481,7 @@ fleet (`run_fleet.py --models cad --motion kinematic`, the default 6 cycles and 
 | psize 0.2 | 2.5 / 5 | 968 | 3.98 m³ | 8.464 m³ | 0.15 mm | 0.26 |
 | psize 0.3 | 1.67 / 5 | 286 | 3.97 m³ | 8.463 m³ | 0.065 mm | 0.26 |
 
+- The rows of the fleet table are runs from before the loader's bucket plates had their present shape. All runs of this section are from before `isotropic` was the default of the slope relaxation (`--relaxation`).
 - Ledger errors were 0 in all runs (max relative error 1.3e-15). The proxy body tracking error was 0.15 mm or less, and `proxy_jumps` was empty. GPU memory 2.1 to 2.2 GB (`gpu_mem_mb` in report.json; the per-second maximum from nvidia-smi was 2.4 to 2.5 GB).
 - Alone (cad_wl, table above: 170 and 49; note below: 169 and 49), the particle count is below the limit and slots are not reused. In fleet they are reused (968 and 286 particles created, limits 512 and 152).
 - With large particles the particle count drops to 1/70 to 1/230, but the fleet RTF does not change (most of the time is rendering and the rigid bodies of the machines and trucks).
