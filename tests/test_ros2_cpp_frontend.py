@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 
 import pytest
+from ros2_first_call import step_ready
 
 from coaria.adapters.ros2 import shm
 from coaria.adapters.ros2.config import BridgeConfig, BridgeMode, DomainError
@@ -127,7 +128,7 @@ class Client:
         return command_to_msg(self.schema.command(st, st.ns + int(valid_s * 1e9), seq, **values))
 
     def call(self, req):
-        assert self.step_cli.wait_for_service(timeout_sec=5.0)
+        assert step_ready(self.step_cli)
         return self.step_cli.call_async(req)
 
     def step(self, ticks=1, command=None, wait_sequence=None, timeout=10.0, wait_timeout=2.0):

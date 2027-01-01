@@ -30,6 +30,8 @@ try:  # marker skip, not a module-level skip (see tests/test_ros2_machine_io_bri
 except ImportError as e:
     MISSING = str(e)
 
+from ros2_first_call import step_ready
+
 from coaria.machine_io import load_bound
 
 
@@ -133,7 +135,7 @@ class Client:
         return pubs, subs
 
     def step(self, ticks, timeout=10.0):
-        assert self.step_cli.wait_for_service(timeout_sec=timeout)
+        assert step_ready(self.step_cli, timeout)
         fut = self.step_cli.call_async(Step.Request(ticks=ticks))
         wait_for(fut.done, timeout, "step response")
         return fut.result()

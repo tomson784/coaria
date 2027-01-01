@@ -43,6 +43,8 @@ except ImportError as e:
 
 np = pytest.importorskip("numpy")
 
+from ros2_first_call import request_seen, step_ready
+
 from coaria.backends.mock_machine import MockMachineBackend
 from coaria.core.contracts import ClockDomain, Stamp
 from coaria.core.machine import WHEEL_LOADER_SCHEMA as S
@@ -126,6 +128,7 @@ class Client:
 
     def call(self, cli, req, timeout=20.0):
         assert cli.wait_for_service(timeout_sec=10.0)
+        assert cli is not self.step_cli or step_ready(cli, 10.0)
         fut = cli.call_async(req)
         wait_for(fut.done, timeout, "service response")
         return fut.result()
@@ -414,6 +417,7 @@ def test_realtime_cameras_latest_wins_and_reset():
             # every frame of the Mock is 50 ms apart: sequence = stamp / 50 ms (gaps = lost)
             assert all(m.sequence == m.stamp_ns // 50_000_000 for m in cl.meta["ego"])
             fb = cl.wait_fb(lambda f: f.stamp_ns > 300_000_000)
+            wait_for(lambda: request_seen(br.node, cl.node, cl.reset_cli), 5.0, "client seen")
             r = cl.reset(seed=1)
             assert r.success, r.message
             assert r.epoch == fb.epoch + 1 and r.feedback.stamp_ns == 0
@@ -444,6 +448,7 @@ def test_realtime_reset_is_answered_when_it_is_done():
         cl = Client(lockstep=False)
         try:
             fb = cl.wait_fb(lambda f: f.stamp_ns > 0)
+            wait_for(lambda: request_seen(br.node, cl.node, cl.reset_cli), 5.0, "client seen")
             be.slow_s = 0.8
             t0 = time.monotonic()
             r = cl.reset()

@@ -12,6 +12,7 @@ import threading
 import time
 
 import pytest
+from ros2_first_call import step_ready
 
 from coaria.adapters.ros2.backend import FLAT_PILE_CENTER, make_backend
 from coaria.control import TargetTracker, observation_from_feedback
@@ -152,7 +153,7 @@ class Client:
         return command_to_msg(S.command(st, st.ns + int(valid_s * 1e9), seq, **values))
 
     def step(self, ticks=1, command=None, wait_sequence=None, timeout=30.0):
-        assert self.step_cli.wait_for_service(timeout_sec=10.0)
+        assert step_ready(self.step_cli)
         req = Step.Request(ticks=ticks)
         if command is not None:
             req.with_command, req.command = True, command

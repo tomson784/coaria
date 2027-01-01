@@ -29,6 +29,7 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.signals import SignalHandlerOptions
 from rclpy.task import Future
+from ros2_first_call import request_seen, step_ready
 
 from coaria.adapters.ros2 import bridge as bridge_mod
 from coaria.adapters.ros2 import host
@@ -161,15 +162,15 @@ class Client:
 
     def wait_server(self, bridge, timeout=5.0):
         """Wait until the bridge node has discovered this step client. wait_for_service only
-        says the client sees the server; a first call made before the server sees the client can
-        lose its response (DDS discovery is not symmetric under load)."""
+        says the client sees the server; a request sent before the server sees the client is
+        lost (coaria.adapters.ros2.first_call)."""
         end = time.monotonic() + timeout
-        while bridge.node is None or bridge.node.count_clients(self.step_cli.srv_name) < 1:
+        while bridge.node is None or not request_seen(bridge.node, self.node, self.step_cli):
             assert time.monotonic() < end, "bridge did not discover the step client"
             time.sleep(0.01)
 
     def step(self, ticks=1, command=None, wait_sequence=None, timeout=5.0):
-        assert self.step_cli.wait_for_service(timeout_sec=timeout)
+        assert step_ready(self.step_cli, timeout)
         req = Step.Request(ticks=ticks)
         if command is not None:
             req.with_command, req.command = True, command
@@ -299,7 +300,6 @@ def test_lockstep_step_waits_for_a_later_topic_command(lockstep):
     coroutine awaits). A timeout does not step."""
     br, cl = lockstep
     fb = cl.step(1).feedback
-    assert cl.step_cli.wait_for_service(timeout_sec=5.0)
     req = Step.Request(ticks=1, wait=True, wait_sequence=0, wait_timeout_s=3.0)
     t0 = time.monotonic()
     fut = cl.step_cli.call_async(req)
@@ -328,7 +328,6 @@ def test_lockstep_wait_stress_no_lost_wakeup(lockstep):
     Every step must be woken by its command: no false timeout, no hang."""
     br, cl = lockstep
     fb = cl.step(1).feedback
-    assert cl.step_cli.wait_for_service(timeout_sec=5.0)
     n = 300
     for k in range(n):
         req = Step.Request(ticks=1, wait=True, wait_sequence=k, wait_timeout_s=2.0)

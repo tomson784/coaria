@@ -36,6 +36,8 @@ except ImportError as e:
 
 pytest.importorskip("yaml")
 
+from ros2_first_call import step_ready
+
 from coaria.core.contracts import INTERFACE_VERSION, ClockDomain, SensorFrame, Stamp
 from coaria.machine_io import load_bound
 
@@ -176,7 +178,7 @@ class Client:
                                                       **values))
 
     def step(self, ticks, command=None, timeout=10.0):
-        assert self.step_cli.wait_for_service(timeout_sec=timeout)
+        assert step_ready(self.step_cli, timeout)
         req = Step.Request(ticks=ticks)
         if command is not None:
             req.with_command, req.command = True, command

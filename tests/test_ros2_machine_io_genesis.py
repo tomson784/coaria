@@ -35,6 +35,8 @@ except ImportError as e:
 pytest.importorskip("numpy")
 pytest.importorskip("yaml")
 
+from ros2_first_call import step_ready
+
 from coaria.adapters.ros2.backend import make_backend
 from coaria.core.contracts import ClockDomain, Stamp
 from coaria.core.machine import WHEEL_LOADER_SCHEMA
@@ -145,7 +147,7 @@ class Client:
         self.th.start()
 
     def step(self, ticks, command=None):
-        assert self.step_cli.wait_for_service(timeout_sec=10.0)
+        assert step_ready(self.step_cli)
         req = Step.Request(ticks=ticks)
         if command is not None:
             req.with_command, req.command = True, command

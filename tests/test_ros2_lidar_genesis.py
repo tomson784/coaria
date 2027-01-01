@@ -23,6 +23,7 @@ try:  # marker skip, not a module-level skip (launch_testing plugin, see test_ro
     from rclpy.node import Node
     from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
     from rclpy.signals import SignalHandlerOptions
+    from ros2_first_call import step_ready
     from rosgraph_msgs.msg import Clock
     from sensor_msgs.msg import CameraInfo, Image, JointState, PointCloud2
     from tf2_msgs.msg import TFMessage
@@ -140,6 +141,7 @@ class GenesisClient:
 
     def call(self, cli, req, timeout=120.0):
         assert cli.wait_for_service(timeout_sec=30.0)
+        assert cli is not self.step_cli or step_ready(cli, 30.0)
         fut = cli.call_async(req)
         wait_for(fut.done, timeout, "service response")
         return fut.result()

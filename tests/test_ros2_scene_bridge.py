@@ -25,6 +25,7 @@ from rclpy.context import Context
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.signals import SignalHandlerOptions
+from ros2_first_call import request_seen
 from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import JointState
 
@@ -84,7 +85,8 @@ class Client:
         until(lambda: all(p.get_subscription_count() for p in self.pub.values()), "commands")
         for cli in [self.reset_cli] + [self.step_cli] * lockstep:
             until(cli.service_is_ready, cli.srv_name)
-            until(lambda c=cli: bridge.node.count_clients(c.srv_name), "client seen by the bridge")
+            until(lambda c=cli: request_seen(bridge.node, self.node, c),
+                  "client seen by the bridge")
         until(lambda: len(self.fb) == len(self.schemas), "first feedback")
 
     def command(self, m, seq, at=None, valid_s=1.0, epoch=None, frac=0.5):

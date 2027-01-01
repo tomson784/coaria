@@ -63,6 +63,7 @@ from coaria.core.machine import MachineFeedback
 from coaria.core.naming import LEGACY_MOTION
 
 from .config import DomainError, check_sim_domain
+from .first_call import wait_step_answers
 from .mapping import command_to_msg, msg_to_command, msg_to_feedback
 from .qos import FEEDBACK_QOS, REALTIME_COMMAND_QOS
 
@@ -73,6 +74,7 @@ POLICIES = ("dig", "raise_lower", "truck_loading")
 TRUCK_LOADING_OPTIONS = ("model", "truck", "passes", "motion")
 LEGACY_TRUCK_LOADING_OPTIONS = ("dynamics",)  # old name of "motion"
 MAX_STEP_FAILURES_IN_ROW = 100  # lockstep: stop instead of retrying a rejected step forever
+STEP_TIMEOUT_S = 10.0
 
 
 def make_policy(name: str, period_ns: int, **site):
@@ -172,6 +174,7 @@ class TrackerNode(NodeHost):
         self._clock: tuple | None = None
         self.feedback: MachineFeedback | None = None  # latest
         self.last_reject_reason = ""
+        self.lockstep_error = ""  # why the lockstep loop gave up
         self.targets_received = self.targets_rejected = self.commands_sent = 0
         self.steps = 0
         self.step_failures = 0
@@ -277,12 +280,17 @@ class TrackerNode(NodeHost):
         self._cmd_pub.publish(command_to_msg(cmd, frame_id=self.machine))
 
     # ------------------------------------------------------------------ lockstep
-    def _call_step(self, req: Step.Request, timeout_s: float = 10.0) -> Step.Response | None:
+    def _give_up(self, why: str) -> None:
+        if not self._stop.is_set():
+            self.lockstep_error = why
+            self.node.get_logger().error(f"lockstep: {why}, stopping")
+
+    def _call_step(self, req: Step.Request) -> Step.Response | None:
         # This thread spins the executor until the response arrives (other callbacks, e.g. the
         # feedback subscription, run here too). The stop flag and the timeout are checked every
         # 50 ms, so a stop request takes effect within about 50 ms.
         fut = self._step_cli.call_async(req)
-        end = time.monotonic() + timeout_s
+        end = time.monotonic() + STEP_TIMEOUT_S
         while not fut.done():
             if self._stop.is_set() or time.monotonic() > end:
                 return None
@@ -306,6 +314,11 @@ class TrackerNode(NodeHost):
         while not self._step_cli.wait_for_service(timeout_sec=0.5):
             if self._stop.is_set():
                 return
+        if not wait_step_answers(
+                self._step_cli, lambda fut, s: self.executor.spin_until_future_complete(
+                    fut, timeout_sec=s), STEP_TIMEOUT_S, self._stop.is_set):
+            self._give_up(f"no answer from the step service within {STEP_TIMEOUT_S:g} s")
+            return
         while self.feedback is None:  # the bridge's initial (transient-local) feedback
             if self._stop.is_set():
                 return
@@ -319,6 +332,7 @@ class TrackerNode(NodeHost):
                                command=command_to_msg(cmd, frame_id=self.machine))
             res = self._call_step(req)
             if res is None:
+                self._give_up(f"step not answered within {STEP_TIMEOUT_S:g} s")
                 return
             self.steps += 1
             if not res.success:
@@ -326,9 +340,7 @@ class TrackerNode(NodeHost):
                 self.last_reject_reason = res.message
                 failures_in_row += 1
                 if failures_in_row >= MAX_STEP_FAILURES_IN_ROW:  # give up rather than spin
-                    self.node.get_logger().error(
-                        f"lockstep: {failures_in_row} step failures in a row, stopping: "
-                        f"{res.message}")
+                    self._give_up(f"{failures_in_row} step failures in a row ({res.message})")
                     return
             else:
                 failures_in_row = 0

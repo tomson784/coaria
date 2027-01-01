@@ -230,6 +230,10 @@ def drive(cl: Caller, bridge, schemas: dict, single: str) -> None:
         if time.monotonic() > t_end:
             raise RuntimeError("command topic not matched")
         time.sleep(0.02)
+    from coaria.adapters.ros2.first_call import wait_step_answers
+    if not wait_step_answers(step, lambda fut, s: cl.executor.spin_until_future_complete(
+            fut, timeout_sec=s), 20.0):
+        raise RuntimeError(f"{step.srv_name}: no answer")
     time.sleep(0.3)  # matched on both sides
 
     def do_step(msgs: dict, wait: int = 0):
