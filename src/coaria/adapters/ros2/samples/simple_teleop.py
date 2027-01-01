@@ -62,7 +62,7 @@ FEEDBACK_QOS = QoSProfile(history=HistoryPolicy.KEEP_LAST, depth=1,
 COMMAND_QOS = QoSProfile(history=HistoryPolicy.KEEP_LAST, depth=10,
                          reliability=ReliabilityPolicy.RELIABLE)
 INPUT_QOS = 10  # ros2 topic pub default (reliable, keep last)
-FEEDBACK_STALE_S = 1.0  # no feedback for this long (wall): send nothing
+FEEDBACK_STALE_S = 1.0  # no feedback for this long (wall): send nothing and warn
 
 
 class SimpleTeleop:
@@ -196,6 +196,11 @@ class SimpleTeleop:
         if fb is None or not live or now - fb_rx > FEEDBACK_STALE_S:
             self._warn("feedback", f"waiting for {self.topic('feedback')} (start the bridge "
                        f"with --joint-converter for {self.schema.id}, ros2_realtime)", 5.0)
+            return
+        # After a pause of this process the timer can run before the waiting feedback is read: a
+        # command with the old stamp would be expired when it arrives. Half the validity leaves
+        # time for the delivery. The next feedback resumes the stream.
+        if now - fb_rx > 0.5e-9 * self.ttl_ns:
             return
         if fb.clock_domain != "sim":
             self._warn("domain", f"feedback clock domain {fb.clock_domain!r}: this sample "

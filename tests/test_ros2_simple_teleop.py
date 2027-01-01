@@ -10,6 +10,7 @@ both go back to 0 after the input timeout. Thresholds are loose sanity bounds of
 simulation values, not machine data."""
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -111,6 +112,36 @@ class Operator:
         self.th.join(timeout=5.0)
         self.node.destroy_node()
         rclpy.shutdown(context=self.ctx)
+
+
+def test_sends_nothing_with_old_feedback(monkeypatch):
+    """After a pause of the relay the timer can run before the waiting feedback is read."""
+    now = [100.0]
+    monkeypatch.setattr("coaria.adapters.ros2.samples.simple_teleop.time",
+                        SimpleNamespace(monotonic=lambda: now[0]))
+    relay = SimpleTeleop("cad_truck", ttl_s=0.3)
+    sent, warned = [], []
+    log = SimpleNamespace(info=lambda _t: None, warning=warned.append)
+    relay.node = SimpleNamespace(get_logger=lambda: log)
+    relay.pub = SimpleNamespace(publish=sent.append)
+
+    def feedback(stamp_ns):
+        relay._on_feedback(MachineFeedbackMsg(
+            stamp_ns=stamp_ns, clock_domain="sim", schema_id=relay.schema.id, last_sequence=-1))
+    feedback(0)
+    feedback(10_000_000)
+    relay._on_timer()
+    assert len(sent) == 1
+    for pause, warnings in ((0.16, 0), (0.5, 0), (1.1, 1)):  # a warning only after 1 s
+        now[0] += pause
+        relay._on_timer()
+        assert len(sent) == 1 and len(warned) == warnings
+        now[0] -= pause
+    now[0] += 0.5
+    feedback(510_000_000)
+    relay._on_timer()
+    assert [m.stamp_ns for m in sent] == [10_000_000, 510_000_000]
+    assert [m.sequence for m in sent] == [0, 1]
 
 
 def _drive_speed(relay, out):
