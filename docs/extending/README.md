@@ -28,9 +28,9 @@ The documents in this directory describe the extension points in the current cod
 | Document | Contents |
 |---|---|
 | [tutorial_own_machine.md](tutorial_own_machine.md) | **Start here for your own machine.** A machine package outside the source tree (URDF + `coaria_machine.toml`): how to measure and check each value, tool contact, wheel loader, dump truck, a machine with its own mechanism (kind `custom`: per-joint position / velocity / torque drive, locomotion type), sensors, your command signal, ROS 2. Samples: `examples/machine_package/sample_excavator`, `sample_wheel_loader`, `sample_dump_truck`, `sample_mucking_loader` |
-| [machine_package_format.md](machine_package_format.md) | Every key of `coaria_machine.toml`, discovery (`COARIA_MACHINE_PATH`, `--machine-file`, Docker), signs, limits of format 1 |
+| [machine_package_format.md](machine_package_format.md) | Every key of `coaria_machine.toml`, discovery (`COARIA_MACHINE_PATH`, `--machine-file`, Docker), signs, the kind `custom` (format 2), limits |
 | [own_machine_models.md](own_machine_models.md) | Machine models in the source tree (the multi-machine scene, changes to the samples). `cad_*` are samples; replace them or add new names. Per-machine registration, the demo list, dynamic variants, multi-machine, commands, checks, limitations of the current code |
-| [machines.md](machines.md) | Adding a new machine (URDF generation, machines with a kinematic variant, CAD model registration, wheel suspension, command schema and drive model, policies, tests, demos, asset rights) |
+| [machines.md](machines.md) | Adding a new machine (machines with a kinematic variant, CAD model registration, wheel suspension, command schema and drive model, policies, tests, demos, asset rights) |
 | [materials.md](materials.md) | Adding soil and crushed-stone materials (`Material` fields, how they affect T0, the grain pool, validation, values to measure) |
 | [terrain_algorithms.md](terrain_algorithms.md) | Adding terrain algorithms (terrain functions used by backends, conventions to keep, how to proceed with T1 / T2, swapping and tests) |
 | [policies_and_backends.md](policies_and_backends.md) | Adding policies and backends (use only the Observation as input, `RobotBackend` / `SimulationBackend`, contract tests) |

@@ -78,7 +78,7 @@ OPERA stands for Open Platform for Earthwork with Robotics and Autonomy [3]. Ope
 
 **[13]** A. R. Reece, "Paper 2: The Fundamental Equation of Earth-Moving Mechanics", *Proceedings of the Institution of Mechanical Engineers, Conference Proceedings*, 179(6), pp. 16–22, 1964. doi:[10.1243/PIME_CONF_1964_179_134_02](https://doi.org/10.1243/PIME_CONF_1964_179_134_02)
 
-- The Fundamental Earthmoving Equation (FEE) for cutting resistance; [1] uses it for the wedge shape. COARIA's cutting resistance is a provisional formula and does not use the FEE ([algorithms.md §1.9](algorithms.md#19-simple-reaction-force)).
+- The Fundamental Earthmoving Equation (FEE) for cutting resistance; [1] uses it for the wedge shape. COARIA's digging resistance `wedge` uses it in a simplified form; `simple` is a provisional formula and does not use it ([algorithms.md §1.9](algorithms.md#19-simple-reaction-force)).
 
 **[16]** S. B. Savage, K. Hutter, "The motion of a finite mass of granular material down a rough incline", *Journal of Fluid Mechanics*, 199, pp. 177–215, 1989. doi:[10.1017/S0022112089000340](https://doi.org/10.1017/S0022112089000340)
 
@@ -118,7 +118,7 @@ Details are in [algorithms.md §12](algorithms.md#12-references).
 | Flow of the payload in a tipped bed | [16] | Simplified: only along the bed, one speed per row; the friction angles are not calibrated |
 | Firm soil (`--pile-soil firm`): swell of `soil` | [17] | A typical value. The two heights per cell, the angle and the cohesion are COARIA's own choices, not calibrated |
 | Friction of wheels and tracks by soil (`--ground-grip soil`) | [18] | Typical values: firm ground from the row "dry clay loam", loose `crushed_stone` from "wet sand and gravel". Loose `soil` is assumed, between "wet clay loam" and "loose dry sand". Not calibrated |
-| Cutting resistance and fill resistance | — | COARIA's provisional formula. Neither the FEE ([13]) nor the aggregate rigid body of [1][2] |
+| Cutting resistance and fill resistance (`--resistance simple`) | — | COARIA's provisional formula. Neither the FEE ([13]) nor the aggregate rigid body of [1][2] |
 | Soil wedge in front of the tool (`--resistance wedge`) | [13] | Simplified, uncalibrated soil values. In the kinematic motion model the force is only logged. In the dynamic motion model it is available for `cad_wl`, `cad_backhoe`, `cad_backhoe20` and `cad_dozer`, and acts on the machine |
 | Capacity, tool modes, pushing, spillage, wheel support, cohesion between grains | — | COARIA's own approximations (values are provisional) |
 | Raw signal formats of the example machine I/O profile `wl_ecu_example` | [14][15] | The valve duty cycle and the accelerator pedal position follow [14] and [15]. The example corresponds to no particular machine; the other values are invented |

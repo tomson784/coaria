@@ -224,7 +224,7 @@ A vertical spring and damper are inserted between the wheel and the body.
 
 ## 6. Machine-level commands and drive models
 
-In the [roadmap](../../DEVELOPMENT_ROADMAP.md), the simulator receives inputs with the same meaning as a real machine's ECU (electronic control unit) (pedals, levers). Every machine has a joint-level command schema (`<model>_joints/0.1`). Only the wheel loader (`wheel_loader/0.1`) has a lever and pedal schema. The other machine types are M5 work.
+In the [roadmap](../../DEVELOPMENT_ROADMAP.md), the simulator receives inputs with the same meaning as a real machine's ECU (electronic control unit) (pedals, levers). Every machine has a joint-level command schema (`<model>_joints/0.1`; `/0.2` for machine packages of kind `custom`). Only the wheel loader (`wheel_loader/0.1`) has a lever and pedal schema. The other machine types are M5 work.
 
 ### 6.1 Create a schema (`core/machine.py`)
 
@@ -280,7 +280,7 @@ The Genesis wheel loader accepts `send_command` with `GenesisWLConfig(control_mo
 
 | What you add | Example tests |
 |---|---|
-| Generated loader | The bucket cross-section is counterclockwise and convex, and the capacity is plausible (`test_terrain_t0.py`). The URDF can be written |
+| Wheel loader | The bucket cross-section is counterclockwise and convex, and the capacity is plausible (`test_terrain_t0.py`). The URDF can be written |
 | Machine of chapter 3 | Forward kinematics matches the URDF joint origins. Running the scenario without rendering conserves volume (`test_site_machines.py`, `test_cad_models.py::test_site_cycles_complete_headless`) |
 | CAD model | The shape does not change at the zero pose, the coloring matches (`test_cad_models.py`) |
 | Suspension | Each wheel has a spring joint, the wheel positions do not change at the zero pose, it is not added twice (`test_wheel_suspension.py`) |

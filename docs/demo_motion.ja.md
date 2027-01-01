@@ -60,7 +60,9 @@ flowchart LR
   B -->|SiteDriveCommand| C2["SiteSimulator<br/>send → step"]
   C1 --> D1["_apply_action<br/>関節: 位置制御（PD）<br/>車輪: 速度制御"]
   D1 --> E1["scene.step<br/>Genesis の剛体"]
-  C2 --> D2["KinematicSiteUnit.tick<br/>速度・角速度を積分<br/>地形の上に置く"]
+  C2 -->|"動力学的な型（既定）"| D3["CrawlerUnit / TruckUnit<br/>関節: 位置制御（PD）<br/>履帯・車輪: 速度制御"]
+  D3 --> E1
+  C2 -->|運動学的な型| D2["KinematicSiteUnit.tick<br/>速度・角速度を積分<br/>地形の上に置く"]
   E1 --> F["observe()<br/>Observation / SiteState"]
   D2 --> F
   F --> A
@@ -174,7 +176,7 @@ PYTHONPATH=src python scripts/run_site.py --machine cad_backhoe20 --motion kinem
 | `--machine` | 上位の制御 | シナリオのパラメータ |
 |---|---|---|
 | `cad_backhoe` | `ExcavatorDigPolicy` | `ExcavatorScenario(...)`（小さい機械に合わせた値、`size=0.55`） |
-| `cad_backhoe20` | `ExcavatorDigPolicy` | `ExcavatorScenario(...)`（`cad_backhoe` の値を 2.2 倍した値、`size=0.55 × 2.2`） |
+| `cad_backhoe20` | `ExcavatorDigPolicy` | `ExcavatorScenario(...)`（`cad_backhoe` の配置の長さを 2.2 倍して丸めた値、`size=0.55 × 2.2`。掘る深さ、引く速さ、巻き込みの角度は別に決めた値） |
 | `cad_dozer` | `DozerPushPolicy` | `DozerScenario()` |
 | `cad_truck` | `DumpTruckLoadPolicy` | `DumpTruckScenario(load_x, dump_x, creep=1.2, tip=-0.85)`。`load_x` はコンベヤの落下点と荷台の位置から計算 |
 
@@ -292,7 +294,7 @@ PYTHONPATH=src python scripts/run_fleet.py --models cad --grains 0   # 剛体粒
 | 機械 | 動きを決めるコード | 実行する側 | 配置 |
 |---|---|---|---|
 | バックホウ | `ExcavatorDigPolicy`（§5.1） | 動力学的な型（既定）では `CrawlerUnit`（剛体は `site_physical.PhysicalSiteCrawler`）。運動学的な型では `KinematicSiteUnit`。地形はどちらも共有 | `EXCAVATOR_GROUPS`（機種ごとの土山、トラック A の停車位置、`ExcavatorScenario` の値） |
-| ホイールローダー | `TruckLoadingPolicy`（§4、`yaw_rate_scale=1.0`） | 動力学的な型（既定）では `fleet_physical.PhysicalLoader`。運動学的な型では `KinematicLoader` | `genesis_fleet.py` の `LoadingParams`、`LOADER_Y`、`LOADER_PILE` |
+| ホイールローダー | `TruckLoadingPolicy`（§4。`yaw_rate_scale` は、動力学的な型で 0.94、運動学的な型で 1.0） | 動力学的な型（既定）では `fleet_physical.PhysicalLoader`。運動学的な型では `KinematicLoader` | `genesis_fleet.py` の `LoadingParams`、`LOADER_Y`、`LOADER_PILE` |
 | ダンプ A・B | `RouteDriver`（経路の追従）と `wheel_command`（車輪の速度） | どちらの型でも `TruckUnit`（Genesis の剛体。`site_physical.PhysicalSiteTruck`） | `TruckRoute`（停車位置 `park`、向き、`approach`・`leave` の距離、速度と加減速） |
 
 1 制御周期（`FleetSimulator.step`）の順番:

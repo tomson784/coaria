@@ -89,7 +89,7 @@ flowchart LR
 | `coaria.backends` | Mock and Genesis Backends, rendering setup, render worker | NumPy, trimesh. Genesis, numba and the particle patch's torch are lazily imported |
 | `coaria.backends.parts` | Parts shared by the Genesis Backends: `util` (small helpers), `unit` (protocols of a machine unit, §4), `tool` (one tool's interaction with the T0 terrain), `grain_pool` (rigid grain pool), `pool_scene` (grain pool and tool proxies in a scene), `grain_sources` (grains from a blade and from a tipped bed), `scene_draw` (display meshes), `wheel_support` (wheel support boxes), `loader_dynamics` / `loader_kinematics` (dynamic / kinematic wheel loader), `truck_body` (dump truck rigid body), `truck_bed` (material into and out of a truck bed), `taps` (what the sensors of a suite measure on a machine) | NumPy, trimesh. Genesis and numba are lazily imported |
 | `coaria.control` | Setpoint tracking (`TargetTracker`: the 4 `Action` values → `wheel_loader/0.1` inputs), short rule sequences (`RaiseLowerPolicy`), implement sequences (`FrontSequencer` / `make_sequencer`), path following (`PurePursuit` / `PathFollowerParams`). §11.3 | Standard library only |
-| `coaria.adapters` | Connections to the outside. ROS 2 SIM bridge and nodes (`adapters/ros2`, §11.2). Recordings for LeRobot datasets (`adapters/lerobot`) | ROS-free: `config`, `scene_config`, `buffers`, `backend`, `convert`, `camera_encode` / `camera_out`, `topic_map`, `tick_profile`, `shm` / `shm_host`. rclpy and `coaria_msgs`: `mapping`, `qos`, `sensor_topics` `host` and the nodes (`bridge`, `scene_bridge`, `tracker`, `planner`, `machine_io/`, `samples/`, `ext_topics/`) |
+| `coaria.adapters` | Connections to the outside. ROS 2 SIM bridge and nodes (`adapters/ros2`, §11.2). Recordings for LeRobot datasets (`adapters/lerobot`) | ROS-free: `config`, `scene_config`, `buffers`, `backend`, `convert`, `camera_encode` / `camera_out`, `topic_map`, `tick_profile`, `shm` / `shm_host`. rclpy and `coaria_msgs`: `mapping`, `qos`, `sensor_topics`, `host` and the nodes (`bridge`, `scene_bridge`, `tracker`, `planner`, `machine_io/`, `samples/`, `ext_topics/`) |
 | `scripts/` | Entry points for running, measurement, calibration and video making | Various |
 
 ### 2.2 Dependency direction
@@ -314,7 +314,7 @@ sequenceDiagram
 - The image stamp is the snapshot time (acquisition time). Frames arrive one render later, so at 20 Hz the observation is 50 ms old.
 - The GPU-to-CPU readback is done inside the worker, and the data is copied through shared memory. It is not zero-copy.
 - If the worker terminates abnormally, the next receive raises an exception. There is no automatic restart.
-- There is also `--render deferred` (`render_mode="deferred"`; wheel loader, site scene and multi-machine), which only delays the readback in the same process. It is the default of `run_dig.py`, `run_truck_loading.py`, `run_site.py` and `run_fleet.py` (sync with `--viewer`; `run_fleet.py` has no viewer). The configuration objects (`GenesisWLConfig` and others) default to sync. Rendering is done inside the `step()` call (the control step, every camera period), and the readback that waits for the GPU to finish drawing is done at the next camera period (after the physics in between). How frames arrive (one render late, acquisition-time stamp, `flush_render`) is the same as `async`.
+- There is also `--render deferred` (`render_mode="deferred"`; wheel loader, site scene and multi-machine), which only delays the readback in the same process. It is the default of `run_dig.py`, `run_truck_loading.py`, `run_site.py`, `run_fleet.py` and `run_scene.py` (sync with `--viewer`; `run_fleet.py` has no viewer). The configuration objects (`GenesisWLConfig` and others) default to sync. Rendering is done inside the `step()` call (the control step, every camera period), and the readback that waits for the GPU to finish drawing is done at the next camera period (after the physics in between). How frames arrive (one render late, acquisition-time stamp, `flush_render`) is the same as `async`.
 - The interactive viewer (`--viewer`) renders inside the physics loop.
 - The ROS 2 SIM bridge is a separate process and uses threads (§11.2).
 
@@ -492,7 +492,7 @@ The render time alone is measured by `scripts/bench_render_methods.py` (static t
 | Scenarios | `backends/truck_scenario.py`, `backends/site_scenarios.py` | Layout and camera positions (demo values, not site data) |
 | `WheelLoaderDriveParams` | `machines/wheel_loader.py` | Provisional drive model parameters |
 | `RenderQuality` | `rendering/quality.py` | Render settings (one per renderer × quality) |
-| `LidarPattern`, `LIDAR_MOUNTS` | `rendering/lidar_model.py`, `robots/lidar_mounts.py` | LiDAR presets (`generic16`, `generic32`) and mount (`roof`). Backend settings are `lidars`, `lidar_hz`, `lidar_pattern`, `lidar_objects` |
+| `LidarPattern`, `LIDAR_MOUNTS` | `rendering/lidar_model.py`, `robots/lidar_mounts.py` | LiDAR presets (`generic16`, `generic32`) and mounts (`roof`; cad_wl also `rear`). Backend settings are `lidars`, `lidar_hz`, `lidar_pattern`, `lidar_objects` |
 
 Script arguments map directly to these configurations.
 
@@ -529,6 +529,7 @@ Usage is in [manual.md](manual.md) §4. Where the policies, phases and driving t
 | `outputs/truck/<machine>_<material>[_tag]/` | `config.toml`, `report.json`, `log.csv`, `load_<view>.mp4`, `load_grid.mp4`, `frame_<phase>.png`, `plot_truck.png` | `run_truck_loading.py` |
 | `outputs/site/<machine>[_tag]/` | `config.toml`, `report.json`, `log.csv`, `site_<view>.mp4`, `site_grid.mp4`, `frame_<phase>.png`, `plot_site.png` | `run_site.py` |
 | `outputs/fleet[/<tag>]/` | `config.toml`, `report.json`, `log.csv`, `fleet_<view>.mp4`, `fleet_grid.mp4`, `frame_<t>s.png`, with `--telemetry` also `telemetry.csv`, `telemetry_meta.json` | `run_fleet.py` |
+| `outputs/scene[/<tag>]/` | `config.toml`, `report.json`, `log.csv`, `scene_<camera>.mp4` and pictures | `run_scene.py` |
 | `outputs/machine_check/<name>/` | `check.png` (side views and the tool section) | `python -m coaria.machines.check` |
 | `outputs/urdf/` | Generated and expanded URDFs (such as `*_susp.urdf` with suspension) | `WheelLoaderSpec.urdf_path` and others |
 | `outputs/<machine name>/urdf/`, `outputs/<machine name>/proxy/` | The URDFs and tool proxies of each machine of a scene; `outputs/machine/` for `genesis_site` | `machine_scene`, `genesis_site` |

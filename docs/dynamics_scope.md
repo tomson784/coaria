@@ -85,8 +85,8 @@ Whichever motion model is chosen, the following do not behave as on a real machi
 |---|---|---|---|
 | Digging (`run_dig.py`) | cad_wl | **Default**. Rigid body, wheel velocity control, sprung wheels, T0 reaction force fed back to the machine | Pose is placed by computation. Reaction force is computed but not fed back. No slip or stall |
 | Truck loading (`run_truck_loading.py`) | cad_wl + fixed dump truck (displayed as cad_truck) | **Default**. Same as digging. Rigid contact with the dump truck | Same as digging. No contact with the dump truck (monitoring only) |
-| Site scene, one machine (`run_site.py`) | cad_backhoe, cad_backhoe20, cad_dozer | Rigid body, driven by rollers, work equipment under position control with torque limits, reaction force fed back only in the resisting direction | **Default**. Pose integrated with speed limits. Reaction force not fed back |
-| Site scene, one machine (`run_site.py`) | cad_truck (tips the bed) | Rigid 6 wheels, the bed moves as a Genesis revolute joint (hinge), payload mass put on the bed | **Default**. Pose is placed by computation |
+| Site scene, one machine (`run_site.py`) | cad_backhoe, cad_backhoe20, cad_dozer | **Default**. Rigid body, driven by rollers, work equipment under position control with torque limits, reaction force fed back only in the resisting direction | Pose integrated with speed limits. Reaction force not fed back |
+| Site scene, one machine (`run_site.py`) | cad_truck (tips the bed) | **Default**. Rigid 6 wheels, the bed moves as a Genesis revolute joint (hinge), payload mass put on the bed | Pose is placed by computation |
 | Multi-machine (`run_fleet.py --models cad`) | cad_backhoe, cad_wl, 2 dump trucks | **Default**. Excavator and loader are rigid bodies. Rigid contact between machines and between machines and dump trucks | Excavator and loader are moved kinematically. Dump trucks are rigid in both motion models |
 | Any layout (`run_scene.py`) | Any machines, any number | **Default**. Every machine is a rigid body. The reaction force is returned only against the motion. Rigid contact between machines | The pose is computed. The reaction force is not returned. Machines pass through each other |
 
@@ -129,7 +129,7 @@ Cost (RTF, recorded values; cameras at 640×360, 20 Hz):
 
 Recorded differences in behavior (one run each): the maximum payload in digging is 6971 kg in the dynamic motion model and 7667 kg in the kinematic motion model. The dump truck payload is 10735 kg (dynamic) and 14210 kg (kinematic). The kinematic motion model does not stall, so it loads more.
 
-ROS 2: on the ROS 2 path, the wheel loader uses the default control_mode "machine" and is in the dynamic motion model only (`adapters/ros2/backend.py` does not pass `motion`). With the external topic bridge, an optional extension ([ext_topics_bridge.md](ext_topics_bridge.md)), the wheel loader is also in machine mode of the Genesis dynamic motion model. The model is cad_wl (`ext_topics/machines.py`, same document §1).
+ROS 2: on the bridge of one machine, the wheel loader uses the default control_mode "machine" and is in the dynamic motion model only (`adapters/ros2/backend.py` does not pass `motion`). On the bridge for several machines ([ros2.md](ros2.md) §20) it takes joint-level commands in both motion models. With the external topic bridge, an optional extension ([ext_topics_bridge.md](ext_topics_bridge.md)), the wheel loader is also in machine mode of the Genesis dynamic motion model. The model is cad_wl (`ext_topics/machines.py`, same document §1).
 
 ### 2.2 cad_backhoe, cad_backhoe20, cad_dozer and cad_truck (`run_site.py`, `genesis_site.py` and `site_physical.py`)
 
@@ -185,7 +185,7 @@ Cost (RTF, recorded values):
 
 | Condition | Dynamic motion model | Kinematic motion model |
 |---|---|---|
-| `--grains 0 --quality fast --cameras excavator,ego_excavator` (contacts.md §4) | 1.04 | 1.42 |
+| `--grains 0 --quality fast --cameras excavator,ego_excavator` (contacts.md §4) | 1.29 | 1.72 |
 | No cameras, cell 0.2, grain pool / T0 (rtf_matrix.md §4.3, 20 s) | 1.39 (median of 3 runs 1.38) / 1.75 (reference value) | 2.02 / 3.54 |
 | No cameras, cell 0.1, grain pool / T0 (same) | — | 1.81 / 3.07 |
 | 1 camera overview (fast, `sync`, cell 0.2, rtf_matrix.md §4.3) | 0.56 | 0.74 (`deferred` 1.34, §4.2) |
@@ -242,9 +242,9 @@ Neither motion model predicts the behavior of a real machine. The differences ar
 ### 3.6 Sensors
 
 - The state the policy receives (`Observation.state`, `SiteState`, joint feedback) is the simulation's ideal value in both motion models. There is no noise and no delay. It includes values not available on a real machine.
-- Noise, delay and quantization exist only when the machine I/O sensor suite is used. The values are examples (machine_io.md). The mount positions are not real-machine mounts either. The wheel loader sensor suite is dynamic motion model only. The multi-machine scene has no sensor suite.
+- Noise, delay and quantization exist only when the machine I/O sensor suite is used. The values are examples (machine_io.md). The mount positions are not real-machine mounts either. The wheel loader sensor suite is dynamic motion model only on the bridge of one machine. In `run_scene.py` and on the bridge for several machines it works in both motion models. `run_fleet.py` has no sensor suite.
 - IMU acceleration is the difference of the mount-point velocity. In Genesis, landing after a reset and hard braking produce large spikes (machine_io.md). The kinematic motion model's IMU is a pose difference; whether it spikes at cell steps is not verified.
-- LiDAR is COARIA's ray casting. The terrain is ray cast against the T0 height field (with the particle proxy height field overlaid when a particle patch exists; [granular_entities.md](granular_entities.md) §3.4). By default it sees only the terrain. Machines and trucks added with `lidar_objects` are ray cast against their visual meshes (numba BVH; NumPy when numba is missing). Range noise is 0 by default, and there is no motion distortion (skew) (`lidar_model.py`). The multi-machine scene has no LiDAR.
+- LiDAR is COARIA's ray casting. The terrain is ray cast against the T0 height field (with the particle proxy height field overlaid when a particle patch exists; [granular_entities.md](granular_entities.md) §3.4). By default it sees only the terrain. Machines and trucks added with `lidar_objects` are ray cast against their visual meshes (numba BVH; NumPy when numba is missing). Range noise is 0 by default, and there is no motion distortion (skew) (`lidar_model.py`). `run_fleet.py` has no LiDAR.
 - The ranges of the camera image post-processing (exposure, white balance, distortion, noise, JPEG) are provisional and not matched to real cameras. The default `fast` has no post-processing. The time is the render time and does not include post-processing time (algorithms.md).
 - Images and point clouds have not been compared with real sensor data. Scenes and appearance were made for demos. Rain, fog, dust, night, backlight, people and site clutter, and lens dirt are not handled (no processing for them is found in `src/`; the camera model has post-processing such as sky and distance haze, lens distortion and exposure; `rendering/camera_model.py`). This gap is the same whichever motion model is chosen.
 - There is no payload weighing sensor (load estimation). The reported payload is a simulation value.
@@ -284,8 +284,8 @@ A rough guide. Whichever is chosen, the limitations of §3 remain.
 | Run many policy training runs and trials | Check the approach with the kinematic motion model, then re-check with the dynamic motion model | The kinematic motion model does not stall and the reaction force has no effect, so results differ, for example it loads more than the dynamic motion model (§2.1) |
 | Look at the effects of reaction force, stall, slip and payload | Dynamic motion model | The kinematic motion model does not feed back the reaction force. However, the dynamic motion model's reaction force is not calibrated either |
 | Check contact between machines and dump trucks, or between machines | Dynamic motion model (rigid contact) + monitoring. The kinematic motion model has monitor reports only | [contacts.md](contacts.md) |
-| Use a sensor suite (IMU, GNSS, encoders) | Wheel loader: dynamic motion model. cad_backhoe, cad_backhoe20, cad_dozer, cad_truck: both motion models | The wheel loader in the kinematic motion model has no `sensor_taps` |
-| Run with ROS 2 | Wheel loader: dynamic motion model only. cad_backhoe, cad_backhoe20, cad_dozer, cad_truck: selected with `--motion` (`BridgeConfig.motion`). Multi-machine: not supported. With the external topic bridge, an optional extension ([ext_topics_bridge.md](ext_topics_bridge.md)), the excavator is in the kinematic motion model only (no reaction force, hydraulics or slip), the wheel loader is in the Genesis dynamic motion model (cad_wl, §2.1), and `--motion` is not used | `adapters/ros2/backend.py`, ros2.md, `ext_topics/machines.py` |
+| Use a sensor suite (IMU, GNSS, encoders) | Wheel loader on the bridge of one machine: dynamic motion model. Other machines, and every built-in machine in `run_scene.py` and on the bridge for several machines: both motion models | The backend of the single wheel loader (`GenesisWheelLoaderBackend`) has no `sensor_taps` in the kinematic motion model |
+| Run with ROS 2 | Bridge of one machine: the wheel loader in the dynamic motion model only; cad_backhoe, cad_backhoe20, cad_dozer, cad_truck selected with `--motion` (`BridgeConfig.motion`). Several machines: the scene bridge (ros2.md §20), both motion models for every built-in machine (a machine package: those it supports); the scene of `run_fleet.py` is not available. With the external topic bridge, an optional extension ([ext_topics_bridge.md](ext_topics_bridge.md)), the excavator is in the kinematic motion model only (no reaction force, hydraulics or slip), the wheel loader is in the Genesis dynamic motion model (cad_wl, §2.1), and `--motion` is not used | `adapters/ros2/backend.py`, ros2.md, `ext_topics/machines.py` |
 | Prioritize RTF (real time, many cameras) | Kinematic motion model, `--grains 0`, `fast`, deferred | The RTF tables in §2. The dynamic motion model lowers RTF |
 | Estimate work time and work amount | Use neither | Work time and amount are scenario outputs, not predictions |
 
@@ -296,7 +296,7 @@ A rough guide. Whichever is chosen, the limitations of §3 remain.
 - Whether the wheel loader (action mode) joints stall under digging resistance (the measurement in algorithms.md §7.6 is in machine mode).
 - Whether applying the loader payload weight at the mean position of the outline points biases the pitch.
 - Behavior of the depth camera in the kinematic motion model and of `lidar_objects="all"` (for the latter, there is only one CPU test with cad_wl in the kinematic motion model).
-- Running the wheel loader in the kinematic motion model with ROS 2. On GPU, only the combination with MPM was run, once each. Running on GPU with the grain pool or T0 only is not verified.
+- The wheel loader in the kinematic motion model on GPU: only the combination with MPM was run, once each. Running on GPU with the grain pool or T0 only is not verified.
 - Whether the IMU tap of the kinematic motion model produces large spikes at T0 cell steps (cad_backhoe, cad_backhoe20, cad_dozer, cad_truck).
 - Whether grains hit the body and rollers of the crawler in the dynamic motion model (an estimate from the mask table; documents and tests cover only dump trucks).
 - Whether the weight of grains resting in the bucket of the crawler in the dynamic motion model enters the external force through the T0 payload (an estimate from the code).

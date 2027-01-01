@@ -224,7 +224,7 @@ CAD から書き出した ROS 形式のパッケージ（`<package>/urdf/*.urdf`
 
 ## 6. 機械レベルの指令と駆動モデル
 
-[ロードマップ](../../DEVELOPMENT_ROADMAP.ja.md)では、シミュレータは実機の ECU（電子制御ユニット）と同じ意味の入力（ペダル・レバー）を受けます。関節レベルの指令のスキーマ（`<model>_joints/0.1`）は、すべての機械にあります。レバー・ペダルのスキーマがあるのはホイールローダー（`wheel_loader/0.1`）だけです。ほかの機種は M5 の作業です。
+[ロードマップ](../../DEVELOPMENT_ROADMAP.ja.md)では、シミュレータは実機の ECU（電子制御ユニット）と同じ意味の入力（ペダル・レバー）を受けます。関節レベルの指令のスキーマ（`<model>_joints/0.1`。種類 `custom` の機械パッケージは `/0.2`）は、すべての機械にあります。レバー・ペダルのスキーマがあるのはホイールローダー（`wheel_loader/0.1`）だけです。ほかの機種は M5 の作業です。
 
 ### 6.1 スキーマを作る（`core/machine.py`）
 
@@ -280,7 +280,7 @@ Genesis のホイールローダーは `GenesisWLConfig(control_mode="machine")`
 
 | 足すもの | テストの例 |
 |---|---|
-| 生成するローダー | バケット断面が反時計回りの凸で、容量がもっともらしい（`test_terrain_t0.py`）。URDF が書ける |
+| ホイールローダー | バケット断面が反時計回りの凸で、容量がもっともらしい（`test_terrain_t0.py`）。URDF が書ける |
 | 3章の建機 | 順運動学が URDF の関節の原点と合う。シナリオを描画なしで回して体積が保存される（`test_site_machines.py`、`test_cad_models.py::test_site_cycles_complete_headless`） |
 | CAD モデル | ゼロ姿勢で形が変わらない、色分けが合う（`test_cad_models.py`） |
 | サスペンション | 車輪ごとにばねの関節がある、ゼロ姿勢で車輪の位置が変わらない、二重に足さない（`test_wheel_suspension.py`） |

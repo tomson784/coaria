@@ -115,7 +115,7 @@ All of these are display-only mechanisms and do not affect physics, the terrain 
 
 ## 7. Settings by use
 
-For the values, see [rtf_matrix.md](rtf_matrix.md) (§3 is the current default, §4.2 the rendering methods and rates).
+For the values, see [rtf_matrix.md](rtf_matrix.md) (§3 is the defaults at the time of the sweep, §4.2 the rendering methods and rates, §4.3 the motion models).
 
 | Use | Settings |
 |---|---|

@@ -372,7 +372,7 @@ The plots are from the excavator run in `ext_topics_e2e_*.csv` (made by `scripts
 
 Tests:
 
-- `tests/test_ros2_ext_topics_e2e.py` (container): excavator (path, expiry, velocity-mode sequence, dig_and_drive) and wheel loader (dig_and_drive, expiry, right-turn path, velocity-mode sequence). For the right turn, it checks that the odom heading error is less than 0.1 rad. The limits are loose guidelines, not machine requirements.
+- `tests/test_ros2_ext_topics_e2e.py` (container): excavator (path, expiry, velocity-mode sequence, dig_and_drive) and wheel loader (dig_and_drive, expiry, right-turn path, velocity-mode sequence). For the right turn, it checks that the odom heading error is less than 0.18 rad and the position error less than 1.5 m. The limits are loose guidelines, not machine requirements.
 - `tests/test_ext_topics_e2e_metrics.py` (host): metric calculation.
 
 What cannot be said from these results:

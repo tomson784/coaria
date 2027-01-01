@@ -78,7 +78,7 @@ Suited to long-term use and to placing several machines side by side. The steps 
 
 ### C. Machine package
 
-A directory outside the source tree with the URDF, meshes and `coaria_machine.toml` (joints, tool, mounts, dynamic values, demo size, converter, sensor suites). COARIA finds it through `COARIA_MACHINE_PATH` or `--machine-file` and builds the same objects as for B. Steps: [tutorial_own_machine.md](tutorial_own_machine.md). Not covered: the multi-machine scene and the demo list (use B for those).
+A directory outside the source tree with the URDF, meshes and `coaria_machine.toml` (joints, tool, mounts, dynamic values, demo size, converter, sensor suites). COARIA finds it through `COARIA_MACHINE_PATH` or `--machine-file` and builds the same objects as for B. Steps: [tutorial_own_machine.md](tutorial_own_machine.md). Several machines at once work in `run_scene.py` and on the ROS 2 bridge for several machines. Not covered: the multi-machine demo `run_fleet.py` and the demo list (use B for those).
 
 ---
 
@@ -209,6 +209,8 @@ What to look at: whether it stands correctly on the ground, whether the joints m
 ---
 
 ## 5. Registration per machine type
+
+First add the name and the kind to `BUILTIN_MACHINES` in `robots/registry.py`. Without it the scenes and the ROS 2 bridges refuse the name as unknown.
 
 ### 5.1 Wheel loader (`robots/wheel_loader.py`)
 
@@ -375,6 +377,7 @@ The current demos drive every machine by giving "setpoints" (speeds, angular vel
   | Location | Contents |
   |---|---|
   | `robots/cad_models.py` `_models()` | Model registration |
+  | `robots/registry.py` `BUILTIN_MACHINES` | Name and kind of the built-in machines (also read by the scenes and the ROS 2 bridges) |
   | `robots/wheel_loader.py` `_cad_specs()` | Wheel-loader specification (looks up `CAD_MODELS["cad_wl"]` by name) |
   | `robots/site_machines.py` `_cad_specs()`, `CAD_SITE_MACHINES` | Specifications of cad_backhoe, cad_backhoe20, cad_dozer, cad_truck |
   | `robots/camera_mounts.py` `EGO_MOUNTS` | Ego camera |
@@ -385,9 +388,9 @@ The current demos drive every machine by giving "setpoints" (speeds, angular vel
   | `scripts/run_fleet.py` `--models` | Choice of the machine set of the multi-machine scene |
   | `configs/demos/manifest.toml` `[machines]`, `[groups]` | Demo list |
   | `backends/site_joint.py` `JOINT_SITE_MACHINES`, `drive_layout()` | Joint-level commands of cad_backhoe, cad_backhoe20, cad_dozer, cad_truck (names and radii of the travel drives) |
-  | `adapters/ros2/backend.py` `GENESIS_MODELS`, `SITE_JOINT_MODELS`, `adapters/ros2/ext_topics/machines.py` `EXCAVATOR_MODELS` | ROS 2 bridge |
+  | `adapters/ros2/ext_topics/machines.py` `EXCAVATOR_MODELS` | External topic bridge (the model lists of the SIM bridge follow from `BUILTIN_MACHINES`) |
 
 - **Dump truck dimensions**: the dump truck in the dynamic variant and the multi-machine dump trucks use `DumpTruckSpec` in `robots/dump_truck.py` (rigid bodies of boxes and cylinders, displayed with meshes). A dump-truck machine package builds it from `[bed]`. The `cad_truck` display is selected by name (`backends/scene_assets.py`, `backends/genesis_fleet.py`). To add a different dump truck in the source tree, add a `DumpTruckSpec` to `TRUCKS` and also fix the display branches.
 - **Confidential models**: a machine package outside the repository is never part of its git diff. For models registered in code (A, B) there is no opt-in like the one of the local wheel-loader models ("load only when enabled with an environment variable").
 - **Machine-level commands are for the wheel loader only**. Joint-level commands are for the wheel loader, cad_backhoe, cad_backhoe20, cad_dozer, cad_truck and machine packages (chapter 9).
-- **Machine packages cover five kinds of machine** (the four of format 1 and `custom` of format 2). The multi-machine scene and the demo list need B.
+- **Machine packages cover five kinds of machine** (the four of format 1 and `custom` of format 2). The multi-machine demo `run_fleet.py` and the demo list need B.

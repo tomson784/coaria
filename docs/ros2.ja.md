@@ -76,7 +76,7 @@ scripts/ros2_simple_teleop.sh down              # 止める
   - 機械パッケージ（`COARIA_MACHINE_PATH` か `--machine-file`）も `--model` に指定できます（[extending/tutorial_own_machine.ja.md](extending/tutorial_own_machine.ja.md)）。
 - このブリッジに載るのは 1 台です。1 つの地形で何台も動かすときは、場面のブリッジ（§20）を使います。
 - ROS 2 側のルールベースの制御（M4）は §7 にあります。目標値の追従制御は `coaria.control`（ROS なし）にあり、ROS のノードはそれを使います。
-- Core（`coaria.core` など）は ROS に依存しません。ROS の部分は `src/coaria/adapters/ros2/` だけです。モジュールの一覧は [src/coaria/adapters/README.ja.md](../src/coaria/adapters/README.ja.md)にあります。
+- Core（`coaria.core` など）は ROS に依存しません。ROS の部分は `src/coaria/adapters/ros2/` だけです。モジュールの一覧は [architecture.ja.md](architecture.ja.md) §11.2 にあります。
 - ROS 2 の部分は Docker の中で動かします。ROS 2 のない Python の環境では、ROS を使うテストは飛ばされます。
 - 外部の ROS 2 トピックの組で動かす別のブリッジ（外部トピックブリッジ、任意の拡張）とサンプルは [ext_topics_bridge.ja.md](ext_topics_bridge.ja.md) にあります。
 
@@ -342,7 +342,7 @@ python3 -m coaria.adapters.ros2.planner --policy truck_loading --period-ns 50000
 
 ## 10. テスト
 
-ROS 2 のテストは Docker の中で動かします。コマンドは [testing.ja.md](testing.ja.md) §2、ファイルごとの内容は [ros2_internals.ja.md](ros2_internals.ja.md) §10 にあります。
+ROS 2 のテストは Docker の中で動かします。コマンドは [testing.ja.md](testing.ja.md) §2、おもなファイルの内容は [ros2_internals.ja.md](ros2_internals.ja.md) §10 にあります。
 
 ## 11. 未確認・未実装
 
@@ -515,7 +515,7 @@ python3 -m coaria.adapters.ros2.bridge --frontend cpp --mode ros2_lockstep \
 | `--machine-io-profile` | プロファイルの ID（`configs/machine_io/profiles/`）か YAML のパス |
 | `--sensor-suite` | センサーセット `<id>/<version>`（既定はプロファイルが指すもの）。プロファイルなしでは、cad_backhoe・cad_backhoe20・cad_dozer・cad_truck と `--joint-converter` の組でその機械のセット（例 `cad_backhoe_basic/0.1`） |
 | `--publish-tf-static` | センサーの取付を `/tf_static` に出す |
-| `--publish-eval-gt` | 評価用の真値を `/coaria_eval/<machine>/ground_truth/odom` に出す。環境変数 `COARIA_EVAL_GT=1` も要る（片方だけなら終了コード 2） |
+| `--publish-eval-gt` | 評価用の真値を `/coaria_eval/<machine>/ground_truth/odom` に出す。環境変数 `COARIA_EVAL_GT=1` も要り、ないと終了コード 2 で止まる。環境変数だけでは何も変わらない |
 
 - 物理のスレッドは、センサー値を有界の待ち行列（少なくとも 2000 件。センサーセットから、100 tick の step の 4 倍の件数）に入れるだけで、ROS を待たない。あふれたら古いものから捨てて数える（`machine_io/status` の `sensor_queue_overflow`。lockstep では ERROR）。lockstep では、その step のセンサー値を応答の後にフィードバックと同じ順の規則で出し、最後に `sensor_sync`（latched、深さ 1）を出す。
 - プロファイルを使う lockstep では、1 回の step は 100 tick（1 秒）まで。超えると拒否する（`success=false`。分けて呼ぶ）。センサーのトピックの深さは 200。
@@ -620,7 +620,7 @@ class MyConverter:
 - `schema` の入力（名前・単位・範囲・中立・fallback）は、自分の信号に合わせて決める。範囲外は拒否される。
 - `schema` の出力は `info.joint_schema.outputs` のまま（フィードバックはそのまま返す）。
 - fallback は、変換するとすべて 0 になるようにする（読み込むときに確かめ、違えばエラー）。
-- 変換は受けた指令ごとに1回。遅れやフィルターなど tick ごとの動きは入れられない（それは[機械の入出力のプロファイル](machine_io.ja.md)の範囲）。
+- 変換は受けた指令ごとに1回。遅れやフィルターなど tick ごとの動きは入れられない。`actuators` を使う（[manual.ja.md](manual.ja.md) 4.6節）。
 - 変換した値が関節の上限を超えると、その指令は拒否される。
 
 ### 16.5 確かめたこと
@@ -652,7 +652,7 @@ python3 -m coaria.adapters.ros2.bridge --backend genesis --model cad_truck --mac
 - 関節の指令だけ（`--joint-converter` が要る）。
 - 制限:
   - LiDAR・`joint_states` は §17、カメラは ros2_sensors.ja.md §17.4。
-  - 現場のシナリオのまま（`--scenario` は効かない。`--material` は `--config` か固い土と一緒のときだけ効く。§12.1）。粒は既定で 0。
+  - 現場のシナリオのまま（`--scenario` は効かない。`--material` は `--config`、固い土、`--ground-grip soil` のどれかと一緒のときだけ効く。§12.1）。粒は既定で 0。
 - `--dig-area X Y LENGTH WIDTH DEPTH` を付けると、バックホウで平らな地面を掘れる（[manual.ja.md](manual.ja.md) 6.7節）。土の深さを出すトピックはない。`--frontend cpp` では拒否し、Mock では無視する。
 - `--pit-entry` を付けると、機械がその地面の中へ下りる。ブルドーザーでも使える。`--dig-ramp RATIO` を付けると、両端に斜路のある穴から始まる。`--track-support firm` では、履帯がゆるい土を踏み込む。穴へ走る動作や地面を削る動作は、ブリッジにはない。始まりの位置は決まっていて、バックホウは (0, 0)、ブルドーザーは (-1, 0)、向きは +x。穴の中からは始められないので、範囲はその前に置く。この 3 つも、`--frontend cpp` では拒否し、Mock では無視する。
 - 変換を書くときは `src/coaria/joint_io/samples/skid_steer_drive.py` を写す。`MachineInfo.wheel_sides` と `track` で、左右と間隔が分かる。
@@ -704,7 +704,7 @@ cad_backhoe・cad_dozer・cad_truck のカメラの描き方です。既定（`-
 
 ## 17. LiDAR と、cad_backhoe・cad_dozer・cad_truck のセンサー
 
-`--lidars roof` で、点群を `/<m>/sensors/lidar/roof`（`sensor_msgs/PointCloud2`）に出します。対象は cad_wl、cad_backhoe、cad_backhoe20、cad_dozer、cad_truck です。イメージは `coaria:ros2-mio` を使います。
+`--lidars roof` で、点群を `/<m>/sensors/lidar/roof`（`sensor_msgs/PointCloud2`）に出します。対象は cad_wl、cad_backhoe、cad_backhoe20、cad_dozer、cad_truck と、`[lidars.<名前>]` を書いた機械パッケージです。イメージは `coaria:ros2-mio` を使います。
 
 - 点群の形、時刻の約束、frame の名前は連携先（実機側）と合意するまで暫定です。
 - 既定では地形だけが写ります。`--lidar-objects scene` で粒と積込みのトラックが、`--lidar-objects all` でさらに自分の機械が写ります。
@@ -813,7 +813,7 @@ scripts/ros2_simple_teleop.sh up --viewer --wsl-gpu cad_backhoe   # WSL2: GPU �
 
 ### 19.6 確かめていないこと
 
-- lockstep（中継ノードは対応しません）、`--frontend cpp`、ROS を通した `--converter identity`（単体テストだけ）、中継ノードを使った cad_backhoe・cad_dozer・cad_truck の dynamic の運動モデル。
+- lockstep（中継ノードは対応しません）、`--frontend cpp`、ROS を通した `--converter identity`（単体テストだけ）。
 - 動かしながらカメラの画像を見ること（ブリッジに `--cameras` は渡せますが、`--viewer` とは一緒に使えません）。
 - ふつうの Linux の X11、lockstep、LiDAR つき、機械パッケージでの `--viewer`。
 - ジョイスティックなどの入力機器（`joy` → `Twist` は利用者のノードです）。

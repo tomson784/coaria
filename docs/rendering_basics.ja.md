@@ -59,7 +59,7 @@ COARIA が使うシミュレータの Genesis は、カメラ画像を作る部�
 |---|---|---|
 | 描画方式（レンダラー） | 絵をどう計算するか | ラスタライザ（Genesis の既定、OpenGL）。レイトレーサ（Genesis の `RayTracer` = LuisaRender）。Nyx（実験的）。使っていないもの: BatchRenderer（Madrona） |
 | レンダラーの下の GPU の仕組み | どのプログラミングの仕組みで GPU に仕事をさせるか | EGL 経由の OpenGL（ラスタライザ。WSL2 では Mesa の d3d12 を通る、6.5 節）。CUDA と OptiX（LuisaRender）。Vulkan（Nyx、実験的） |
-| 品質の設定 | 細かさ、光、カメラらしさをどこまで入れるか | レンダラー（`--renderer rasterizer` か `raytracer`）と見た目（`--quality fast`、`balanced`、`camera`）の 2 つの選択と、項目ごとの上書き（`--quality-set`） |
+| 品質の設定 | 細かさ、光、カメラらしさをどこまで入れるか | レンダラー（`--renderer rasterizer`、`raytracer`、`nyx`）と見た目（`--quality fast`、`balanced`、`camera`）の 2 つの選択と、項目ごとの上書き（`--quality-set`） |
 | 後処理 | 描いた後の画像に何をするか | カメラ画像の後処理（`CameraModel`）: 露出、ノイズ、レンズ歪み、JPEG など |
 
 ```text
@@ -69,6 +69,7 @@ scene (machines, terrain, rocks, background, camera pose)
 renderer ----------------------------------------------+
    | rasterizer (OpenGL via EGL)          <- --renderer rasterizer: fast, balanced, camera
    | ray tracer (LuisaRender, CUDA+OptiX) <- --renderer raytracer: camera
+   | Nyx (path tracer, Vulkan; experimental) <- --renderer nyx: balanced, camera
    v
 raw RGB image
    |
@@ -116,7 +117,7 @@ $$
 
 言葉で言うと次のとおりです。点 $p$ からカメラの方へ出る光（$L_o$）は、その点が自分で出す光（$L_e$、たとえば太陽や光る空）に、あらゆる方向から届く光（$L_i$）を足したものです。届く光には、面がどう反射するか（$f$）と角度（$\cos\theta_i$）で重みを付けます。$p$ に届く光も、別の点から出た光なので、同じ式がもう一度当てはまります。このため、レイトレーシングは間接光や柔らかい影を表せます。
 
-このように光の物理に従う描画を、物理ベースレンダリング（physically based rendering）と呼びます。こうしたレンダラーは "use principles of physics to model the interaction of light and matter"（物理の原理を使って光と物質のやりとりを表す）[1]。COARIA でこれを行うのはレイトレーサ（`--renderer raytracer`）だけです。ラスタライザは、どの `--quality` でも、後処理を入れても写実的（photorealistic）ではありません。
+このように光の物理に従う描画を、物理ベースレンダリング（physically based rendering）と呼びます。こうしたレンダラーは "use principles of physics to model the interaction of light and matter"（物理の原理を使って光と物質のやりとりを表す）[1]。COARIA でこれを行うのは、レイトレーサ（`--renderer raytracer`）と Nyx（`--renderer nyx`、実験的）です。ラスタライザは、どの `--quality` でも、後処理を入れても写実的（photorealistic）ではありません。
 
 ### 4.2 パストレーシング、画素あたりのサンプル数とノイズ
 
@@ -172,7 +173,7 @@ ROS は `sensor_msgs/CameraInfo` でカメラを表します。3x3 の行列 K�
 
 ### 6.1 レンダラーと品質
 
-設定は 2 つの軸です。`--renderer` で描画方式を、`--quality` で見た目を選びます。レイトレーサの見た目は `camera` だけです。`--renderer raytracer` に `fast` か `balanced` を付けると拒み、`--quality` を付けなければ `camera` になります。
+設定は 2 つの軸です。`--renderer` で描画方式を、`--quality` で見た目を選びます。レイトレーサの見た目は `camera` だけです。`--renderer raytracer` に `fast` か `balanced` を付けると拒み、`--quality` を付けなければ `camera` になります。Nyx（`--renderer nyx`、実験的）の見た目は `balanced`（既定）と `camera` です（[architecture.ja.md](architecture.ja.md#85-nyx実験的) §8.5）。
 
 | `--renderer`／`--quality` | レンダラー | 光 | 地形の細かい色 | 内部の解像度 | 後処理 |
 |---|---|---|---|---|---|
@@ -184,7 +185,7 @@ ROS は `sensor_msgs/CameraInfo` でカメラを表します。3x3 の行列 K�
 - `--renderer <方式> --quality <見た目>` で選びます。`--quality-set "key=value,..."` で項目ごとに変えます（たとえば `supersample=1`、`camera_model=none`、`sun=default`、`spp=256`）。`--no-shadow` はどの設定でも影を切ります（[manual.ja.md](manual.ja.md) の 5.4 節）。
 - 非推奨の別名（0.4.x の間）: 1 語のプリセット `--quality photo`（= `--quality camera`）と `--quality raytrace`（= `--renderer raytracer --quality camera`）（[interface_contract.ja.md](interface_contract.ja.md#契約-040-で変えた名前)）。
 - 光の向きは、場面を作るときに決まります。
-- `camera` のラスタライザもラスタライザです。光を追うのはレイトレーサだけです。
+- `camera` のラスタライザもラスタライザです。光を追うのはレイトレーサと Nyx だけです。
 - 比べた画像（cad_wl・土の掘削。`scripts/run_dig.py`、`--motion dynamic`（動力学的な型）、物理は CPU、剛体粒プールあり）: [images/render_quality_presets.jpg](images/render_quality_presets.jpg)（`rasterizer / fast`、`rasterizer / balanced`、`rasterizer / camera`。`side` と `chase` カメラ）と [images/raytrace_compare.jpg](images/raytrace_compare.jpg)（`rasterizer / camera` と、`raytracer / camera` の spp 16／64／256、spp 64 のノイズ除去なし。`side` カメラ）。
 
 ### 6.2 描画の方式: いつ画像を読むか
@@ -195,11 +196,11 @@ ROS は `sensor_msgs/CameraInfo` でカメラを表します。3x3 の行列 K�
 |---|---|
 | `sync` | `step()` の中で描いて画像を読む。物理は GPU を待つ |
 | `deferred`（スクリプトの既定） | `step()` の中で描き、次のカメラの周期で画像を読む。画像は 1 周期遅れて、取得時刻を持って届く。各カメラの最初の画像はすぐ読む |
-| `async` | 別の描画プロセスで描く。前のフレームを待つ（欠けない）。`run_dig.py`・`run_truck_loading.py` だけ（`run_site.py`・`run_fleet.py` は `sync`／`deferred`） |
+| `async` | 別の描画プロセスで描く。前のフレームを待つ（欠けない）。`run_dig.py`・`run_truck_loading.py` だけ（`run_site.py`・`run_fleet.py`・`run_scene.py` は `sync`／`deferred`） |
 | `async-drop` | `async` と同じだが、描画が忙しいときはそのカメラの周期を飛ばす（最新優先）。`run_dig.py`・`run_truck_loading.py` だけ |
 
 - `deferred` は「読み出しを後にする」（deferred readback）という意味です。名前の似た別のグラフィックスの技法、ディファードシェーディング（deferred shading）ではありません。
-- レイトレーサのカメラと、後処理に深度が要るカメラ（ラスタライザの `camera`）は、いつもすぐ読みます。
+- レイトレーサのカメラ、Nyx のカメラと、後処理に深度が要るカメラ（ラスタライザの `camera`）は、いつもすぐ読みます。
 - ROS ブリッジには別の `--render-mode` があり、値も別です（`auto`、`sync`、`deferred`、`split`）。既定は `auto` です（[ros2_sensors.ja.md](ros2_sensors.ja.md) の 15 章）。ブリッジの旧値 `async` は `auto` の非推奨の別名です（スクリプトの `--render async` とは別）。
 - Python API の既定は `sync` です（`render_mode`）。`deferred` が既定なのはスクリプトだけで、`--viewer` を付けたときは `sync` を使います（`run_fleet.py` には `--viewer` がありません。[manual.ja.md](manual.ja.md) の 5.3 節）。
 

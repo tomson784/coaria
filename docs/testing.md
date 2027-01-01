@@ -125,16 +125,16 @@ The ROS 2 tests run in the containers. Without a test file among the arguments (
 | `scripts/ros2_docker.sh test` (Mock) | `test_ros2_config`, `_bridge`, `_tracking`, `_convert`, `_cpp_frontend`, `test_target_tracking` | 163 passed, 18 skipped | 59 s |
 | `scripts/ros2_machine_io.sh test` | default | 35 passed | 29 s |
 | `scripts/ros2_machine_io.sh test-genesis` | default | 4 passed | 32 s |
-| `scripts/ros2_machine_io.sh test-genesis` | ROS 2 set | 562 passed, 15 skipped, 1 xfailed | 12 min 29 s |
+| `scripts/ros2_machine_io.sh test-genesis` | ROS 2 set | 571 passed, 15 skipped, 1 xfailed | 13 min 37 s |
 | camcomp image (§2) | `test_ros2_camera_transport.py` | 13 passed | 10 s |
 | `scripts/ros2_ext_topics.sh test` | default | 56 passed | 64 s |
 | `scripts/ros2_ext_topics.sh test` | `test_ext_topics_mapping`, `test_ros2_ext_topics_bridge`, `_samples`, `_e2e` | 75 passed | 6 min 25 s |
-| `scripts/ros2_simple_teleop.sh test` | default | 27 passed | 92 s |
-| `scripts/ros2_docker.sh test-genesis` | ROS 2 set | 445 passed, 132 skipped, 1 xfailed | 4 min 24 s |
+| `scripts/ros2_simple_teleop.sh test` | default | 28 passed | 86 s |
+| `scripts/ros2_docker.sh test-genesis` | ROS 2 set | 451 passed, 135 skipped, 1 xfailed | 4 min 58 s |
 
 - The 18 skips in the Mock image: the image has no Genesis (5), no trimesh (2) and no `assets/models` mount (10), and one test is only for a container with local models. The 17 others run in the machine I/O image (ROS 2 set).
 - The 15 skips in the machine I/O image: 13 camera transport tests and one test of compressed images (`test_ros2_scene_options.py`), which run in the camcomp image, and one test only for a container with local models (not run). The xfailed test is expected to fail: the untuned truck loading sample misses the bed (`test_ros2_truck_loading_genesis.py`).
-- The 132 skips in the Genesis image are mostly for the missing `coaria_io_msgs`.
+- The 135 skips in the Genesis image are mostly for the missing `coaria_io_msgs`.
 
 ## 8. What is not covered
 

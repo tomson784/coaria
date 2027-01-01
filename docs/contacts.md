@@ -63,7 +63,7 @@ Terms:
 | Truck ↔ truck | Rigid contact (the routes are apart, so it has never happened) | Same |
 | Machines and trucks ↔ scenery, plant, conveyor | None (display only; only the quarry collision height field collides) | Same |
 | Display-only CAD trucks and excavators | None (Kinematic; only drawn at the pose of the simulation's boxes and rigid bodies) | Same |
-| LiDAR (single-machine scenes only; the multi-machine demo has no LiDAR) | COARIA's ray casting. By default terrain only. When `lidar_objects` is "scene" / "all", it also sees trucks and machines. They are the same display triangle meshes as rendering (`LinkMeshes`; the ray casting uses numba) | Same (in the dynamic motion model too, built from the visual elements of the CAD URDF; the mesh of cad_truck in the dynamic motion model includes the suspension and wheel rotation) |
+| LiDAR (single-machine scenes, `run_scene.py` and the ROS 2 bridge for several machines; the multi-machine demo `run_fleet.py` has none) | COARIA's ray casting. By default terrain only. When `lidar_objects` is "scene" / "all", it also sees trucks and machines. They are the same display triangle meshes as rendering (`LinkMeshes`; the ray casting uses numba) | Same (in the dynamic motion model too, built from the visual elements of the CAD URDF; the mesh of cad_truck in the dynamic motion model includes the suspension and wheel rotation) |
 
 ## 2. Excavator truck clearance (planning)
 
@@ -87,7 +87,7 @@ Cost: the bucket is raised above the rim over the pile before swinging, so the s
 
 ## 3. Contact monitor (`machine_contacts`)
 
-`run_fleet.py` and `run_truck_loading.py` compare, at every physics tick, the machines' work tools (excavator: bucket, arm, boom; wheel loader: bucket and boom) with the part boxes of each truck, and write the result to `machine_contacts` in report.json. There are 2 stages.
+`run_fleet.py` and `run_truck_loading.py` compare, at every physics tick, the machines' work tools (excavator: bucket, arm, boom; wheel loader: bucket and boom) with the part boxes of each truck, and write the result to `machine_contacts` in report.json. There are 2 stages. (`run_scene.py` writes `machine_contacts` too, from another check: the pairs of machines that came close, at 10 Hz, with the smallest distance.)
 
 1. Box stage (conservative): the depth on the separating axes (15 axes) between the same work-tool boxes as in §2 and the part boxes. The work-tool boxes are larger than the shapes (the volume of cad_backhoe's bucket box is 2.6 times its convex hull, and its corners are up to 0.385 m away from the collision mesh), so a box overlap is not a contact (it is only counted in `box_overlap_ticks` and `max_box_depth_m`).
 2. Point stage: only for links whose boxes overlap, points on the surface of the collision shape (0.04 m spacing, one point per 0.02 m grid cell) are compared with the part boxes without enlargement. The depth of a point inside a box (distance to the nearest face) is the contact depth (`contact_ticks`, `max_depth_m`, `worst`).

@@ -94,16 +94,16 @@ Real-machine dimensions, dynamic characteristics and sensor noise are calibrated
 
 ## Future direction
 
-None is started. Each is decided after measuring its need and its speed. The T0 ledger (mass conservation) and the RTF ≥ 1 target stay.
+Some parts exist already. Each is decided after measuring its need and its speed. The T0 ledger (mass conservation) and the RTF ≥ 1 target stay.
 
 - **Simulation of joint work with humanoids and small robots**: run construction machines, humanoids, small robots (wheeled, quadruped) and simulated people as agents of the same form in one world. The rules are in [Future: humanoids, small robots and distributed computing](#future-humanoids-small-robots-and-distributed-computing-approach-only) ([2][3]).
 - **Distributed computing for load balancing**: split the simulation work over several processes and computers. Keep one authority for physics and the ledger in one process, and move rendering and sensors, ROS 2 I/O and the policies to other processes. Distribute terrain changes with revisions. Inside a process, run independent work in parallel. Spatial partitioning is the last resort. Choose the transport after measuring ([1][4][5][6][11]).
 - **Terrain model compression and paging**: split the terrain into tiles and keep fine grids only for the tiles around the machines. Store distant tiles compressed and load them when a machine comes near. Store and send changes as deltas against a revision. Compress the ledger (bulk volume) only losslessly; lossy (quantized) compression is only for the display and LiDAR copies ([1]).
 - **Loading site terrain**: build height fields from survey point clouds or DEMs (GeoTIFF) and load them in tiles ([1][9]).
-- **Soil model**: excavation resistance (cutting edge, failure wedge, penetration), compaction, dynamic soil that turns cut soil into particles and back into the terrain, several soil types, a material calibration procedure, 3D soil (overhangs, collapse) ([1][11]).
-- **Driving on the terrain**: sinkage, ruts and slip under wheels and tracks; steering mechanisms, track tension, direction-dependent friction, suspension ([1][11]).
+- **Soil model**: calibration of the digging resistance (the soil wedge exists, its soil values are not calibrated), compaction, dynamic soil that turns cut soil into particles and back into the terrain, several soil types, a material calibration procedure, 3D soil (overhangs, collapse) ([1][11]).
+- **Driving on the terrain**: sinkage, ruts and slip under wheels and tracks; steering mechanisms, track tension, direction-dependent friction, suspension of tracked machines ([1][11]).
 - **Machine power**: engine, torque converter, gearbox, differential, brakes; hydraulic circuits (pumps, valves, cylinders); tires ([1][11]).
-- **Wider machine packages**: put machine-package machines into the multi-machine scene; support articulated machines with physical steered wheels and prismatic joints in the dynamic motion model; load convention-following URDF directly ([10]).
+- **Wider machine packages**: put machine-package machines into the multi-machine demo (`run_fleet.py`); support articulated machines with physical steered wheels and prismatic joints in the dynamic motion model; load convention-following URDF directly ([10]).
 - **Sensor variety**: camera appearance in rain, fog, dust, at night and against the light, and LiDAR dropouts and false points in rain, fog and dust ([7][8]).
 - **Keeping the speed**: contact reduction and recycling, merging bodies that do not move, simpler models ([1]).
 - **Saving and replaying state**: save the state, terrain included, and restart from the same state; replay recorded runs ([1]).

@@ -125,16 +125,16 @@ ROS 2 のテストはコンテナの中で実行します。引数にテスト�
 | `scripts/ros2_docker.sh test`（Mock） | `test_ros2_config`、`_bridge`、`_tracking`、`_convert`、`_cpp_frontend`、`test_target_tracking` | 成功 163、スキップ 18 | 59 秒 |
 | `scripts/ros2_machine_io.sh test` | 既定 | 成功 35 | 29 秒 |
 | `scripts/ros2_machine_io.sh test-genesis` | 既定 | 成功 4 | 32 秒 |
-| `scripts/ros2_machine_io.sh test-genesis` | ROS 2 の一式 | 成功 562、スキップ 15、xfail 1 | 12 分 29 秒 |
+| `scripts/ros2_machine_io.sh test-genesis` | ROS 2 の一式 | 成功 571、スキップ 15、xfail 1 | 13 分 37 秒 |
 | camcomp のイメージ（§2） | `test_ros2_camera_transport.py` | 成功 13 | 10 秒 |
 | `scripts/ros2_ext_topics.sh test` | 既定 | 成功 56 | 64 秒 |
 | `scripts/ros2_ext_topics.sh test` | `test_ext_topics_mapping`、`test_ros2_ext_topics_bridge`、`_samples`、`_e2e` | 成功 75 | 6 分 25 秒 |
-| `scripts/ros2_simple_teleop.sh test` | 既定 | 成功 27 | 92 秒 |
-| `scripts/ros2_docker.sh test-genesis` | ROS 2 の一式 | 成功 445、スキップ 132、xfail 1 | 4 分 24 秒 |
+| `scripts/ros2_simple_teleop.sh test` | 既定 | 成功 28 | 86 秒 |
+| `scripts/ros2_docker.sh test-genesis` | ROS 2 の一式 | 成功 451、スキップ 135、xfail 1 | 4 分 58 秒 |
 
 - Mock のイメージのスキップ 18 件は、このイメージに Genesis が無い（5 件）、trimesh が無い（2 件）、`assets/models` をマウントしていない（10 件）ためと、手元の機械モデルを入れたコンテナだけのテスト 1 件です。この 1 件以外の 17 件は、機械 I/O のイメージ（ROS 2 の一式）で実行しています。
 - 機械 I/O のイメージのスキップ 15 件は、カメラ転送のテスト 13 件と圧縮した画像のテスト 1 件（`test_ros2_scene_options.py`）（どちらも camcomp のイメージで実行）と、手元の機械モデルを入れたコンテナだけのテスト 1 件（実行していません）です。xfail の 1 件は失敗が期待どおりのものです。調整していないトラック積み込みのサンプルが荷台を外します（`test_ros2_truck_loading_genesis.py`）。
-- Genesis のイメージのスキップ 132 件は、ほとんどが `coaria_io_msgs` が無いためです。
+- Genesis のイメージのスキップ 135 件は、ほとんどが `coaria_io_msgs` が無いためです。
 
 ## 8. 確かめていないこと
 

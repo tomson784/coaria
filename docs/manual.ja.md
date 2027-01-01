@@ -238,7 +238,7 @@ $C run --rm coaria-nyx python scripts/run_fleet.py --renderer nyx --cameras over
 | `cad_backhoe20` | `run_site.py --machine cad_backhoe20` | site の場面: 掘削 → 旋回 → 放土 | `dynamic`（既定）、`kinematic` | 関節レベルだけ | T0、剛体粒プール（MPM の場面はない） | あり。関節レベルだけ。`--motion kinematic\|dynamic` |
 | `cad_dozer` | `run_site.py --machine cad_dozer` | site の場面: ブレードで畝を押す | `dynamic`（既定）、`kinematic` | 関節レベルだけ | T0、剛体粒プール、MPM | あり。関節レベルだけ。`--motion kinematic\|dynamic` |
 | `cad_truck` | `run_site.py --machine cad_truck`。`run_truck_loading.py`（`--truck` の既定）。`run_fleet.py` のダンプ 2 台 | site の場面: コンベヤで積込み → 運搬 → ダンプ。トラック積込みの積み先。複数台 | site の場面: `dynamic`（既定）、`kinematic`。トラック積込み: 固定の障害物。複数台: どちらの運動モデルでも剛体 | 関節レベルだけ（荷台＋6 輪） | T0、剛体粒プール、MPM（site の場面の荷降ろしのパッチだけ。`cut` はない） | あり。関節レベルだけ。`--motion kinematic\|dynamic`。ホイールローダーの `truck_loading` シナリオの固定のトラックにもなる |
-| `fleet_cad` | `run_fleet.py --models cad`（既定） | 複数台の積込み（cad_backhoe＋cad_wl＋cad_truck 2 台） | バックホウとホイールローダー: `dynamic`（既定）、`kinematic`。ダンプ: 剛体 | 外から指令を入れる経路はない（組み込みの `demo` / `idle` の上位の制御だけ） | T0、剛体粒プール、バックホウとホイールローダーの MPM（`--granular-config`） | なし（ブリッジは複数台の場面を載せない。ros2.ja.md 16.6節） |
+| `fleet_cad` | `run_fleet.py --models cad`（既定） | 複数台の積込み（cad_backhoe＋cad_wl＋cad_truck 2 台） | バックホウとホイールローダー: `dynamic`（既定）、`kinematic`。ダンプ: 剛体 | 外から指令を入れる経路はない（組み込みの `demo` / `idle` の上位の制御だけ） | T0、剛体粒プール、バックホウとホイールローダーの MPM（`--granular-config`） | なし（`run_fleet.py` だけ）。ROS 2 で複数台を動かすときは、複数台用のブリッジを使う（ros2.ja.md 20節） |
 
 ![粗い岩での cad_wl の放土](images/wl_cad_wl_coarse_dump.jpg)
 
@@ -386,7 +386,7 @@ PYTHONPATH=src python scripts/simulate.py outputs/dig/cad_wl_soil/config.toml --
 - `kinematic` は姿勢がそのまま変わらない。`dynamic` は関節の PD の目標が初期姿勢のまま残るので、機械自身の制御で姿勢を保つ（腕は落ちない。PD の定常偏差の分だけ少し下がりうる）。車体は接地して落ち着くだけで、走らない。`--no-scenery` で 10 s ずつ 1 回測った値（`log.csv` の最初の行からの最大の変化）: 作業機の関節は 5 機種とも 0.0011 rad 以下。車体の水平の位置は、`cad_wl` だけが出現の直後の接地で約 2 cm 後ろへ動いて 2 s ほどで止まり、ほかの機種は 0.3 mm 以下。動力学的なダンプはサスペンションが縮んで約 1.3 cm 沈む。
 - 段階は常に `idle` で、`done` にならないので `--seconds` の間ずっと動く。`--seconds` の既定は 30 s。
 - `run_truck_loading.py` のローダーはトラックの脇のスタート位置に止まり、`run_fleet.py` ではダンプ 2 台が最初から積込み位置に停まっていて、出発しない。
-- カメラ（`--cameras`）、`--viewer`、`--realtime` はデモと同じように使える（センサーは上位の制御に関係しないので、そのまま描画される）。`report.json`・`log.csv` も書き、`report.json` の `policy` が `idle` になる。デモの量（積んだ量など）は 0 のまま。
+- カメラ（`--cameras`）、`--viewer`、`--realtime` はデモと同じように使える（`run_fleet.py` には `--viewer` と `--realtime` がない。センサーは上位の制御に関係しないので、そのまま描画される）。`report.json`・`log.csv` も書き、`report.json` の `policy` が `idle` になる。デモの量（積んだ量など）は 0 のまま。
 
 ```bash
 # バックホウを出して眺める（対話ウィンドウ、実時間）
@@ -837,8 +837,8 @@ travel  = { deadtime_s = 0.1, tau_s = 0.3 }
 #### 実時間で動かす
 
 1. カメラなし、または1台（640x360）にする。
-2. `--realtime` を付ける（シミュレーションが壁時計より速いときに待ちを入れる）。ホイールローダー（`run_dig.py`、`run_truck_loading.py`）では `--render async-drop` も付ける（別プロセスで描画、最新優先）。`run_site.py` と `run_fleet.py` は `sync` と `deferred` だけ。
-3. `report.json` の `overrun_fraction` と `max_behind_wall_s` を確かめる（9.2節）。
+2. `--realtime` を付ける（シミュレーションが壁時計より速いときに待ちを入れる）。ホイールローダー（`run_dig.py`、`run_truck_loading.py`）では `--render async-drop` も付ける（別プロセスで描画、最新優先）。`run_site.py` と `run_scene.py` は `sync` と `deferred` だけ。`run_fleet.py` に `--realtime` はないので、`report.json` の `rtf` を見る。
+3. `report.json` の `overrun_fraction` と `max_behind_wall_s` を確かめる（9.2節。`run_scene.py` では `rtf_steps` と `step_ms`）。
 
 カメラ台数・解像度ごとの実測値は [rtf_matrix.ja.md](rtf_matrix.ja.md)、遅れの原因は [realtime_performance.ja.md](realtime_performance.ja.md) にあります。
 
@@ -955,7 +955,7 @@ PYTHONPATH=src python scripts/run_dig.py --machine cad_wl --cameras side --rende
 
 #### 導入（1回だけ、約1時間）
 
-LuisaRender は pip では入らず、ソースからビルドします。Genesis は LuisaRender を非推奨とし、Nyx を後継としています（14章）。
+LuisaRender は pip では入らず、ソースからビルドします。Genesis は LuisaRender を非推奨とし、Nyx を後継としています（[rendering_basics.ja.md](rendering_basics.ja.md) 6節）。
 
 ```bash
 # 0. 置き場所（例）。リポジトリの外にする
@@ -1181,7 +1181,7 @@ PYTHONPATH=src python scripts/simulate.py configs/sim/pit_entry.toml
 ```
 
 - どちらの運動モデルでも使えます。`run_scene.py` ではどの機械でも、`run_site.py` ではバックホウとブルドーザーで使えます。ROS ブリッジでも使えます。複数台用ではどの機械でも、1 台用ではバックホウとブルドーザーで使えます（[ros2.ja.md](ros2.ja.md) §16.6 と §20.1）。
-- `--dig-ramp` は 3 以上で、斜路 2 本が範囲の長さに入る必要があります。穴は始めからあり、レポートの `pit_m3` にも入ります。
+- `--dig-ramp` は 3 以上で、斜路 2 本が範囲の長さに入る必要があります。`run_site.py` では `--policy idle` のときだけ使えます（組み込みの動きには、そこで掘る溝がないため）。穴は始めからあり、レポートの `pit_m3` にも入ります。
 - 壁は障害物になりません。壁に向かって走るか、縁を越えると、機械は 24° の斜面と同じように壁を通ります（24° は仮定した値）。このとき警告を出し、その時間を、レポートの `over_pit_s` の代わりに `over_wall_s` に書きます。横にある壁は、機械がごく近くまで寄ったときに、機械を傾けるだけです。
 - 斜路の手前で、ブレードやバケットを上げてください。ホイールローダーは、バケットが低いままだと、前の斜路や壁の土に食い込んで止まります。
 - 穴の中からは始められません。始める前にメッセージを出して止まります。
@@ -1416,18 +1416,18 @@ ta, tb = sim.trucks                            # FleetTruck: phase, load.volume,
 
 | 項目 | 意味 |
 |---|---|
-| `scene` | 実行したデモの場面: `dig`（`run_dig.py`）、`truck_loading`（`run_truck_loading.py`）、`site`（`run_site.py`）、`fleet`（`run_fleet.py`） |
+| `scene` | 実行したデモの場面: `dig`（`run_dig.py`）、`truck_loading`（`run_truck_loading.py`）、`site`（`run_site.py`）、`fleet`（`run_fleet.py`）、`free`（`run_scene.py`） |
 | `machine` | 実行した機械（`--machine`。`run_dig.py`、`run_truck_loading.py`、`run_site.py`）。`run_dig.py`・`run_truck_loading.py` は `model` にも同じ値を書く |
-| `rtf` | シミュレーション時間 ÷ 実時間（1以上で実時間より速い）。ビルド時間は含まない |
+| `rtf` | シミュレーション時間 ÷ 実時間（1以上で実時間より速い）。ビルド時間は含まない。`run_scene.py` にはなく、代わりに `rtf_steps`（シミュレーション時間 ÷ 制御ステップの時間）を書く |
 | `build_s` | シーンの構築・コンパイルの時間 |
-| `step_wall_ms` | 50 ms の制御1ステップの処理時間の `mean` / `p50` / `p99` / `max` |
-| `overrun_fraction` | 50 ms を超えた制御ステップの割合。0 に近いほど実時間で使える |
-| `max_behind_wall_s` | 壁時計に対する最大の遅れ（秒。`run_dig.py`、`run_site.py`。`--realtime` のときに大事） |
-| `phases` | 各作業工程の開始時刻 |
-| `timing_s` | 処理の内訳（physics、terrain、support、rocks、vis、render） |
+| `step_wall_ms` | 50 ms の制御1ステップの処理時間の `mean` / `p50` / `p99` / `max`（`run_dig.py`、`run_truck_loading.py`、`run_site.py`）。`run_scene.py` は `step_ms`（`p50` / `p95` / `max`）を書く |
+| `overrun_fraction` | 50 ms を超えた制御ステップの割合。0 に近いほど実時間で使える（`run_dig.py`、`run_truck_loading.py`、`run_site.py`） |
+| `max_behind_wall_s` | 壁時計に対する最大の遅れ（秒。`run_dig.py`、`run_truck_loading.py`、`run_site.py`。`--realtime` のときに大事） |
+| `phases` | 各作業工程の開始時刻（`run_dig.py`、`run_truck_loading.py`、`run_site.py`）。`run_fleet.py` は `excavator_phases` と `loader_phases` を書く |
+| `timing_s` | 処理の内訳。`run_dig.py`、`run_truck_loading.py` は physics、terrain、support、grains、granular、vis、render。ほかのスクリプトは項目が違い、`machine`（`run_fleet.py` は `machines` と `trucks`）があり、support がない |
 | `render_stats` | 非同期描画のワーカーの時間・遅れ・飛ばした回数 |
 | `quality`, `quality_set`, `randomize_camera`, `camera_model`, `camera_post_s` | 品質プリセットと画像の後処理（`camera_post_s` は同期描画の後処理の累計） |
-| `volume_rel_error` | 体積の収支の相対誤差 |
+| `volume_rel_error` | 体積の収支の相対誤差。`run_scene.py` は、代わりに `volume_error_max_m3`（誤差の最大、m³）を書く |
 | `motion`, `terrain_reaction_fed_back` | 機械の運動モデル（`dynamic` か `kinematic`）と、地形の反力を機械に返したか。運動学的な型の genesis_wl は `proxy`（バケットの代理の追従誤差、姿勢の飛び）も書く |
 | `resistance` | 使った掘削抵抗のモデル（`simple` か `wedge`） |
 | `relaxation` | 斜面の崩れ方（`isotropic` か `axis`） |
@@ -1438,13 +1438,13 @@ ta, tb = sim.trucks                            # FleetTruck: phase, load.volume,
 | `trench` | `run_scene.py --policy trench`（6.7節）: バックホウの名前 `excavator`、終わりの段階 `phase` とサイクル数 `cycles`、各段階の始まり `phases`、`phase_timeouts`、ダンプトラックを避けた回数 `clearance` |
 | `actuators` | 使った、指令への応答（4.6節）。`run_fleet.py` では機械の名前ごと、`run_scene.py` では各機械の項目の中 |
 | `phase_timeouts` | 作業手順の段階のうち、タイムアウトで終わったもの（時刻と段階）。空なら発火していない |
-| `machine_contacts` | `run_fleet.py`・`run_truck_loading.py`: 機械の作業具とダンプの接触の監視（報告だけ、[contacts.ja.md](contacts.ja.md) §3）。組ごとの `contact_ticks`・`max_depth_m`（作業具の衝突形状の点がダンプの部品の箱に入った深さ）・`worst`・`box_overlap_ticks`（保守的な箱の重なり。接触ではない）。複数台の動力学的な型は `physics`（ショベルの作業具の衝突形状に物理エンジンが出した接触力の tick 数・最大の力） |
+| `machine_contacts` | `run_fleet.py`・`run_truck_loading.py`: 機械の作業具とダンプの接触の監視（報告だけ、[contacts.ja.md](contacts.ja.md) §3）。組ごとの `contact_ticks`・`max_depth_m`（作業具の衝突形状の点がダンプの部品の箱に入った深さ）・`worst`・`box_overlap_ticks`（保守的な箱の重なり。接触ではない）。複数台の動力学的な型は `physics`（ショベルの作業具の衝突形状に物理エンジンが出した接触力の tick 数・最大の力）。`run_scene.py`: 近づいた機械の組と、いちばん近い距離（10 Hz で調べる） |
 | `truck_wall_colliders` | `run_truck_loading.py`: 荷台の 4 枚の壁を固定の衝突形状として置いたか（`GenesisWLConfig.truck_walls`、`--no-truck-walls` で外す）。運動学的な型のローダーは壁に当たらない（当たるのは粒と動力学的なローダー） |
 | `timing_s.clash` | 接触の監視にかかった時間（`timing_s` の内訳の 1 つ） |
 | `dynamic_summary.excavator.base_drift_max_m` など | 複数台・現場の動力学的なショベル: 開始の姿勢からの車体のずれの最大（m、`base_yaw_drift_max_deg`）と作業具の物理の接触（`work_contacts`） |
 | `max_load_kg`（`run_dig.py`）、`max_payload_m3` / `max_vessel_m3`（`run_site.py`）、`truck_load_m3` など（`run_truck_loading.py`、4.2節） | 積載量（未校正） |
 | `config` | `file` と `sha256`: 入力のファイル（なければ null）。`particles_sha256`: 粒子のプロファイル（なければ null）。`settings`: `config.toml` の中身 |
-| `versions` | パッケージのバージョン |
+| `versions` | パッケージのバージョン（`run_dig.py`、`run_truck_loading.py`、`run_site.py`） |
 
 ### 9.3 動画の整理
 
@@ -1506,7 +1506,7 @@ python scripts/make_video_gallery.py --video    # <video> プレーヤーで埋�
 | physics | Genesis の物理ステップ |
 | terrain | T0 地形の切削・緩和 |
 | support | 車輪の支持パッチ |
-| rocks | 剛体粒プール |
+| grains | 剛体粒プール |
 | vis | 表示メッシュの更新 |
 | render | カメラの描画 |
 | policy/log/other | 上位の制御、ログ、そのほか |

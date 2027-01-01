@@ -819,7 +819,7 @@ The inputs are time, body pose (equivalent to GNSS), vehicle speed, joint angles
   - Tracking of targets: $\dot q = k\,(q^* - q)$ ($k$ = 2.5, 4.0 while pulling in).
   - The digging depth increases by `depth_step` every cycle. The pile surface is computed from its known truncated-cone shape.
   - Truck clearance (when `ExcavatorScenario.truck` is given; dump truck A of the multi-machine demo): the boxes of the own machine's CAD collision shapes are compared with the parking position and dimensions (with margin) of the dump truck in the work plan, and swing is stopped or a via pose is used. Details are in §2 of [contacts.md](contacts.md).
-- **Bulldozer** (`DozerPushPolicy`): repeats lower blade → push → raise → reverse. Heading is held with $\omega = \operatorname{clip}(2\,\Delta\psi - 0.4\,e_y, \pm 0.3)$. `DozerCutPolicy` cuts the ground of §1.13 in thin layers instead.
+- **Bulldozer** (`DozerPushPolicy`): repeats lower blade → push → raise → reverse. Heading is held with $\omega = \operatorname{clip}(2\,\Delta\psi - 0.4\,e_y, \pm 0.3)$. With `--dig-area` and `--pit-entry`, `DozerCutPolicy` cuts the ground of §1.13 in thin layers instead.
 - **Dump truck** (cad_truck, `DumpTruckLoadPolicy`): go under the conveyor → load while moving back and forth a little (to spread the load) → wait → carry → tilt the bed → lower it → drive away. Position tracking is $v = \operatorname{clip}(0.8\,e_x, \pm v_\text{max})$.
 
 ![Side view of the cad_backhoe arm fitted to five targets with ExcavatorIK](images/algorithms/excavator_ik.png)
@@ -877,7 +877,7 @@ $$
 
 Location: `DynamicLoader.apply_machine` and `_apply_wheels` in `backends/parts/loader_dynamics.py`. Used only when `control_mode="machine"`.
 
-- **Input selection** (`_take_command` in `backends/genesis_wl.py`): if there is a valid command, its value (`ACTIVE`). On expiry, the schema `fallback` (brake 1, forward/reverse lever neutral) and `EXPIRED`. This is a simulation convention.
+- **Input selection** (`CommandSlot.take` in `core/command_slot.py`): if there is a valid command, its value (`ACTIVE`). On expiry, the schema `fallback` (brake 1, forward/reverse lever neutral) and `EXPIRED`. This is a simulation convention.
 - **Quantities passed to the drive model** (`WheelLoaderDrive.update` of §7):
   - Vehicle speed $v = r\,\bar\omega$ (mean of the 4 wheel rotation speeds × wheel radius).
   - Joint load $\ell_c = |\tau_c| / \tau_{\text{lim},c}$. $\tau_c$ is Genesis `get_dofs_control_force` (the control force of the previous tick).
@@ -1016,7 +1016,8 @@ Reference numbers are those of [references.md](references.md).
 | Passive earth pressure | §1.9 | [9] | Uses the equation as is |
 | Flow of the payload in a tipped bed | §1.11 | [16] | Simplified (only along the bed, one speed per row) |
 | Swell of firm soil | §1.12 | [17] | A typical value; the method is COARIA's own |
-| Cutting and filling resistance | §1.9 | — | COARIA's provisional equation. Not FEE [13] |
+| Cutting and filling resistance (`--resistance simple`) | §1.9 | — | COARIA's provisional equation. Not FEE [13] |
+| Soil wedge in front of the tool (`--resistance wedge`) | §1.9 | [13] | Simplified. The soil values are not calibrated |
 | Rigid grain pool | §2 | [1][2], [6] ([4][5]) | Referred to. Counts and thresholds are COARIA's values |
 | Cohesion and viscous damping between grains | §2, `terrain/grain_cohesion.py` | — | COARIA's approximation (because Genesis 1.5.0 rigid bodies have no cohesion parameter). Values chosen by appearance |
 | Particle modes `region` and `cut` (MPM, opt-in) | [granular_entities.md](granular_entities.md), `terrain/granular.py` | [1][2], solvers [11][12] | Simplified. The active zone is a fixed box or the cut volume |
@@ -1025,7 +1026,7 @@ Reference numbers are those of [references.md](references.md).
 ### 12.2 Simplifications (not modelled)
 
 1. Voxels, compaction and layers of different materials (these are in [1][2]). Firm soil, which swells when it is dug, is an option for piles (§1.12) and for ground that can be dug (§1.13). The slopes of the height field (T0) have no cohesion. Cohesion acts only in the digging resistance `wedge` (§1.9) and in the bonds between rigid grains.
-2. The shape of the failure wedge (active zone), and penetration and cutting resistance and pushing reaction based on FEE [13] or aggregate bodies. The current coefficients are not calibrated.
+2. The failure wedge as the zone of soil that moves (active zone), and the reaction of aggregate bodies. `wedge` (§1.9) gives only a force. The current coefficients are not calibrated.
 3. Wheel sinkage and ruts, and vehicle contact against deformed terrain.
 4. Amount of grains: COARIA's rigid grains are representative grains, and most of the cut amount stays in the height-field ledger. Particle mode and the rigid grain pool are not used at the same time.
 5. Calibration of the soil grain cohesion and bond damping (currently values chosen by appearance).

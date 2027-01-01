@@ -212,5 +212,5 @@ The NumPy implementation takes 85 to 485 ms and does not fit 10 Hz. This is why 
 - If a mesh has real gaps (holes, unconnected edges), rays pass through there.
 - When the sensor position is inside a mesh, rays hit the inside faces (because the test is two-sided). With the current `roof` mounts this is not the case (checked only on still images).
 - Occlusion is not judged with the camera depth when drawing points.
-- The fleet (multi-machine) has no LiDAR (LiDAR is offered in single-machine scenes only).
+- The multi-machine demo `run_fleet.py` has no LiDAR. In `run_scene.py` and on the ROS 2 bridge for several machines, each machine can have its own LiDARs.
 - Measurements are one run each, run during the same time window as other GPU jobs.

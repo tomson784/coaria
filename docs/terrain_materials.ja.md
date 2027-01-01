@@ -186,8 +186,8 @@ T0 高さ場は NumPy の配列で、**Genesis の衝突体ではありません
 |---|---|---|---|
 | 機体の動き | Genesis の剛体（駆動・油圧のモデル） | 動力学的な型（既定）: Genesis の剛体（`site_physical`）。運動学的な型: 指令から姿勢を決めて置く（`collision=False`） | 動力学的な型（既定）: 掘削機・ローダーも Genesis の剛体。運動学的な型: 掘削機・ローダーは運動学的に動かす。**ダンプはどちらの型でも Genesis の剛体** |
 | 地面 | 剛体のシーンの `gs.morphs.Plane`（z = 0）。**常に衝突あり**で、描かない。scenery=False のときは、描画のシーンに見える `Plane` が別にある | 運動学的な型の機体: なし（`SiteUnit.place_base` で高さ場の上に置く）。動力学的な型の機体、剛体粒、粒子: `gs.morphs.Plane`（z = 0） | scenery=True（既定）: `add_quarry_collision` で背景と同じ場の静的な `gs.morphs.Terrain`（水平 1.5 m 格子、鉛直 0.01 m、±75 m、非表示）。scenery=False: `gs.morphs.Plane()` |
-| T0 の山との接触 | **車輪の支持の箱だけ**（下記） | 運動学的な型: なし（姿勢を高さ場に合わせるだけ）。動力学的な型: 車輪ごとの支持の箱（ダンプトラック）か、履帯ごとの支持の板（バックホウ）だけ。cad_dozer は支持の板を使わず、ローラーは地面の Plane に乗る | 運動学的な型: 掘削機とローダーはなし（`place_base` と `place` で高さ場に合わせる）。動力学的な型: 掘削機の履帯の支持の板と、ローダーの車輪の支持の箱。どちらの型でも、ダンプの車輪ごとに支持の箱がある |
-| 反力を機体に作用 | **する**（`apply_links_external_wrench`） | 運動学的な型: しない（計算して記録だけ）。動力学的な型: **する**（切削の分は動きを妨げる向きだけ。`site_physical.py:tool_reaction`。ダンプトラックは道具がないのでなし） | 運動学的な型: しない（計算して記録だけ）。動力学的な型: 掘削機とローダーに**する**（site と同じ `tool_reaction`） |
+| T0 の山との接触 | **車輪の支持の箱だけ**（下記） | 運動学的な型: なし（姿勢を高さ場に合わせるだけ）。動力学的な型: 車輪ごとの支持の箱（ダンプトラック）か、履帯ごとの支持の板（バックホウ）だけ。cad_dozer は支持の板を使わず、ローラーは地面の Plane に乗る（`--pit-entry` のときは、穴の中を板が支える） | 運動学的な型: 掘削機とローダーはなし（`place_base` と `place` で高さ場に合わせる）。動力学的な型: 掘削機の履帯の支持の板と、ローダーの車輪の支持の箱。どちらの型でも、ダンプの車輪ごとに支持の箱がある |
+| 反力を機体に作用 | **する**（`apply_links_external_wrench`） | 運動学的な型: しない（計算して記録だけ）。動力学的な型: **する**（切削の分は動きを妨げる向きだけ。`wedge`（既定）は `parts/tool_wrench.py:tool_wrench`、`simple` は `site_physical.py:tool_reaction`。ダンプトラックは道具がないのでなし） | 運動学的な型: しない（計算して記録だけ）。動力学的な型: 掘削機とローダーに**する**（site と同じ関数） |
 | 剛体粒 | 全材料で既定 最大 60 個（`grain_pool=0` でなし） | `run_site.py` では全材料で既定 最大 60 個（ライブラリの既定の `SiteConfig.grain_pool` は 0）。粒は地面の Plane と道具の代理に当たる（§4） | 全材料で既定 最大 60 個を 2 つの道具で共有（`grain_pool=0` でなし、粒子のときは 0）。道具は非表示の代理（`ToolProxy`）で粒に当たる。動力学的な型のローダーは代理を使わず、中空のバケット自身が当たる |
 
 - **車輪の支持**: 車輪ごとに、描かない固定の箱が 1 つあり、下の高さ場に合わせて動きます。車輪と箱の接触は Genesis が解きます。山がない所では箱を退避し、車輪は地面に乗ります（[algorithms.ja.md](algorithms.ja.md) §3）。
@@ -246,7 +246,7 @@ soil・crushed_stone は剛体の密度を嵩密度 / (1 − porosity) にする
 - ローダーの姿勢が 1 tick で 4 m/s 相当を超えて跳ぶとき（縦の傾きの段差）は、そのバケットの中の粒を一緒に動かし（`SceneGrains._carry`）、その tick に生まれる粒の速度に跳びの速度を使いません（`_calm_pose`）。
 
 **site（`genesis_site.py`、`run_site.py`）**
-- cad_backhoe・cad_backhoe20・cad_dozer・cad_truck だけ。`run_site.py --grains` の既定は自動（60）、`--grains 0` で T0 だけ、`--granular mpm` では自動で 0。`SiteConfig.grain_pool` のライブラリの既定は 0（外部トピックブリッジなどでヘッドレスに使うため）。
+- cad_backhoe・cad_backhoe20・cad_dozer・cad_truck と、種類が `excavator`・`dozer`・`dump_truck` の機械パッケージだけ。`run_site.py --grains` の既定は自動（60）、`--grains 0` で T0 だけ、`--granular mpm` では自動で 0。`SiteConfig.grain_pool` のライブラリの既定は 0（外部トピックブリッジなどでヘッドレスに使うため）。
 - プールのときだけ、シーンを重力あり・substeps 2 で作って毎 tick step します（既定は CPU）。粒は地面の Plane と道具の代理（バックホウのバケット、ドーザの排土板。fleet と同じ MeshSet の代理）と当たり、T0 の山とは当たりません。
 - 出どころ: バックホウは切削とこぼれ・放土（fleet と同じ）、ドーザは排土板が削った量の一部を排土板の前に（`parts/grain_sources.py:blade_grains`）、ダンプは荷台を傾けて後端から流し出す量の一部をリップの後ろに（`pour_grains`）。どれも量の最大 0.5（`grain_cut_fraction`）を粒にし、残りは高さ場のまま。ドーザとダンプの粒は積載にならず、地面・山に戻るだけです。
 
@@ -307,8 +307,8 @@ soil・crushed_stone は剛体の密度を嵩密度 / (1 − porosity) にする
 - 傾けたとき（site のダンプトラックと `MachineScene`）: 積荷は床の上を後ろへ滑り、鉛直に垂れたあおりの下のすき間から出ます。出始める傾きと速さは、材料の摩擦角で変わります。滑る速さで後ろ端から飛び出し、落ちた所に置きます（`parts/truck_bed.py:pour_tipped`、`terrain/bed_flow.py:BedFlow`）。
 - 物理への結合:
   - fleet、`run_site.py`、`MachineScene` の動力学的な型のトラック: `PhysicalSiteTruck.update_payload` が、積荷の質量・重心・慣性を、傾く荷台の Genesis の `payload` リンクに設定します（質量が 50 kg 以上変わったとき、または重心が 5 cm 以上動いたとき）。
-  - genesis_wl のトラック: 固定の箱（荷台の側壁は衝突体ではない）。積荷の質量は効きません。
-- 描画: `grid_mesh(h + 0.02, mask dh > 0.01)` を荷台の姿勢で置く**上面だけのメッシュ**です（側面はありません）。
+  - genesis_wl のトラック: シャシー、キャブ、荷台の 4 枚の壁の固定の箱（`truck_walls`、既定）。積荷の質量は効きません。
+- 描画: 荷台の姿勢で置く、閉じたメッシュです（`scene_assets.py:vessel_load_mesh`）。積荷が 0.01 m より深い所の上面 `h + 0.02` を、壁の内側の面まで広げ、そこから床まで縦の側面を付けます。
 
 **縁の扱い（注意）**: 荷台の縁のセルは、壁の高さ（cad_truck の側壁は 0.72 m）に、安息角の分を少し足した高さで頭打ちにします。超えた分は壁の外の地面に円錐で置き、`truck_rim_overflow` に数えます。体積は失われません。縁から離れたセルには上限がないので、頂部は側壁より高く残ることがあります。
 
@@ -318,7 +318,7 @@ soil・crushed_stone は剛体の密度を嵩密度 / (1 − porosity) にする
 
 ![2 回積込み後の荷台](images/terrain_materials/vessel_heap.jpg)
 
-*図 6-2（Genesis の画面、cad_wl・crushed_stone・cad_truck の 2 回積込み、CAD のプラント、balanced、1 回の実行、2 回目の back_off + 3 s、t = 71.55 s）: 上は bed カメラ、下は横から低く見るカメラ。荷台 6.85 m³、最も高いセルは縁（床 + 0.72 m、CAD_TRUCK の `side_height`）より 0.61 m 高い（この実行の `truck_load.hf.height` から）。縁で頭打ちにした分は 2 回の積込みで合計 2.02 m³（`truck_rim_overflow`）で、トラックの横の地面に円錐で置かれる（上の図の荷台の左下）。積荷は荷台座標の小さな高さ場で、上面だけを描いている。縁のセルだけを頭打ちにするので、内側の頂部は側壁より高く残る（`terrain_materials_shots.py vessel`）。*
+*図 6-2（Genesis の画面、cad_wl・crushed_stone・cad_truck の 2 回積込み、CAD のプラント、balanced、1 回の実行、2 回目の back_off + 3 s、t = 71.55 s）: 上は bed カメラ、下は横から低く見るカメラ。荷台 6.85 m³、最も高いセルは縁（床 + 0.72 m、CAD_TRUCK の `side_height`）より 0.61 m 高い（この実行の `truck_load.hf.height` から）。縁で頭打ちにした分は 2 回の積込みで合計 2.02 m³（`truck_rim_overflow`）で、トラックの横の地面に円錐で置かれる（上の図の荷台の左下）。積荷は荷台座標の小さな高さ場。縁のセルだけを頭打ちにするので、内側の頂部は側壁より高く残る（`terrain_materials_shots.py vessel`）。*
 
 積込みの回数ごとの荷台の形は [algorithms.md の truck_bed_passes.jpg、vessel_load.png](algorithms.ja.md) にもあります。
 
@@ -358,7 +358,7 @@ genesis_wl の列は、既定の動力学的な型です。site と fleet の列
 | `interact`（切削） | 100 Hz | 100 Hz | 100 Hz（道具ごと） |
 | `relax_local` | 変化のあった tick | 同じ | 同じ |
 | 全体の `relax` | 20 Hz（terrain_hz） | 20 Hz | 20 Hz（`MachineScene.advance` の中、全部の機械と荷台のあと） |
-| 車輪・履帯の支持 | 100 Hz | 動力学的な型: 100 Hz（cad_dozer はなし） | 100 Hz（ダンプ。動力学的な型では掘削機とローダーも） |
+| 車輪・履帯の支持 | 100 Hz | 動力学的な型: 100 Hz（cad_dozer は `--pit-entry` のときだけ） | 100 Hz（ダンプ。動力学的な型では掘削機とローダーも） |
 | `GrainPool.update` | 20 Hz | 20 Hz（`update_tools`、プールがあるとき） | 20 Hz（`update_tools`、2 つの道具） |
 | `GrainPool.apply_cohesion`（soil の粘着・粘性減衰） | 100 Hz（活性な粒が 2 個以上のとき） | 100 Hz（同じ） | 100 Hz（同じ） |
 | 道具の代理（`ToolProxy`） | — | 100 Hz（プールまたは粒子のとき。ダンプトラックは粒子のときだけ、荷台の代理） | 100 Hz（プールまたは粒子のとき。動力学的な型では掘削機だけ） |

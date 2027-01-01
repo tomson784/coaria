@@ -60,7 +60,9 @@ flowchart LR
   B -->|SiteDriveCommand| C2["SiteSimulator<br/>send → step"]
   C1 --> D1["_apply_action<br/>joints: position control (PD)<br/>wheels: velocity control"]
   D1 --> E1["scene.step<br/>Genesis rigid bodies"]
-  C2 --> D2["KinematicSiteUnit.tick<br/>integrate speed and angular velocity<br/>place on the terrain"]
+  C2 -->|"dynamic (default)"| D3["CrawlerUnit / TruckUnit<br/>joints: position control (PD)<br/>tracks, wheels: velocity control"]
+  D3 --> E1
+  C2 -->|kinematic| D2["KinematicSiteUnit.tick<br/>integrate speed and angular velocity<br/>place on the terrain"]
   E1 --> F["observe()<br/>Observation / SiteState"]
   D2 --> F
   F --> A
@@ -174,7 +176,7 @@ PYTHONPATH=src python scripts/run_site.py --machine cad_backhoe20 --motion kinem
 | `--machine` | Policy | Scenario parameters |
 |---|---|---|
 | `cad_backhoe` | `ExcavatorDigPolicy` | `ExcavatorScenario(...)` (values fitted to a small machine, `size=0.55`) |
-| `cad_backhoe20` | `ExcavatorDigPolicy` | `ExcavatorScenario(...)` (the `cad_backhoe` values multiplied by 2.2, `size=0.55 × 2.2`) |
+| `cad_backhoe20` | `ExcavatorDigPolicy` | `ExcavatorScenario(...)` (the layout lengths of `cad_backhoe` multiplied by 2.2 and rounded, `size=0.55 × 2.2`; digging depth, drag speed and the curl angle are set separately) |
 | `cad_dozer` | `DozerPushPolicy` | `DozerScenario()` |
 | `cad_truck` | `DumpTruckLoadPolicy` | `DumpTruckScenario(load_x, dump_x, creep=1.2, tip=-0.85)`. `load_x` is computed from the conveyor drop point and the bed position |
 
@@ -292,7 +294,7 @@ The layout and the simulator are in [`genesis_fleet.py`](../src/coaria/backends/
 | Machine | Code that decides the motion | Side that executes | Layout |
 |---|---|---|---|
 | Excavator | `ExcavatorDigPolicy` (§5.1) | `CrawlerUnit` with the body `site_physical.PhysicalSiteCrawler` in the dynamic motion model (default); `KinematicSiteUnit` in the kinematic motion model. Shared terrain in both | `EXCAVATOR_GROUPS` (pile per machine type, parking position of truck A, `ExcavatorScenario` values) |
-| Wheel loader | `TruckLoadingPolicy` (§4, `yaw_rate_scale=1.0`) | `fleet_physical.PhysicalLoader` in the dynamic motion model (default); `KinematicLoader` in the kinematic motion model | `LoadingParams`, `LOADER_Y`, `LOADER_PILE` in `genesis_fleet.py` |
+| Wheel loader | `TruckLoadingPolicy` (§4; `yaw_rate_scale` 0.94 in the dynamic motion model, 1.0 in the kinematic motion model) | `fleet_physical.PhysicalLoader` in the dynamic motion model (default); `KinematicLoader` in the kinematic motion model | `LoadingParams`, `LOADER_Y`, `LOADER_PILE` in `genesis_fleet.py` |
 | Dump trucks A and B | `RouteDriver` (route following), then `wheel_command` (wheel speeds) | `TruckUnit` with the body `site_physical.PhysicalSiteTruck` (Genesis rigid body) in both motion models | `TruckRoute` (parking position `park`, heading, `approach` and `leave` distances, speed and acceleration/deceleration) |
 
 Order within one control period (`FleetSimulator.step`):

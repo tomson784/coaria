@@ -78,7 +78,7 @@ OPERA は Open Platform for Earthwork with Robotics and Autonomy の略です [3
 
 **[13]** A. R. Reece, "Paper 2: The Fundamental Equation of Earth-Moving Mechanics", *Proceedings of the Institution of Mechanical Engineers, Conference Proceedings*, 179(6), pp. 16–22, 1964. doi:[10.1243/PIME_CONF_1964_179_134_02](https://doi.org/10.1243/PIME_CONF_1964_179_134_02)
 
-- 切削抵抗の基本式 FEE（Fundamental Earthmoving Equation）。[1] がくさびの形に用いる。COARIA の切削抵抗は暫定の式で、FEE は用いていません（[algorithms.md §1.9](algorithms.ja.md#19-簡易の反力)）。
+- 切削抵抗の基本式 FEE（Fundamental Earthmoving Equation）。[1] がくさびの形に用いる。COARIA の掘削抵抗 `wedge` は、これを簡略化して用いています。`simple` は暫定の式で、FEE は用いていません（[algorithms.md §1.9](algorithms.ja.md#19-簡易の反力)）。
 
 **[16]** S. B. Savage, K. Hutter, "The motion of a finite mass of granular material down a rough incline", *Journal of Fluid Mechanics*, 199, pp. 177–215, 1989. doi:[10.1017/S0022112089000340](https://doi.org/10.1017/S0022112089000340)
 
@@ -118,7 +118,7 @@ OPERA は Open Platform for Earthwork with Robotics and Autonomy の略です [3
 | 傾けた荷台の積荷の流れ | [16] | 簡略化。前後方向の流れだけで、幅方向の速さの違いはない。摩擦角は未校正 |
 | 固い土（`--pile-soil firm`）: `soil` のほぐし率 | [17] | 代表的な値。セルごとに高さを 2 つ持つこと、角度、粘着力は COARIA が決めたもので、校正していない |
 | 土による車輪と履帯の摩擦（`--ground-grip soil`） | [18] | 代表的な値。固い地面は表の「dry clay loam」、`crushed_stone` のゆるい土は「wet sand and gravel」の行。`soil` のゆるい土は、「wet clay loam」と「loose dry sand」の間で仮定した。校正していない |
-| 切削抵抗・充填の抵抗 | — | COARIA の暫定の式。FEE（[13]）でも [1][2] の集約剛体でもない |
+| 切削抵抗・充填の抵抗（`--resistance simple`） | — | COARIA の暫定の式。FEE（[13]）でも [1][2] の集約剛体でもない |
 | 道具の前の土のくさび（`--resistance wedge`） | [13] | 簡略化。土の値は未校正。運動学的な型では、力は記録するだけ。動力学的な型では `cad_wl`、`cad_backhoe`、`cad_backhoe20`、`cad_dozer` で使え、力を機械に加える |
 | 容量・道具のモード・押し出し・こぼれ・車輪の支持・粒どうしの粘着 | — | COARIA の独自の近似（値は暫定） |
 | 機械の入出力の例のプロファイル `wl_ecu_example` の生指令の信号の形式 | [14][15] | 弁のデューティ比とアクセルのペダル位置は [14] と [15] に従う。例は特定の機械に対応しない。ほかの値は例として作った値 |

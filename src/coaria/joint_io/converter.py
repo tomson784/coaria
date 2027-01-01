@@ -18,8 +18,8 @@ A converter has two schemas and one function:
 values) is passed through unchanged, under the converter schema's id.
 
 The conversion runs once per accepted command (stamp, expiry, epoch and sequence are those of
-the received command). A converter that needs per-tick dynamics (filters, ramps, dead time)
-belongs in the actuator model of a machine I/O profile instead.
+the received command). Per-tick dynamics (filters, ramps, dead time) do not belong in a converter;
+use `actuators` for them.
 
 Pure Python (no simulator, ROS or NumPy import).
 """

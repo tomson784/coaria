@@ -45,12 +45,12 @@ your stack ──(your own signals)──▶ your I/O layer ──(COARIA contra
 | Extension point | What you write | Where it runs | Machines today | Samples | Details |
 |---|---|---|---|---|---|
 | Joint command converter (`--joint-converter`) | A Python class: your signal schema and a `convert` function to one angular velocity per driven joint (wheels and tracks included) | In the SIM bridge process, in front of Genesis | cad_wl, cad_backhoe, cad_backhoe20, cad_dozer, cad_truck, machine packages | `src/coaria/joint_io/samples/wheel_loader_drive.py`, `src/coaria/joint_io/samples/skid_steer_drive.py`, `examples/machine_package/sample_excavator/control/sample_converter.py` | [../ros2.md](../ros2.md) §16.3–16.6 |
-| Machine I/O profile (RAW schema, sensor suite, `RawCommandSink`) | YAML files: the RAW command schema with calibration curves and actuator response, and the sensor suite | Profile: in the SIM bridge (`--machine-io-profile`); suite: also with a joint converter on cad_backhoe, cad_backhoe20, cad_dozer, cad_truck | Profiles: cad_wl and the generic wheel-loader examples; suites: cad_wl, cad_backhoe, cad_backhoe20, cad_dozer, cad_truck | `configs/machine_io/profiles/`, `configs/machine_io/suites/` | [../machine_io.md](../machine_io.md) §4, §5, §9, §10 |
+| Machine I/O profile (RAW schema, sensor suite, `RawCommandSink`) | YAML files: the RAW command schema with calibration curves and actuator response, and the sensor suite | Profile: in the SIM bridge (`--machine-io-profile`); suite: also with a joint converter, on the bridge of one machine for cad_backhoe, cad_backhoe20, cad_dozer, cad_truck and machine packages other than wheel loaders, on the bridge for several machines for every machine | Profiles: cad_wl and the generic wheel-loader examples; suites: cad_wl, cad_backhoe, cad_backhoe20, cad_dozer, cad_truck, machine packages (`[control] suites`) | `configs/machine_io/profiles/`, `configs/machine_io/suites/` | [../machine_io.md](../machine_io.md) §4, §5, §9, §10 |
 
 How to choose:
 
 - **Your signal is the final command of your machine** (the values your embedded system takes: lever counts, travel and joint rates, CAN values) and you want the joints driven directly: write a **joint command converter**. It is the closest match to "writing a plugin for my robot", and §3 walks through it.
-- **You want COARIA's drive model with your signal format in front of it** (lever stroke, joystick axis or pedal percent through calibration curves, actuator delay and lag per tick, a CAN encoding) and a fixed sensor suite: write a **machine I/O profile** ([../machine_io.md](../machine_io.md) §9). A profile and a joint converter cannot be used together. A sensor suite can be added to a joint converter on cad_backhoe, cad_backhoe20, cad_dozer and cad_truck (`--sensor-suite cad_backhoe_basic/0.1`, [../machine_io.md](../machine_io.md) §4.8).
+- **You want COARIA's drive model with your signal format in front of it** (lever stroke, joystick axis or pedal percent through calibration curves, actuator delay and lag per tick, a CAN encoding) and a fixed sensor suite: write a **machine I/O profile** ([../machine_io.md](../machine_io.md) §9). A profile and a joint converter cannot be used together. On the bridge of one machine, a sensor suite can be added to a joint converter on cad_backhoe, cad_backhoe20, cad_dozer, cad_truck and machine packages other than wheel loaders (`--sensor-suite cad_backhoe_basic/0.1`, [../machine_io.md](../machine_io.md) §4.8).
 - **Your joints should answer with a delay** (dead time, lag): this needs no converter. Set `actuators` ([../manual.md](../manual.md) §4.6); it acts after the converter, on the joint commands.
 - If you only need other names for the SIM bridge's topics, the SIM bridge's `--topic-map` renames them (tables in `configs/machine_io/remaps/`, [../machine_io.md](../machine_io.md) §7.3).
 - On the other direction of a profile, the RAW command towards a machine, the interface is `RawCommandSink` (`coaria.core.machine_io`: a `schema` and `write(cmd)`). COARIA defines the Protocol only; the implementation is yours ([../machine_io.md](../machine_io.md) §10).
@@ -98,8 +98,9 @@ The Protocol is `coaria.joint_io.JointCommandConverter` (`src/coaria/joint_io/co
 | Field | Meaning |
 |---|---|
 | `model` | e.g. `cad_backhoe` |
-| `joint_schema` | the `<model>_joints/0.1` schema (names, limits in `ChannelSpec.hi`) |
+| `joint_schema` | the `<model>_joints/0.1` schema (`/0.2` for kind `custom`; names, limits in `ChannelSpec.hi`) |
 | `work_joints` | work joint names in `joint_schema` order |
+| `joint_modes` | drive mode per work joint (kind `custom`); empty: all `velocity` |
 | `wheel_joints` | wheel or track joint names in `joint_schema` order |
 | `wheel_radius` | m: the track roller radius on cad_backhoe, cad_backhoe20, cad_dozer; the wheel radius on cad_truck, cad_wl |
 | `wheel_sides` | `"left"` / `"right"` per drive joint (set on cad_backhoe, cad_backhoe20, cad_dozer, cad_truck; empty on cad_wl) |
@@ -272,7 +273,7 @@ These are the rules of [../interface_contract.md](../interface_contract.md) as t
 - **Units**: SI and the closed unit vocabulary (§3.2). Write the unit of every channel in its `ChannelSpec`; the joint side is rad/s.
 - **Signs**: write the positive direction of each channel and convert it explicitly to the joint's sign. Joint directions follow the URDF (for example the cad_truck bed rises with a negative rate). An external stack's signs and zero points go into a mapping table, never into hidden code paths.
 - **Ranges**: out-of-range values are rejected, not clamped, on both sides of the converter. Size your ranges so that full scale converts inside the joint limits.
-- **Rate**: physics runs at 100 Hz (10 ms tick). A converter runs once per command; the command rate is yours (the latency benchmarks of [../ros2_measurements.md](../ros2_measurements.md) §16.7 send at 50 and 100 Hz). Per-tick dynamics belong in a machine I/O profile.
+- **Rate**: physics runs at 100 Hz (10 ms tick). A converter runs once per command; the command rate is yours (the latency benchmarks of [../ros2_measurements.md](../ros2_measurements.md) §16.7 send at 50 and 100 Hz). Per-tick dynamics belong in `actuators` ([../manual.md](../manual.md) §4.6).
 - **Time, epoch, sequence, expiry**: every command carries `stamp` (the time of the feedback it answers, in the simulator's clock domain), `epoch` (changes on every reset; older epochs are rejected), a strictly increasing `sequence`, and an exclusive expiry `valid_until_ns`. On expiry the simulator applies the fallback. Host-side timers in your nodes use a monotonic clock.
 - **Fallback**: your schema's fallback must convert to the joint schema's fallback (all 0 for the built-in machines: drives stopped, joints held). This is checked on load.
 - **Sensor time**: sensor messages carry the acquisition time.

@@ -100,7 +100,7 @@ Genesis の公開されているクラス・メソッドを、引数を選んで
 | `gs.options.VisOptions`、`gs.options.vis.DirectionalLight` | `backends/render_setup.py::vis_options` | 描画の設定の太陽光・環境光・背景色・影 |
 | `gs.morphs.Plane` | シーンを作る各クラス、`_worker_main` | 地面の衝突平面（土山は衝突体ではない。§3 の車輪支持を参照）。描画のシーン（`SceneView`）は `collision=False`（または平面なし）で、衝突する平面は `ScenePhysics` にある（`--pit-entry` では平面を穴の底に置き、穴の周りに固定の `Box` を 4 枚置いて床にする） |
 | `gs.morphs.URDF(file, pos, fixed, collision)` | `SceneView`（すべての機械。描くだけで、`Kinematic` で置く）、`ScenePhysics`（動力学的な型の機械の剛体。`wl_scene.py::LoaderMember.add_body`、`site_physical.py::PhysicalSiteTruck.add_entities`／`PhysicalSiteCrawler.add_entities`／`fleet_physical.py::PhysicalLoader.add_entities` で読む）、`_worker_main` | COARIA が書き出した URDF（§3 の robots）を読む |
-| `gs.morphs.Box(fixed=True, visualization=False)` | `wl_scene.py::LoaderMember.add_body`（車輪支持）、`ScenePhysics`（ダンプトラック。箱は `wl_scene.py::truck_boxes`）、`PhysicalLoader.add_entities`、`PhysicalSiteTruck.add_entities` | 車輪ごとの支持の箱、ダンプトラックの車体・運転台の衝突用の箱 |
+| `gs.morphs.Box(fixed=True, visualization=False)` | `wl_scene.py::LoaderMember.add_body`（車輪支持）、`ScenePhysics`（ダンプトラック。箱は `wl_scene.py::truck_boxes`）、`PhysicalLoader.add_entities`、`PhysicalSiteTruck.add_entities`、`PhysicalSiteCrawler.add_entities` | 車輪ごとの支持の箱、履帯の支持の板、停車中のダンプトラックの車体・運転台・荷台の壁の衝突用の箱 |
 | `gs.morphs.Mesh(convexify=True)`、`gs.materials.Rigid(rho, friction)`、`gs.surfaces.Rough(color)` | `backends/parts/grain_pool.py::GrainPool.__init__` | 剛体の粒（全材料の既定。形は COARIA の `scene_assets.grain_mesh`（`rock_mesh` / `clod_mesh`）で作った OBJ、ρ・摩擦は材料の `GrainSpec`） |
 | `gs.morphs.Terrain(height_field, horizontal_scale, vertical_scale, visualization=False)` | `backends/genesis_fleet.py::add_quarry_collision`（`fleet_scene.py::FleetPhysics` が呼ぶ） | 採石場の壁と底の **静的な** 衝突用高さ場（ダンプトラックが壁を抜けないように）。動的には変えない |
 | `gs.materials.Kinematic()` | `SceneView`（すべての機械） | COARIA が姿勢を書き、描くだけのもの（運動学的な型の機械、動力学的な型の表示用の URDF、CAD のトラックの表示） |
@@ -153,7 +153,7 @@ Genesis の公開されているクラス・メソッドを、引数を選んで
 | T0 地形と体積の台帳 | `terrain/heightfield.py`（`HeightfieldTerrain.interact`、`relax`、`relax_local`、`deposit`）、`terrain/protocol.py` | 高さ場を土砂の唯一の台帳にする。バケットの包絡で切削し、積荷・押し出し・こぼれ・`dynamic_volume`・`outside_volume` で体積を保つ。安息角の緩和（局所は毎 tick、全体は terrain_hz） | なし（NumPy だけ）。結果は外力（§2.2）と debug メッシュ（§2.3）で Genesis に渡る |
 | 道具のモード | `terrain/heightfield.py::BucketGeometry`（`mode`: `attitude` / `drive` / `push`） | ホイールローダー・バックホウ・ドーザーの土砂の扱いの違い | なし |
 | 荷台の積荷 | `terrain/vessel.py::VesselLoad` | ダンプトラックの荷台の中の小さな高さ場 | なし。トラックの質量は `PhysicalSiteTruck.update_payload` が Genesis に書く |
-| 外力による結合 | `backends/genesis_wl.py::GenesisWheelLoaderBackend._terrain_tick` | 切削抵抗と積荷の重さを 1 つのレンチにまとめ、上限 250 kN で切る | `apply_links_external_wrench` |
+| 外力による結合 | `backends/genesis_wl.py::GenesisWheelLoaderBackend._terrain_tick`、`backends/parts/tool_wrench.py` | 切削抵抗と積荷の重さを 1 つのレンチにまとめる。上限 250 kN は、`wedge`（既定）では抵抗だけに、`simple` では合計にかかる | `apply_links_external_wrench` |
 | 車輪支持の箱 | `backends/parts/loader_dynamics.py::LoaderBody.support` | 車輪ごとに高さ場の支持面を最小二乗で求め、固定の箱の上面をそこへ瞬間移動させる。土山は Genesis の衝突体ではない | `set_base_links_pos / quat`。接触と摩擦は Genesis が解く |
 | 剛体粒プール（T1） | `backends/parts/grain_pool.py::GrainPool`（`genesis_wl`・`genesis_site`・`genesis_fleet` が使う）、`terrain/grain_cohesion.py` | 上限つきの剛体の粒（全材料の既定）を、切削・こぼれの体積から出し、着地・静止・バケット内・荷台で台帳に戻す。soil は粒どうしの粘着・粘性 | 粒は Genesis の剛体。出し入れは `set_qpos` と `set_dofs_velocity`、重さの切り替えは `EntityWeight`（scene は作り直さない） |
 | 駆動モデル | `machines/wheel_loader.py::WheelLoaderDrive` | ペダル・レバー → エンジン・油圧ポンプ・スプール・ブレーキ・転がり抵抗 → 車輪トルクと関節の速度要求（値は暫定） | なし。結果を `DynamicLoader.apply_machine` / `_apply_wheels` が PD 制御とトルクで Genesis に渡す |
@@ -170,7 +170,7 @@ Genesis の公開されているクラス・メソッドを、引数を選んで
 | 機体モデルの生成 | `robots/wheel_loader.py::WheelLoaderSpec`、`robots/dump_truck.py::truck_urdf` | CAD のローダーのシミュレーター用の写し（中空のバケットの板、センサー台の衝突の削除）、ダンプトラックの簡略な物理の体（箱と円柱） | 出力の URDF を `gs.morphs.URDF` が読む |
 | CAD の正規化と塗り分け | `robots/cad_models.py`（`urdf_text`、`write_urdf`、`Paint`、`LinkageSolver`） | `assets/models` の CAD の書き出しの座標系を COARIA の規約（x 前、z 上、正の向き）にそろえ、メッシュの間引きと部位ごとの色を付ける | 出力の URDF を Genesis が読む |
 | サスペンションの注入 | `robots/wheel_suspension.py::add_wheel_suspension`、`spring` | 車輪と親リンクの間に直動のバネ・ダンパの関節を足した URDF を書く | バネ定数は build の後に `set_dofs_stiffness` で入れる |
-| 描画の設定 | `rendering/quality.py::render_quality`、`backends/render_setup.py::vis_options`・`scene_renderer` | `--renderer` (`rasterizer` / `raytracer`) × `--quality` (`fast` / `balanced` / `camera`) | Genesis の光源・レンダラの引数に変換する |
+| 描画の設定 | `rendering/quality.py::render_quality`、`backends/render_setup.py::vis_options`・`scene_renderer` | `--renderer` (`rasterizer` / `raytracer` / `nyx`（実験的）) × `--quality` (`fast` / `balanced` / `camera`) | Genesis の光源・レンダラの引数に変換する |
 | カメラ画像の後処理 | `rendering/camera_model.py::CameraModel`、`backends/render_setup.py::CameraPipeline` | 描画した RGB に露出・ホワイトバランス・レンズのゆがみ・ノイズ・JPEG をかける | Genesis の `camera.render` の出力を後で加工する |
 | 地形の色 | `rendering/shading.py`、`backends/scene_assets.py::TerrainTiles`、`grid_mesh` | 高さ場の頂点の色、変わったタイルだけの描き直し | debug メッシュで Genesis に渡す |
 | 背景の素材 | `backends/scene_assets.py`（`field_scenery`、`quarry_pit`、`river_pit`、`rock_mesh`、`RockInstancer`） | 採石場・河川跡・プラント・木・岩（trimesh で作る） | debug メッシュ。`rock_mesh` だけは岩の衝突形状にもなる |
