@@ -85,8 +85,7 @@ def is_truck_package(model: str) -> bool:
 
 SITE_MOTIONS = ("kinematic", "dynamic")  # motion models of a hosted site machine
 SITE_DYNAMICS = SITE_MOTIONS  # deprecated name; old value "physical" is still accepted
-# motion model the bridge hosts when none is given: the wheel loader (and wheel-loader
-# packages) dynamic, the site machines kinematic (as the site demos)
+# motion model the bridge hosts when none is given (a package without a dynamic model: kinematic)
 WL_DEFAULT_MOTION = "dynamic"
 SITE_DEFAULT_MOTION = "dynamic"
 WL_KINEMATIC_REFUSED = ("the bridge hosts the wheel loader with motion 'dynamic' only (its "

@@ -1033,6 +1033,22 @@ def test_the_payload_of_a_truck_follows_a_load_that_moves():
     assert calls[5][0] == pytest.approx(calls[3][0] - 0.5) and len(calls) == 6
 
 
+def test_a_reset_clears_the_bed_torque_record_of_a_truck():
+    """What `summary` reports is of the current episode, as for the crawlers."""
+    from coaria.backends.site_physical import PhysicalSiteTruck
+    body = PhysicalSiteTruck.__new__(PhysicalSiteTruck)
+    body.truck = SimpleNamespace(_place_at_start=lambda: None, drive=lambda v, w: None)
+    body._hold_at = SimpleNamespace(forget=lambda: None)
+    body.entity = SimpleNamespace(set_dofs_position=lambda *a: None,
+                                  control_dofs_position=lambda *a: None)
+    body.bed_dof = [0]
+    body.tau_last, body.tau_max, body.saturated_ticks = -5.0, 7.0, 3
+    body.reaction_max, body.support_active_ticks = 1.0, 9
+    body.reset()
+    assert (body.tau_last, body.tau_max, body.saturated_ticks, body.reaction_max,
+            body.support_active_ticks) == (0.0, 0.0, 0, 0.0, 0)
+
+
 def test_a_viewer_opens_before_the_bodies_are_built(monkeypatch, tmp_path):
     """Genesis opens no viewer while another scene is built."""
     from coaria.backends import scene_physics

@@ -370,10 +370,19 @@ def footer_lines(meta: dict, rep: dict, cam_res, src_res) -> list[str]:
     host = "WSL2" if "microsoft" in str(meta.get("host", "")).lower() else str(meta.get("host", "?"))
     up = "" if tuple(src_res) == tuple(cam_res) else \
         f" Camera {src_res[0]}x{src_res[1]} upscaled (Lanczos)."
-    return [
+    motion = rep.get("motion") or rep.get("dynamics")  # old reports: dynamics, "physical"
+    machines = (
+        "Excavator, wheel loader: simulated bodies (dynamic). Bucket force: COARIA T0 terrain "
+        "model, provisional coefficients, before the limits with which it acts on the machine"
+        if motion in ("dynamic", "physical") else
         "Excavator, wheel loader: kinematic (poses set). Bucket force: COARIA T0 terrain model, "
         "provisional coefficients, NOT applied to the machine; computed for the commanded motion, "
-        "which it never slows (not a breakout force); cut/passive/weight are vector magnitudes, "
+        "which it never slows"
+        if motion == "kinematic" else
+        "Excavator, wheel loader: motion model not recorded. Bucket force: COARIA T0 terrain "
+        "model, provisional coefficients; it acts on the machine in the dynamic model only")
+    return [
+        machines + " (not a breakout force); cut/passive/weight are vector magnitudes, "
         "not summing to |F|. Trucks: Genesis 1.5 rigid bodies (CPU). Joint angles: URDF. "
         "Over-rim stone: moved to the T0 terrain." + up,
         (f"RTF = sim time / sum of wall_step_s, incl. in-loop rendering of {len(cams)} cameras "

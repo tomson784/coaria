@@ -115,7 +115,7 @@ def test_recorder_columns_units_and_values(tmp_path):
     assert set(meta["columns"]) == set(COLUMNS)
     for c in ("exc_boom_deg", "wl_F_total_kN", "truck_b_tyre_Fz_axle0_kN", "rtf_1s"):
         assert meta["columns"][c]["unit"]
-    # bucket forces are labelled as T0 model output not applied to the machine
+    # bucket forces are labelled as T0 model output, not applied in the kinematic model
     assert "NOT applied" in meta["columns"]["exc_F_peak_kN"]["source"]
     r = rows[-1]
     assert float(r["exc_boom_deg"]) == pytest.approx(math.degrees(0.5), rel=1e-5)
@@ -196,6 +196,21 @@ def test_composer_on_synthetic_run(tmp_path, view):
     rd.close()
     prev = out.with_name(out.stem + "_preview.jpg")
     assert prev.exists() and prev.stat().st_size < 300_000
+
+
+def test_composer_footer_names_the_motion_model(monkeypatch):
+    pytest.importorskip("imageio")
+    pytest.importorskip("matplotlib")
+    pytest.importorskip("PIL")
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    from make_fleet_telemetry_video import footer_lines
+    res = (1280, 720)
+    for key in ("motion", "dynamics"):  # dynamics: reports with the old name
+        text = footer_lines({}, {key: "kinematic"}, res, res)[0]
+        assert "NOT applied to the machine" in text
+        text = footer_lines({}, {key: "dynamic" if key == "motion" else "physical"}, res, res)[0]
+        assert "(dynamic)" in text and "acts on the machine" in text and "NOT" not in text
+    assert "motion model not recorded" in footer_lines({}, {}, res, res)[0]
 
 
 def test_composer_rejects_frame_row_mismatch(tmp_path):
